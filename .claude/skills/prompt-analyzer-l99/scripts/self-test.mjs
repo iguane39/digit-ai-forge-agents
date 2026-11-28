@@ -167,6 +167,36 @@ cas.push(
   ['TF-2673 rouge — la phrase retirée de boucle.md est vue', !regleChamp(boucle.replace(/\*\*Un recompte qui lit un champ de données[\s\S]*?(?=\n4\. \*\*Mesurer la longueur)/, ''))],
   ['TF-2673 vert — l oracle joue B20', /B20/.test(oracleNotes)],
 );
+// TF-2912 (28/11/2026, retour du 27/11) : l'exemple de journal de boucle.md ne montrait pas `verification_cloture` et rendait FAIL à
+// l'oracle même (B5 : « la passe 2 n existe pas ») ; un journal qui rangeait la liste des clôtures sous `verification_cloture.clotures`
+// rendait FAIL B10, qui exige des nombres. L'exemple du document est donc jugé par l'oracle : il doit rendre PASS, B10 jouée (l'arbitre
+// déclare la clé), `clotures` et `defauts_crees` en nombres, la liste détaillée sous une clé voisine. Le rouge rejoue l'erreur du retour.
+const exempleJournal = (texte) => {
+  for (const m of texte.matchAll(/```json\n([\s\S]*?)\n```/g)) { try { const j = JSON.parse(m[1]); if (j.schema === 'l99-boucle@1') return j; } catch { /* bloc non JSON : suivant */ } }
+  return null;
+};
+const jugerJournal = (j) => {
+  const dossier = mkdtempSync(path.join(tmpdir(), 'l99-exemple-'));
+  try {
+    const f = path.join(dossier, 'exemple.boucle.json');
+    writeFileSync(f, JSON.stringify(j));
+    const rr = spawnSync(process.execPath, [path.join(ICI, 'oracle-boucle-l99.mjs'), f], { encoding: 'utf8' });
+    try { const o = JSON.parse(rr.stdout); return { verdict: o.verdict, code: rr.status, regles: o.findings.filter((x) => x.statut === 'FAIL').map((x) => x.regle) }; } catch { return { verdict: 'illisible', code: rr.status, regles: [] }; }
+  } finally { rmSync(dossier, { recursive: true, force: true }); }
+};
+const exemple2912 = exempleJournal(boucle);
+const verif2912 = exemple2912 && exemple2912.passes && exemple2912.passes[1] && exemple2912.passes[1].verification_cloture;
+const jugeExemple = exemple2912 ? jugerJournal(exemple2912) : { verdict: 'absent', code: null, regles: [] };
+const exempleListe = exemple2912 ? JSON.parse(JSON.stringify(exemple2912)) : null;
+if (exempleListe && exempleListe.passes[1] && exempleListe.passes[1].verification_cloture) exempleListe.passes[1].verification_cloture.clotures = [{ defaut: 'majeur fermé', citation: 'texte corrigé' }];
+const jugeListe = exempleListe ? jugerJournal(exempleListe) : { verdict: 'absent', code: null, regles: [] };
+cas.push(
+  ['TF-2912 vert — l exemple de journal de boucle.md rend PASS à oracle-boucle-l99 (exit 0)', jugeExemple.verdict === 'PASS' && jugeExemple.code === 0],
+  ['TF-2912 vert — l exemple déclare `verification_cloture` à l arbitre, donc B10 y est jouée', !!exemple2912 && exemple2912.arbitre.verification_cloture === true],
+  ['TF-2912 vert — l exemple montre `clotures` et `defauts_crees` en nombres, la liste détaillée sous une clé voisine', !!verif2912 && Number.isFinite(verif2912.clotures) && Number.isFinite(verif2912.defauts_crees) && Array.isArray(verif2912.detail_clotures)],
+  ['TF-2912 rouge — la liste des clôtures rangée sous `clotures` rend FAIL B10, la règle du retour', jugeListe.verdict === 'FAIL' && jugeListe.regles.includes('B10')],
+  ['TF-2912 vert — l étape 1 bis de boucle.md type `clotures` et `defauts_crees` (nombres) et nomme la clé de la liste', /`clotures` et\s+`defauts_crees`, des NOMBRES/.test(boucle) && /`detail_clotures`/.test(boucle)],
+);
 for (const [libelle, tenu] of cas) console.log(`${tenu ? 'ok  ' : 'FAIL'} ${libelle}`);
 const echecs = cas.filter(([, tenu]) => !tenu).length;
 process.exit(r.status === 0 && echecs === 0 ? 0 : 1);

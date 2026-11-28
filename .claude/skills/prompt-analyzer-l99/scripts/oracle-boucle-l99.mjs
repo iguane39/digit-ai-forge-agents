@@ -520,6 +520,9 @@ function selfTest() {
   rougeEssai('B9 écarté sans démenti en union', 'B9', essai, (j) => { j.passes[0].defauts.forEach((d) => { if (d.statut === 'ecarte') delete d.dementi; }); });
   rougeEssai('B10 passe 2 sans vérification de clôture', 'B10', essai, (j) => { delete j.passes[1].verification_cloture; });
   rougeEssai('B10 vérificateur qui note', 'B10', essai, (j) => { j.passes[1].verification_cloture.note = true; });
+  // TF-2912 : la liste des clôtures rangée sous `clotures` (le retour du 27/11/2026) n'est pas un nombre.
+  rougeEssai('B10 clotures en liste au lieu d un nombre (TF-2912)', 'B10', essai, (j) => { j.passes[1].verification_cloture.clotures = [{ defaut: 'majeur fermé' }]; });
+  cas.push({ nom: 'TF-2912 vert — la liste détaillée sous une clé voisine, nombres sous clotures et defauts_crees', j: (() => { const j = essai(); j.passes[1].verification_cloture.detail_clotures = [{ defaut: 'majeur fermé', citation: 'texte corrigé' }]; return j; })(), attendu: [] });
   rougeEssai('B5 arrêt « regression » sans passe qui baisse', 'B5', regression, (j) => { j.passes[1].score_mesure = 86; });
   // TF-2202 : les règles B11 et B12, jouées seulement si l'arbitre les déclare.
   const notes = () => {

@@ -214,8 +214,11 @@ le reste de l'arbitre.
    prompt corrigé. Il dit pour chaque défaut s'il est fermé, citation à l'appui, et relève les
    défauts que la correction a créés : chiffre faux, renvoi cassé, contradiction, prémisse fausse.
    Il ne note jamais. Ses signalements, recomptés à la source, sont corrigés une fois avant la
-   relecture aveugle. Le journal porte `verification_cloture` : `agent`, `note: false`, `clotures`,
-   `defauts_crees`. Coût mesuré le 29/10/2026 : environ 81 000 jetons pour le vérificateur et
+   relecture aveugle. Le journal porte `verification_cloture` : `agent`, `note: false`, `clotures` et
+   `defauts_crees`, des NOMBRES (B10 refuse une liste à leur place : un journal qui rangeait la liste
+   des clôtures sous `clotures` rendait FAIL, TF-2912). La liste détaillée, défaut par défaut avec sa
+   citation, se range sous la clé voisine `detail_clotures` ; l'exemple du journal ci-dessous la montre.
+   Coût mesuré le 29/10/2026 : environ 81 000 jetons pour le vérificateur et
    73 000 pour la correction de ses signalements.
 2. **Faire relire à l'aveugle.** Lancer un agent NEUF (outil Agent, même famille de modèle par
    défaut). Il reçoit uniquement :
@@ -286,21 +289,34 @@ boucle sans journal PASS n'est pas un mode boucle.
   "schema": "l99-boucle@1",
   "prompt": "titre du prompt analysé",
   "arbitre": { "rubrique": "couches.md Ch1, 6 dimensions /100", "arret": "0 bloquant et 0 majeur",
-               "seuil_score": null, "gain_min": 3, "borne": 3, "garde_longueur": 0.15 },
+               "seuil_score": null, "gain_min": 3, "borne": 3, "garde_longueur": 0.15,
+               "retenue": "union_recomptee", "verification_cloture": true, "rejet_regression": true },
   "passes": [
     { "n": 1, "fichier": "prompt-p1.md", "mots": 1209,
-      "relecteur": { "agent": "id ou nom", "aveugle": true, "interdits": ["analyse", "passes précédentes"] },
+      "relecteur": { "agent": "relecteur-1", "aveugle": true, "interdits": ["analyse", "passes précédentes"] },
       "score_mesure": 84,
       "defauts": [
-        { "severite": "majeur", "citation": "…", "recompte": { "commande": "git grep …", "resultat": "…" },
+        { "severite": "majeur", "citation": "compter git grep -il azure",
+          "recompte": { "commande": "git -C forge-development grep -il azure", "resultat": "29 fichiers, sans ligne au contrat" },
           "statut": "retenu" }
       ],
-      "majeurs_clos": 0, "rejetee": false, "decision": "continuer" }
+      "majeurs_clos": 0, "rejetee": false, "decision": "continuer" },
+    { "n": 2, "fichier": "prompt-p2.md", "mots": 1290,
+      "relecteur": { "agent": "relecteur-2", "aveugle": true, "interdits": ["analyse", "passes précédentes"] },
+      "verification_cloture": { "agent": "verificateur-1", "note": false, "clotures": 1, "defauts_crees": 0,
+                               "detail_clotures": [ { "defaut": "compte de fichiers sans ligne au contrat",
+                                                      "citation": "29 fichiers, dont la ligne du contrat" } ] },
+      "score_mesure": 91,
+      "defauts": [ { "severite": "mineur", "citation": "l. 118", "statut": "retenu" } ],
+      "majeurs_clos": 1, "rejetee": false, "decision": "arreter" }
   ],
   "arret": { "passe": 2, "raison": "zero_majeur" },
   "score_affiche": { "valeur": 91, "nature": "mesure" }
 }
 ```
+
+Cet exemple est jugé par la recette du skill (`scripts/self-test.mjs`, TF-2912) : il doit rendre PASS à
+l'oracle, `verification_cloture` jouée par B10. Un exemple qui rend FAIL à son propre oracle est le défaut.
 
 `decision` vaut `continuer`, `arreter` ou `rejeter`. `arret.raison` vaut `zero_majeur`,
 `gain_insuffisant`, `borne`, `regression` ou, sous `arret_atteignable` (TF-2238), `zero_majeur_texte_corrige`.
