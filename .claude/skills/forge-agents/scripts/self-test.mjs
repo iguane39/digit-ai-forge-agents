@@ -1538,7 +1538,7 @@ const TYPES_ATTENDUS = ["run_open", "etape_open", "invocation", "oracles_verdict
   "reponse_humain", "etape_close", "retour", "relais_arme", "run_close", "rectification_versions_forges",
   "rectification_run_open", "rectification_horodatage", "rectification_forges_mobilisees", "go_publication",
   "conflit_regles", "demande_emise", "demande_recue", "deplacement_effectue", "deplacement_en_attente",
-  "demande_humain", "qualification_enclenchement", "anteriorite_ledger", "rectification_doublon", "decision_retiree", "lot_remis", "secret_range"];
+  "demande_humain", "qualification_enclenchement", "anteriorite_ledger", "rectification_doublon", "decision_retiree", "lot_remis", "secret_range", "rectification_retour"];
 check("ledger TF-2245 (rouge/vert) : un type hors vocabulaire est refusé à l'écriture, le message nomme le vocabulaire, rien n'est écrit", () => {
   const lf = join(out, "t2245-vocabulaire.jsonl");
   run(ledger, ["append", lf, JSON.stringify({ type: "run_open", substrat: "t2245" })]);
@@ -1551,7 +1551,7 @@ check("ledger TF-2245 (rouge/vert) : un type hors vocabulaire est refusé à l'�
   const annonce = (err.match(/attendus ([a-z_, ]+) \(/) || [])[1];
   if (!annonce || annonce !== [...TYPES_ATTENDUS].sort().join(", ")) throw new Error("le vocabulaire annoncé diverge de la liste attendue : " + annonce);
 });
-check("ledger TF-2245 : les 28 types du vocabulaire sont acceptés à l'écriture (sauf `rectification_doublon`, qui exige un doublon réel : test dédié, TF-2424)", () => {
+check("ledger TF-2245 : les 29 types du vocabulaire sont acceptés à l'écriture (sauf `rectification_doublon`, qui exige un doublon réel : test dédié, TF-2424)", () => {
   const lf = join(out, "t2245-24-types.jsonl");
   run(ledger, ["append", lf, JSON.stringify({ type: "run_open", substrat: "t2245" })]);
   const payload = {
@@ -1562,6 +1562,7 @@ check("ledger TF-2245 : les 28 types du vocabulaire sont acceptés à l'écritur
     anteriorite_ledger: { avant: "2026-01-01T00:00:00Z", cause: "lacune antérieure à la session qui la révèle" },
     decision_retiree: { decision: "D-12", cause: "la question ne se pose plus depuis ce lot" },
     secret_range: { nom: "X", remplace: false },
+    rectification_retour: { seq_vise: 1, champ: "verdict", valeur: "PASS", cause: "x" },
   };
   for (const t of TYPES_ATTENDUS.filter((x) => x !== "run_open" && x !== "rectification_doublon")) {
     run(ledger, ["append", lf, JSON.stringify({ type: t, detail: "t2245", ...(payload[t] || {}) })]);
@@ -2119,6 +2120,48 @@ check("ledger TF-2527 (rouge) : sans décision nommée au format D-N, ou sans ca
   });
 }
 
+// --- TF-2913 (28/11/2026, décision R-58 du pilot) : `rectification_retour` — la rectification d'une valeur d'une entrée `retour` déjà écrite,
+// par ajout (un ledger ne se réécrit pas). Champs : `seq_vise` (le seq de l'entrée rectifiée, entier ≥ 1), `champ` (le champ rectifié),
+// `valeur` (la valeur juste), `cause`. `gabarits/ledger.py` du pilot l'admet avec les mêmes noms de champs, à l'identique. Sens rouge :
+// l'ancien écrivain refuse le type (« type inconnu ») ; sens vert : il s'écrit quand `seq_vise` est numérique et `champ` nommé, et il est
+// refusé, sans rien écrire, sans `seq_vise` numérique ou sans `champ`. Le champ `champ` y est un vrai nom de champ : le refus de l'entrée
+// amputée (TF-2686) ne le vise plus pour ce type seulement.
+check("ledger TF-2913 (vert) : `rectification_retour` s'écrit avec seq_vise numérique, champ, valeur et cause ; ses champs sont relus à l'identique et le ledger reste intègre", () => {
+  const lf = join(out, "t2913-vert.jsonl");
+  run(ledger, ["append", lf, JSON.stringify({ type: "run_open", substrat: "t2913" })]);
+  run(ledger, ["append", lf, JSON.stringify({ type: "retour", lot: "exemple - RETOURS - 20261128a", verdict: "PASS" })]);
+  run(ledger, ["append", lf, JSON.stringify({ type: "rectification_retour", seq_vise: 2, champ: "verdict", valeur: "FAIL", cause: "le verdict du lot avait été recopié d'un autre lot" })]);
+  const e = lignesDe(lf);
+  const r = e[e.length - 1];
+  if (r.type !== "rectification_retour" || r.seq_vise !== 2 || r.champ !== "verdict" || r.valeur !== "FAIL" || !r.cause) throw new Error("les champs écrits ne sont pas ceux fournis : " + JSON.stringify(r));
+  if (!run(ledger, ["verify", lf]).includes("[PASS]")) throw new Error("le ledger doit rester intègre : le type est au vocabulaire");
+});
+check("ledger TF-2913 (rouge) : sans seq_vise numérique ou sans champ, l'écriture est refusée, TF-2913 nommé, et rien n'est écrit", () => {
+  const lf = join(out, "t2913-rouge.jsonl");
+  run(ledger, ["append", lf, JSON.stringify({ type: "run_open", substrat: "t2913" })]);
+  const ok = { champ: "verdict", valeur: "FAIL", cause: "x" };
+  for (const [libelle, payload, motif] of [
+    ["sans seq_vise", { type: "rectification_retour", ...ok }, "seq_vise"],
+    ["seq_vise en texte", { type: "rectification_retour", seq_vise: "2", ...ok }, "seq_vise"],
+    ["seq_vise non entier", { type: "rectification_retour", seq_vise: 1.5, ...ok }, "seq_vise"],
+    ["seq_vise nul", { type: "rectification_retour", seq_vise: 0, ...ok }, "seq_vise"],
+    ["sans champ", { type: "rectification_retour", seq_vise: 2, valeur: "FAIL", cause: "x" }, "champ"],
+    ["champ vide", { type: "rectification_retour", seq_vise: 2, champ: "  ", valeur: "FAIL", cause: "x" }, "champ"],
+    ["champ qui n'est pas du texte", { type: "rectification_retour", seq_vise: 2, champ: 7, valeur: "FAIL", cause: "x" }, "champ"],
+  ]) {
+    const err = refuse(lf, payload);
+    if (!err.includes("TF-2913") || !err.includes(`\`${motif}\``)) throw new Error(`${libelle} : le refus doit nommer TF-2913 et \`${motif}\` : ${err.slice(0, 300)}`);
+  }
+  if (lignesDe(lf).length !== 1) throw new Error("un refus est sans écriture : 1 entrée attendue, " + lignesDe(lf).length);
+});
+check("ledger TF-2913 : le refus de l'entrée amputée (TF-2686) tient toujours pour les autres types — une clé « champ » reste refusée hors rectification_retour", () => {
+  const lf = join(out, "t2913-amputee.jsonl");
+  run(ledger, ["append", lf, JSON.stringify({ type: "run_open", substrat: "t2913" })]);
+  const err = refuse(lf, { type: "oracles_verdict", champ: "oracle=x" });
+  if (!err.includes("TF-2686")) throw new Error("la clé « champ » doit rester refusée pour oracles_verdict (TF-2686) : " + err.slice(0, 300));
+  const err2 = refuse(lf, { type: "retour", champ: "verdict=PASS" });
+  if (!err2.includes("TF-2686")) throw new Error("la clé « champ » doit rester refusée pour retour (TF-2686) : " + err2.slice(0, 300));
+});
 // --- TF-2549 (14/11/2026) : LE MODE D'ESSAI. Le 14/11/2026, un agent vérificateur en lecture seule a joué `oracles_verdict --etape x` « pour
 // voir » : l'entrée 84 est entrée au ledger d'un run, et aucun type de rectification ne neutralise une entrée. `--essai` joue tous les
 // contrôles de `append` et de `consigner` et n'écrit RIEN — ni journal, ni verrou (il ne prend pas le verrou et ne libère jamais celui d'un

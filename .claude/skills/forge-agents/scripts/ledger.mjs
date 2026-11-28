@@ -210,6 +210,13 @@
  * (TF-1715 du pilot) sans `forges_mobilisees` non vide ou sans `cause` est refusée à l'écriture, quel
  * que soit le schéma : le juge de l'enclenchement l'ignorerait (constante CHAMPS_RECTIFICATION_FORGES).
  *
+ * RECTIFICATION D'UN RETOUR (TF-2913, 28/11/2026, décision R-58 du pilot). Une entrée `rectification_retour` corrige par ajout
+ * une valeur d'une entrée `retour` déjà écrite : `seq_vise` (le seq de l'entrée rectifiée, entier ≥ 1), `champ` (le champ
+ * rectifié), `valeur` (la valeur juste), `cause`. Mêmes noms de champs que `gabarits/ledger.py` du pilot. Refusée à l'écriture,
+ * quel que soit le schéma, sans `seq_vise` numérique ou sans `champ` (fonction problemeRectificationRetour) ; `valeur` et `cause`
+ * sont conseillées, non exigées, comme chez le pilot. La clé `champ`, que le refus de l'entrée amputée (TF-2686) écarte
+ * ailleurs, est ici un vrai nom de champ.
+ *
  * PARTIES MOBILISÉES (TF-1841 du pilot, 17/10/2026). `parties_mobilisees: { forge: [skills] }`,
  * facultatif sur `run_open` et `rectification_forges_mobilisees`, borne la promesse d'une forge-outil
  * au juge de l'enclenchement ; présent et mal formé, il est refusé à l'écriture, quel que soit le
@@ -589,7 +596,7 @@ const TYPES_VOCABULAIRE = ["run_open", "etape_open", "invocation", "oracles_verd
   "rectification_versions_forges", "rectification_run_open", "rectification_horodatage",
   "rectification_forges_mobilisees", "go_publication", "conflit_regles", "demande_emise", "demande_recue",
   "deplacement_effectue", "deplacement_en_attente", "demande_humain", "qualification_enclenchement",
-  "anteriorite_ledger", "rectification_doublon", "decision_retiree", "lot_remis", "secret_range"];
+  "anteriorite_ledger", "rectification_doublon", "decision_retiree", "lot_remis", "secret_range", "rectification_retour"];
 //: TF-2686 (22/11/2026) — `lot_remis` (TF-2652 du pilot, 13/11/2026) consigne la REMISE d'un lot de retours au sas du pilot : sans lui
 //: la remise s'écrivait en `retour`, et le hook de fin de tour du pilot la lisait comme un retour orphelin. `ledger.py` l'admet depuis
 //: le 13/11 et ce script le refusait comme type inconnu. Champs conseillés, non exigés : `lot`, `sas`, `verdict`.
@@ -645,6 +652,25 @@ function problemeDecisionRetiree(obj) {
   return null;
 }
 
+//: TF-2913 (28/11/2026) — `rectification_retour` : la rectification, par ajout, d'une valeur d'une entrée `retour` déjà écrite (un ledger ne se
+//: réécrit pas). `seq_vise` désigne l'entrée rectifiée et `champ` le champ corrigé : sans l'un des deux, l'entrée ne rectifie rien et resterait pour
+//: toujours dans un journal en ajout seul. `seq_vise` est un NOMBRE (entier ≥ 1, comme `seq`) : un `"12"` en texte ne se compare à aucun seq.
+//: Refusée AVANT d'écrire, quel que soit le schéma ; `gabarits/ledger.py` du pilot refuse les mêmes cas, avec les mêmes noms de champs.
+const TYPE_RECTIFICATION_RETOUR = "rectification_retour";
+function problemeRectificationRetour(obj) {
+  if (obj.type !== TYPE_RECTIFICATION_RETOUR) return null;
+  const fautes = [];
+  if (typeof obj.seq_vise !== "number" || !Number.isInteger(obj.seq_vise) || obj.seq_vise < 1) {
+    fautes.push(`\`seq_vise\` doit être le seq NUMÉRIQUE de l'entrée rectifiée (entier ≥ 1 ; reçu ${JSON.stringify(obj.seq_vise)})`);
+  }
+  if (typeof obj.champ !== "string" || !obj.champ.trim()) {
+    fautes.push(`\`champ\` doit nommer le champ rectifié (texte non vide ; reçu ${JSON.stringify(obj.champ)})`);
+  }
+  return fautes.length
+    ? `${fautes.join(" ; ")} — sans eux, \`${TYPE_RECTIFICATION_RETOUR}\` ne rectifie rien ; exemple : \`append <ledger.jsonl> '{"type":"rectification_retour","seq_vise":12,"champ":"verdict","valeur":"FAIL","cause":"…"}'\``
+    : null;
+}
+
 //: TF-2686 (22/11/2026) — L'ENTRÉE AMPUTÉE, refusée AVANT d'écrire, quel que soit le schéma, comme `controler_forme` de
 //: `gabarits/ledger.py` du pilot (TF-2630, 16/11/2026). Le fait : le 12/11/2026, un appel `--champ clé=valeur` répété a écrit chez un
 //: produit une entrée `oracles_verdict` au seul champ « champ », sans `oracle` ni `verdict`, code 0 (seq 976) ; un ledger ne se
@@ -655,7 +681,7 @@ function problemeDecisionRetiree(obj) {
 const EXEMPLE_VERDICT = `append <ledger.jsonl> '{"type":"oracles_verdict","oracle":"oracle-conformite-projet","verdict":"PASS","cible":"forge"}'`;
 const CHAMPS_VERDICT = ["oracle", "verdict"];
 function problemeForme(obj) {
-  if (Object.prototype.hasOwnProperty.call(obj, "champ")) {
+  if (Object.prototype.hasOwnProperty.call(obj, "champ") && obj.type !== TYPE_RECTIFICATION_RETOUR) {
     return `\`champ\` n'est pas un nom de champ : le nom du champ est la clé même du JSON (\`"oracle": "oracle-x"\`, une clé par champ), jamais \`{"champ": "clé=valeur"}\` ; exemple : \`${EXEMPLE_VERDICT}\``;
   }
   if (obj.type !== "oracles_verdict") return null;
@@ -782,6 +808,8 @@ function ecrireSousVerrou(file, objs, essai = false) {
       if (defautRemplacement) throw new Error(`${defautRemplacement} (TF-2206, TF-2245) — rien n'est écrit`);
       const defautRetrait = problemeDecisionRetiree(obj);
       if (defautRetrait) throw new Error(`entrée refusée (type \`${obj.type}\`, quel que soit le schéma, TF-2527) — ${defautRetrait} — rien n'est écrit`);
+      const defautRetour = problemeRectificationRetour(obj);
+      if (defautRetour) throw new Error(`entrée refusée (type \`${obj.type}\`, quel que soit le schéma, TF-2913) — ${defautRetour} — rien n'est écrit`);
       // L'entrée elle-même, si c'est un run_open qui déclare (ou redéclare) un schéma, DEVIENT le
       // schéma actif — pour SE juger elle-même (cas du tout premier run_open d'un ledger neuf).
       if (obj.type === "run_open" && typeof obj.schema_ledger === "string" && obj.schema_ledger.trim()) {
