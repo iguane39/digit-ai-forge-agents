@@ -19,7 +19,7 @@
  *           connecté n'est pas disponible ; avec les 2 agents, aucune annonce.
  */
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -309,6 +309,86 @@ check("TF-2915 BORNES : le geste relire d'Antigravity n'accorde que read_file, e
   const src = readFileSync(SCRIPT, "utf8");
   ok(/if \(geste !== "relire"\) allow\.push\(`write_file/.test(src), "les droits d'écriture et de commande ne s'ajoutent qu'hors relire");
 });
+
+// TF-2916 (RT du lot Produit-82, ledger seq 438) : 3 maquettes rendues par `concevoir` portaient encore `/*__CHARTE_CSS__*/`, `/*__MOTEUR_JS__*/`
+// et `/*__THEME_JS__*/` non remplis, le lanceur a rendu PASS (les fichiers existaient, non vides) et la page plantait au chargement. Avant PASS,
+// le lanceur cherche les emplacements de gabarit non remplis et, quand un navigateur de banc est disponible, charge la page et relève les
+// erreurs JavaScript ; sinon PARTIEL (code 4) avec le motif, ou PASS qui dit que le chargement n'a pas été vérifié. Un faux Codex écrit les
+// maquettes ; le banc est simulé par un script JS (AGENT_TIERS_BANC) ou absent (AGENT_TIERS_PYTHON introuvable) ; le banc réel est joué
+// s'il existe sur le poste (SKIP dit sinon).
+const PAGE_VIDE = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Maquette</title><style>/*__CHARTE_CSS__*/</style></head><body><h1>Tableau de bord</h1><script>/*__MOTEUR_JS__*/ /*__THEME_JS__*/</script></body></html>';
+const PAGE_REMPLIE = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Maquette</title><style>:root{--c:#123456}body{color:var(--c)}</style></head><body><h1>Tableau de bord</h1><script>document.title = "ok";</script></body></html>';
+const PAGE_QUI_PLANTE = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Maquette</title></head><body><h1>Tableau de bord</h1><script>initialiserTheme();</script></body></html>';
+const fauxMaquette = (html) => `const fs = require("fs"), path = require("path");
+const d = process.argv[process.argv.indexOf("-C") + 1];
+fs.writeFileSync(path.join(d, "maquette.html"), ${JSON.stringify(html)});
+fs.writeFileSync(path.join(d, "DIRECTION.md"), "# Direction");
+const o = process.argv.indexOf("-o"); fs.writeFileSync(process.argv[o + 1], "direction rendue");
+`;
+const BANC_SIMULE = (sortie, code) => { const f = join(T, `banc-${code}-${sortie.erreurs.length}.js`); writeFileSync(f, `process.stdout.write(${JSON.stringify(JSON.stringify(sortie))}); process.exit(${code});\n`); return f; };
+const concevoirPage = (nom, html, env = {}, ...plus) => {
+  const p = poste(`m-${nom}`, { codex: true, codexJs: fauxMaquette(html), env: { AGENT_TIERS_MARGE_S: "5", ...env } });
+  const d = join(T, `dossier-m-${nom}`); mkdirSync(d);
+  return p("concevoir", "--agent", "codex", "--dossier", d, "--consigne", C, "--delai", "40", "--livrables", "maquette.html,DIRECTION.md", ...plus);
+};
+const SANS_BANC = { AGENT_TIERS_PYTHON: join(T, "python-introuvable.exe") };
+check("TF-2916 ROUGE→VERT : des emplacements /*__X__*/ non remplis ne rendent plus PASS : PARTIEL (code 4), emplacements nommés dans le motif", () => {
+  const r = concevoirPage("gabarit", PAGE_VIDE, SANS_BANC);
+  ok(r.j.verdict === "PARTIEL" && r.code === 4, `verdict ${r.j.verdict}, exit ${r.code}`);
+  for (const e of ["/*__CHARTE_CSS__*/", "/*__MOTEUR_JS__*/", "/*__THEME_JS__*/"]) ok((r.j.motif || "").includes(e), `motif sans ${e} : ${r.j.motif}`);
+  ok(/maquette\.html/.test(r.j.motif || "") && (r.j.livrables_suspects || []).join() === "maquette.html", `suspects : ${JSON.stringify(r.j.livrables_suspects)}`);
+});
+check("TF-2916 VERT : une page remplie, banc sans erreur JavaScript → PASS (code 0), le contrôle déclare ce qu'il a vérifié", () => {
+  const r = concevoirPage("remplie", PAGE_REMPLIE, { AGENT_TIERS_BANC: BANC_SIMULE({ disponible: true, erreurs: [] }, 0) });
+  ok(r.j.verdict === "PASS" && r.code === 0, `verdict ${r.j.verdict}, exit ${r.code}, motif ${r.j.motif}`);
+  ok(r.j.controle && r.j.controle.emplacements === "aucun emplacement non rempli" && /sans erreur JavaScript/.test(r.j.controle.chargement || ""), JSON.stringify(r.j.controle));
+});
+check("TF-2916 ROUGE→VERT : une page propre qui lève une erreur JavaScript au chargement (banc) → PARTIEL, erreur citée", () => {
+  const r = concevoirPage("plante", PAGE_REMPLIE, { AGENT_TIERS_BANC: BANC_SIMULE({ disponible: true, erreurs: ["pageerror: ReferenceError: initialiserTheme is not defined"] }, 1) });
+  ok(r.j.verdict === "PARTIEL" && r.code === 4, `verdict ${r.j.verdict}, exit ${r.code}`);
+  ok(/initialiserTheme is not defined/.test(r.j.motif || "") && /JavaScript/.test(r.j.motif || ""), `motif : ${r.j.motif}`);
+  ok(Object.keys(r.j.erreurs_chargement || {}).join() === "maquette.html", JSON.stringify(r.j.erreurs_chargement));
+});
+check("TF-2916 VERT : sans navigateur de banc, une page sans emplacement vide reste PASS et le dit (« non vérifié »), jamais un faux « sans erreur »", () => {
+  const r = concevoirPage("sans-banc", PAGE_REMPLIE, SANS_BANC);
+  ok(r.j.verdict === "PASS" && r.code === 0, `verdict ${r.j.verdict}, exit ${r.code}`);
+  ok(/^non vérifié/.test((r.j.controle || {}).chargement || "") && !/sans erreur/.test((r.j.controle || {}).chargement || ""), JSON.stringify(r.j.controle));
+});
+check("TF-2916 VERT : relire ne passe pas ce contrôle (il ne vise que les livrables de concevoir)", () => {
+  const p = poste("m-relire", { codex: true, codexJs: fauxMaquette(PAGE_VIDE), env: { AGENT_TIERS_MARGE_S: "5", ...SANS_BANC } });
+  const d = join(T, "dossier-m-relire"); mkdirSync(d);
+  const r = p("relire", "--agent", "codex", "--dossier", d, "--consigne", C, "--delai", "40");
+  ok(r.j.verdict === "PASS" && r.code === 0 && !r.j.controle, `verdict ${r.j.verdict}, controle ${JSON.stringify(r.j.controle)}`);
+});
+check("TF-2916 ROUGE : un motif du gabarit hors /*__X__*/ (<!--__X__-->, {{X}}, %%X%%, __X__) est vu aussi ; du code ordinaire (__proto__, __dirname, {{x}}) ne l'est pas", () => {
+  const vus = concevoirPage("equivalents", '<html><body><!--__CONTENU__--> {{TITRE}} %%PIED%% __MOTEUR__ </body></html>', SANS_BANC);
+  ok(vus.j.verdict === "PARTIEL" && ["<!--__CONTENU__-->", "{{TITRE}}", "%%PIED%%", "__MOTEUR__"].every((e) => (vus.j.motif || "").includes(e)), `motif : ${vus.j.motif}`);
+  const ordinaire = concevoirPage("ordinaire", '<html><body><script>const o = {}; o.__proto__ = null; const a = {{x:1}}; var __dirname2 = 1; </script></body></html>', SANS_BANC);
+  ok(ordinaire.j.verdict === "PASS", `faux positif : ${ordinaire.j.verdict} ${ordinaire.j.motif}`);
+});
+check("TF-2916 : le délai atteint avec un emplacement non rempli reste PARTIEL et le motif le dit", () => {
+  const p = poste("m-delai", { codex: true, codexJs: fauxMaquette(PAGE_VIDE) + "setInterval(() => {}, 1000);\n", env: { AGENT_TIERS_MARGE_S: "1", ...SANS_BANC } });
+  const d = join(T, "dossier-m-delai"); mkdirSync(d);
+  const r = p("concevoir", "--agent", "codex", "--dossier", d, "--consigne", C, "--delai", "1", "--livrables", "maquette.html,DIRECTION.md");
+  ok(r.j.verdict === "PARTIEL" && r.code === 4 && /\/\*__CHARTE_CSS__\*\//.test(r.j.motif || ""), `verdict ${r.j.verdict}, motif ${r.j.motif}`);
+});
+// Le banc réel (Playwright + Chromium), joué seulement s'il existe sur le poste : un script qui plante au chargement, un script correct.
+{
+  // Le poste factice déplace LOCALAPPDATA : les navigateurs de Playwright se cherchent là où le poste réel les a posés.
+  const NAVIGATEURS_REELS = { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH || join(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "ms-playwright") };
+  const essai = spawnSync(process.env.AGENT_TIERS_PYTHON || "python", [join(dirname(SCRIPT), "charger-page.py"), "--disponible"], { encoding: "utf8", env: { ...process.env, PYTHONUTF8: "1" }, timeout: 60000 });
+  if (essai.status !== 0) console.log(`  [SKIP] TF-2916 banc réel : navigateur de banc indisponible sur ce poste (${(essai.stdout || essai.stderr || "python absent").toString().trim().slice(0, 160)}) — le chargement n'est pas joué ici`);
+  else {
+    check("TF-2916 BANC RÉEL ROUGE : une page dont le script appelle une fonction absente est refusée en PARTIEL, l'erreur JavaScript citée", () => {
+      const r = concevoirPage("reel-plante", PAGE_QUI_PLANTE, NAVIGATEURS_REELS);
+      ok(r.j.verdict === "PARTIEL" && r.code === 4 && /initialiserTheme/.test(r.j.motif || ""), `verdict ${r.j.verdict}, motif ${r.j.motif}`);
+    });
+    check("TF-2916 BANC RÉEL VERT : une page propre passe, chargement déclaré sans erreur JavaScript", () => {
+      const r = concevoirPage("reel-propre", PAGE_REMPLIE, NAVIGATEURS_REELS);
+      ok(r.j.verdict === "PASS" && /sans erreur JavaScript/.test((r.j.controle || {}).chargement || ""), `verdict ${r.j.verdict}, ${JSON.stringify(r.j.controle)} ${r.j.motif}`);
+    });
+  }
+}
 
 rmSync(T, { recursive: true, force: true });
 console.log(`agent-tiers : ${pass} PASS, ${fail} FAIL`);

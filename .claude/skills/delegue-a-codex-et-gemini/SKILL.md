@@ -13,7 +13,7 @@ description: >
   par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un produit
   (→ integre-openai-gemini).
 metadata:
-  version: "1.5.0"
+  version: "1.6.0"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir et dessiner
@@ -113,6 +113,20 @@ l'agent a tout de même tenté un outil refusé, le statut `permission refusée 
 et un `motif` lisible. Un refus tenté puis repris, qui laisse un geste réussi, reste PASS et se note à
 `refus_permission_tente`. Le remède est la consigne : jamais `--dangerously-skip-permissions`, jamais
 d'autre contournement de permissions, aucun n'est construit par le lanceur.
+
+**Un livrable de `concevoir` s'ouvre avant le PASS (TF-2916).** Au lot Produit-82 (ledger seq 438), 3
+maquettes portaient encore `/*__CHARTE_CSS__*/`, `/*__MOTEUR_JS__*/` et `/*__THEME_JS__*/`, les
+emplacements d'un gabarit que l'agent devait remplir ; le lanceur a rendu PASS parce que les fichiers
+existaient et n'étaient pas vides, et la page plantait au chargement. Avant PASS, le lanceur cherche dans
+les livrables (`.html`, `.css`, `.js`, `.svg`) les emplacements non remplis : `/*__X__*/`, `<!--__X__-->`,
+`{{X}}`, `%%X%%` et `__X__` en majuscules (`__proto__` ou `{{x:1}}` n'en sont pas). Quand un navigateur
+de banc existe (`scripts/charger-page.py`, Playwright et Chromium), il charge chaque page HTML et relève
+les exceptions et les `console.error`. Un emplacement vide ou une erreur JavaScript rend `PARTIEL` (code
+4) avec `livrables_suspects`, `emplacements_non_remplis`, `erreurs_chargement` et un `motif` : Claude
+juge ces livrables un par un avant tout usage. Un PASS porte `controle` ; sans navigateur de banc, il dit
+`non vérifié : navigateur de banc indisponible (…)` au lieu d'affirmer un chargement sans erreur. Non
+jugé : le rendu visuel (→ `render_page.py`), et un livrable déclaré par `--livrables` mais absent, que le
+lanceur ne refuse toujours qu'en cas d'échec de l'agent.
 
 Modèles par défaut : `gpt-6.2-sol` et `gemini-4-neon-high`, effort `high` ; `--modele` et `--effort`
 les changent. Délai : `--delai`, 600 s pour `concevoir`, 400 s sinon.

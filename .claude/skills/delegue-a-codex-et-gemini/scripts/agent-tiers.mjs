@@ -43,6 +43,11 @@
  *        · 4 PARTIEL (TF-2856) : geste concevoir, délai atteint, livrables écrits ; l'agent n'a pas rendu
  *          sa réponse finale, souvent parce que sa vérification a dépassé le délai : Claude juge les
  *          fichiers nommés, il ne refait pas le geste. 3 reste libre : « prérequis absent » ailleurs.
+ *        · 4 aussi (TF-2916) : geste concevoir, l'agent a rendu mais un livrable porte un emplacement de gabarit non
+ *          rempli (emplacement `__X__` en commentaire CSS ou JS, et formes voisines) ou lève une erreur JavaScript au chargement (navigateur de banc
+ *          charger-page.py) : sortie {livrables_suspects, emplacements_non_remplis, erreurs_chargement, motif}.
+ *          Un PASS de concevoir porte `controle` {emplacements, chargement} ; sans navigateur de banc le
+ *          chargement y est dit « non vérifié ».
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
@@ -55,6 +60,19 @@ const NOMS = { codex: "Codex", antigravity: "Gemini (par Antigravity)" };
 const PROCEDURE = join(dirname(dirname(fileURLToPath(import.meta.url))), "references", "installer-codex-et-gemini.md");
 // TF-2908 : l'extrait des règles que les oracles de la Factory jugent vit dans un fichier de référence du skill, jamais ici.
 const REGLES_JUGEES = join(dirname(dirname(fileURLToPath(import.meta.url))), "references", "regles-jugees-concevoir.md");
+// TF-2916 — les emplacements d'un gabarit que l'agent devait remplir. Le motif du retour est `/*__X__*/` (CSS, JS) ; les formes voisines
+// des gabarits courants sont jugées de même. Majuscules seulement : `__proto__`, `__dirname` et `{{x:1}}` sont du code ordinaire.
+// Chaque motif est retiré du texte une fois vu, pour qu'un `/*__X__*/` ne compte pas aussi comme son `__X__` intérieur.
+const MOTIFS_GABARIT = [
+  /\/\*__[A-Za-z0-9_]+__\*\//g,
+  /<!--\s*__[A-Za-z0-9_]+__\s*-->/g,
+  /\{\{\s*[A-Z][A-Z0-9_]*\s*\}\}/g,
+  /%%[A-Z][A-Z0-9_]*%%/g,
+  /(?<![A-Za-z0-9_])__[A-Z][A-Z0-9_]{2,}__(?![A-Za-z0-9_])/g,
+];
+// Le navigateur de banc : charger-page.py (Playwright + Chromium) ; AGENT_TIERS_BANC le remplace (script JS, pour les recettes) et
+// AGENT_TIERS_PYTHON choisit l'interpréteur. Absent, le contrôle le dit (« non vérifié »), il ne rend ni échec ni faux « sans erreur ».
+const BANC = process.env.AGENT_TIERS_BANC || join(dirname(fileURLToPath(import.meta.url)), "charger-page.py");
 const [geste, ...reste] = process.argv.slice(2);
 const opt = (n) => { const i = reste.indexOf(n); return i >= 0 ? reste[i + 1] : null; };
 const aBlanc = reste.includes("--a-blanc");
@@ -235,7 +253,25 @@ if (outilRefuse && statut.startsWith("permission refusée")) {
   corps.outil_refuse = outilRefuse;
   corps.motif = `l'agent a tenté l'outil « ${outilRefuse} », que son mode sans interaction refuse sans pouvoir le demander : ce n'est pas un JSON illisible mais une permission non accordée au geste ${geste}. ${geste === "relire" ? "Le geste relire n'accorde aucune commande ; la consigne les interdit en tête, relance-le tel quel ou, si l'échec revient, fais la relecture par Claude. " : ""}Aucun contournement de permissions n'est employé.`;
 } else if (outilRefuse && statut === "ok") corps.refus_permission_tente = outilRefuse;
-if (statut === "ok") fin("PASS", corps, 0);
+if (statut === "ok") {
+  // TF-2916 (ledger seq 438 du lot Produit-82) : 3 maquettes dont les emplacements `/*__CHARTE_CSS__*/`, `/*__MOTEUR_JS__*/` et
+  // `/*__THEME_JS__*/` étaient restés vides ont rendu PASS, parce que leurs fichiers existaient et n'étaient pas vides ; la page
+  // plantait au chargement. Avant PASS, le geste concevoir cherche les emplacements de gabarit non remplis et, si un navigateur
+  // de banc existe, charge chaque page HTML et relève ses erreurs JavaScript. Un défaut rend PARTIEL (code 4) avec son motif ;
+  // sans navigateur de banc, le chargement est dit « non vérifié », jamais déclaré sans erreur.
+  if (geste === "concevoir") {
+    const declaresOk = (opt("--livrables") || "").split(",").map((f) => f.trim()).filter(Boolean);
+    const existe = (f) => { const p = join(dossier, f); return existsSync(p) && statSync(p).isFile() && statSync(p).size > 0; };
+    const aControler = declaresOk.length ? declaresOk.filter(existe) : fichiers_ecrits;
+    const controle = controlerLivrables(dossier, aControler);
+    corps.controle = controle.resume;
+    if (controle.defauts.length) {
+      fin("PARTIEL", { ...corps, livrables: aControler, livrables_suspects: controle.suspects, emplacements_non_remplis: controle.emplacements, erreurs_chargement: controle.erreurs,
+        motif: `${controle.defauts.join(" ; ")}. Les livrables sont écrits mais pas rendus comme complets : Claude les juge un par un avant tout usage, il ne les livre pas tels quels.` }, 4);
+    }
+  }
+  fin("PASS", corps, 0);
+}
 // TF-2856 : un verdict de lanceur juge les livrables écrits avant l'état du processus. Délai atteint et
 // livrables présents (non vides) : PARTIEL, code 4, fichiers nommés ; un plantage sans délai reste FAIL,
 // car un fichier écrit avant un plantage peut être à moitié écrit.
@@ -247,11 +283,50 @@ if (geste === "concevoir") {
   const complets = declares.length ? !corps.livrables_manquants.length : fichiers_ecrits.length > 0;
   if (delaiAtteint && complets) {
     delete corps.livrables_manquants;
-    fin("PARTIEL", { ...corps, livrables, livrables_declares: declares.length > 0,
-      motif: `délai atteint (${statut}) avec ${declares.length ? "les livrables déclarés" : "des fichiers"} écrits : l'agent n'a pas rendu sa réponse finale, souvent parce que sa vérification a dépassé le délai. Claude juge les fichiers nommés dans livrables, il ne refait pas le geste.` }, 4);
+    // TF-2916 : les emplacements de gabarit non remplis se disent aussi ici (le chargement n'est pas joué : l'agent n'a pas fini).
+    const vides = controlerLivrables(dossier, livrables, false);
+    fin("PARTIEL", { ...corps, livrables, livrables_declares: declares.length > 0, ...(vides.suspects.length ? { livrables_suspects: vides.suspects, emplacements_non_remplis: vides.emplacements } : {}),
+      motif: `délai atteint (${statut}) avec ${declares.length ? "les livrables déclarés" : "des fichiers"} écrits : l'agent n'a pas rendu sa réponse finale, souvent parce que sa vérification a dépassé le délai. Claude juge les fichiers nommés dans livrables, il ne refait pas le geste.${vides.defauts.length ? ` ${vides.defauts.join(" ; ")}.` : ""}` }, 4);
   }
 }
 fin("FAIL", corps, 1);
+
+function chargerPage(fichierAbs) {
+  const viaNode = /\.(c|m)?js$/i.test(BANC);
+  const r = spawnSync(viaNode ? process.execPath : (process.env.AGENT_TIERS_PYTHON || "python"), [BANC, fichierAbs], { encoding: "utf8", timeout: 60000, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PYTHONUTF8: "1" } });
+  if (r.error) return { verifie: false, motif: `navigateur de banc indisponible (${r.error.code || r.error.message})` };
+  let j = null; try { j = JSON.parse((r.stdout || "").trim().split("\n").pop()); } catch { /* sortie non JSON : jugée par le code */ }
+  if (r.status === 3 || (j && j.disponible === false)) return { verifie: false, motif: `navigateur de banc indisponible (${(j && j.motif) || "prérequis absent"})` };
+  if (j && (r.status === 0 || r.status === 1)) return { verifie: true, erreurs: Array.isArray(j.erreurs) ? j.erreurs : [] };
+  return { verifie: false, motif: `le banc de chargement a échoué (code ${r.status}) : ${(r.stderr || "").trim().slice(-160)}` };
+}
+/** Les livrables d'un concevoir jugés avant PASS : emplacements non remplis, puis chargement sans erreur JavaScript (si `charger`). */
+function controlerLivrables(dossier, livrables, charger = true) {
+  const emplacements = {}, erreurs = {};
+  for (const f of livrables.filter((x) => /\.(html?|css|m?js|svg)$/i.test(x))) {
+    let t; try { t = readFileSync(join(dossier, f), "utf8"); } catch { continue; }
+    const vus = new Set();
+    for (const re of MOTIFS_GABARIT) t = t.replace(re, (m) => { vus.add(m); return " "; });
+    if (vus.size) emplacements[f] = [...vus];
+  }
+  const suspects = Object.keys(emplacements);
+  const defauts = suspects.map((f) => `emplacement(s) de gabarit non rempli(s) dans ${f} : ${emplacements[f].join(", ")}`);
+  const pages = livrables.filter((x) => /\.html?$/i.test(x));
+  let chargement;
+  if (!charger) chargement = "non joué (délai atteint)";
+  else if (!pages.length) chargement = "sans objet : aucun livrable HTML";
+  else {
+    const verifies = [], motifs = [];
+    for (const f of pages) {
+      const c = chargerPage(join(dossier, f));
+      if (!c.verifie) { motifs.push(c.motif); break; }
+      verifies.push(f);
+      if (c.erreurs.length) { erreurs[f] = c.erreurs; defauts.push(`erreur(s) JavaScript au chargement de ${f} : ${c.erreurs.slice(0, 3).join(" | ")}${c.erreurs.length > 3 ? ` (+${c.erreurs.length - 3})` : ""}`); }
+    }
+    chargement = motifs.length ? `non vérifié : ${motifs[0]}` : (Object.keys(erreurs).length ? `erreur JavaScript dans ${Object.keys(erreurs).join(", ")}` : `sans erreur JavaScript (${verifies.join(", ")})`);
+  }
+  return { suspects, emplacements, erreurs, defauts, resume: { emplacements: suspects.length ? `non remplis dans ${suspects.join(", ")}` : "aucun emplacement non rempli", chargement } };
+}
 
 function lister(d, pre = "") {
   const out = [];
