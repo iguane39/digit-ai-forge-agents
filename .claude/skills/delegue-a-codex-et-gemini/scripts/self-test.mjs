@@ -251,6 +251,65 @@ check("TF-2907 : la description nomme le concepteur tiers d'un livrable (≤ 102
   ok(/types de livrable × concepteurs ×\s+variantes par concepteur = total/.test(section) && /2 tableaux de bord × 3 concepteurs × 3 maquettes chacun = 18/.test(section), "le compte des livrables n'est pas prescrit avec son exemple");
 });
 
+// TF-2915 (RT du lot Produit-79, ledger seq 1278) : `relire --agent antigravity --json` a rendu FAIL en 16 s, « json illisible », parce que
+// le modèle a tenté une commande que le mode sans interaction refuse (« a tool required the "command" permission that headless mode
+// cannot prompt for ») ; le même geste réussit quand la consigne interdit les commandes en tête. Un faux Antigravity (script JS posé par
+// AGENT_TIERS_AGY_JS, jamais l'agent réel) écrit la consigne qu'il reçoit et rend la sortie simulée de chaque cas.
+const REFUS_PERMISSION = 'a tool required the "command" permission that headless mode cannot prompt for';
+const fauxAgy = (nom, corps) => { const f = join(T, `faux-agy-${nom}.js`); writeFileSync(f, `const fs = require("fs"), path = require("path");
+fs.writeFileSync(path.join(process.cwd(), "consigne-recue.txt"), process.argv[process.argv.indexOf("-p") + 1]);
+${corps}
+`); return f; };
+const relireFaux = (nom, js, geste = "relire", ...plus) => {
+  const p = poste(`agy-${nom}`, { agy: true, env: { AGENT_TIERS_AGY_JS: js, AGENT_TIERS_MARGE_S: "5" } });
+  const d = join(T, `dossier-agy-${nom}`); mkdirSync(d);
+  const r = p(geste, "--agent", "antigravity", "--dossier", d, "--consigne", C, "--delai", "40", ...plus);
+  return { ...r, d, consigne: existsSync(join(d, "consigne-recue.txt")) ? readFileSync(join(d, "consigne-recue.txt"), "utf8") : "" };
+};
+const FAUX_AGY_REFUS_STDERR = fauxAgy("refus-stderr", `process.stderr.write(${JSON.stringify(`Error: ${REFUS_PERMISSION}\n`)}); process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "Je n'ai pas pu terminer la relecture." })); process.exit(0);`);
+const FAUX_AGY_REFUS_ECHEC = fauxAgy("refus-echec", `process.stdout.write(JSON.stringify({ status: "ERROR", response: 'Error: ${REFUS_PERMISSION}' })); process.exit(1);`);
+const FAUX_AGY_JSON = fauxAgy("json", `process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "\`\`\`json\\n{\\"score\\": 8}\\n\`\`\`" })); process.exit(0);`);
+const FAUX_AGY_PROSE = fauxAgy("prose", `process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "Voici ma relecture en prose, sans JSON." })); process.exit(0);`);
+const FAUX_AGY_REPRIS = fauxAgy("repris", `process.stderr.write(${JSON.stringify(`Warning: ${REFUS_PERMISSION}\n`)}); process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "\`\`\`json\\n{\\"score\\": 7}\\n\`\`\`" })); process.exit(0);`);
+check("TF-2915 ROUGE→VERT : une commande refusée en mode sans interaction (erreur sur stderr) rend un motif lisible, plus « json illisible »", () => {
+  const r = relireFaux("refus-stderr", FAUX_AGY_REFUS_STDERR, "relire", "--json");
+  ok(r.j.verdict === "FAIL" && r.code === 1, `verdict ${r.j.verdict}, exit ${r.code}`);
+  ok(!/json illisible/.test(r.j.statut || ""), `statut : ${r.j.statut}`);
+  ok(/permission refusée/.test(r.j.statut || "") && /command/.test(r.j.statut || ""), `statut : ${r.j.statut}`);
+  ok(/mode sans interaction/.test(r.j.motif || "") && /commande/.test(r.j.motif || ""), `motif : ${r.j.motif}`);
+  ok(r.j.outil_refuse === "command", `outil_refuse : ${r.j.outil_refuse}`);
+});
+check("TF-2915 ROUGE→VERT : le même refus rendu dans la réponse d'un agent en échec porte le même motif", () => {
+  const r = relireFaux("refus-echec", FAUX_AGY_REFUS_ECHEC, "relire", "--json");
+  ok(r.j.verdict === "FAIL" && r.code === 1 && /permission refusée/.test(r.j.statut || "") && r.j.outil_refuse === "command", `verdict ${r.j.verdict}, statut ${r.j.statut}`);
+});
+check("TF-2915 VERT : un JSON valide reste PASS (code 0), et un refus tenté puis repris est noté sans casser le verdict", () => {
+  const a = relireFaux("json", FAUX_AGY_JSON, "relire", "--json");
+  ok(a.j.verdict === "PASS" && a.code === 0 && a.j.json && a.j.json.score === 8 && !a.j.motif, `verdict ${a.j.verdict}, exit ${a.code}`);
+  const b = relireFaux("repris", FAUX_AGY_REPRIS, "relire", "--json");
+  ok(b.j.verdict === "PASS" && b.code === 0 && b.j.json && b.j.json.score === 7, `verdict ${b.j.verdict}, exit ${b.code}`);
+  ok(b.j.refus_permission_tente === "command", `refus tenté non noté : ${b.j.refus_permission_tente}`);
+});
+check("TF-2915 ROUGE : une prose sans JSON, sans refus de permission, reste « json illisible » (le motif ne masque pas les autres échecs)", () => {
+  const r = relireFaux("prose", FAUX_AGY_PROSE, "relire", "--json");
+  ok(r.j.verdict === "FAIL" && r.j.statut === "json illisible" && !r.j.motif, `verdict ${r.j.verdict}, statut ${r.j.statut}, motif ${r.j.motif}`);
+});
+check("TF-2915 VERT : la consigne de relire chez Antigravity interdit les commandes, en tête ; celle de concevoir ne l'interdit pas", () => {
+  const r = relireFaux("consigne-relire", FAUX_AGY_JSON, "relire", "--json");
+  ok(/N'exécute AUCUNE commande/.test(r.consigne), `consigne reçue : ${r.consigne.slice(0, 400)}`);
+  ok(r.consigne.indexOf("N'exécute AUCUNE commande") < r.consigne.indexOf("Relis le fichier"), "l'interdit doit précéder la consigne de l'appelant");
+  ok(r.consigne.indexOf("N'exécute AUCUNE commande") < 400, "l'interdit doit ouvrir la consigne (en tête)");
+  ok(!/Une seule commande par appel/.test(r.consigne), "la consigne de relire ne doit pas autoriser « une commande par appel »");
+  const c = relireFaux("consigne-concevoir", FAUX_AGY_JSON, "concevoir");
+  ok(!/N'exécute AUCUNE commande/.test(c.consigne) && /Une seule commande par appel/.test(c.consigne), `concevoir : ${c.consigne.slice(0, 300)}`);
+});
+check("TF-2915 BORNES : le geste relire d'Antigravity n'accorde que read_file, et aucun drapeau de levée de permissions n'est construit", () => {
+  const r = jouer("relire", "--agent", "antigravity", "--dossier", J, "--consigne", C);
+  ok(!/dangerously|skip-permissions|bypass|danger-full-access/i.test(r.argv), r.argv);
+  const src = readFileSync(SCRIPT, "utf8");
+  ok(/if \(geste !== "relire"\) allow\.push\(`write_file/.test(src), "les droits d'écriture et de commande ne s'ajoutent qu'hors relire");
+});
+
 rmSync(T, { recursive: true, force: true });
 console.log(`agent-tiers : ${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

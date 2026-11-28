@@ -13,7 +13,7 @@ description: >
   par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un produit
   (→ integre-openai-gemini).
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir et dessiner
@@ -102,6 +102,17 @@ La consigne de `concevoir` porte aussi une borne de vérification posée par le 
 d'abord, une seule passe de vérification, au plus le quart du délai, aucune commande de vérification
 au-delà de 60 secondes. Non mesuré : la forme exacte du JSON qu'Antigravity rend sur `print_timeout`
 (le lanceur lit le statut, la sortie d'erreur et la fin de sortie).
+
+**Une permission refusée se dit (TF-2915).** Antigravity tourne sans interaction : un outil qu'aucune
+permission n'accorde échoue, sans qu'il puisse la demander. Le geste `relire` ne lui accorde que la
+lecture ; au lot Produit-79 (ledger seq 1278), le modèle a tenté une commande, et `relire --json` a rendu
+FAIL en 16 s, « json illisible », avec l'erreur `a tool required the "command" permission that headless
+mode cannot prompt for`. Le même geste avait réussi (537 s) quand la consigne interdisait les commandes en
+tête. Le lanceur ajoute désormais cette consigne d'office pour `relire` chez Antigravity, et rend, quand
+l'agent a tout de même tenté un outil refusé, le statut `permission refusée (<outil>)` avec `outil_refuse`
+et un `motif` lisible. Un refus tenté puis repris, qui laisse un geste réussi, reste PASS et se note à
+`refus_permission_tente`. Le remède est la consigne : jamais `--dangerously-skip-permissions`, jamais
+d'autre contournement de permissions, aucun n'est construit par le lanceur.
 
 Modèles par défaut : `gpt-6.2-sol` et `gemini-4-neon-high`, effort `high` ; `--modele` et `--effort`
 les changent. Délai : `--delai`, 600 s pour `concevoir`, 400 s sinon.

@@ -35,6 +35,8 @@
  * Sortie : JSON {verdict, geste, agent, modele, dossier, duree_s, code, reponse, json, fichiers_ecrits, sortie}
  *   etat : JSON {verdict PRET|CLAUDE_SEUL, agents:{codex, antigravity}, disponibles, annonce, procedure}
  *   PARTIEL : ajoute {livrables, motif} ; FAIL avec --livrables : ajoute {livrables_manquants}
+ *   FAIL par permission refusée (TF-2915) : statut `permission refusée (<outil>)`, ajoute {outil_refuse, motif} ;
+ *   un refus tenté puis repris, geste réussi : PASS avec {refus_permission_tente}
  * Exit : 0 l'agent a rendu, ou verdict ABSENT (agent non configuré, pas une erreur), ou `etat`
  *        · 1 l'agent a échoué, dépassé le délai sans livrable, ou rendu un JSON illisible avec --json
  *        · 2 appel refusé (argument manquant, dossier sous un dépôt)
@@ -67,7 +69,9 @@ const refus = (message) => fin("REFUS", { message }, 2);
 
 // Chemins des agents : les mêmes que ceux du lancement, plus le fichier que pose leur connexion.
 const cheminCodexJs = () => join(process.env.APPDATA || join(homedir(), "AppData", "Roaming"), "npm", "node_modules", "@openai", "codex", "bin", "codex.js");
-const cheminAgy = () => join(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "agy", "bin", "agy.exe");
+// AGENT_TIERS_AGY_JS (recettes seulement, TF-2915) : un script JS qui tient lieu d'agy.exe, lancé par node comme codex.js ; aucun
+// agent réel n'est lancé par la recette.
+const cheminAgy = () => process.env.AGENT_TIERS_AGY_JS || join(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "agy", "bin", "agy.exe");
 
 /** Installé : le binaire est là. Connecté : le fichier que la connexion pose existe (son contenu
  *  n'est jamais lu). Une connexion expirée ne se voit pas ici : le premier geste réel la révèle. */
@@ -137,7 +141,13 @@ if (geste === "image") {
 const modele = opt("--modele") || MODELES[agent];
 const effort = opt("--effort") || "high";
 const delai = Number(opt("--delai") || (geste === "concevoir" ? 600 : 400));
-const prealable = agent === "codex"
+// TF-2915 : le geste relire n'accorde à Antigravity que read_file (voir `allow` plus bas) ; le mode sans interaction refuse tout
+// autre outil, sans pouvoir le demander, et une commande tentée faisait échouer le geste en « json illisible ». La consigne
+// interdit donc les commandes dès son ouverture ; concevoir et image gardent « une seule commande par appel » (command(*) accordé).
+const sansCommande = agent === "antigravity" && geste === "relire";
+const prealable = sansCommande
+  ? "Préambule d'outil (Antigravity) : N'exécute AUCUNE commande, de quelque sorte que ce soit (ni shell, ni node, ni python, ni git) : le mode sans interaction refuse tout outil de commande et ne peut rien te demander, la commande échoue et ta relecture avec elle. Lis les fichiers avec ton seul outil de lecture. Ton dossier de travail est le dossier courant ; n'écris RIEN en dehors. Aucune question : tu travailles seul, jusqu'au bout."
+  : agent === "codex"
   ? "Préambule d'outil (Codex) : ton dossier de travail est le dossier courant. N'utilise aucune commande git. PowerShell est en mode de langage restreint : pour lire et écrire un fichier, utilise Get-Content et Set-Content, jamais de type .NET ; tu peux lancer node et python. Les fichiers texte sont en UTF-8 sans marque d'ordre d'octets. Ne supprime aucun fichier existant. Aucune question : tu travailles seul, jusqu'au bout."
   : "Préambule d'outil (Antigravity) : ton dossier de travail est le dossier courant ; n'écris RIEN en dehors. Une seule commande par appel, sans opérateur de shell (pas de &&, |, ;). N'utilise aucune commande git. Ne supprime aucun fichier existant. Aucune question : tu travailles seul, jusqu'au bout.";
 // TF-2908 (RT-69 du lot Produit-82 20261127e) : sur 12 maquettes confiées à Codex et à Gemini, render_page.py comptait de 11 à
@@ -172,12 +182,14 @@ if (agent === "codex") {
     : ["-s", "workspace-write", "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true", "-c", "sandbox_workspace_write.exclude_slash_tmp=true"];
   argv = [js, "exec", "-C", dossier, ...bac, "-m", modele, "-c", `model_reasoning_effort=${effort}`, "--ephemeral", "--skip-git-repo-check", "--json", "-o", derniere, texte];
 } else {
-  exe = cheminAgy();
+  const agy = cheminAgy();
+  const viaNode = /\.(c|m)?js$/i.test(agy);
+  exe = viaNode ? process.execPath : agy;
   const reglages = join(tmp, "reglages.json");
   const allow = [`read_file(${dossier})`];
   if (geste !== "relire") allow.push(`write_file(${dossier})`, "command(*)");
   writeFileSync(reglages, JSON.stringify({ permissions: { allow } }, null, 2) + "\n");
-  argv = ["-p", texte, "--model", modele, "--effort", effort, "--mode", geste === "relire" ? "plan" : "accept-edits", "--sandbox", "--settings", reglages, "--output-format", "json", "--print-timeout", `${delai}s`];
+  argv = [...(viaNode ? [agy] : []), "-p", texte, "--model", modele, "--effort", effort, "--mode", geste === "relire" ? "plan" : "accept-edits", "--sandbox", "--settings", reglages, "--output-format", "json", "--print-timeout", `${delai}s`];
 }
 const interdits = argv.filter((a) => /dangerously|danger-full-access|bypass/i.test(a) && a !== texte);
 if (interdits.length) refus(`drapeau interdit construit : ${interdits.join(", ")}`);
@@ -210,7 +222,19 @@ if (reste.includes("--json")) {
   const a = brut.indexOf("{"), b = brut.lastIndexOf("}");
   try { json = JSON.parse(brut.slice(a, b + 1)); } catch { statut = statut === "ok" ? "json illisible" : statut; }
 }
+// TF-2915 (ledger seq 1278 du lot Produit-79) : quand l'agent tente un outil que son mode sans interaction refuse, il l'écrit
+// (`a tool required the "command" permission that headless mode cannot prompt for`), sur la sortie d'erreur ou dans sa réponse.
+// Le lanceur le lit et le dit : un geste qui échoue pour cette cause ne se rend plus en « json illisible » ni en « echec » nu.
+// Un refus tenté puis repris, qui laisse un geste réussi, ne change pas le verdict : il est noté (`refus_permission_tente`).
+// Aucun contournement n'est offert : le remède est la consigne (relire interdit les commandes), jamais un drapeau de permissions.
+const vuRefus = `${reponse}\n${r.stdout || ""}\n${r.stderr || ""}`.match(/required the "([^"]+)" permission that headless mode cannot prompt for|headless mode cannot prompt/i);
+const outilRefuse = vuRefus ? (vuRefus[1] || "inconnu") : null;
+if (outilRefuse && statut !== "ok" && statut !== "delai depasse") statut = `permission refusée (${outilRefuse})`;
 const corps = { agent, modele, effort, dossier, duree_s, code: r.status, statut, reponse, json, fichiers_ecrits, erreur: (r.stderr || "").slice(-1500) };
+if (outilRefuse && statut.startsWith("permission refusée")) {
+  corps.outil_refuse = outilRefuse;
+  corps.motif = `l'agent a tenté l'outil « ${outilRefuse} », que son mode sans interaction refuse sans pouvoir le demander : ce n'est pas un JSON illisible mais une permission non accordée au geste ${geste}. ${geste === "relire" ? "Le geste relire n'accorde aucune commande ; la consigne les interdit en tête, relance-le tel quel ou, si l'échec revient, fais la relecture par Claude. " : ""}Aucun contournement de permissions n'est employé.`;
+} else if (outilRefuse && statut === "ok") corps.refus_permission_tente = outilRefuse;
 if (statut === "ok") fin("PASS", corps, 0);
 // TF-2856 : un verdict de lanceur juge les livrables écrits avant l'état du processus. Délai atteint et
 // livrables présents (non vides) : PARTIEL, code 4, fichiers nommés ; un plantage sans délai reste FAIL,
