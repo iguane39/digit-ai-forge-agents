@@ -95,6 +95,15 @@ CAS = {
     "l18bis-systeme-non-explique.html": {"L18 bis"},
     "l18bis-systeme-explique.html": set(),
     "l18bis-legende-apres-le-tableau.html": {"L18 bis"},
+    # TF-2920 (28/11/2026, lot Produit-86 20261127a, RA-3) — le motif de L18 voit l identifiant a
+    # tiret (EL-02), le code CWE, le code OWASP Top 10 et celui de l OWASP API ; la verte joue le
+    # remede que le message prescrit, la contre-epreuve garde SHA-256, UTF-16, AES-256 hors motif ;
+    # L18 bis compte aussi un prefixe a tiret, et se leve par `data-legende-codes="EL-"`.
+    "l18-identifiants-tiret-et-codes.html": {"L18 (jeton)"},
+    "l18-identifiants-tiret-et-codes-glose.html": set(),
+    "l18-normes-a-tiret-hors-motif.html": set(),
+    "l18bis-identifiants-tiret-sans-legende.html": {"L18 bis"},
+    "l18bis-identifiants-tiret-explique.html": set(),
     # TF-0952 (08/09) — L31 : une hierarchie longue rendue en tableau se PLIE. Les deux fixtures
     # portent la MEME donnee ; seule la table de la verte porte `data-arbre`.
     "l31-hierarchie-non-pliable.html": {"L31"},
@@ -2301,6 +2310,11 @@ def run_avertissements_15_10():
     PAIRES = [("l38-listing-detail-ailleurs.html", "L38 ", True, "TF-1742"),
               ("l38-listing-detail-dans-la-ligne.html", "L38 ", False, "TF-1742"),
               ("l37-ecart-lien-vers-action.html", "L38 ", False, "TF-1742"),
+              # TF-2921 (28/11/2026) — la premiere cellule est l identifiant seul : la fiche le porte
+              # dans son id ou dans son en-tete ; un identifiant plus long (el-020) n est pas le sien.
+              ("l38-identifiant-seul-fiche-par-id.html", "L38 ", True, "TF-2921"),
+              ("l38-identifiant-seul-fiche-par-entete.html", "L38 ", True, "TF-2921"),
+              ("l38-identifiant-seul-fiche-autre-constat.html", "L38 ", False, "TF-2921"),
               ("l3-infobulle-recopie-sa-carte.html", "L3 infobulle qui RECOPIE sa ", True, "TF-1763"),
               ("l3-infobulle-complete-sa-carte.html", "L3 infobulle qui RECOPIE sa ", False, "TF-1763")]
     for nom, prefixe, attendu, tf in PAIRES:
@@ -3735,6 +3749,115 @@ def run_recherche_composants():
         section("témoin nœud par nœud", "TF-1342 contre-épreuve", temoin_noeud_par_noeud)
         navigateur.close()
     return out
+
+
+def run_recherche_mise_en_page():
+    """TF-2919 (28/11/2026) — LE SURLIGNAGE NE CHANGE PAS LA MISE EN PAGE D'UNE BOITE FLEXIBLE.
+
+    LE FAIT (lot Produit-82 20261127h, RT-75). Dans un bouton `inline-flex`, le texte nu et le
+    <mark> sont deux elements de la boite : les espaces en bordure disparaissent et le libelle
+    perd ses retours a la ligne. Chez le produit, un tableau mesurait 1027 px dans une fenetre
+    de 1024. La fixture borne le bouton a 150 px (son libelle passe sur plusieurs lignes) et
+    porte une rangee `display: flex` ; la boite du bouton, celle du tableau et celle de la
+    rangee doivent garder leurs dimensions avant, pendant et apres la recherche, le texte
+    trouve est compte, et le DOM redevient identique.
+
+    LE SENS ROUGE EST JOUE SUR LA MEME PAGE : le mecanisme d'avant, reproduit a la main (un <mark>
+    pose directement dans le bouton flexible, sans <span> autour), doit changer la hauteur du
+    bouton. Sans lui, des dimensions constantes pourraient venir d'une sonde aveugle.
+
+    Silencieux si playwright est absent : une mise en page se mesure dans un navigateur.
+    """
+    try:
+        import importlib
+        importlib.import_module("playwright.sync_api")
+    except ImportError:
+        return None
+    from playwright.sync_api import sync_playwright  # noqa: PLC0415
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from render_page import ensure_browser_path  # noqa: PLC0415
+        ensure_browser_path()
+    except Exception:  # noqa: BLE001 — l'auto-detection du navigateur est un confort, pas un du
+        pass
+
+    nom = "recherche-bouton-inline-flex.html"
+    if not (FIXTURES / nom).exists():
+        return [{"fixture": nom, "verdict": "ABSENTE", "attendu": "fixture présente",
+                 "obtenu": "absente", "regle": "TF-2919", "detail": ""}]
+    out = []
+
+    def cas(etiquette, attendu, obtenu, regle):
+        ok = attendu == obtenu
+        out.append({"fixture": f"{nom} · {etiquette}", "verdict": "OK" if ok else "ECHEC",
+                    "attendu": str(attendu)[:120], "obtenu": str(obtenu)[:120], "regle": regle,
+                    "detail": "" if ok else f"attendu {attendu!r}, obtenu {obtenu!r}"[:300]})
+
+    boites = ("() => ['b1', 't', 'r1'].map((id) => { const b = document.getElementById(id)"
+              ".getBoundingClientRect(); return [Math.round(b.width * 10) / 10, "
+              "Math.round(b.height * 10) / 10]; })")
+    zone = "() => document.getElementById('zone').innerHTML"
+    compte = "() => document.getElementById('findCount').textContent"
+
+    with sync_playwright() as pw:
+        navigateur = pw.chromium.launch()
+        page = navigateur.new_page(viewport={"width": 1024, "height": 700})
+
+        def neuve():
+            page.goto((FIXTURES / nom).resolve().as_uri())
+            page.wait_for_load_state("load")
+            page.wait_for_timeout(100)
+
+        def section(etiquette, fn):
+            """Une section qui LEVE est un composant en echec, pas un banc casse."""
+            try:
+                fn()
+            except Exception as erreur:  # noqa: BLE001 — toute panne se compte, aucune n'arrete
+                out.append({"fixture": f"{nom} · {etiquette}", "verdict": "ECHEC",
+                            "attendu": "section jouee", "obtenu": type(erreur).__name__,
+                            "regle": "TF-2919", "detail": str(erreur).splitlines()[0][:300]})
+
+        def dimensions_gardees():
+            for terme, attendu in (("réseau", "2 occurrences"), ("Organisations", "2 occurrences"),
+                                   ("du réseau régional", "2 occurrences")):
+                neuve()
+                avant, html_avant = page.evaluate(boites), page.evaluate(zone)
+                page.fill("#find", terme)
+                pendant = page.evaluate(boites)
+                trouve = page.evaluate(compte)
+                enveloppes = page.evaluate("() => document.querySelectorAll('#zone span.find-run').length")
+                page.fill("#find", "")
+                apres, html_apres = page.evaluate(boites), page.evaluate(zone)
+                cas(f"« {terme} » : bouton, tableau et rangée gardent leurs dimensions pendant la "
+                    "recherche", avant, pendant, "TF-2919")
+                cas(f"« {terme} » : les dimensions reviennent après l'effacement", avant, apres,
+                    "TF-2919")
+                cas(f"« {terme} » : les occurrences sont comptées", attendu, trouve, "TF-2919")
+                cas(f"« {terme} » : une enveloppe par boîte flexible touchée, aucune après", [2, 0],
+                    [enveloppes, page.evaluate(
+                        "() => document.querySelectorAll('#zone span.find-run').length")],
+                    "TF-2919")
+                cas(f"« {terme} » : le DOM redevient identique", html_avant, html_apres, "TF-2919")
+
+        def temoin_mark_nu():
+            neuve()
+            avant = page.evaluate(boites)
+            apres = page.evaluate(
+                "() => { const b = document.getElementById('b1'); const n = b.firstChild;"
+                " const i = n.nodeValue.indexOf('réseau'); const mot = n.splitText(i);"
+                " mot.splitText(6); const mk = document.createElement('mark');"
+                " mk.className = 'find-hit'; mk.textContent = mot.nodeValue;"
+                " b.replaceChild(mk, mot); return ['b1', 't', 'r1'].map((id) => {"
+                " const r = document.getElementById(id).getBoundingClientRect();"
+                " return [Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10]; }); }")
+            cas("témoin : un mark posé nu dans le bouton flexible en change la hauteur (sens rouge)",
+                True, apres[0][1] != avant[0][1], "TF-2919 contre-épreuve")
+
+        section("dimensions gardées", dimensions_gardees)
+        section("témoin mark nu", temoin_mark_nu)
+        navigateur.close()
+    return out
+
 
 def run_mesure_prete():
     """TF-1093 (20/09/2026) — LA MESURE SE PUBLIE PRETE, JAMAIS EN GABARIT.
@@ -7884,6 +8007,11 @@ def main():
     recherche = run_recherche_composants()
     if recherche:
         res += recherche
+    # TF-2919 — le surlignage d'une boite flexible (bouton inline-flex, rangee flex) ne change pas
+    # sa mise en page : le libelle garde ses retours a la ligne, et le DOM redevient identique.
+    recherche_flex = run_recherche_mise_en_page()
+    if recherche_flex:
+        res += recherche_flex
     # TF-1093 — l'INSTANCE SERVIE et les FILTRES CROISES : un defaut qui n'existe que servi
     # (feuille en chemin absolu) et une intersection vide qu'aucun etat unitaire ne montre.
     # Le banc sert lui-meme ses fixtures, sur un port libre, et ferme son serveur en finally.

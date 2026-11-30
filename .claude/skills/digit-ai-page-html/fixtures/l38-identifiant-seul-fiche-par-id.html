@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L38 identifiant seul, fiche par son id — 20261128a</title>
+<style>
+:root{--ink:#0F172A;--line:#E6EAF2;--head:"Montserrat",system-ui,sans-serif;
+ --sans:"Inter",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans);color:var(--ink)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line)}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  TF-2921 (28/11/2026, lot Produit-86 20261127a, RA-4), sens ROUGE. Un registre de constats dont
+  chaque ligne renvoie a sa fiche : la premiere cellule est l IDENTIFIANT SEUL (EL-02), et le titre
+  de la fiche ne commence pas par lui (« Compte administrateur laisse par defaut »). L38 ne voyait
+  pas le doublon : il lisait « le titre commence par la premiere cellule ». La fiche porte
+  l identifiant dans son id (fiche-el-02), ce que la regle reconnait desormais.
+  Attendu : l avertissement L38, aucun echec L38.
+-->
+<body><main class="wrap">
+<h1>Registre des constats</h1>
+<h2 id="registre">Les constats retenus</h2>
+<table>
+<thead><tr><th>Constat</th><th>Gravite</th><th>Fiche</th></tr></thead>
+<tbody>
+<tr><td title="Constat EL-02 : compte administrateur laisse par defaut">EL-02</td><td>critique</td><td><a href="#fiche-el-02">voir la fiche</a></td></tr>
+<tr><td title="Constat EL-03 : sauvegarde accessible sans connexion">EL-03</td><td>haute</td><td><a href="#fiche-el-03">voir la fiche</a></td></tr>
+<tr><td title="Constat EL-04 : journal d audit non conserve">EL-04</td><td>moyenne</td><td><a href="#fiche-el-04">voir la fiche</a></td></tr>
+</tbody></table>
+<h2>Les fiches de constat</h2>
+<section id="fiche-el-02"><h3>Compte administrateur laisse par defaut</h3>
+<p>Le compte d origine de l outil est reste actif avec son mot de passe d installation, connu de
+tout lecteur de la documentation publique ; un testeur s y est connecte en quelques secondes et a
+obtenu la lecture de l ensemble des dossiers, puis la creation de nouveaux comptes privilegies.</p></section>
+<section id="fiche-el-03"><h3>Sauvegarde accessible sans connexion</h3>
+<p>L archive quotidienne de la base se telecharge a une adresse previsible, sans aucune
+authentification ; elle contient les empreintes des mots de passe et les coordonnees complete des
+utilisateurs, et reste conservee quatorze jours sur le serveur web lui-meme.</p></section>
+<section id="fiche-el-04"><h3>Journal d audit non conserve</h3>
+<p>Les traces des connexions et des modifications sont ecrasees chaque semaine par la rotation du
+disque ; aucune enquete ne peut donc remonter au dela de sept jours apres un incident, et les
+exports de donnees ne laissent aucune trace exploitable par l equipe de securite.</p></section>
+</main></body></html>

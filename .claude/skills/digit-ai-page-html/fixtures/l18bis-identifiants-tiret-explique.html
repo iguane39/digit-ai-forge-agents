@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L18 bis identifiants a tiret expliques — 20261128a</title>
+<style>
+:root{--ink:#0F172A;--muted:#64748B;--line:#E6EAF2;--head:"Roboto",system-ui,sans-serif;--sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans);font-size:15px;color:var(--ink)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line)}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  TF-2920 (28/11/2026), sens VERT de L18 bis pour un identifiant A TIRET : la page de la fixture
+  rouge, avec le remede que le message prescrit mot pour mot, `data-legende-codes="EL-"` sur le bloc
+  qui explique le systeme, AVANT le tableau. Le prefixe garde son tiret : c est celui que la
+  regle compte.
+  Attendu : aucune regle.
+-->
+<body><main class="wrap">
+<h1>Constats de l etape d exploitation</h1>
+<p data-legende-codes="EL-">Un repere EL-nn designe un constat de l etape d exploitation : le numero suit l ordre de decouverte, l objet est ce qui est concerne, l action est ce qui leve le constat.</p>
+<table>
+<thead><tr><th>Constat</th><th>Objet</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td title="Constat EL-02 : compte administrateur laisse par defaut">EL-02</td><td>compte administrateur</td><td>changer le mot de passe</td></tr>
+<tr><td title="Constat EL-03 : sauvegarde accessible sans connexion">EL-03</td><td>sauvegarde</td><td>fermer l acces</td></tr>
+<tr><td title="Constat EL-04 : journal d audit non conserve">EL-04</td><td>journal d audit</td><td>conserver un an</td></tr>
+<tr><td title="Constat EL-05 : session sans expiration">EL-05</td><td>session</td><td>fixer une duree</td></tr>
+<tr><td title="Constat EL-06 : export sans controle d acces">EL-06</td><td>export</td><td>controler le droit</td></tr>
+</tbody></table>
+</main></body></html>

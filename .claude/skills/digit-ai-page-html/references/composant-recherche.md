@@ -113,6 +113,14 @@ input.value = ''; counter.textContent = ''; counter.classList.remove('zero');
   le `<text>` dans un schéma SVG), et chaque occurrence se pose par plages sur les nœuds qu'elle
   traverse : une enveloppe par nœud, un seul compte. Un élément `inline-block` reste une
   frontière.
+- 🔴 **Le surlignage ne change pas la mise en page d'une boîte flexible ou en grille (TF-2919,
+  28/11/2026)** : dans un bouton `inline-flex` ou une rangée `display: flex`, le texte nu et le
+  `<mark>` sont deux éléments de la boîte, les espaces en bordure disparaissent et le libellé
+  perd ses retours à la ligne (un tableau de 1027 px dans une fenêtre de 1024, chez un produit).
+  Le texte trouvé dans une telle boîte est enveloppé, surlignage compris, dans UN
+  `<span class="find-run">` : il reste un seul élément de la boîte, comme le texte nu qu'il
+  remplace. La frappe suivante retire le `<span>`. Le livrable n'a rien à styler, et ne doit pas
+  styler `find-run` ; un contournement par un `<span>` autour du libellé n'est plus nécessaire.
 - Le surlignage ignore les nœuds `MARK`, `SCRIPT`, `STYLE`, noms comparés sans casse — le
   `<style>` d'un schéma SVG compris (pas de double-surlignage ni de
   corruption de scripts).

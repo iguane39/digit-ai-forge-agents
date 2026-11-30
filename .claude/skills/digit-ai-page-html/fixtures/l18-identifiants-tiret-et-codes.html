@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L18 identifiants a tiret et codes de securite muets — 20261128a</title>
+<style>
+:root{--ink:#0F172A;--faint:#64748B;--line:#E6EAF2;--head:"Roboto",system-ui,sans-serif;--sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line)}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  TF-2920 (28/11/2026, lot Produit-86 20261127a, RA-3), sens ROUGE. Une page de rapport de
+  pentest citait 41 identifiants de constat (EL-02, MO-01) et des codes CWE-798, A07:2021 et
+  API2:2023 sans lien ni infobulle : check_html rendait PASS, le motif de L18 ne connaissait
+  ni le tiret derriere deux lettres, ni le code CWE, ni le deux-points d une annee.
+  Quatre familles, trois lignes au plus chacune (L18 bis ne s en mele pas).
+  Attendu : L18 (jeton), et lui seul.
+-->
+<body><main class="wrap">
+<h1>Constats du test d intrusion</h1>
+<p>Les constats critiques sont listes ci-dessous, avec la faiblesse qu ils illustrent.</p>
+<table>
+<thead><tr><th>Constat</th><th>Faiblesse</th><th>Categorie</th></tr></thead>
+<tbody>
+<tr><td>EL-02</td><td>CWE-798</td><td>A07:2021</td></tr>
+<tr><td>EL-03</td><td>CWE-306</td><td>API2:2023</td></tr>
+<tr><td>MO-01</td><td>CWE-285</td><td>A01:2021</td></tr>
+</tbody></table>
+</main></body></html>

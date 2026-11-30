@@ -844,6 +844,34 @@ plainte du produit tient sur le parc) et 87 qui n'en citent aucun — des valeur
 Un échec bloquant sur 87 faux positifs obligerait à glosser un nom de sentier ; `data-code-glose` les déclare. Les
 formes historiques (`ADR 0009`, `RA-12`, `Q-M8`) restent des échecs.
 
+**Quatre formes de plus : l'identifiant à tiret et les codes de sécurité** (TF-2920, RA-3 du lot Produit-86
+20261127a, 28/11/2026). Une page de rapport de pentest citait 41 identifiants de constat (`EL-02`, `MO-01`)
+et des codes `CWE-798`, `A07:2021`, `API2:2023` sans lien ni infobulle : `check_html.py` PASS, `render_page.py`
+PASS, `run-oracles-design` 10 sur 10, et le porteur a refusé la page. Le motif fermé ne connaissait ni le tiret
+derrière deux lettres, ni le code CWE, ni le deux-points d'une année. Le motif de L18 (jeton) lit désormais, en
+plus des formes d'origine : `[A-Z]{2,3}-\d{2,3}` (`EL-02`, `EX-005`), `CWE-\d+`, `A\d{2}:\d{4}` (OWASP Top 10) et
+`API\d+:\d{4}` (OWASP API Security). L'identifiant à tiret exclut les préfixes de normes et de formats de trois
+lettres au plus (`SHA-256`, `UTF-16`, `AES-256`, `TLS-12` : même liste que le code de règle, fixture
+`l18-normes-a-tiret-hors-motif.html`), et `CWE-n` est la seule forme à tiret de cette liste que la règle vise.
+**Échec, comme les formes d'origine** : sur les 76 identifiants distincts que la forme nouvelle accuse au parc
+(mesure ci-dessous), aucun n'est une norme ni un format, ce sont des identifiants de livrable (`EX-005`, `RG-12`,
+`ENF-02`). `T4` (une lettre et un chiffre) reste une famille AMBIGUË : elle se déclare par `data-codes="T"`. L18
+bis compte aussi ces préfixes (un préfixe à tiret garde son tiret : `data-legende-codes="EL-"`). Fixtures :
+`l18-identifiants-tiret-et-codes.html` (rouge : 9 jetons muets, six échecs nommés et un échec de reste),
+`l18-identifiants-tiret-et-codes-glose.html` (verte : le remède du message, un `title` ou un lien interne),
+`l18-normes-a-tiret-hors-motif.html` (verte : les normes citées ne sont pas accusées),
+`l18bis-identifiants-tiret-sans-legende.html` (rouge) et `l18bis-identifiants-tiret-explique.html` (verte).
+**Bruit mesuré le 28/11/2026**, ancienne et nouvelle version jouées sur les 2 002 pages HTML versionnées des
+dépôts de `C:\dev` hors `digit-ai-forge-agents` (39 pages de plus de 1,5 Mo ignorées, 1 963 mesurées) : **60 pages
+changent de constat L18 ou L38 (3,1 %)** — 49 pages de plus accusées par L18 (jeton) (2,5 %), 25 par L18 bis, 1 par
+L38 —, dont 8 pages du pilot. Les 76 jetons distincts nouvellement accusés sont des identifiants de livrable
+(`EX-`, `EF-`, `ENF-`, `RG-`, `RR-`, `RT-`, `RS-`…) ; aucun faux positif de forme (norme, format, date) n'y figure.
+Sur les 533 pages versionnées de ce dépôt (une de plus de 1,5 Mo ignorée) : 10 pages de plus accusées, dont 2
+fixtures corrigées par le remède (`l4-exemption-facette-motivee` et `-muette` : une légende
+`data-legende-codes="REF-"` et un `data-code-glose`) ; les 8 autres sont des fixtures d'autres règles dont
+l'identifiant à tiret (`PC-01`, `RQ-01`, `REF-001`) reste nu, sans effet sur leur verdict (chacune n'est jugée
+que sur sa règle). Non rejoué : le Markdown (`check_markdown.py` garde son motif d'origine).
+
 **Hors HTML, la glose doit être EN LIGNE** — point de revue de lecture, pas contrôle mécanique.
 C'est précisément ce que le retour jumeau (aucun contrôle de lisibilité sur un Markdown) rend
 impossible à attraper aujourd'hui.
@@ -1830,6 +1858,20 @@ Fixtures : `l38-listing-detail-ailleurs.html` (rouge), `l38-listing-detail-dans-
 (verte, détail dans la ligne et une référence commune), et `l37-ecart-lien-vers-action.html` reste
 verte (le remède de L37 n'est pas accusé).
 
+**L'identifiant seul (TF-2921, RA-4 du lot Produit-86 20261127a, 28/11/2026).** Une page de rapport de pentest
+portait 49 constats en tableau, doublés par un chapitre de 8 fiches, chaque ligne renvoyant à sa fiche : L38
+restait muet, parce que la première cellule de la ligne est l'identifiant seul (`EL-02`) et que le titre de la
+fiche ne commence pas par lui. La section visée est désormais reconnue aussi quand la première cellule est un
+identifiant (un mot de 24 caractères au plus, un chiffre au moins : `EL-02`, `A07:2021`, `12`) et que la cible
+le porte dans son `id` (`fiche-el-02`) ou dans son en-tête, au début ou non (« Constat critique EL-02 : … »).
+Les jetons de l'identifiant se retrouvent dans l'ordre, séparés de deux signes au plus, et ne se prolongent
+pas : `el-02` n'est pas `el-020`. Le seuil de 15 mots que la ligne n'a pas, les deux lignes vers deux cibles
+distinctes et `data-renvoi-ok` sont inchangés. Fixtures : `l38-identifiant-seul-fiche-par-id.html` et
+`l38-identifiant-seul-fiche-par-entete.html` (rouges : l'avertissement, aucun échec),
+`l38-identifiant-seul-fiche-autre-constat.html` (verte : des fiches `el-020`, `el-030`, `el-040` qui ne
+nomment pas `EL-02`). Bruit mesuré le 28/11/2026 sur les 1 963 pages du parc (voir L18 (jeton)) : 1 page de
+plus accusée, en avertissement.
+
 ## L39 — Une forme que le socle couvre ne se réalise pas à la main (TF-1857, RA-12, 18/10/2026)
 
 **Le fait.** Un tableau de bord de six graphiques SVG écrits à la main et d'une rangée de sept chiffres
@@ -1903,6 +1945,6 @@ texte coupé, largeur bridée, tooltip vide, barème absent, colonne calculée s
 valeur opaque, table non filtrable, surlignage à padding, collision de nom de classe,
 ancre morte, entrée de sommaire muette, chapitre sans chapeau, lien muet, détail vide,
 table sans mode d'emploi, littéral `null`, promesse de commentaire non tenue — plus une fixture verte qui les passe toutes.
-Une règle sans fixture rouge n'est pas un contrôle. **132 cas de lisibilité, 76 rouges** (comptés le 27/11/2026 dans les tables `CAS` et `CAS_AVERT` de `self_test.py`, que le banc compare à ce chiffre : un cas ajouté sans mettre le compte à jour rend le self-test rouge), auxquels s'ajoutent
+Une règle sans fixture rouge n'est pas un contrôle. **137 cas de lisibilité, 78 rouges** (comptés le 28/11/2026 dans les tables `CAS` et `CAS_AVERT` de `self_test.py`, que le banc compare à ce chiffre : un cas ajouté sans mettre le compte à jour rend le self-test rouge), auxquels s'ajoutent
 neuf fixtures mesurées au rendu (quatre `l2r-*`, cinq `l2g-*`), rejouées par `self_test.py` quand
 playwright est disponible.

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L18 identifiants a tiret et codes de securite gloses — 20261128a</title>
+<style>
+:root{--ink:#0F172A;--faint:#64748B;--line:#E6EAF2;--head:"Roboto",system-ui,sans-serif;--sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line)}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  TF-2920 (28/11/2026, lot Produit-86 20261127a, RA-3), sens VERT : la page de la fixture rouge,
+  avec le remede que le message de L18 prescrit. Un title qui developpe le code, ou un lien interne
+  vers l ancre qui le definit : les memes sept codes, aucun echec. Sans cette verte, une regle qui
+  refuserait le remede qu elle prescrit passerait pour une regle stricte.
+  Attendu : aucune regle.
+-->
+<body><main class="wrap">
+<h1>Constats du test d intrusion</h1>
+<p>Les constats critiques sont listes ci-dessous, avec la faiblesse qu ils illustrent.</p>
+<table>
+<thead><tr><th>Constat</th><th>Faiblesse</th><th>Categorie</th></tr></thead>
+<tbody>
+<tr><td><a href="#el-02" title="Constat EL-02 : compte administrateur laisse par defaut">EL-02</a></td><td title="CWE-798 : identifiants codes en dur">CWE-798</td><td title="A07:2021 : defaillances d identification et d authentification (OWASP Top 10)">A07:2021</td></tr>
+<tr><td><a href="#el-03" title="Constat EL-03 : sauvegarde accessible sans connexion">EL-03</a></td><td title="CWE-306 : authentification absente pour une fonction critique">CWE-306</td><td title="API2:2023 : authentification defaillante (OWASP API Security Top 10)">API2:2023</td></tr>
+<tr><td><a href="#mo-01" title="Constat MO-01 : controle d acces absent sur l export">MO-01</a></td><td title="CWE-285 : autorisation incorrecte">CWE-285</td><td title="A01:2021 : controle d acces defaillant (OWASP Top 10)">A01:2021</td></tr>
+</tbody></table>
+<h2 id="el-02">EL-02 — compte administrateur laisse par defaut</h2>
+<p>Le compte d origine de l outil est reste actif avec son mot de passe d installation.</p>
+<h2 id="el-03">EL-03 — sauvegarde accessible sans connexion</h2>
+<p>L archive de la base se telecharge sans aucune authentification.</p>
+<h2 id="mo-01">MO-01 — controle d acces absent sur l export</h2>
+<p>Tout utilisateur connecte peut exporter les donnees d un autre compte.</p>
+</main></body></html>

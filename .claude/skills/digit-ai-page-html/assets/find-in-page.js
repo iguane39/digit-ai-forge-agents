@@ -29,6 +29,15 @@
  * Un nœud texte dont le parent est dans l'espace de noms SVG reçoit un <tspan class="find-hit"> ;
  * le HTML d'un <foreignObject> garde son <mark>.
  *
+ * ⚠️ LE SURLIGNAGE NE CHANGE PAS LA MISE EN PAGE (TF-2919, 28/11/2026). Dans une boîte flexible ou en
+ * grille (un bouton `inline-flex`, une rangée `display: flex`), chaque morceau de texte et chaque
+ * <mark> deviennent des éléments à part entière : les espaces en bordure disparaissent, le libellé
+ * perd ses retours à la ligne et devient insécable (mesuré chez un produit : un tableau de 1027 px
+ * dans une fenêtre de 1024). Le texte trouvé dans une telle boîte est donc enveloppé, avec son
+ * surlignage, dans UN <span class="find-run"> : il reste un seul élément de la boîte, comme le
+ * texte nu qu'il remplace, et le libellé garde sa largeur et ses retours. La frappe suivante
+ * retire le <span>. Hors de ces boîtes, rien ne change.
+ *
  * Câblage minimal (RA-1, 13/08 : la balise FERMANTE de script est ÉCHAPPÉE en <\/script> dans
  * ce commentaire — cet asset s'inline (règle A1), et une fermante nue dans un commentaire
  * fermerait la balise hôte au milieu du fichier : composant tronqué, silencieusement).
@@ -95,6 +104,13 @@
     return b;
   }
 
+  // Une boîte flexible ou en grille traite chaque nœud texte et chaque élément enfant comme un
+  // élément à part (TF-2919) : un <mark> posé dans le texte d'un tel parent en change la mise en page.
+  function boiteAElementsIndependants(el) {
+    if (el.namespaceURI === SVG_NS) return false;
+    return /^(inline-)?(flex|grid)$|^-webkit-(inline-)?box$/.test(getComputedStyle(el).display);
+  }
+
   // Surligne les correspondances dans root et renvoie le nombre d'occurrences. Enveloppe les
   // nœuds texte trouvés, sans remplacer aucun élément (TF-1340) ; dans un texte SVG, l'enveloppe
   // est un <tspan>, que SVG peint, et non un <mark>, qu'il ignore (TF-1353). Les noms d'éléments
@@ -152,6 +168,12 @@
           last = morceaux[q][1];
         }
         if (last < txt.length) frag.appendChild(document.createTextNode(txt.slice(last)));
+        if (!svg && boiteAElementsIndependants(tn.parentNode)) {   // TF-2919 : un seul élément, comme le texte nu
+          var run = document.createElement('span');
+          run.setAttribute('class', 'find-run');
+          run.appendChild(frag);
+          frag = run;
+        }
         tn.parentNode.replaceChild(frag, tn);
       }
     }
@@ -170,6 +192,16 @@
       if (!p) continue;
       p.replaceChild(document.createTextNode(h.textContent), h);
       if (parents.indexOf(p) === -1) parents.push(p);
+    }
+    // TF-2919 : les <span class="find-run"> posés dans une boîte flexible rendent leurs enfants (le
+    // texte, redevenu nu à la boucle précédente) à leur parent d'origine.
+    var runs = root.querySelectorAll('span.find-run');
+    for (var r = 0; r < runs.length; r++) {
+      var run = runs[r], hote = run.parentNode;
+      if (!hote) continue;
+      while (run.firstChild) hote.insertBefore(run.firstChild, run);
+      hote.removeChild(run);
+      if (parents.indexOf(hote) === -1) parents.push(hote);
     }
     for (var j = 0; j < parents.length; j++) parents[j].normalize();
   }

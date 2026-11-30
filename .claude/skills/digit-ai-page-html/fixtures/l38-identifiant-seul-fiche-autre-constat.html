@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L38 identifiant seul, fiches d autres constats — 20261128a</title>
+<style>
+:root{--ink:#0F172A;--line:#E6EAF2;--head:"Montserrat",system-ui,sans-serif;
+ --sans:"Inter",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans);color:var(--ink)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line)}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  TF-2921 (28/11/2026), CONTRE-EPREUVE du rapprochement par identifiant. Les lignes EL-02, EL-03 et
+  EL-04 renvoient chacune a une section longue, mais ces sections portent d AUTRES identifiants
+  (EL-020, EL-030, EL-040 : le meme debut, un chiffre de plus) et un titre qui ne les nomme pas.
+  Un identifiant n est pas reconnu dans un identifiant plus long : sans cette garde, « el-02 »
+  trouverait « fiche-el-020 » et la regle accuserait une page qui ne double rien.
+  Attendu : aucun avertissement L38.
+-->
+<body><main class="wrap">
+<h1>Registre des constats</h1>
+<h2 id="registre">Les constats retenus</h2>
+<table>
+<thead><tr><th>Constat</th><th>Gravite</th><th>Annexe</th></tr></thead>
+<tbody>
+<tr><td title="Constat EL-02 : compte administrateur laisse par defaut">EL-02</td><td>critique</td><td><a href="#fiche-el-020">annexe voisine</a></td></tr>
+<tr><td title="Constat EL-03 : sauvegarde accessible sans connexion">EL-03</td><td>haute</td><td><a href="#fiche-el-030">annexe voisine</a></td></tr>
+<tr><td title="Constat EL-04 : journal d audit non conserve">EL-04</td><td>moyenne</td><td><a href="#fiche-el-040">annexe voisine</a></td></tr>
+</tbody></table>
+<h2>Les annexes</h2>
+<section id="fiche-el-020"><h3>Methode de lecture des journaux</h3>
+<p>Cette annexe decrit comment l equipe de securite lit les journaux des serveurs web pendant une
+enquete : les champs consultes, l ordre de lecture, les filtres appliques par plage horaire et la
+facon de reconstituer le parcours d un visiteur a partir des adresses et des identifiants de session.</p></section>
+<section id="fiche-el-030"><h3>Plan de reprise des sauvegardes</h3>
+<p>Cette annexe presente la chaine de reprise apres sinistre : les copies conservees hors site, la
+verification mensuelle de leur lisibilite, le delai maximal de restauration accepte par les metiers
+et les personnes qui valident le retour en service apres un exercice complet.</p></section>
+<section id="fiche-el-040"><h3>Politique de conservation des traces</h3>
+<p>Cette annexe fixe les durees de conservation des traces d activite selon leur nature : les
+connexions, les modifications de donnees, les exports et les actions d administration, avec le
+responsable de chaque categorie et la procedure de purge validee par la direction juridique.</p></section>
+</main></body></html>

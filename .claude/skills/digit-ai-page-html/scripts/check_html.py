@@ -221,7 +221,19 @@ RE_LITTERAL = re.compile(
 PREFIXES_NORMES = ("ISO", "IEC", "RFC", "SHA", "TLS", "SSL", "SQL", "AES", "RSA", "HTTP", "UTF", "USB",
                    "WCAG", "IEEE", "DIN", "CVE", "CWE", "PCI", "HTML", "ECMA", "COVID", "ARIA", "NIST",
                    "HTTPS", "IPV", "DDR", "SATA", "PDF", "PNG", "JPEG", "JSON", "YAML", "EAN", "SIRET")
-RE_RENVOI = re.compile(r"\b(?:Q-[A-Z]{1,3}\d{0,3}|R[AD]-\d{1,3}|ADR\s\d{4})\b")
+# TF-2920 (RA-3, lot Produit-86 20261127a, 28/11/2026) — QUATRE FORMES DE PLUS, qui n'ont pas d'homonyme dans
+# un rapport de sécurité : l'identifiant à tiret (`EL-02`, `MO-01` : deux ou trois majuscules, un tiret, deux ou
+# trois chiffres), le code CWE (`CWE-798`), le code OWASP Top 10 (`A07:2021`) et celui de l'OWASP API
+# (`API2:2023`). Une page de rapport de pentest en citait 41 sans lien ni infobulle : `check_html` rendait PASS,
+# parce que le motif fermé ne connaissait ni le tiret derrière deux lettres, ni le deux-points d'une
+# année. L'identifiant à tiret exclut les préfixes de NORMES et de FORMATS de trois lettres au plus
+# (`SHA-256`, `UTF-16`, `AES-256` : PREFIXES_NORMES), et seul `CWE-n` reste visé parmi eux. `T4` (une lettre
+# et un chiffre) reste une famille AMBIGUË : elle se déclare par `data-codes="T"`, comme `E`, `C` et `H`.
+PREFIXES_TIRET_NORMES = tuple(p for p in PREFIXES_NORMES if len(p) <= 3)
+RE_RENVOI = re.compile(
+    r"\b(?:Q-[A-Z]{1,3}\d{0,3}|R[AD]-\d{1,3}|ADR\s\d{4}"
+    r"|(?!(?:" + "|".join(PREFIXES_TIRET_NORMES) + r")-)[A-Z]{2,3}-\d{2,3}"
+    r"|CWE-\d{1,5}|A\d{2}:\d{4}|API\d{1,2}:\d{4})\b")
 RE_CODE_REGLE = re.compile(
     r"\b(?!(?:" + "|".join(PREFIXES_NORMES) + r")\d)(?!(?:HS|RS|ES|PS)(?:256|384|512)\b)"
     r"[A-Z]{2,5}\d{3,5}(?:-[A-Z]{1,2}\d{1,3})?\b")
@@ -3938,6 +3950,21 @@ def check_lisibilite(html: str, a: Arbre):
         texte = cible.texte_propre()
         return (titre.texte_propre() if titre is not None else texte[:120]), texte
 
+    def _porte_identifiant(cellule, cible, titre):
+        """TF-2921 : la première cellule est un IDENTIFIANT SEUL (`EL-02`, `A07:2021`, `12` : un mot, un chiffre
+        au moins), et la cible le porte dans son `id` ou dans son en-tête, sans l'ouvrir : « Constat critique
+        EL-02 », `id="fiche-el-02"`. Les jetons de l'identifiant se retrouvent dans l'ordre, séparés d'un
+        signe au plus, sans prolongement par un chiffre ou une lettre (`el-02` n'est pas `el-020`)."""
+        txt = (cellule or "").strip().lstrip("#")
+        if not re.fullmatch(r"\S{2,24}", txt) or not re.search(r"\d", txt):
+            return False
+        jetons = re.findall(r"[0-9a-zà-ÿ]+", txt.lower())
+        if not jetons:
+            return False
+        motif_id = re.compile(r"(?<![0-9a-zà-ÿ])" + r"[^0-9a-zà-ÿ]{0,2}".join(map(re.escape, jetons))
+                              + r"(?![0-9a-zà-ÿ])")
+        return any(motif_id.search(x.lower()) for x in ((cible.att("id") or ""), titre or ""))
+
     ids_l38 = {n.att("id"): n for n in a.racine.descendants() if n.att("id")}
     for t in [n for n in a.racine.descendants() if n.tag == "table"]:
         if any("data-renvoi-ok" in x.attrs for x in [t, *t.ancetres()]):
@@ -3963,7 +3990,8 @@ def check_lisibilite(html: str, a: Arbre):
                     continue
                 titre, texte = _section_visee(cible)
                 neufs = _mots(texte) - mots_ligne
-                if _cle(titre).startswith(cle) and len(neufs) >= 15:
+                if ((_cle(titre).startswith(cle) or _porte_identifiant(cellules[0].texte_propre(), cible, titre))
+                        and len(neufs) >= 15):
                     renvois.setdefault(href, (cellules[0].texte_propre(), len(neufs)))
         if len(renvois) >= 2:
             href, (objet, nb) = next(iter(renvois.items()))
