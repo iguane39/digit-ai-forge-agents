@@ -2704,6 +2704,28 @@
    "provenance": "TF-2930, 30/11/2026, réponse « A1 » du porteur : en tranchant les sceaux du pilot (TF-2929), la synthèse 20261121a liait une revue réindexée de c en m ; mesuré sur output du pilot, 148 liens morts dans 120 fichiers (66 résolus par un renvoi, 82 par l'histoire git), tous corrigés par --corriger, 31 livrables scellés re-scellés un par un. Recette : oracles/oracle-liens-output.test.mjs du pilot (11 cas, dépôt git jetable)",
    "note": "Oracle d'ÉTAT du pilot, joué par oracles/self-tests.mjs (I4) sur output\\ ; inscrit ici en INVOCATION EXPLICITE (ext vide : la cible est la racine d'un dépôt, pas un fichier). Pilot introuvable : SKIP motivé.",
    "timeout_ms": 120000
+  },
+  {
+   "domaine": "Astuces « Le saviez-vous ? » : référentiel des astuces servies sous la boussole",
+   "ext": [],
+   "type": "cli",
+   "cmd": [
+    "node",
+    "{pilot}/oracles/oracle-astuces.mjs",
+    "{file}"
+   ],
+   "checklist": "Invocation explicite sur catalogues/astuces.jsonl du pilot ({file}), une astuce par ligne · AS1 schéma : id unique, texte d'une ligne, domaine (claude, factory ou forge-<nom> des 13 forges), niveaux 1 à 5 sans doublon, signal toujours ou jalon_absent:J-NN d'un jalon de la boussole, preuve typée, source, verifie_le, aucun autre champ · AS2 texte de 30 mots au plus qui nomme le geste (phrase entre « », commande ou skill) · AS3 au moins une astuce jalon_absent par famille de jalons (geste, etape, type, forge, lues dans JALONS de scripts/boussole.mjs) · AS4 au moins une astuce toujours éligible à chaque niveau de 1 à 5 (niveau couvert, vérifiée depuis 90 jours au plus, preuve résolue) · AS5 preuve résolue hors ligne : chemin du parc sans « .. », skill installé, documentation https avec version x.y.z ; une astuce du domaine claude cite sa documentation · AS6 verifie_le date réelle, jamais future ; au-delà de 90 jours, avertissement (l'astuce n'est plus servie) · AS7 aucun nom des tables de la porte de publication (anonymiser de todo/anonymiser-entrant.mjs), compté, jamais affiché ; tables introuvables : AS7 non jouée, déclarée au non_juge",
+   "statut": "ok",
+   "commande": "{pilot}/oracles/oracle-astuces.mjs <catalogue.jsonl> [--aujourd-hui AAAA-MM-JJ] | --self-test",
+   "non_juge": [
+    "la justesse de l'astuce sur le fond : qu'un geste fasse bien ce que le texte promet se vérifie à l'écriture, par son auteur, qui date verifie_le",
+    "le contenu d'une page de documentation : l'adresse et la version citées sont jugées dans leur forme, la page n'est jamais lue (aucun réseau)",
+    "l'égalité de la version citée avec le claude --version du poste : la version est celle relevée à l'écriture",
+    "l'ordre des astuces : il décide de ce qui est servi, et il appartient à l'auteur du catalogue"
+   ],
+   "provenance": "Mandat « boussole au premier tour et astuces » du 30/11/2026 (prompt output/04-plans/Digit-AI - Prompt - Mandat boussole au premier tour et astuces - 20261130d.md du pilot), décision D-249 (a) : le hook du premier message sert une astuce de catalogues/astuces.jsonl sous la boussole ; sans juge, une ligne mal formée, périmée ou à la preuve disparue cesse d'être servie sans bruit.",
+   "note": "Livré par le pilot (oracles/oracle-astuces.mjs, squelette write-an-oracle durci) ; inscrit en INVOCATION EXPLICITE (ext vide) : une ext .jsonl ferait juger tous les journaux JSONL. Pilot introuvable : SKIP motivé ({pilot}, scripts/lib/pilot.mjs). Recette : --self-test du pilot, 18 cas (verte PASS, rouge FAIL sur AS1 à AS7, même défaut sous une autre catégorie R11, une règle à la fois, 90 et 91 jours, tables introuvables, point d'entrée 0/1/2) ; fixtures oracles/fixtures/astuces-verte.jsonl, astuces-rouge.jsonl, astuces-autre-categorie.jsonl.",
+   "timeout_ms": 60000
   }
  ]
 }
