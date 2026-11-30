@@ -7478,6 +7478,142 @@ def run_fa4_impression():
     return out
 
 
+def run_fa4_titre_isole():
+    """RA-7 (lot Produit-86 - RETOURS - 20261130b) — check_impression.py juge un titre de chapitre isolé en bas de page.
+
+    LE FAIT. Une synthèse de direction de 5 pages (PASS à `check_html` et à `run-oracles-design --rendu`) fermait sa
+    page 1 sur « 2. Ce que nous demandons à la direction » suivi de 2 lignes ; aucun oracle ne mesurait la coupure d'un
+    chapitre, le porteur l'a vue à l'œil. Quatre fixtures de trois pages A4, chacune jugée pour UNE raison :
+      · `impression-titre-isole-rouge.html` : aucune règle d'impression sur les titres : le titre de B et son chapeau de
+        2 lignes ferment la page 1. FAIL, et le compte est 2 : les 2 lignes des boîtes de marge @page (en-tête et pied)
+        ne sont pas comptées (elles porteraient le compte à 4, le seuil, et le défaut passerait) ;
+      · `impression-titre-isole-verte.html` : la même page avec la règle du boilerplate (RA-6) : le titre passe à la page 2
+        avec son chapitre, PASS ; avec `--min-lignes 2` la rouge passe, le seuil se règle ;
+      · `impression-titre-isole-reserve-rouge.html` : la règle est posée, mais le premier bloc sous le titre (une grille de
+        cartes insécables de 90 mm) dépasse la réserve de 40 mm : Chromium laisse le titre et 2 lignes de chapeau en
+        bas de la page 1. FAIL : la limite de la réserve est une limite prouvée, pas une promesse ;
+      · `impression-titre-isole-reserve-verte.html` : la section porte `class="garder-ensemble"` : elle passe entière, PASS.
+    Deux cas lisent le boilerplate : la règle des fixtures vertes y figure mot pour mot, et la page passe. Quatre cas
+    sans navigateur éprouvent le retrait des boîtes de marge et la localisation d'un titre (occurrence de sommaire, titre
+    sur deux lignes, titre introuvable). Silencieux sans playwright, pymupdf ou numpy (le script rend alors SKIP).
+    """
+    try:
+        import importlib
+        for m in ("playwright.sync_api", "pymupdf", "numpy"):
+            importlib.import_module(m)
+    except ImportError:
+        return []
+    import importlib.util
+    outil = str(Path(__file__).resolve().parent / "check_impression.py")
+    spec = importlib.util.spec_from_file_location("check_impression_ra7", outil)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    def jouer(chemin, *args):
+        r = subprocess.run([sys.executable, "-X", "utf8", outil, str(chemin), *args, "--output", "json"],
+                           capture_output=True, text=True, encoding="utf-8")
+        try:
+            return r.returncode, json.loads(r.stdout)
+        except Exception:  # noqa: BLE001
+            return r.returncode, {"erreur": (r.stderr or r.stdout)[-300:]}
+
+    def titres(j):
+        return [(t["titre"][:1], t["page"], t["lignes_apres"], t["juge"]) for t in
+                (j.get("mesures") or {}).get("titres_isoles", {}).get("jugees", [])]
+
+    def echecs_titre(j):
+        return [e for e in j.get("echecs", []) if e.startswith("titre isolé")]
+
+    out = []
+    code, j = jouer(FIXTURES / "impression-titre-isole-rouge.html")
+    t = titres(j)
+    ok = (code == 1 and j.get("verdict") == "FAIL" and len(j.get("echecs", [])) == 1 and len(echecs_titre(j)) == 1
+          and echecs_titre(j)[0].startswith("titre isolé : page 1/3, « B. ")
+          and [x for x in t if x[0] == "B"] == [("B", 1, 2, True)])
+    out.append(_cas_fa4("impression-titre-isole-rouge · le titre de B, seul en bas de la page 1, est accusé", "RA-7 titre isolé", ok,
+                        "FAIL (exit 1), un seul échec : titre B page 1/3, 2 lignes dessous (marges @page retirées)",
+                        f"exit {code}, {j.get('verdict')}, {t}, échecs {j.get('echecs')}", j))
+    code, j = jouer(FIXTURES / "impression-titre-isole-rouge.html", "--min-lignes", "2")
+    out.append(_cas_fa4("impression-titre-isole-rouge --min-lignes 2 · le seuil se règle (2 lignes ne sont plus < 2)", "RA-7 seuil paramétrable",
+                        code == 0 and j.get("verdict") == "PASS" and not echecs_titre(j),
+                        "PASS (exit 0)", f"exit {code}, {j.get('verdict')}, échecs {j.get('echecs')}", j))
+    code, j = jouer(FIXTURES / "impression-titre-isole-verte.html")
+    t = titres(j)
+    ok = (code == 0 and j.get("verdict") == "PASS" and [x[:2] for x in t] == [("A", 1), ("B", 2), ("C", 3)]
+          and [x[3] for x in t] == [True, True, False] and all(x[2] >= 4 for x in t)
+          and not (j["mesures"]["titres_isoles"]["non_localises"]))
+    out.append(_cas_fa4("impression-titre-isole-verte · la règle du boilerplate pousse B à la page 2, 3 titres localisés", "RA-7 + RA-6 verte", ok,
+                        "PASS (exit 0), A page 1, B page 2, C page 3 (non jugé), aucun titre non retrouvé",
+                        f"exit {code}, {j.get('verdict')}, {t}", j))
+    code, j = jouer(FIXTURES / "impression-titre-isole-reserve-rouge.html")
+    t = titres(j)
+    ok = (code == 1 and j.get("verdict") == "FAIL" and len(echecs_titre(j)) == 1 and len(j.get("echecs", [])) == 1
+          and [x for x in t if x[0] == "B"][0][1:] == (1, 2, True))
+    out.append(_cas_fa4("impression-titre-isole-reserve-rouge · la réserve de 40 mm ne couvre pas un premier bloc de 90 mm", "RA-6 limite de la réserve", ok,
+                        "FAIL (exit 1), un seul échec : titre B page 1/3, 2 lignes dessous",
+                        f"exit {code}, {j.get('verdict')}, {t}, échecs {j.get('echecs')}", j))
+    code, j = jouer(FIXTURES / "impression-titre-isole-reserve-verte.html")
+    t = titres(j)
+    ok = code == 0 and j.get("verdict") == "PASS" and [x[:2] for x in t] == [("A", 1), ("B", 2), ("C", 3)]
+    out.append(_cas_fa4("impression-titre-isole-reserve-verte · garder-ensemble fait passer la section entière", "RA-6 remède de la limite", ok,
+                        "PASS (exit 0), B page 2", f"exit {code}, {j.get('verdict')}, {t}", j))
+
+    # La règle des fixtures vertes est celle du boilerplate, et la page du boilerplate passe.
+    boiler = FIXTURES.parent / "assets" / "boilerplate.html"
+    texte = boiler.read_text(encoding="utf-8")
+    verte = (FIXTURES / "impression-titre-isole-verte.html").read_text(encoding="utf-8")
+    regle = [ln.strip() for ln in re.search(r"@media print \{\n(.*?)\n\}\n</style>", verte, re.S).group(1).splitlines()
+             if ln.strip() and not ln.strip().startswith("/*")]
+    lignes_boiler = {ln.strip() for ln in texte.splitlines()}
+    absentes = [ln for ln in regle
+                if ln != ":root { --reserve-titre: 40mm; }" and ln not in lignes_boiler]
+    absentes += [] if "--reserve-titre: 40mm;" in texte else ["--reserve-titre: 40mm;"]
+    out.append(_cas_fa4("la règle des fixtures vertes figure dans le boilerplate", "RA-6 parité", not absentes and len(regle) == 5,
+                        "5 déclarations, toutes dans assets/boilerplate.html", f"{len(regle)} déclarations, absentes : {absentes}", absentes))
+    code, j = jouer(boiler)
+    out.append(_cas_fa4("boilerplate · la page du socle passe l'oracle d'impression", "RA-6 boilerplate", code == 0 and j.get("verdict") == "PASS",
+                        "PASS (exit 0)", f"exit {code}, {j.get('verdict')}, échecs {j.get('echecs')}", j))
+
+    # Sans navigateur : retrait des boîtes de marge et localisation d'un titre.
+    def ligne(texte, y0, taille=11.0):
+        return {"texte": texte, "x0": 40.0, "y0": y0, "y1": y0 + 12.0, "taille": taille}
+    pages = [{"hauteur": 842.0, "lignes": [ligne("Confidentiel", 20), ligne("Corps 1", 100), ligne("Page 1 / 3", 810)]},
+             {"hauteur": 842.0, "lignes": [ligne("Confidentiel", 20), ligne("Corps 2", 100), ligne("Page 2 / 3", 810)]},
+             {"hauteur": 842.0, "lignes": [ligne("Corps 3", 100), ligne("Page 3 / 3", 810)]}]
+    contenu = mod.lignes_de_contenu(pages, [])
+    vu = [[lg["texte"] for lg in p] for p in contenu]
+    out.append(_cas_fa4("boîtes de marge · l'en-tête répété et le pied « Page N / M » sortent du compte, le corps reste", "RA-7 marges répétées",
+                        vu == [["Corps 1"], ["Corps 2"], ["Corps 3"]],
+                        "[['Corps 1'], ['Corps 2'], ['Corps 3']] (chiffres du pied confondus, même place sur les 3 pages)",
+                        str(vu), contenu))
+    isolee = [{"hauteur": 842.0, "lignes": [ligne("Synthèse · test", 20), ligne("Corps", 100)]},
+              {"hauteur": 842.0, "lignes": [ligne("Corps 2", 100)]}]
+    gab = mod.gabarits_de_marge('@page { @bottom-right { content: "Page " counter(page) " / " counter(pages); } '
+                                '@top-left { content: "Synthèse · test"; } }')
+    sans = [[lg["texte"] for lg in p] for p in mod.lignes_de_contenu(isolee, [])]
+    avec = [[lg["texte"] for lg in p] for p in mod.lignes_de_contenu(isolee, gab)]
+    out.append(_cas_fa4("boîtes de marge · le contenu déclaré dans @page retire une boîte qu'aucune page ne répète", "RA-7 marges déclarées",
+                        gab == ["page#/#", "synthèse·test"] and sans[0] == ["Synthèse · test", "Corps"] and avec == [["Corps"], ["Corps 2"]],
+                        "gabarits ['page#/#', 'synthèse·test'] ; sans gabarit 2 lignes en page 1, avec : [['Corps'], ['Corps 2']]",
+                        f"{gab}, sans {sans}, avec {avec}", gab))
+    # Un sommaire reprend le titre : l'occurrence qui a la taille du h2 est la bonne ; le titre sur deux lignes se retrouve.
+    p1 = [ligne("Sommaire", 80, 11), ligne("1. Le chapitre isolé", 100, 11),
+          ligne("1. Le chapitre", 700, 21), ligne("isolé", 724, 21), ligne("une seule ligne dessous", 748, 11)]
+    p2 = [ligne("Corps", 90), ligne("Corps", 110), ligne("Corps", 130), ligne("Corps", 150), ligne("Corps", 170)]
+    res = mod.titres_du_pdf([p1, p2], [{"texte": "1. Le chapitre isolé", "taille_pt": 21.0}], 4)
+    j0 = (res["jugees"] or [{}])[0]
+    out.append(_cas_fa4("localisation · l'occurrence de la taille du h2 est retenue (pas celle du sommaire), le titre sur 2 lignes se retrouve",
+                        "RA-7 localisation", j0.get("page") == 1 and j0.get("lignes_apres") == 1 and j0.get("isole") is True
+                        and not res["non_localises"],
+                        "page 1, 1 ligne dessous (celle du bas), isolé, rien de non retrouvé",
+                        f"{j0}, non retrouvés {res['non_localises']}", res))
+    res = mod.titres_du_pdf([p1, p2], [{"texte": "Un titre absent du PDF", "taille_pt": 21.0}], 4)
+    out.append(_cas_fa4("localisation · un titre introuvable est compté et dit, jamais passé sous silence", "RA-7 non retrouvé",
+                        res["non_localises"] == ["Un titre absent du PDF"] and not res["jugees"],
+                        "non_localises ['Un titre absent du PDF']", str(res["non_localises"]), res))
+    return out
+
+
 def run_fa4_tf2362():
     """TF-2362 (RA-212) — check_completude.py accepte une source de DONNÉES et une cible PDF, par comparaison de chaînes.
 
@@ -7850,8 +7986,9 @@ def run_page_servie():
 
 
 def run_lot_fa4():
-    """Lot FA4 de la campagne du 10/11/2026 : TF-2353, TF-2352, TF-2362, TF-2364, TF-2365, TF-2391."""
-    return run_fa4_tf2353() + run_fa4_tf2391() + run_fa4_impression() + run_fa4_tf2362() + run_fa4_tf2352()
+    """Lot FA4 de la campagne du 10/11/2026 : TF-2353, TF-2352, TF-2362, TF-2364, TF-2365, TF-2391 ; RA-6 et RA-7 du 30/11/2026."""
+    return (run_fa4_tf2353() + run_fa4_tf2391() + run_fa4_impression() + run_fa4_titre_isole() + run_fa4_tf2362()
+            + run_fa4_tf2352())
 
 
 RE_SECTION_SCELLE = re.compile(r"^## Avant de sceller ou de publier\b.*?(?=^## )", re.M | re.S)

@@ -7,13 +7,17 @@ description: >
 # n'empeche jamais l'appel direct par `/digit-ai-page-html`.
 paths: "**/*.html, **/*.md"
 metadata:
-  version: "1.57.0"
+  version: "1.58.0"
 ---
 
 # Page HTML — Socle commun Digit-AI
 
 Couche de base pour toute page HTML autonome chartée. Les skills `digit-ai-fiches-html`
 et `digit-ai-schemas` n'ajoutent que leurs gabarits par-dessus ce socle.
+
+**1.58.0 (30/11/2026)** — **Lot Produit-86 - RETOURS - 20261130b, RA-7 puis RA-6 (ordre du porteur « A5 », 30/11/2026) : `check_impression.py` juge un titre de chapitre isolé en bas de page imprimée, et le boilerplate porte la règle d'impression qui l'évite.** Version MINEURE : une règle neuve dans un script existant (elle accuse des pages qui passaient), une règle d'impression neuve dans le gabarit (elle ne change que l'impression), aucun seuil existant ne bouge.
+*RA-7, `scripts/check_impression.py`.* Le fait : une synthèse de direction de 5 pages (`run-oracles-design --rendu` PASS, `check_html` PASS) fermait sa page 1 sur le titre « 2. Ce que nous demandons à la direction » suivi de 2 lignes ; le porteur l'a vu à l'œil. Ce qui change : le script lit, sur le PDF de l'impression par défaut (Chromium, média print, `@page` de la page), le texte de chaque page, localise chaque `h2` visible à l'impression (texte et taille de police lus au DOM, position lue au PDF, une occurrence de sommaire se départage par la taille) et accuse un `h2` suivi de moins de `--min-lignes` lignes (4 par défaut, seuil choisi ici) sur sa page, la dernière page exceptée. Les lignes des boîtes de marge `@page` (en-tête, pied « Page N / M ») sont retirées du compte, par leur contenu déclaré dans la feuille ou par leur répétition au même endroit sur plusieurs pages. Un titre que le PDF ne permet pas de retrouver est compté et dit, jamais un PASS muet. Lecteur du PDF : pymupdf, la dépendance que le script déclarait déjà (SKIP motivé, exit 2, sans lui ; le prototype de la session, lui, lisait le PDF avec pypdf). Recette : quatre fixtures de trois pages (`impression-titre-isole-rouge.html`, `-verte.html`, `-reserve-rouge.html`, `-reserve-verte.html`) et onze cas de `run_fa4_titre_isole` (self-test). Preuve rouge puis verte sur les pages du produit : indice b, « 2. Ce que nous demandons… » page 1/5 suivi de 2 lignes (FAIL) ; indices c et d, 12 lignes au moins sous chaque titre jugé (PASS).
+*RA-6, `assets/boilerplate.html`.* Sous `@media print` : `h2, h3, h4, .lede, h2 + p` en `break-after: avoid` (alias `page-break-after`) ; `main h2` insécable avec une réserve d'espace (`main h2::after { height: var(--reserve-titre); margin-bottom: calc(-1 * var(--reserve-titre)) }`, jeton `--reserve-titre: 40mm` dans `:root`) ; `.card.longue` sécable (les cartes courtes restent solidaires) ; `.garder-ensemble` insécable. Voir « La page IMPRIMÉE se mesure aussi » pour le motif et les limites. Les `.card` du boilerplate ne changent pas ; une page qui part du gabarit reçoit la règle, une page déjà livrée ne la reçoit pas.
 
 **1.57.0 (28/11/2026)** — **Lot de la campagne du 28/11/2026 sur les lots Produit-82 (RT-75) et Produit-86 (RA-3, RA-4) du 27/11 : la recherche ne change plus la mise en page d'une boîte flexible (TF-2919), L18 voit l'identifiant à tiret et les codes CWE et OWASP (TF-2920), L38 reconnaît une fiche qui porte l'identifiant de la ligne (TF-2921).** Version MINEURE : trois corrections qui accusent plus de pages ou en retirent un défaut de mise en page ; aucune règle neuve, aucun seuil ne bouge.
 *TF-2919, `find-in-page.js`.* Dans un bouton `inline-flex` ou une rangée `display: flex`, le texte nu et le `<mark>` deviennent des éléments à part de la boîte : les espaces en bordure disparaissent et le libellé perd ses retours à la ligne (un tableau de 1027 px dans une fenêtre de 1024 chez un produit, contourné par un `<span>` autour du libellé). Le texte trouvé dans une boîte flexible ou en grille est enveloppé, surlignage compris, dans UN `<span class="find-run">` que la frappe suivante retire : un seul élément de la boîte, comme le texte nu qu'il remplace ; hors de ces boîtes, rien ne change. Recette : `recherche-bouton-inline-flex.html`, 16 cas dans `run_recherche_mise_en_page` de `scripts/self_test.py` (dimensions du bouton, du tableau et de la rangée avant, pendant, après ; occurrences comptées ; DOM identique ; témoin : le `<mark>` nu du mécanisme d'avant change la hauteur du bouton). Sur le code d'avant : 10 cas sur 16 passent, les 3 mesures de dimensions pendant la recherche et les 3 comptes d'enveloppes échouent. Les copies embarquées du composant (`fixtures/recherche-composants.html`, `digit-ai-schemas/assets/exemple-reference.html`) sont reposées par `embarquer-composants.mjs --ecrire` (digit-ai-schemas 1.0.4).
@@ -1097,9 +1101,26 @@ page la marge entre le bas de la feuille et le dernier bloc (5 mm au moins, `--m
 mesurée ; sans bascule de thème, les deux impressions sont identiques et G1 passe. À jouer sur toute page qui s'imprime, d'office sur une page à
 `@page` fixe (le socle ne la lance pas encore de lui-même : `render_page` rappelle la limite à chaque exécution).
 
+**Un titre de chapitre ne reste pas seul en bas de page (RA-6 et RA-7, lot Produit-86 - RETOURS - 20261130b).** Le même script lit le PDF de
+l'impression par défaut et compte, sous chaque `h2` visible, les lignes de texte de sa page, boîtes de marge `@page` retirées : un `h2` suivi de
+moins de `--min-lignes` lignes (4 par défaut) est un échec nommé avec sa page et son compte (`titre isolé : page 1/5, « 2. … » suivi de 2 ligne(s)
+seulement`) ; la dernière page n'est pas jugée. La règle du boilerplate qui l'évite : `break-after: avoid` sur les titres, intertitres et chapeaux
+(`h2 + p`, `.lede`), et, sur `main h2`, un titre insécable qui RÉSERVE `--reserve-titre` (40 mm) d'espace invisible sous lui, rendu aussitôt par une
+marge négative. **Le motif :** Chromium ignore `break-after: avoid` devant une grille et devant une carte insécable plus haute que l'espace restant ;
+le titre reste seul en bas de page, son contenu commençant à la suivante. La réserve fait passer le titre à la page suivante quand il reste moins de
+place que sa hauteur. **Deux limites assumées :** (1) jusqu'à 40 mm de blanc peuvent rester en bas d'une page avant un chapitre (le prix de la
+réserve ; `--reserve-titre` se règle dans `:root`) ; (2) la réserve couvre un premier bloc sous le titre plus bas que `--reserve-titre`. Au-delà (une
+grille de cartes insécables de 80 à 90 mm), un chapitre qui raccourcit de quelques lignes laisse plus de place que la réserve : le titre et le début
+de son chapeau restent en bas de page, la grille passe à la suivante (mesuré sur la synthèse indice d, 1 ligne sous le titre ; fixture
+`impression-titre-isole-reserve-rouge.html`). Remède : poser `class="garder-ensemble"` (`break-inside: avoid`) sur la section COURTE, qui passe alors
+entière (`impression-titre-isole-reserve-verte.html`) ; une section plus haute qu'une page ne se garde pas, elle se coupe. Une carte longue se déclare
+`class="card longue"` (sécable, intertitre collé à son paragraphe par `break-after: avoid`). `h3`, intertitres et libellés ne sont pas jugés par
+l'oracle, seuls les `h2` le sont.
+
 ```bash
 python scripts/check_impression.py page.html                     # exit 0 PASS · 1 FAIL · 2 SKIP motivé (Chromium, pymupdf, numpy)
 python scripts/check_impression.py page.html --marge-mm 8 --output json
+python scripts/check_impression.py page.html --min-lignes 6      # exige 6 lignes sous chaque h2 (défaut 4)
 ```
 
 **L'export PDF embarque les polices de la charte (TF-2352).** Une page du socle ne porte pas de `@font-face` (règle A1) : sur un poste qui n'a pas
@@ -1264,7 +1285,7 @@ Le verdict exigé est **PASS** (exit 0) ; un FAIL se corrige, il ne se contourne
 - Format imprimé demandé (« une page A4 »), pages comptées dans les conditions du lecteur : `scripts/check_format_a4.py`
   (TF-1882) — section « Une demande de format imprimé se COMPTE » ci-dessus ; registre :
   `../quality-oracles/references/registre-oracles.md`
-- La page imprimée (G1 en thème sombre, marge basse d'une feuille fixe) : `scripts/check_impression.py` (TF-2364, TF-2365) ; l'export PDF aux
+- La page imprimée (G1 en thème sombre, marge basse d'une feuille fixe, titre isolé en bas de page) : `scripts/check_impression.py` (TF-2364, TF-2365, RA-7) ; l'export PDF aux
   polices de la charte : `scripts/exporter_pdf.py` (TF-2352) — sections « La page IMPRIMÉE se mesure aussi » et « L'export PDF embarque les
   polices » ci-dessus
 - Bruit d'une règle du rendu sur un parc, avant/après, en une commande : `scripts/mesurer_bruit.py`

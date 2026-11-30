@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fixture RA-7 — rouge : un titre de chapitre reste seul en bas de la page 1 — 20261130a</title>
+<!-- RA-7 (lot Produit-86 - RETOURS - 20261130b), sens ROUGE. Aucune règle d'impression sur les titres (le boilerplate d'avant RA-6) : le titre de B et son chapeau de 2 lignes ferment la page 1, la carte insécable (environ 50 mm) ouvre la page 2.
+     Trois pages A4 : le chapitre A ouvre la page 1, un remplissage SANS TEXTE (`.vide`, hauteur fixe) laisse environ 36
+     mm en bas de la page 1, le chapitre B s'y présente avec un chapeau de 2 lignes puis une carte insécable d'environ 50 mm, le chapitre C commence la page 3 (saut forcé :
+     la dernière page n'est pas jugée, le chapitre B doit donc se tenir sur la page 1 ou 2). Les lignes du chapitre
+     sont des `span` de bloc : le compte de lignes ne dépend d'aucune police. En-tête et pied sont des boîtes de
+     marge @page : sous le titre de la page 1, ils ajouteraient 2 lignes à un compte qui ne les retire pas. -->
+<style>
+@page {
+  size: A4; margin: 15mm;
+  @top-right { content: "Fixture RA-7 — diffusion restreinte"; font: 8pt sans-serif; color: #64748B; }
+  @bottom-left { content: "Synthèse de test · titre isolé"; font: 8pt sans-serif; color: #64748B; }
+  @bottom-right { content: "Page " counter(page) " / " counter(pages); font: 8pt sans-serif; color: #64748B; }
+}
+:root { --ink: #0F172A; --bg: #FFFFFF; --line: #E6EAF2; }
+body { margin: 0; font: 11pt/1.4 system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+h1 { font-size: 22pt; margin: 0 0 4mm; }
+h2 { font-size: 16pt; margin: 8mm 0 3mm; line-height: 1.2; }
+p { margin: 0 0 3mm; break-inside: avoid; page-break-inside: avoid; }
+.l { display: block; }
+.lede { break-inside: auto; page-break-inside: auto; }
+.vide { height: 164mm; }
+.carte { border: 1px solid var(--line); padding: 4mm; break-inside: avoid; page-break-inside: avoid; }
+.carte .haut { height: 30mm; }
+.grille { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
+.chap-c { break-before: page; }
+@media print {
+}
+</style>
+</head>
+<body>
+<h1>Synthèse de test</h1>
+<main>
+<section>
+<h2>A. Chapitre ouvert en haut de page</h2>
+<p><span class="l">Ligne 1 du chapitre A.</span><span class="l">Ligne 2 du chapitre A.</span><span class="l">Ligne 3 du chapitre A.</span><span class="l">Ligne 4 du chapitre A.</span><span class="l">Ligne 5 du chapitre A.</span><span class="l">Ligne 6 du chapitre A.</span></p>
+</section>
+<div class="vide" aria-hidden="true"></div>
+<section>
+<h2>B. Chapitre qui s'ouvre en bas de la page 1</h2>
+<p><span class="l">Chapeau du chapitre B, ligne 1.</span><span class="l">Chapeau du chapitre B, ligne 2.</span></p>
+<div class="carte"><span class="l">Ligne 1 de la carte du chapitre B.</span><span class="l">Ligne 2 de la carte du chapitre B.</span><span class="l">Ligne 3 de la carte du chapitre B.</span><span class="l">Ligne 4 de la carte du chapitre B.</span><div class="haut"></div></div>
+</section>
+<section class="chap-c">
+<h2>C. Chapitre de la dernière page</h2>
+<p><span class="l">Ligne 1 du chapitre C.</span><span class="l">Ligne 2 du chapitre C.</span><span class="l">Ligne 3 du chapitre C.</span><span class="l">Ligne 4 du chapitre C.</span><span class="l">Ligne 5 du chapitre C.</span><span class="l">Ligne 6 du chapitre C.</span></p>
+</section>
+</main>
+</body>
+</html>

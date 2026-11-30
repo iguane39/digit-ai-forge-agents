@@ -93,6 +93,7 @@ raison contre une heuristique de mise en forme.
 - 🔴 Contrôler les coupures : `page-break-inside: avoid` (ou `break-inside`) sur cartes/tableaux solidaires.
 - 🔴 **Embarquer/sous-ensembler les fonts** : les Google Fonts CDN ne s'embarquent pas en PDF → repli système (cf. §3) ou `@font-face` côté système.
 - 🔴 **Piège** : en PDF, `:hover`/`:focus`/`:target` n'agissent pas et le JS ne tourne pas. Tout tooltip JS doit avoir un **équivalent statique** si la page vise le PDF.
+- 🔴 **Un titre de chapitre ne reste pas seul en bas de page** : `break-after: avoid` sur titres et chapeaux ne suffit pas sous Chromium devant une grille ou une carte insécable ; le boilerplate réserve `--reserve-titre` (40 mm) sous chaque `main h2` en `@media print`, et `class="garder-ensemble"` garde une section courte entière quand son premier bloc dépasse la réserve. Jugé par `scripts/check_impression.py` (titre isolé, 4 lignes sous un `h2` au moins). Limite : jusqu'à 40 mm de blanc en bas de page. Voir SKILL.md, « La page IMPRIMÉE se mesure aussi ».
 - 🟡 `@page { size: A4; margin: … }` + `@page :first` pour la page de garde.
 - 🟡 En-têtes/pieds via margin at-rules : `@bottom-right { content: "Page " counter(page) " / " counter(pages) }`.
 - 🟡 SVG pour logos et schémas (net en PDF, contrairement au raster).

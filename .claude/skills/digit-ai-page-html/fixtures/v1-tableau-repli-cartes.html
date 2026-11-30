@@ -58,7 +58,7 @@
 <!-- COMPOSANT-EMBARQUE:DEBUT boilerplate.css — copie du socle digit-ai-page-html/assets/boilerplate.css,
      posée par digit-ai-page-html/scripts/embarquer-composants.mjs. NE PAS ÉDITER ICI : la SOURCE fait foi.
      La copie se régénère (--ecrire) et sa dérive est refusée (--constat, oracle-parite-assets). -->
-<style data-composant="boilerplate.css" data-empreinte="sha256:70f874ac4c9d82eb843df0aff8ab7fab2172843ad2565521f16dc85a30a6ead5">
+<style data-composant="boilerplate.css" data-empreinte="sha256:1d1c51ecf7ac3a0974b3ecee7e6f624578f9d7dcb27551e4c7d99516f07ae871">
     :root {
       /* SC4 de forge-design (TF-2384) : chaque thème déclare son color-scheme en CSS, la balise meta seule ne suffit pas. */
       color-scheme: light;
@@ -111,6 +111,11 @@
          --hh-tab : bas du DERNIER collant au-dessus d'un tableau (en-tete + bande de sommaire
                     collante s'il y en a une) — le thead collant emploie celui-la. */
       --hh-tab: 64px;
+      /* RA-6 (lot Produit-86 - RETOURS - 20261130b, 30/11/2026) — espace que réserve, À L'IMPRESSION, un titre
+         de chapitre `main h2` sous lui : s'il en reste moins en bas de page, le titre passe à la page suivante
+         avec son contenu (voir `@media print`). Limite assumée : jusqu'à cette hauteur de blanc en bas d'une
+         page avant un chapitre. Sans effet à l'écran. */
+      --reserve-titre: 40mm;
       /* Rayons */
       --r: 12px; --r-sm: 8px;
       /* Largeur du conteneur et largeur de lecture — cf. regle L2.
@@ -357,6 +362,26 @@
       body { background: var(--surface); }
       .wrap { max-width: none; padding: 0; }
       .card { break-inside: avoid; page-break-inside: avoid; }
+      /* RA-6 — un chapitre ne commence jamais en bas de page : son titre, son chapeau et ses intertitres restent
+         collés au premier bloc qui les suit ; s'ils ne tiennent pas ensemble, tout passe à la page suivante. Jugé par
+         `scripts/check_impression.py` (titre isolé, RA-7). */
+      h2, h3, h4, .lede, h2 + p { break-after: avoid; page-break-after: avoid; }
+      /* Chromium IGNORE `break-after: avoid` devant une grille et devant une carte insécable plus haute que l'espace
+         restant : le titre restait seul en bas de page (synthèse de 5 pages, titre suivi de 2 lignes, retour RA-6).
+         Chaque `main h2` est donc insécable et réserve sous lui `--reserve-titre` d'espace invisible, rendu
+         aussitôt par une marge négative : s'il reste moins de place que cette hauteur, il passe à la page suivante. */
+      main h2 { break-inside: avoid; page-break-inside: avoid; }
+      main h2::after { content: ""; display: block; height: var(--reserve-titre); margin-bottom: calc(-1 * var(--reserve-titre)); }
+      /* Une carte LONGUE (plus d'une demi-page) se coupe : `class="card longue"`. Son intertitre (h3, h4) reste collé
+         à son premier paragraphe par `break-after: avoid` ci-dessus ; les cartes courtes restent solidaires (règle
+         `.card` plus haut). */
+      .card.longue { break-inside: auto; page-break-inside: auto; }
+      /* LIMITE de la réserve : elle couvre un premier bloc plus bas que `--reserve-titre`. Quand le premier bloc
+         sous un `h2` est plus haut (grille de cartes insécables de 80 mm sous une réserve de 40 mm), un chapitre
+         qui raccourcit de quelques lignes laisse plus de place que la réserve : le titre reste en bas de page, le
+         bloc passe à la suivante (mesuré, synthèse indice d). Poser alors `class="garder-ensemble"` sur la
+         section COURTE (`<section class="garder-ensemble">`) : elle passe entière à la page suivante. */
+      .garder-ensemble { break-inside: avoid; page-break-inside: avoid; }
       a[href^="http"]::after { content: " (" attr(href) ")"; font-size: .85em; color: var(--muted); }
       .theme-toggle { display: none; }
     }
