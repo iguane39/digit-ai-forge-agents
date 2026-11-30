@@ -596,14 +596,17 @@ const TYPES_VOCABULAIRE = ["run_open", "etape_open", "invocation", "oracles_verd
   "rectification_versions_forges", "rectification_run_open", "rectification_horodatage",
   "rectification_forges_mobilisees", "go_publication", "conflit_regles", "demande_emise", "demande_recue",
   "deplacement_effectue", "deplacement_en_attente", "demande_humain", "qualification_enclenchement",
-  "anteriorite_ledger", "rectification_doublon", "decision_retiree", "lot_remis", "secret_range", "rectification_retour"];
+  "anteriorite_ledger", "rectification_doublon", "decision_retiree", "lot_remis", "action_externe", "constat", "secret_range", "rectification_retour"];
+//: TF-2695 (reste soldé le 30/11/2026) — `action_externe` (geste sur une plateforme tierce) et `constat` (fait mesuré), admis par
+//: `gabarits/ledger.py` du pilot depuis le 22/11/2026 (HERITAGE 1.81.0, « RESTE : ledger.mjs n'admet pas encore les deux types ») ;
+//: la parité TF-2245 de la recette rendait FAIL tant qu'ils manquaient ici.
 //: TF-2686 (22/11/2026) — `lot_remis` (TF-2652 du pilot, 13/11/2026) consigne la REMISE d'un lot de retours au sas du pilot : sans lui
 //: la remise s'écrivait en `retour`, et le hook de fin de tour du pilot la lisait comme un retour orphelin. `ledger.py` l'admet depuis
 //: le 13/11 et ce script le refusait comme type inconnu. Champs conseillés, non exigés : `lot`, `sas`, `verdict`.
 //: TF-2223 du pilot — sans ledger de run, ces types s'écrivent au journal `forge/hors-run.jsonl` (même discipline de
 //: `seq` et de `ts`, champ `hors_run: true`), pas au ledger du run, dont R-42 exige qu'il s'ouvre par `run_open`.
 //: Le journal hors run se reconnaît à son NOM : c'est le chemin de doctrine, et il ne s'ouvre pas par `run_open`.
-const TYPES_HORS_RUN = ["retour", "question_humain", "reponse_humain", "demande_humain"];
+const TYPES_HORS_RUN = ["retour", "question_humain", "reponse_humain", "demande_humain", "rectification_retour"]; // TF-2913 : le retour rectifié peut vivre hors run (parité avec gabarits/ledger.py)
 const NOM_JOURNAL_HORS_RUN = "hors-run.jsonl";
 const estJournalHorsRun = (f) => basename(f) === NOM_JOURNAL_HORS_RUN;
 //: TF-2206 du pilot — `remplace` nomme la ou les décisions remplacées, `artefacts_remplaces` ce qu'elles avaient créé et

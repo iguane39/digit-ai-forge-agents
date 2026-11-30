@@ -1538,7 +1538,7 @@ const TYPES_ATTENDUS = ["run_open", "etape_open", "invocation", "oracles_verdict
   "reponse_humain", "etape_close", "retour", "relais_arme", "run_close", "rectification_versions_forges",
   "rectification_run_open", "rectification_horodatage", "rectification_forges_mobilisees", "go_publication",
   "conflit_regles", "demande_emise", "demande_recue", "deplacement_effectue", "deplacement_en_attente",
-  "demande_humain", "qualification_enclenchement", "anteriorite_ledger", "rectification_doublon", "decision_retiree", "lot_remis", "secret_range", "rectification_retour"];
+  "demande_humain", "qualification_enclenchement", "anteriorite_ledger", "rectification_doublon", "decision_retiree", "lot_remis", "action_externe", "constat", "secret_range", "rectification_retour"];
 check("ledger TF-2245 (rouge/vert) : un type hors vocabulaire est refusé à l'écriture, le message nomme le vocabulaire, rien n'est écrit", () => {
   const lf = join(out, "t2245-vocabulaire.jsonl");
   run(ledger, ["append", lf, JSON.stringify({ type: "run_open", substrat: "t2245" })]);
@@ -1551,7 +1551,7 @@ check("ledger TF-2245 (rouge/vert) : un type hors vocabulaire est refusé à l'�
   const annonce = (err.match(/attendus ([a-z_, ]+) \(/) || [])[1];
   if (!annonce || annonce !== [...TYPES_ATTENDUS].sort().join(", ")) throw new Error("le vocabulaire annoncé diverge de la liste attendue : " + annonce);
 });
-check("ledger TF-2245 : les 29 types du vocabulaire sont acceptés à l'écriture (sauf `rectification_doublon`, qui exige un doublon réel : test dédié, TF-2424)", () => {
+check("ledger TF-2245 : les 31 types du vocabulaire sont acceptés à l'écriture (sauf `rectification_doublon`, qui exige un doublon réel : test dédié, TF-2424)", () => {
   const lf = join(out, "t2245-24-types.jsonl");
   run(ledger, ["append", lf, JSON.stringify({ type: "run_open", substrat: "t2245" })]);
   const payload = {
@@ -1578,7 +1578,7 @@ check("ledger TF-2245 : les 29 types du vocabulaire sont acceptés à l'écritur
     const mots = (re) => { const m = py.match(re); if (!m) throw new Error(`motif ${re} introuvable dans ledger.py`); return [...m[1].matchAll(/"([a-z_]+)"/g)].map((x) => x[1]).sort().join(","); };
     const attendu = (l) => [...l].sort().join(",");
     if (mots(/^TYPES = \{([^}]*)\}/m) !== attendu(TYPES_ATTENDUS)) throw new Error("le vocabulaire des types diverge de ledger.py : " + mots(/^TYPES = \{([^}]*)\}/m));
-    if (mots(/^HORS_RUN = \{([^}]*)\}/m) !== attendu(["retour", "question_humain", "reponse_humain", "demande_humain"])) throw new Error("les types hors run divergent de ledger.py");
+    if (mots(/^HORS_RUN = \{([^}]*)\}/m) !== attendu(["retour", "question_humain", "reponse_humain", "demande_humain", "rectification_retour"])) throw new Error("les types hors run divergent de ledger.py");
     if (mots(/^SORTS = \(([^)]*)\)/m) !== attendu(["retire", "conserve", "a_decider"])) throw new Error("les sorts de remplacement divergent de ledger.py");
   });
 }
@@ -1639,7 +1639,7 @@ check("ledger TF-2686 (remède joué) : l'exemple que le refus donne est écrit 
     if (!m) throw new Error("CHAMPS_VERDICT introuvable dans ledger.py");
     const champs = [...m[1].matchAll(/"([a-z_]+)"/g)].map((x) => x[1]).join(",");
     if (champs !== "oracle,verdict") throw new Error("les champs dus d'un verdict divergent de ledger.py : " + champs);
-    if (!/if "champ" in champs:/.test(py)) throw new Error("ledger.py ne refuse plus une clé « champ » : les deux écrivains divergent");
+    if (!/if "champ" in champs(?: and type_ != "rectification_retour")?:/.test(py)) throw new Error("ledger.py ne refuse plus une clé « champ » : les deux écrivains divergent");
   });
 }
 check("ledger TF-2245 (rouge/vert) : `remplace` vide, `artefacts_remplaces` sans `remplace` ou de forme fausse → refus ; forme juste → écrite", () => {
@@ -1675,12 +1675,12 @@ check("ledger TF-2245 : `remplace` sans `artefacts_remplaces` est écrit et le d
 check("ledger TF-2245 : verify DÉCLARE les types hors vocabulaire déjà écrits (non bloquant), avec le compte et sans borne silencieuse", () => {
   const lf = join(out, "t2245-verify-vocabulaire.jsonl");
   const e = [{ seq: 1, ts: "2026-01-01T10:00:00Z", type: "run_open", substrat: "t2245" }];
-  for (let i = 0; i < 8; i++) e.push({ seq: i + 2, ts: `2026-01-01T10:00:0${i + 1}Z`, type: i < 7 ? "constat" : "decision", detail: "antérieur" });
+  for (let i = 0; i < 8; i++) e.push({ seq: i + 2, ts: `2026-01-01T10:00:0${i + 1}Z`, type: i < 7 ? "observation" : "decision", detail: "antérieur" });
   ecrireBrut(lf, e);
   const v = run(ledger, ["verify", lf]);
   if (!v.includes("[PASS]")) throw new Error("un type hors vocabulaire déjà écrit ne met jamais en échec : " + v);
-  if (!/\[DÉCLARÉ\][^\n]*7 entrée\(s\)[^\n]*constat/.test(v) || !/\[DÉCLARÉ\][^\n]*1 entrée\(s\)[^\n]*decision/.test(v)) {
-    throw new Error("le compte par type doit être dit (7 constat, 1 decision) : " + v);
+  if (!/\[DÉCLARÉ\][^\n]*7 entrée\(s\)[^\n]*observation/.test(v) || !/\[DÉCLARÉ\][^\n]*1 entrée\(s\)[^\n]*decision/.test(v)) {
+    throw new Error("le compte par type doit être dit (7 observation, 1 decision) : " + v);
   }
   if (!v.includes("reponse_humain")) throw new Error("le remède doit être dit : " + v);
 });
