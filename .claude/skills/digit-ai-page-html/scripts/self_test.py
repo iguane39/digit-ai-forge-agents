@@ -2254,6 +2254,163 @@ def run_avertissements_14_10():
     return out
 
 
+CAS_K = {
+    # A-1 (30/11/2026), option O3 de l'étude « Modern Web Guidance pour la Factory » (20261130h) : les grappes K2, K4 à K8, K12,
+    # K13 et K18, en AVERTISSEMENT. Une rouge et une verte par contrôle ; la rouge n'émet QUE son code, la verte AUCUN code K.
+    "k2-champ-sans-libelle.html": {"K2"}, "k2-champ-libelle.html": set(),
+    "k4a-deux-main.html": {"K4a"}, "k4a-un-main-ecrans-masques.html": set(),
+    "k4b-nav-sans-nom.html": {"K4b"}, "k4b-nav-nommees.html": set(),
+    "k4c-aria-hidden-focalisable.html": {"K4c"}, "k4c-aria-hidden-retire-du-focus.html": set(),
+    "k5a-zoom-bloque.html": {"K5a"}, "k5a-zoom-libre.html": set(),
+    "k5b-hauteur-fixe.html": {"K5b"}, "k5b-hauteur-min.html": set(),
+    "k6a-tabindex-positif.html": {"K6a"}, "k6a-tabindex-zero.html": set(),
+    "k6b-tabindex-redondant.html": {"K6b"}, "k6b-tabindex-utile.html": set(),
+    "k7-pre-defilant-sans-tabindex.html": {"K7"}, "k7-pre-defilant-atteignable.html": set(),
+    "k8-image-sans-dimensions.html": {"K8"}, "k8-image-dimensionnee.html": set(),
+    "k12-content-porte-sens.html": {"K12"}, "k12-content-decoratif.html": set(),
+    "k13a-svg-sans-nom.html": {"K13a"}, "k13a-svg-nomme-ou-masque.html": set(),
+    "k13b-graphique-sans-description.html": {"K13b"}, "k13b-graphique-decrit.html": set(),
+    "k18-user-select-contenu.html": {"K18"}, "k18-user-select-chrome.html": set(),
+}
+RE_CODE_K = re.compile(r"^(K\d+[a-z]?) ")
+CODES_K = ("K2", "K4a", "K4b", "K4c", "K5a", "K5b", "K6a", "K6b", "K7", "K8", "K12", "K13a", "K13b", "K18")
+
+
+def codes_k(messages):
+    return {m.group(1) for x in messages for m in [RE_CODE_K.match(x)] if m}
+
+
+def run_modern_web_guidance():
+    """A-1 (30/11/2026) — les grappes de Modern Web Guidance sont des AVERTISSEMENTS qui voient leur défaut.
+
+    Trois sens : (1) chaque rouge émet exactement son code et la verte aucun, jugés avec `regles="K"` ; (2) aucun code K
+    n'est jamais un échec, ni avec `regles="tout"` ni en ligne de commande (exit 0), et `--regles L` ne les joue pas ;
+    (3) les sorties déclaratives (`data-k-ok` avec raison) retirent l'avertissement, et un `data-k-ok` sans raison ne le retire pas.
+    Le jeu de règles publie les 14 codes. L'attribution (ATTRIBUTION.md) est exigée : source, commit, licence, mention « adapté ».
+    """
+    out = []
+    ref = FIXTURES.parent
+
+    def cas(fixture, attendu, obtenu, ok, regle="K (Modern Web Guidance)", detail=""):
+        out.append({"fixture": fixture, "verdict": "OK" if ok else "ECHEC", "attendu": attendu, "obtenu": obtenu,
+                    "regle": regle, "detail": "" if ok else detail[:300]})
+
+    for nom, attendu in CAS_K.items():
+        chemin = FIXTURES / nom
+        if not chemin.exists():
+            out.append({"fixture": nom, "verdict": "ABSENTE", "attendu": sorted(attendu), "obtenu": [],
+                        "detail": "fixture manquante"})
+            continue
+        html = chemin.read_text(encoding="utf-8")
+        fails, warns = check(html, regles="K")
+        obtenu = codes_k(warns)
+        tout_f, tout_w = check(html, regles="tout")
+        jamais_bloquant = not fails and not any(RE_CODE_K.match(x) for x in tout_f) and codes_k(tout_w) >= attendu
+        _, warns_l = check(html, regles="L")
+        ok = obtenu == attendu and jamais_bloquant and not codes_k(warns_l)
+        out.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": sorted(attendu),
+                    "obtenu": sorted(obtenu), "regle": "K",
+                    "detail": "" if ok else " | ".join(warns + fails)[:400]})
+
+    # Ligne de commande : un avertissement ne fait jamais échouer (exit 0), il se lit en sortie ; --regles L ne le joue pas.
+    outil = Path(__file__).resolve().parent / "check_html.py"
+    rouge = str(FIXTURES / "k2-champ-sans-libelle.html")
+    r = subprocess.run([sys.executable, "-X", "utf8", str(outil), rouge, "--regles", "K", "--output", "json"],
+                       capture_output=True, text=True, encoding="utf-8")
+    try:
+        j = json.loads(r.stdout)
+    except Exception:                                      # noqa: BLE001
+        j = {"verdict": "illisible", "warns": [], "fails": [r.stderr[:100]]}
+    cas("k2-champ-sans-libelle.html · ligne de commande", "exit 0, PASS, K2 en avertissement",
+        f"exit {r.returncode}, {j['verdict']}, {sorted(codes_k(j['warns']))}",
+        r.returncode == 0 and j["verdict"] == "PASS" and codes_k(j["warns"]) == {"K2"} and not j["fails"],
+        detail=r.stderr)
+    r = subprocess.run([sys.executable, "-X", "utf8", str(outil), rouge, "--regles", "L", "--output", "json"],
+                       capture_output=True, text=True, encoding="utf-8")
+    try:
+        warns_cli_l = json.loads(r.stdout)["warns"]
+    except Exception:                                      # noqa: BLE001
+        warns_cli_l = ["illisible"]
+    cas("k2-champ-sans-libelle.html · --regles L", "aucun code K", f"{sorted(codes_k(warns_cli_l))}",
+        not codes_k(warns_cli_l))
+
+    # Sorties déclaratives, jouées sur des textes jouets : la raison est exigée.
+    base = ("<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"UTF-8\"></head><body><main><h1>T</h1>"
+            "{x}</main></body></html>")
+    jouets = [
+        ("jouet · champ avec dispense motivée (VERT)", "<input type=\"text\" data-k-ok=\"K2 libellé porté par la colonne voisine\">", set()),
+        ("jouet · dispense héritée d'un ancêtre (VERT)", "<div data-k-ok=\"K2 grille de saisie légendée\"><input type=\"text\"></div>", set()),
+        ("jouet · dispense SANS raison : le code seul ne suffit pas (ROUGE)", "<input type=\"text\" data-k-ok=\"K2\">", {"K2"}),
+        ("jouet · dispense d'un AUTRE code : elle ne vaut pas pour K2 (ROUGE)", "<input type=\"text\" data-k-ok=\"K8 image decorative\">", {"K2"}),
+        ("jouet · une seule `nav` sans nom : rien à distinguer (VERT)", "<nav><a href=\"#x\">A</a></nav>", set()),
+        ("jouet · `label` vide : il ne nomme pas le champ (ROUGE)", "<label for=\"c\"></label><input id=\"c\" type=\"text\">", {"K2"}),
+        ("jouet · `aria-labelledby` vers un identifiant absent : il ne nomme pas (ROUGE)", "<input type=\"text\" aria-labelledby=\"fantome\">", {"K2"}),
+        ("jouet · viewport `user-scalable=yes` (VERT)", "", set()),
+        ("jouet · image sans dimension dans un `template` : un modèle n'est pas la page (VERT)", "<template><img src=\"x.png\" alt=\"\"></template>", set()),
+        ("jouet · `content` dans `@page` : un numéro de page n'est pas du texte porteur de sens (VERT)", "", set()),
+        ("jouet · `.sr-only` à 1 px : du texte pour lecteur d'écran n'a pas de hauteur à rogner (VERT)",
+         "<span class=\"sr-only\">Résumé pour lecteur d'écran</span>", set(), ".sr-only{position:absolute;height:1px;overflow:hidden}"),
+        ("jouet · hauteur d'une cellule de tableau : un minimum en CSS, pas un rognage (VERT)",
+         "<table><tr><td class=\"c\">Valeur</td></tr></table>", set(), ".c{height:40px}"),
+        ("jouet · hauteur fixe d'un `div` à texte, après `.sr-only` : le texte visible reste accusé (ROUGE)",
+         "<div class=\"carte\">Un texte de carte</div>", {"K5b"}, ".carte{height:3rem}"),
+    ]
+    for nom, corps, attendu, *css in jouets:
+        html = base.format(x=corps)
+        if css:
+            html = html.replace("</head>", f"<style>{css[0]}</style></head>")
+        if "viewport `user-scalable=yes`" in nom:
+            html = html.replace("<meta charset=\"UTF-8\">", "<meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, user-scalable=yes\">")
+        if "`@page`" in nom:
+            html = html.replace("</head>", "<style>@page{@bottom-right{content:\"Page \" counter(page)}}</style></head>")
+        fails, warns = check(html, regles="K")
+        obtenu = codes_k(warns)
+        cas(nom, sorted(attendu), sorted(obtenu), obtenu == attendu and not fails)
+
+    # Le jeu de règles publie les 14 codes, l'attribution est tenue.
+    from check_html import jeu_de_regles
+    publies = set(jeu_de_regles()["regles"])
+    manquants = [c for c in CODES_K if c not in publies]
+    cas("jeu_de_regles · les 14 codes K sont publiés", "14 codes K publiés", f"{14 - len(manquants)} publiés",
+        not manquants, detail=f"manquants : {manquants}")
+    attribution = ref / "ATTRIBUTION.md"
+    texte = attribution.read_text(encoding="utf-8") if attribution.is_file() else ""
+    exigees = ("Modern Web Guidance", "https://github.com/GoogleChrome/modern-web-guidance", "9eb7c28", "CC-BY 4.0", "adapté")
+    absentes = [m for m in exigees if m not in texte]
+    cas("ATTRIBUTION.md · source, URL, commit, licence et mention « adapté »", "5 mentions", f"{len(exigees) - len(absentes)} présentes",
+        attribution.is_file() and not absentes, detail=f"absentes : {absentes}")
+
+    # Les écrits du socle ne reprennent ni le thème sombre imposé (contradiction C1 de l'étude 20261130h), ni la requête
+    # Google Fonts que A1 interdit. Une mention n'est admise que si la ligne l'écarte. Les deux sens sont joués sur des jouets.
+    def lignes_fautives(texte):
+        fautives = []
+        for ligne in texte.splitlines():
+            bas = ligne.lower()
+            dit_sombre = re.search(r"color-scheme\s*:\s*light dark|content=\"light dark\"|prefers-color-scheme", bas)
+            ecarte_sombre = re.search(r"écart|contredi|jamais|ne pilote|reste clair|reste en thème clair|retiré|interdit", bas)
+            dit_fonts = re.search(r"fonts\.googleapis\.com|fonts\.gstatic\.com", bas)
+            ecarte_fonts = re.search(r"aucune requête|interdit|ni `<link>`|jamais", bas)
+            if (dit_sombre and not ecarte_sombre) or (dit_fonts and not ecarte_fonts):
+                fautives.append(ligne.strip()[:100])
+        return fautives
+
+    cas("jouet · prescrire color-scheme: light dark (ROUGE)", 1,
+        len(lignes_fautives("- 🟡 Poser `color-scheme: light dark` sur `:root` et basculer par `prefers-color-scheme`.")),
+        len(lignes_fautives("- 🟡 Poser `color-scheme: light dark` sur `:root` et basculer par `prefers-color-scheme`.")) == 1)
+    cas("jouet · recommander une requête Google Fonts (ROUGE)", 1,
+        len(lignes_fautives("- 🟡 Précéder le `<link>` de `preconnect` vers `fonts.googleapis.com`.")),
+        len(lignes_fautives("- 🟡 Précéder le `<link>` de `preconnect` vers `fonts.googleapis.com`.")) == 1)
+    cas("jouet · écarter les deux, nommément (VERT)", 0,
+        len(lignes_fautives("**Écartées** : le thème sombre imposé par `color-scheme: light dark`.\n- 🔴 Aucune requête vers fonts.googleapis.com.")),
+        not lignes_fautives("**Écartées** : le thème sombre imposé par `color-scheme: light dark`.\n- 🔴 Aucune requête vers fonts.googleapis.com."))
+    for rel in ("references/bonnes-pratiques.md", "ATTRIBUTION.md"):
+        fichier = ref / rel
+        fautives = lignes_fautives(fichier.read_text(encoding="utf-8")) if fichier.is_file() else ["fichier absent"]
+        cas(f"{rel} · ni thème sombre imposé, ni requête Google Fonts recommandée", 0, len(fautives), not fautives,
+            detail=" | ".join(fautives))
+    return out
+
+
 def run_accolade_dans_une_valeur():
     """TF-1682 — une accolade dans une valeur de la feuille ne fait plus planter `check()`.
 
@@ -8048,7 +8205,7 @@ def main():
            + run_l39_graphique_maison() + run_dates_jjmm()
            + run_kpi_hors_page_conteneur() + run_lot_a_check_html()
            + run_lot_fa4() + run_scenes_adresse_independante_de_la_police() + run_page_servie()
-           + run_prescription_lanceur_complet())
+           + run_prescription_lanceur_complet() + run_modern_web_guidance())
     # TF-1964 — le composant embarque lit des jetons que l'hote ne declare pas : repli et alerte.
     composants_jetons = run_lot_a_composants()
     if composants_jetons:

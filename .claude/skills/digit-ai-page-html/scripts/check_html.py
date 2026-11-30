@@ -18,6 +18,10 @@ Deux familles de contrôles, déterministes, sans dépendance externe ni appel L
               destination, détail vide, table de données sans mode d'emploi ;
               L15 glyphe CSS hors liste blanche (avertissement), L16 onglets
               accessibles, L17 lignes de tableau dépliables.
+  · K       — grappes de Modern Web Guidance (Google Chrome, CC-BY 4.0, adaptées : ATTRIBUTION.md),
+              en AVERTISSEMENT seul : K2 champ sans libellé, K4a-c repères et `aria-hidden`, K5a-b zoom
+              et hauteur fixe, K6a-b tabulation, K7 bloc de code défilant, K8 image sans dimensions,
+              K12 texte produit par `content`, K13a-b SVG nommé et décrit, K18 `user-select: none`.
 
 Ce qui suppose de LIRE (clarté, pertinence, justesse d'un chapeau) n'est pas ici :
 c'est la revue de lecture, déclarée comme telle dans references/lisibilite.md.
@@ -26,6 +30,7 @@ Usage :
     python check_html.py page.html
     python check_html.py page.html --regles L        # lisibilité seule
     python check_html.py page.html --regles charte   # charte seule
+    python check_html.py page.html --regles K        # grappes de Modern Web Guidance (avertissements, ATTRIBUTION.md)
     python check_html.py page.html --output json
     python check_html.py                             # échantillon intégré
 
@@ -5377,6 +5382,554 @@ def classe_artefact(html: str, demandee=None):
     return CLASSE_PAR_DEFAUT, "défaut", None
 
 
+# ---------------------------------------------------------------------------
+# K — LES GRAPPES DE MODERN WEB GUIDANCE QUE LE SOCLE NE JUGEAIT PAS (A-1, 30/11/2026).
+#
+# Source : « Modern Web Guidance », Google Chrome (https://github.com/GoogleChrome/modern-web-guidance,
+# commit 9eb7c28). Les guides sont sous licence CC-BY 4.0 : les contrôles ci-dessous en sont
+# ADAPTÉS (chaque prescription est reformulée en règle sur un fichier statique, aucun texte du
+# guide n'est repris). Attribution complète : ATTRIBUTION.md du skill. Étude de départ : « Modern
+# Web Guidance pour la Factory » (20261130h), option O3, grappes K2, K4 à K8, K12, K13 et K18.
+#
+# TOUS EN AVERTISSEMENT, JAMAIS BLOQUANTS. Une règle neuve accuse des pages qui passaient ; la
+# mesure de bruit sur le parc précède tout durcissement (méthode de TF-0954, comme le lot 1.56.0).
+# Le jeu se joue avec `--regles K` (et par défaut avec `--regles tout`) ; `--regles L` et
+# `--regles charte` ne le jouent pas. Sortie déclarative : `data-k-ok="K2 <raison>"` sur l'élément
+# ou un ancêtre (le code, puis au moins un mot de raison) ; les règles de feuille (K12, K18) n'en
+# ont pas, un avertissement n'oblige à rien.
+#
+# CE QUE CE JEU NE FAIT PAS, et le pourquoi : K1 (contraste non textuel) et K3 (cibles tactiles)
+# se MESURENT AU RENDU, pas sur un fichier ; K5 « espacement du texte » aussi, seule la moitié
+# statique (zoom bloqué, hauteur fixe déclarée) est jouée ici ; K11 est un essai à mesurer avec
+# l'export PDF ; K19 est une revue de 4 composants ; K9, K10, K14, K15 et K16 sont des règles
+# écrites (references/bonnes-pratiques.md). L'ensemble est publié au non-jugé.
+# ---------------------------------------------------------------------------
+K_TYPES_SANS_LIBELLE = ("hidden", "submit", "reset", "button", "image")
+K_SEUIL_GRAPHIQUE = 12          # éléments graphiques à partir desquels un <svg> est un graphique (proposition)
+K_SEUIL_TEXTE_UTILISE = 40      # caractères à partir desquels un texte est du contenu, non du chrome (proposition)
+K_FORMES_SVG = ("rect", "path", "circle", "ellipse", "polygon", "polyline", "line", "text")
+K_INTERACTIFS = ("button", "summary", "input", "select", "textarea", "option", "label", "a", "th", "optgroup")
+K_ROLES_INTERACTIFS = ("button", "tab", "menuitem", "switch", "option", "slider", "link", "checkbox", "radio")
+RE_K_LONGUEUR_FIXE = re.compile(r"^(\d+(?:\.\d+)?)(px|rem|em|pt|mm|cm|in|ch)$")
+RE_K_COMPOSE = re.compile(
+    r"^(\*|[a-z][a-z0-9-]*)?((?:[.#][\w-]+|\[[\w-]+(?:=(?:\"[^\"]*\"|'[^']*'|[^\]\s]+))?\])*)$")
+
+
+def _k_noeuds(a: Arbre) -> list:
+    """Les éléments du document hors `<template>` (un modèle n'est pas la page)."""
+    out = []
+
+    def rec(n):
+        for e in n.enfants:
+            if isinstance(e, Noeud):
+                if e.tag == "template":
+                    continue
+                out.append(e)
+                rec(e)
+
+    rec(a.racine)
+    return out
+
+
+def _k_masque(n) -> bool:
+    return any("hidden" in x.attrs or "inert" in x.attrs for x in (n, *n.ancetres()))
+
+
+def _k_dispense(n, code: str) -> bool:
+    """Vrai quand l'élément ou un ancêtre porte `data-k-ok="<code> <raison>"` (le code, puis au moins un mot)."""
+    for x in (n, *n.ancetres()):
+        v = x.attrs.get("data-k-ok")
+        if v:
+            mots = v.split()
+            if code in mots and len(mots) >= 2:
+                return True
+    return False
+
+
+def _k_entier(v):
+    v = (v or "").strip()
+    return int(v) if re.fullmatch(r"-?\d+", v) else None
+
+
+def _k_focalisable(n) -> bool:
+    """Un élément que le clavier atteint : natif (lien avec href, bouton, champ visible, résumé), ou `tabindex` >= 0."""
+    tab = _k_entier(n.attrs.get("tabindex"))
+    if tab is not None:
+        return tab >= 0
+    if n.tag in ("button", "select", "textarea", "input", "fieldset") and "disabled" in n.attrs:
+        return False
+    if n.tag in ("a", "area"):
+        return "href" in n.attrs
+    if n.tag == "input":
+        return (n.att("type") or "text").strip().lower() != "hidden"
+    if n.tag in ("button", "select", "textarea", "summary"):
+        return True
+    return (n.att("contenteditable") or "x").strip().lower() not in ("x", "false")
+
+
+def _k_focalisable_natif(n) -> bool:
+    if n.tag in ("a", "area"):
+        return "href" in n.attrs
+    if n.tag == "input":
+        return (n.att("type") or "text").strip().lower() != "hidden"
+    return n.tag in ("button", "select", "textarea", "summary")
+
+
+def _k_texte_utile(n) -> str:
+    """Le texte d'un élément hors <svg>, <script> et <style> : ce qu'un lecteur lit."""
+    out = []
+
+    def rec(x):
+        for e in x.enfants:
+            if isinstance(e, str):
+                out.append(e)
+            elif e.tag not in ("svg", "script", "style", "template", "canvas"):
+                rec(e)
+
+    rec(n)
+    return re.sub(r"\s+", " ", "".join(out)).strip()
+
+
+def _k_exemples(noeuds, n=3) -> str:
+    vus = []
+    for x in noeuds:
+        c = x.chemin()
+        if c not in vus:
+            vus.append(c)
+    s = " ; ".join(vus[:n])
+    return s + (f" ; +{len(vus) - n}" if len(vus) > n else "")
+
+
+def _k_compose(c: str):
+    """(tag, ids, classes, attributs) d'un sélecteur composé simple ; None quand il porte une pseudo-classe ou une forme non lue."""
+    m = RE_K_COMPOSE.match(c)
+    if not m:
+        return None
+    tag, reste = m.group(1), m.group(2)
+    ids = re.findall(r"#([\w-]+)", re.sub(r"\[[^\]]*\]", "", reste))
+    classes = re.findall(r"\.([\w-]+)", re.sub(r"\[[^\]]*\]", "", reste))
+    attrs = []
+    for am in re.finditer(r"\[([\w-]+)(?:=(?:\"([^\"]*)\"|'([^']*)'|([^\]\s]+)))?\]", reste):
+        attrs.append((am.group(1), next((g for g in am.groups()[1:] if g is not None), None)))
+    return tag, ids, classes, attrs
+
+
+def _k_compose_matche(n, comp) -> bool:
+    tag, ids, classes, attrs = comp
+    if tag and tag != "*" and n.tag != tag:
+        return False
+    if any(n.attrs.get("id") != i for i in ids):
+        return False
+    cl = n.classes()
+    if any(c not in cl for c in classes):
+        return False
+    for nom, val in attrs:
+        if nom not in n.attrs or (val is not None and n.attrs[nom] != val):
+            return False
+    return True
+
+
+def _k_chaine(selecteur: str):
+    """Le sélecteur coupé en composés et combinateurs (descendant, `>`) ; None si une partie n'est pas lisible."""
+    s = re.sub(r"\s*>\s*", " > ", selecteur.strip())
+    if re.search(r"[+~]|:|\(", s):
+        return None
+    parts = s.split()
+    chaine = []
+    for p in parts:
+        if p == ">":
+            chaine.append(">")
+            continue
+        comp = _k_compose(p)
+        if comp is None:
+            return None
+        chaine.append(comp)
+    if not chaine or chaine[0] == ">" or chaine[-1] == ">":
+        return None
+    return chaine
+
+
+def _k_chaine_matche(n, chaine) -> bool:
+    if not _k_compose_matche(n, chaine[-1]):
+        return False
+    courant = n
+    i = len(chaine) - 2
+    while i >= 0:
+        if chaine[i] == ">":
+            courant = courant.parent
+            i -= 1
+            if courant is None or not _k_compose_matche(courant, chaine[i]):
+                return False
+            i -= 1
+        else:
+            courant = courant.parent
+            while courant is not None and not _k_compose_matche(courant, chaine[i]):
+                courant = courant.parent
+            if courant is None:
+                return False
+            i -= 1
+    return True
+
+
+def _k_declarations(a: Arbre, noeuds: list, props: tuple) -> dict:
+    """{id(élément) : {propriété : valeur}} pour les seules `props`, d'après la feuille et l'attribut `style`.
+
+    Lecture volontairement simple : sélecteurs sans pseudo-classe, `>` et descendant, ordre de la feuille
+    (aucune spécificité), at-rules d'impression et d'animation écartées. Un sélecteur que cette lecture ne
+    comprend pas n'est PAS jugé : il ne produit jamais d'avertissement."""
+    out = {}
+    index_tag, index_classe, index_id = {}, {}, {}
+    for n in noeuds:
+        index_tag.setdefault(n.tag, []).append(n)
+        for c in n.classes():
+            index_classe.setdefault(c, []).append(n)
+        if n.attrs.get("id"):
+            index_id.setdefault(n.attrs["id"], []).append(n)
+    for sel, decl, ctx in regles_css(a.styles, avec_contexte=True):
+        if "print" in ctx or "keyframes" in ctx or "@page" in sel:
+            continue
+        retenues = {p: v.replace("!important", "").strip() for p, v in decl.items() if p in props}
+        if not retenues:
+            continue
+        for un in sel.split(","):
+            chaine = _k_chaine(un)
+            if chaine is None:
+                continue
+            tag, ids, classes, _ = chaine[-1]
+            if ids:
+                candidats = index_id.get(ids[0], [])
+            elif classes:
+                candidats = index_classe.get(classes[0], [])
+            elif tag and tag != "*":
+                candidats = index_tag.get(tag, [])
+            else:
+                candidats = noeuds
+            for n in candidats:
+                if _k_chaine_matche(n, chaine):
+                    out.setdefault(id(n), {}).update(retenues)
+    for n in noeuds:
+        st = n.attrs.get("style")
+        if st:
+            for morceau in st.split(";"):
+                if ":" in morceau:
+                    cle, val = morceau.split(":", 1)
+                    cle = cle.strip().lower()
+                    if cle in props:
+                        out.setdefault(id(n), {})[cle] = val.replace("!important", "").strip().lower()
+    return out
+
+
+def _k_contenus_generes(styles) -> list:
+    """Les déclarations `content` de la feuille, avec leur sélecteur et les at-rules ouvertes : [(tête, valeur, pile)]."""
+    css = re.sub(r"/\*.*?\*/", " ", "\n".join(styles), flags=re.S)
+    pile, trouves = [], []
+    debut, i, n = 0, 0, len(css)
+
+    def declaration(texte):
+        m = re.match(r"\s*content\s*:\s*(.+)$", texte, re.S)
+        if m and pile:
+            trouves.append((pile[-1], m.group(1).strip(), tuple(pile)))
+
+    while i < n:
+        c = css[i]
+        if c in "\"'":
+            j = i + 1
+            while j < n and css[j] != c:
+                j += 2 if css[j] == "\\" else 1
+            i = j + 1
+            continue
+        if c == "{":
+            pile.append(css[debut:i].strip().lower())
+            debut = i + 1
+        elif c == "}":
+            declaration(css[debut:i])
+            if pile:
+                pile.pop()
+            debut = i + 1
+        elif c == ";":
+            declaration(css[debut:i])
+            debut = i + 1
+        i += 1
+    return trouves
+
+
+def check_modern_web_guidance(html: str, a: Arbre) -> list:
+    """Avertissements K2, K4a-c, K5a-b, K6a-b, K7, K8, K12, K13a-b et K18 — voir le bloc de tête. Jamais bloquants."""
+    warns = []
+    noeuds = _k_noeuds(a)
+    vus = [n for n in noeuds if not _k_masque(n)]
+    ids = index_ids(a)
+
+    # --- K2 : un champ de saisie a un libellé, jamais le seul `placeholder` (WCAG 3.3.2, 4.1.2) ------
+    etiquettes_for = {n.attrs["for"] for n in noeuds if n.tag == "label" and n.attrs.get("for")
+                      and _k_texte_libelle(n)}
+    sans_libelle, placeholder_seul = [], 0
+    for n in vus:
+        if n.tag not in ("input", "select", "textarea"):
+            continue
+        if n.tag == "input" and (n.att("type") or "text").strip().lower() in K_TYPES_SANS_LIBELLE:
+            continue
+        if _k_dispense(n, "K2"):
+            continue
+        if (n.att("aria-label") or "").strip():
+            continue
+        cible = (n.att("aria-labelledby") or "").split()
+        if any(i in ids for i in cible):
+            continue
+        if n.attrs.get("id") and n.attrs["id"] in etiquettes_for:
+            continue
+        if any(p.tag == "label" and _k_texte_libelle(p) for p in n.ancetres()):
+            continue
+        sans_libelle.append(n)
+        if (n.att("placeholder") or "").strip():
+            placeholder_seul += 1
+    if sans_libelle:
+        warns.append(
+            f"K2 champ de saisie sans libellé (avertissement, Modern Web Guidance adaptée) : {len(sans_libelle)} "
+            f"champ(s) sans `<label for>`, sans `<label>` englobant, sans `aria-label` et sans `aria-labelledby`, dont "
+            f"{placeholder_seul} au seul `placeholder` (il disparaît à la frappe et son contraste est "
+            f"faible) : {_k_exemples(sans_libelle)}. Correction : un `<label for=\"id\">` visible ; un `aria-label` quand "
+            "le libellé ne se montre pas ; `data-k-ok=\"K2 <raison>\"` si le libellé est porté autrement.")
+
+    # --- K4a : un seul repère `main` par page ----------------------------------------------------------
+    mains = [n for n in vus if (n.tag == "main" or (n.att("role") or "").strip() == "main")
+             and not _k_dispense(n, "K4a")]
+    if len(mains) > 1:
+        warns.append(
+            f"K4a plusieurs repères `main` (avertissement, Modern Web Guidance adaptée) : {len(mains)} éléments "
+            f"`main` visibles ({_k_exemples(mains)}). Un lecteur d'écran n'en annonce qu'un. Correction : un seul "
+            "`<main>` ; une maquette à plusieurs écrans masque les inactifs par l'attribut `hidden`.")
+
+    # --- K4b : des `nav` multiples se distinguent par un nom ------------------------------------------
+    navs = [n for n in vus if n.tag == "nav" or (n.att("role") or "").strip() == "navigation"]
+    sans_nom = [n for n in navs if not (n.att("aria-label") or "").strip()
+                and not (n.att("aria-labelledby") or "").strip() and not _k_dispense(n, "K4b")]
+    if len(navs) > 1 and sans_nom:
+        warns.append(
+            f"K4b navigations sans nom (avertissement, Modern Web Guidance adaptée) : {len(navs)} `nav` dont "
+            f"{len(sans_nom)} sans `aria-label` ni `aria-labelledby` ({_k_exemples(sans_nom)}). Le lecteur d'écran "
+            "les annonce toutes « navigation ». Correction : un nom distinct par `nav` (`aria-label=\"Sommaire\"`).")
+
+    # --- K4c : rien de focalisable sous `aria-hidden="true"`, ni de rôle supprimé sur un focalisable ---
+    racines_cachees, focus_cache = [], []
+    for n in noeuds:
+        if (n.att("aria-hidden") or "").strip().lower() == "true" and not _k_dispense(n, "K4c"):
+            if any((x.att("aria-hidden") or "").strip().lower() == "true" for x in n.ancetres()):
+                continue
+            atteints = [x for x in [n, *n.descendants()] if x.tag != "template" and _k_focalisable(x)
+                        and not any("hidden" in y.attrs or "inert" in y.attrs for y in (x, *x.ancetres()))]
+            if atteints:
+                racines_cachees.append(n)
+                focus_cache.extend(atteints)
+        elif (n.att("role") or "").strip().lower() in ("presentation", "none") and _k_focalisable_natif(n) \
+                and not _k_dispense(n, "K4c"):
+            racines_cachees.append(n)
+            focus_cache.append(n)
+    if racines_cachees:
+        warns.append(
+            f"K4c focalisable masqué aux lecteurs d'écran (avertissement, Modern Web Guidance adaptée) : "
+            f"{len(focus_cache)} élément(s) atteignables au clavier sous `aria-hidden=\"true\"` ou à rôle `presentation` "
+            f"({_k_exemples(racines_cachees)}). Le clavier y entre, le lecteur d'écran ne l'annonce pas. Correction : "
+            "`inert` ou `hidden` pour ce qui est caché, `tabindex=\"-1\"` pour retirer le focus.")
+
+    # --- K5a : le zoom n'est pas bloqué --------------------------------------------------------------
+    for n in noeuds:
+        if n.tag == "meta" and (n.att("name") or "").strip().lower() == "viewport":
+            contenu = (n.att("content") or "").lower().replace(" ", "")
+            blocages = []
+            if re.search(r"user-scalable=(no|0)\b", contenu):
+                blocages.append("`user-scalable=no`")
+            m = re.search(r"maximum-scale=([\d.]+)", contenu)
+            if m:
+                try:
+                    if float(m.group(1)) < 2:
+                        blocages.append(f"`maximum-scale={m.group(1)}`")
+                except ValueError:
+                    pass
+            if blocages and not _k_dispense(n, "K5a"):
+                warns.append(
+                    f"K5a zoom bloqué (avertissement, Modern Web Guidance adaptée) : le `<meta name=\"viewport\">` "
+                    f"porte {' et '.join(blocages)}. Un lecteur malvoyant ne peut plus agrandir la page (WCAG 1.4.4, "
+                    "200 %). Correction : retirer ces deux réglages ; `width=device-width, initial-scale=1` suffit.")
+
+    # --- K5b, K7, K18 : lus dans la feuille et l'attribut `style` ---------------------------------------
+    decl = _k_declarations(a, noeuds, ("height", "block-size", "overflow", "overflow-x", "overflow-y",
+                                        "user-select", "-webkit-user-select", "aspect-ratio"))
+
+    # K5b : une hauteur fixe sur un élément qui porte du texte (espacement du texte, WCAG 1.4.12)
+    fixes = []
+    for n in vus:
+        # Hors du jeu : les remplacés et les champs ; les éléments de tableau, où `height` vaut un minimum (CSS 2.1, 17.5.3) ;
+        # et le texte réservé aux lecteurs d'écran (`.sr-only`, 1 px), qui n'a pas de hauteur à rogner.
+        if n.tag in ("html", "body", "svg", "canvas", "iframe", "img", "video", "textarea", "select", "input",
+                     "table", "thead", "tbody", "tfoot", "tr", "td", "th", "caption", "colgroup", "col"):
+            continue
+        d = decl.get(id(n), {})
+        h = d.get("height") or d.get("block-size")
+        m = RE_K_LONGUEUR_FIXE.match(h or "")
+        if not m or float(m.group(1)) <= 0 or (m.group(2) == "px" and float(m.group(1)) <= 4):
+            continue
+        if any(d.get(p, "") in ("auto", "scroll") for p in ("overflow", "overflow-y")):
+            continue
+        if len(_k_texte_utile(n)) < 3 or _k_dispense(n, "K5b"):
+            continue
+        fixes.append(n)
+    if fixes:
+        warns.append(
+            f"K5b hauteur fixe sur du texte (avertissement, Modern Web Guidance adaptée) : {len(fixes)} élément(s) "
+            f"déclarent une `height` ou `block-size` en longueur fixe et portent du texte ({_k_exemples(fixes)}). Le "
+            "texte rogné ou débordant, quand le lecteur augmente l'interligne ou l'espacement (WCAG 1.4.12), est "
+            "invisible ici ; `render_page.py` mesure le rognage au rendu. Correction : `min-height` ; `overflow:auto` "
+            "si la hauteur doit rester fixe.")
+
+    # K7 : un bloc de code qui défile se prend au clavier
+    pre_defilants = []
+    for n in vus:
+        if n.tag != "pre" or _k_entier(n.attrs.get("tabindex")) == 0 or _k_dispense(n, "K7"):
+            continue
+        d = decl.get(id(n), {})
+        if any(d.get(p, "") in ("auto", "scroll") for p in ("overflow", "overflow-x", "overflow-y")):
+            pre_defilants.append(n)
+    if pre_defilants:
+        warns.append(
+            f"K7 bloc de code défilant hors de portée du clavier (avertissement, Modern Web Guidance adaptée) : "
+            f"{len(pre_defilants)} `<pre>` à `overflow` auto ou scroll sans `tabindex=\"0\"` ({_k_exemples(pre_defilants)}). "
+            "Un lecteur au clavier ne peut pas faire défiler le contenu. Correction : `tabindex=\"0\"` et, pour "
+            "l'annoncer, `role=\"region\"` avec un `aria-label`.")
+
+    # K18 : le texte de contenu se sélectionne
+    non_selectionnables = []
+    for n in vus:
+        d = decl.get(id(n), {})
+        if (d.get("user-select") or d.get("-webkit-user-select") or "") != "none":
+            continue
+        if n.tag in K_INTERACTIFS or (n.att("role") or "").strip() in K_ROLES_INTERACTIFS or "draggable" in n.attrs:
+            continue
+        if n.tag in ("html", "body", "main", "article", "section", "p", "li", "td", "blockquote") \
+                or len(_k_texte_utile(n)) >= K_SEUIL_TEXTE_UTILISE:
+            if _k_dispense(n, "K18"):
+                continue
+            non_selectionnables.append(n)
+    if non_selectionnables:
+        warns.append(
+            f"K18 texte non sélectionnable (avertissement, Modern Web Guidance adaptée) : {len(non_selectionnables)} "
+            f"élément(s) de contenu à `user-select: none` ({_k_exemples(non_selectionnables)}). Copier, traduire et "
+            "faire lire à partir d'ici cessent de marcher. Correction : réserver `user-select: none` au chrome "
+            "(poignées, barres d'outils, libellés de bouton redondants).")
+
+    # --- K6a, K6b : l'ordre de tabulation est celui du document -------------------------------------
+    positifs = [n for n in vus if (_k_entier(n.attrs.get("tabindex")) or 0) > 0 and not _k_dispense(n, "K6a")]
+    if positifs:
+        warns.append(
+            f"K6a `tabindex` positif (avertissement, Modern Web Guidance adaptée) : {len(positifs)} élément(s) "
+            f"({_k_exemples(positifs)}). Une valeur supérieure à 0 impose un ordre de tabulation sans rapport avec "
+            "celui de la page. Correction : `tabindex=\"0\"` pour entrer dans l'ordre, `-1` pour un focus par script.")
+    redondants = [n for n in vus if _k_entier(n.attrs.get("tabindex")) == 0 and _k_focalisable_natif(n)
+                  and not _k_dispense(n, "K6b")]
+    if redondants:
+        warns.append(
+            f"K6b `tabindex=\"0\"` sur un élément déjà focalisable (avertissement, Modern Web Guidance adaptée) : "
+            f"{len(redondants)} élément(s) ({_k_exemples(redondants)}). Un lien à `href`, un bouton, un champ ou un "
+            "résumé entrent déjà dans l'ordre de tabulation. Correction : retirer l'attribut.")
+
+    # --- K8 : une image déclare ses dimensions, ou son rapport ------------------------------------------
+    sans_dimension = []
+    for n in vus:
+        if n.tag != "img" or _k_dispense(n, "K8"):
+            continue
+        if (n.att("width") or "").strip() and (n.att("height") or "").strip():
+            continue
+        if decl.get(id(n), {}).get("aspect-ratio", "auto") not in ("", "auto"):
+            continue
+        sans_dimension.append(n)
+    if sans_dimension:
+        warns.append(
+            f"K8 image sans dimensions (avertissement, Modern Web Guidance adaptée) : {len(sans_dimension)} `<img>` "
+            f"sans `width` et `height` ni `aspect-ratio` ({_k_exemples(sans_dimension)}). Le navigateur ne réserve pas "
+            "la place : le texte saute quand l'image arrive. Correction : `width` et `height` de l'image, ou "
+            "`aspect-ratio` dans la feuille.")
+
+    # --- K12 : le texte qui porte du sens vit dans le DOM, pas dans `content:` ---------------------------
+    porteurs = []
+    for tete, valeur, pile in _k_contenus_generes(a.styles):
+        if any(p.startswith("@page") or p.startswith("@bottom") or p.startswith("@top") or p.startswith("@font-face")
+               for p in pile):
+            continue
+        v = valeur.replace("!important", "")
+        hors_chaines = re.sub(r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'", '""', v)
+        hors_chaines = re.sub(r"\([^)]*\)", "()", hors_chaines)
+        if "/" in hors_chaines:           # le texte alternatif de `content: … / "…"` est posé : décoratif déclaré
+            continue
+        chaines = re.findall(r"\"((?:[^\"\\]|\\.)*)\"|'((?:[^'\\]|\\.)*)'", v)
+        texte = " ".join(re.sub(r"\\[0-9a-fA-F]{1,6}\s?|\\.", "", a1 or b1) for a1, b1 in chaines)
+        if len(re.findall(r"[^\W\d_]", texte)) >= 2:
+            porteurs.append((tete, " ".join(texte.split())[:30]))
+    if porteurs:
+        ex = " ; ".join(f"{t[:40]} → « {x} »" for t, x in porteurs[:3])
+        warns.append(
+            f"K12 texte porteur de sens produit par `content` (avertissement, Modern Web Guidance adaptée) : "
+            f"{len(porteurs)} déclaration(s) de `content` portent des mots, hors de tout nœud du document ({ex}"
+            f"{' ; +' + str(len(porteurs) - 3) if len(porteurs) > 3 else ''}). Ce texte n'est pas sélectionnable, "
+            "pas traduit, et peut échapper au lecteur d'écran (WCAG F87). Correction : le mot dans le DOM ; "
+            "`content: \"…\" / \"\"` quand il est purement décoratif.")
+
+    # --- K13a, K13b : un SVG qui informe a un nom, un graphique a sa description longue ------------------
+    sans_nom_svg, sans_description = [], []
+    for n in vus:
+        if n.tag != "svg" or any(x.tag == "svg" for x in n.ancetres()):
+            continue
+        if (n.att("aria-hidden") or "").strip().lower() == "true" or (n.att("role") or "").strip().lower() in ("presentation", "none"):
+            continue
+        if re.search(r"display\s*:\s*none|visibility\s*:\s*hidden", (n.att("style") or "").lower()) \
+                or _k_entier(n.att("width")) == 0 or any(x.tag == "symbol" for x in n.descendants()):
+            continue
+        nom = (n.att("aria-label") or "").strip() or (n.att("aria-labelledby") or "").strip() \
+            or any(x.tag == "title" and x.parent is n and x.texte_propre() for x in n.enfants if isinstance(x, Noeud))
+        if not nom and not _k_dispense(n, "K13a"):
+            sans_nom_svg.append(n)
+            continue
+        formes = sum(1 for x in n.descendants() if x.tag in K_FORMES_SVG)
+        if formes < K_SEUIL_GRAPHIQUE or _k_dispense(n, "K13b"):
+            continue
+        decrit = (n.att("aria-describedby") or "").strip() or (n.att("aria-details") or "").strip()
+        if not decrit:
+            fig = next((x for x in n.ancetres() if x.tag == "figure"), None)
+            decrit = fig is not None and any(x.tag == "figcaption" and x.texte_propre() for x in fig.descendants())
+        if not decrit and n.parent is not None:
+            decrit = any(x.tag in ("table", "details") for x in n.parent.descendants())
+        if not decrit:
+            sans_description.append(n)
+    if sans_nom_svg:
+        warns.append(
+            f"K13a SVG sans nom accessible (avertissement, Modern Web Guidance adaptée) : {len(sans_nom_svg)} `<svg>` "
+            f"ni masqué ni nommé ({_k_exemples(sans_nom_svg)}). Un lecteur d'écran passe dessus ou lit ses formes une à "
+            "une. Correction : `role=\"img\"` avec un `<title>` enfant ou un `aria-label` s'il informe ; "
+            "`aria-hidden=\"true\"` s'il est décoratif.")
+    if sans_description:
+        warns.append(
+            f"K13b graphique sans description longue (avertissement, Modern Web Guidance adaptée) : "
+            f"{len(sans_description)} `<svg>` d'au moins {K_SEUIL_GRAPHIQUE} formes sans `aria-describedby`, sans "
+            f"`<figure>` à `<figcaption>` et sans tableau ni `<details>` voisin ({_k_exemples(sans_description)}). "
+            "Un nom court ne dit pas ce que le graphique montre. Correction : une légende `<figcaption>`, un "
+            "`aria-describedby`, ou le tableau des valeurs à côté (seuil de douze formes : une proposition).")
+    return warns
+
+
+def _k_texte_libelle(label) -> str:
+    """Le texte d'un `<label>` hors des contrôles qu'il enveloppe (les options d'un `select` n'en sont pas)."""
+    out = []
+
+    def rec(x):
+        for e in x.enfants:
+            if isinstance(e, str):
+                out.append(e)
+            elif e.tag not in ("input", "select", "textarea", "option", "script", "style"):
+                rec(e)
+
+    rec(label)
+    return re.sub(r"\s+", " ", "".join(out)).strip()
+
+
 def check(html: str, regles: str = "tout", source=None, classe=None, racine_servie=None):
     """Retourne (fails, warns) — deux listes de messages.
 
@@ -5473,6 +6026,9 @@ def check(html: str, regles: str = "tout", source=None, classe=None, racine_serv
         f, w = check_svg_identifiants(html)
         fails += f
         warns += w
+    if regles in ("tout", "K"):
+        # A-1 (30/11/2026) — les grappes de Modern Web Guidance : avertissements seuls, voir le bloc K plus haut.
+        warns += check_modern_web_guidance(html, construire(html))
     return fails, warns
 
 
@@ -5487,7 +6043,7 @@ def check(html: str, regles: str = "tout", source=None, classe=None, racine_serv
 # entier : l'empreinte du source changerait à chaque virgule d'un commentaire, et tout journal
 # paraîtrait périmé pour rien. Ce qui identifie un jeu de règles, c'est la LISTE DES RÈGLES
 # qu'il émet. Ajouter A3 la change ; réécrire un commentaire ne la change pas.
-_CODE_REGLE = re.compile(r"""["']((?:A\d|G\d|L\d{1,2}|S-G\d|V\d|RA-\d)) """)
+_CODE_REGLE = re.compile(r"""["']((?:A\d|G\d|L\d{1,2}|S-G\d|V\d|RA-\d|K\d{1,2}[a-z]?)) """)
 
 
 def jeu_de_regles(source_py=None) -> dict:
@@ -5723,6 +6279,15 @@ def non_juge(classe: str = CLASSE_PAR_DEFAUT, origine: str = "", feuilles=None) 
         "chose. Un intitulé de navigation juste et incompréhensible passe",
         "L'ADÉQUATION DU CONTENU À SON LECTEUR DÉCLARÉ n'est pas jugée : qu'un chapitre "
         "appartienne au public que la page annonce est un jugement, pas une mesure",
+        # A-1 (30/11/2026) — les bornes des grappes K de Modern Web Guidance, publiées.
+        "LES GRAPPES K DE MODERN WEB GUIDANCE ne sont jouées qu'en partie, et en avertissement : K2, "
+        "K4a à K4c, K5a et K5b, K6a et K6b, K7, K8, K12, K13a et K13b, K18, d'après la feuille et le "
+        "balisage, sans cascade ni spécificité (un sélecteur à pseudo-classe ou à combinateur `+` `~` "
+        "n'est pas lu). NE SONT PAS JUGÉS ICI : le contraste non textuel (K1) et les cibles tactiles "
+        "(K3), qui se mesurent au rendu ; l'espacement réel du texte (K5) ; `content-visibility` (K11) ; "
+        "les règles écrites sans contrôle (K9, K10, K14, K15, K16 : `references/bonnes-pratiques.md`) ; "
+        "un `main` ou un `nav` créé par script, un champ ou un bloc de code ajouté après le chargement. "
+        "Les seuils de K13b (douze formes) et de K18 (quarante caractères) sont des propositions",
         # TF-1884 (19/10/2026) — ce que A3 ne regarde pas dans `lang`, publié.
         "LA LANGUE DÉCLARÉE est jugée BIEN FORMÉE (BCP 47), jamais contre le registre IANA ni "
         "contre la langue réelle du texte : un `lang=\"es\"` posé sur une page rédigée en français "
@@ -5859,8 +6424,9 @@ def main():
     ap = argparse.ArgumentParser(description="Conformité HTML au socle Digit-AI.")
     ap.add_argument("path", nargs="?", help="Chemin du fichier HTML (sinon échantillon).")
     ap.add_argument("--output", choices=["text", "json"], default="text")
-    ap.add_argument("--regles", choices=["tout", "charte", "L"], default="tout",
-                    help="famille de contrôles (défaut : tout)")
+    ap.add_argument("--regles", choices=["tout", "charte", "L", "K"], default="tout",
+                    help="famille de contrôles (défaut : tout) ; K : les grappes de Modern Web Guidance, "
+                         "avertissements seuls (ATTRIBUTION.md)")
     ap.add_argument("--version-regles", action="store_true", dest="version_regles",
                     help="imprimer l'identité du jeu de règles (codes + empreinte) et sortir — "
                          "TF-0366 : c'est ce que R-32 recopie au journal pour qu'un verdict "

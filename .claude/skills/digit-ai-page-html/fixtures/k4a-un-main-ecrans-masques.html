@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — K4a un main visible — 20261130a</title>
+<style>
+:root{--ink:#0F172A;--muted:#64748B;--line:#E6EAF2;--bg:#FFFFFF;
+ --head:"Montserrat",system-ui,sans-serif;--sans:"Inter",system-ui,sans-serif}
+body{margin:0;background:var(--bg);font-family:var(--sans);font-size:16px;color:var(--ink)}
+main{max-width:70ch;margin:0 auto;padding:20px}
+@media (max-width:640px){main{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  Fixture VERTE du controle K4a (grappe K4 de Modern Web Guidance, avertissement, jamais bloquant).
+  Modern Web Guidance, Google Chrome (https://github.com/GoogleChrome/modern-web-guidance, commit 9eb7c28), guides sous CC-BY 4.0, adaptes : voir ATTRIBUTION.md du skill.
+  Une maquette a deux ecrans : l'ecran inactif est masque par hidden, un seul main est visible.
+  Attendu avec `check_html.py --regles K` : aucun avertissement K.
+-->
+<body><main><h1>Premier ecran</h1><p>L'ecran actif.</p></main>
+<main hidden><h1>Second ecran</h1><p>L'ecran inactif.</p></main></body></html>

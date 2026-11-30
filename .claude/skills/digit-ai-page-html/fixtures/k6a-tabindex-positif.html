@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — K6a tabindex positif — 20261130a</title>
+<style>
+:root{--ink:#0F172A;--muted:#64748B;--line:#E6EAF2;--bg:#FFFFFF;
+ --head:"Montserrat",system-ui,sans-serif;--sans:"Inter",system-ui,sans-serif}
+body{margin:0;background:var(--bg);font-family:var(--sans);font-size:16px;color:var(--ink)}
+main{max-width:70ch;margin:0 auto;padding:20px}
+@media (max-width:640px){main{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  Fixture ROUGE du controle K6a (grappe K6 de Modern Web Guidance, avertissement, jamais bloquant).
+  Modern Web Guidance, Google Chrome (https://github.com/GoogleChrome/modern-web-guidance, commit 9eb7c28), guides sous CC-BY 4.0, adaptes : voir ATTRIBUTION.md du skill.
+  Un tabindex positif impose un ordre de tabulation.
+  Attendu avec `check_html.py --regles K` : un avertissement K6a (2 elements).
+-->
+<body><main><h1>Page</h1><a href="#a" tabindex="2">Lien</a> <button type="button" tabindex="1">Bouton</button><p id="a">Texte.</p></main></body></html>

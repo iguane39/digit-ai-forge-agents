@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — K4c aria-hidden focalisable — 20261130a</title>
+<style>
+:root{--ink:#0F172A;--muted:#64748B;--line:#E6EAF2;--bg:#FFFFFF;
+ --head:"Montserrat",system-ui,sans-serif;--sans:"Inter",system-ui,sans-serif}
+body{margin:0;background:var(--bg);font-family:var(--sans);font-size:16px;color:var(--ink)}
+main{max-width:70ch;margin:0 auto;padding:20px}
+@media (max-width:640px){main{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  Fixture ROUGE du controle K4c (grappe K4 de Modern Web Guidance, avertissement, jamais bloquant).
+  Modern Web Guidance, Google Chrome (https://github.com/GoogleChrome/modern-web-guidance, commit 9eb7c28), guides sous CC-BY 4.0, adaptes : voir ATTRIBUTION.md du skill.
+  Un lien et un bouton atteignables au clavier sous aria-hidden, et un bouton a role presentation.
+  Attendu avec `check_html.py --regles K` : un avertissement K4c (3 focalisables).
+-->
+<body><main><h1>Page</h1>
+<div aria-hidden="true"><a href="#a">Lien cache aux lecteurs d'ecran</a><button type="button">Action</button></div>
+<button type="button" role="presentation">Bouton sans role</button>
+<p id="a">Texte.</p></main></body></html>

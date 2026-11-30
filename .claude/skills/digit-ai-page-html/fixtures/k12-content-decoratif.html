@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — K12 content decoratif — 20261130a</title>
+<style>
+:root{--ink:#0F172A;--muted:#64748B;--line:#E6EAF2;--bg:#FFFFFF;
+ --head:"Montserrat",system-ui,sans-serif;--sans:"Inter",system-ui,sans-serif}
+body{margin:0;background:var(--bg);font-family:var(--sans);font-size:16px;color:var(--ink)}
+main{max-width:70ch;margin:0 auto;padding:20px}
+@media (max-width:640px){main{padding:10px}}
+@media print{body{background:#fff}}
+.nouveau::after{content:"›"}
+.etat::before{content:"Nouveau" / ""}
+li::before{content:attr(data-label) " : "}
+@page{size:A4;@bottom-right{content:"Page " counter(page) " / " counter(pages)}}
+</style></head>
+<!--
+  Fixture VERTE du controle K12 (grappe K12 de Modern Web Guidance, avertissement, jamais bloquant).
+  Modern Web Guidance, Google Chrome (https://github.com/GoogleChrome/modern-web-guidance, commit 9eb7c28), guides sous CC-BY 4.0, adaptes : voir ATTRIBUTION.md du skill.
+  Le mot vit dans le DOM ; content ne produit plus que des glyphes, un texte alternatif vide, un compteur de page et un attribut.
+  Attendu avec `check_html.py --regles K` : aucun avertissement K.
+-->
+<body><main><h1>Page</h1><p class="nouveau">Fonction recente <span class="etat">Nouveau</span></p><p class="requis"><span>Obligatoire :</span> Nom du dossier</p>
+<ul><li data-label="Nom">Valeur</li></ul></main></body></html>

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — K12 texte produit par content — 20261130a</title>
+<style>
+:root{--ink:#0F172A;--muted:#64748B;--line:#E6EAF2;--bg:#FFFFFF;
+ --head:"Montserrat",system-ui,sans-serif;--sans:"Inter",system-ui,sans-serif}
+body{margin:0;background:var(--bg);font-family:var(--sans);font-size:16px;color:var(--ink)}
+main{max-width:70ch;margin:0 auto;padding:20px}
+@media (max-width:640px){main{padding:10px}}
+@media print{body{background:#fff}}
+.nouveau::after{content:" Nouveau";color:var(--muted)}
+.requis::before{content:'Obligatoire : '}
+</style></head>
+<!--
+  Fixture ROUGE du controle K12 (grappe K12 de Modern Web Guidance, avertissement, jamais bloquant).
+  Modern Web Guidance, Google Chrome (https://github.com/GoogleChrome/modern-web-guidance, commit 9eb7c28), guides sous CC-BY 4.0, adaptes : voir ATTRIBUTION.md du skill.
+  Deux mots produits par content : un etat et une mention, hors de tout noeud du document.
+  Attendu avec `check_html.py --regles K` : un avertissement K12 (2 declarations).
+-->
+<body><main><h1>Page</h1><p class="nouveau">Fonction recente</p><p class="requis">Nom du dossier</p></main></body></html>

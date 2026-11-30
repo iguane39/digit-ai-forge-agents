@@ -24,14 +24,14 @@ Cibles : **Viewer** (navigateur) et **PDF** (WeasyPrint) ; les divergences sont 
 - 🟡 Vraies listes (`<ul>`/`<ol>`/`<dl>`) ; `<table>` réservé aux **données** (avec `<th>`, `<caption>`).
 - 🟡 Bouton = `<button>`, lien = `<a>` ; pas de `<div>` cliquable.
 - 🟡 Texte de lien explicite (« Télécharger le rapport (PDF) », pas « cliquez ici »).
+- 🟡 Un dépliant ou un accordéon se fait avec `<details>` et `<summary>`, sans script ; `<summary>` est le **premier** enfant de `<details>`. Un accordéon dont un seul volet reste ouvert donne le même attribut `name` à ses `<details>` et s'enveloppe dans une `<section>` nommée (`aria-labelledby` ou `aria-label`). *Adapté de Modern Web Guidance, K10 (`ATTRIBUTION.md`).*
 
 ## 3 — Typographie & charte visuelle
 
 - 🔴 Appliquer la charte (voir `charte-et-tokens.md` : Montserrat / Inter / jamais Syne / light).
 - 🔴 Centraliser **toutes** couleurs, polices, rayons en `:root` ; aucun hex ni famille en dur.
 - 🔴 **Pile de repli système** derrière chaque web font (`system-ui, -apple-system, "Segoe UI", sans-serif`).
-- 🟡 Charger Montserrat + Inter (+ JetBrains Mono si code) en une requête Google Fonts groupée, `display=swap`.
-- 🟡 Précéder le `<link>` fonts de `preconnect` vers `fonts.googleapis.com` et `fonts.gstatic.com` (`crossorigin`).
+- 🔴 **Aucune requête de police au chargement** (A1, autonomie réseau) : ni `<link>` vers Google Fonts, ni `preconnect`, ni `@font-face` distant. La page nomme Montserrat, Inter (et JetBrains Mono si code) par les jetons `--head`, `--sans`, `--mono`, avec la pile de repli système ; l'export PDF pose les polices de la charte depuis un cache local, sans toucher à la page (`scripts/exporter_pdf.py`, TF-2352).
 - ⚪ `line-height` corps ~1.5, lignes ≤ ~80 caractères.
 
 ### Structurer un raisonnement long — les puces sont une affordance de lecture 🔴
@@ -76,6 +76,11 @@ raison contre une heuristique de mise en forme.
 - 🟡 Repères ARIA (`role`/`aria-label`) sur régions et composants riches (tooltips, schémas), en complément de la sémantique.
 - 🟡 Valider le HTML (balises fermées, attributs valides) : base de l'a11y et de l'export.
 - ⚪ `lang` sur tout segment dans une autre langue.
+- 🟡 **Recouvrements : le natif d'abord** (amendement de B8, K9). Une fenêtre modale est un `<dialog>` ouvert par `showModal()`, jamais par `show()` ni par l'attribut `open` : le navigateur piège déjà le focus, grise le fond, rend le fond inerte et ferme à Échap. On n'y ajoute donc ni `role="dialog"`, ni `aria-modal`, ni piège de focus écrit à la main, ni bascule d'`inert`. Un élément non modal (menu, info-bulle, panneau flottant) prend l'attribut `popover` ; une fenêtre non modale se fait par `<dialog popover>` ou `show()`. Quand `<dialog>` ne convient pas (recouvrement sur mesure), `inert` sur le contenu de fond, dont le recouvrement n'est pas un descendant. Fermer au clic hors de la fenêtre : `closedby="any"` (⚪ à vérifier contre le navigateur visé, la prise en charge n'a pas été mesurée ici).
+- 🟡 Tout recouvrement porte un **bouton de fermeture visible**, un `<button>` natif au nom accessible : un lecteur à commande vocale ne trouve pas une fermeture qui n'existe qu'au clavier ou au clic de fond. Il porte aussi un nom : `aria-labelledby` vers son titre, ou `aria-label` sans titre visible. *Adapté de Modern Web Guidance, K9 (`ATTRIBUTION.md`).*
+- 🟡 **Lien d'évitement** (K16) : une page qui répète un bloc avant son contenu (en-tête et navigation longue, longue liste) place en premier élément focalisable un lien « Aller au contenu » vers `<main id="…">`, visible au focus (WCAG 2.4.1). Une fiche d'une page sans navigation n'en a pas besoin.
+- 🟡 **Mode contraste forcé** (K14, viewer seulement : sans effet à l'export PDF). Ce mode remplace les couleurs de l'auteur par celles du système, retire `box-shadow` et `text-shadow`, aplatit les dégradés et peut retirer `border-image` ; une image en `url()` n'y est pas fiable. Une bordure, un séparateur ou un état ne se portent donc jamais par ces seuls moyens : doubler d'une `border` ou d'un `outline`, et dans `@media (forced-colors: active)` les écrire en mots-clés système (`CanvasText`, `LinkText`, `ButtonText`, `Highlight`, `GrayText`). `@media (prefers-contrast: more)` ne renforce que des accents discrets (filets, texte secondaire) ; il ne répare jamais un contraste par défaut qui échoue, puisqu'il n'atteint que ceux qui ont activé le réglage. Aucune de ces deux requêtes ne pilote le thème, qui reste clair (G1).
+- ⚪ Les règles K2, K4, K5, K6, K7, K8, K12, K13 et K18 de Modern Web Guidance sont jouées en avertissement par `check_html.py` (voir § 9).
 
 ## 5 — Responsive & adaptation PDF
 
@@ -85,13 +90,15 @@ raison contre une heuristique de mise en forme.
 - 🟡 **PDF** : unités absolues (`pt`, `cm`, `mm`) pour la mise en page imprimée.
 - 🟡 Flexbox/Grid pour des mises en page fluides ; éviter les hauteurs fixes qui cassent en multi-page.
 - 🟡 Respecter `@media (prefers-reduced-motion: reduce)` : neutraliser animations/transitions (déjà dans le boilerplate). L'a11y du mouvement, pas seulement du contraste.
+- 🟡 **Pause du mouvement** (K15, WCAG 2.2.2). Un mouvement qui démarre seul, dure plus de cinq secondes et s'affiche à côté d'autres contenus (carrousel, bandeau défilant, boucle d'animation) porte une commande visible pour le suspendre, un `<button>` atteignable au clavier. `prefers-reduced-motion` ne la remplace pas : ceux qui n'ont pas activé le réglage doivent aussi pouvoir arrêter. Si le libellé du bouton alterne « Pause » et « Lecture », on n'y ajoute pas `aria-pressed` : le lecteur d'écran annoncerait un bouton « Lecture » enfoncé.
+- 🔴 **Aucun clignotement au-dessus de trois par seconde** (K15, WCAG 2.3.1), quel que soit le réglage de mouvement : on ne range pas un effet qui clignote sous `@media (prefers-reduced-motion: no-preference)`. *Adapté de Modern Web Guidance, K15 (`ATTRIBUTION.md`).*
 - 🟡 Tableau consulté sur mobile : le replier en cartes empilées (`data-label`) plutôt que forcer un défilement horizontal — un `<table>` large déborde le viewport même en `overflow-x:auto` (bloquant V1). Voir [composants.md](composants.md) §6.
 
 ## 6 — Export PDF / WeasyPrint (`@media print` + `@page`)
 
 - 🔴 Fournir un `@media print` : neutraliser fonds lourds, forcer l'encre, masquer l'écran-only.
 - 🔴 Contrôler les coupures : `page-break-inside: avoid` (ou `break-inside`) sur cartes/tableaux solidaires.
-- 🔴 **Embarquer/sous-ensembler les fonts** : les Google Fonts CDN ne s'embarquent pas en PDF → repli système (cf. §3) ou `@font-face` côté système.
+- 🔴 **Embarquer/sous-ensembler les fonts** : une police de CDN ne s'embarque pas en PDF, et A1 l'interdit (cf. §3) → la page garde la pile de repli système, et `exporter_pdf.py` pose les polices de la charte depuis un cache local, dans une copie de travail (TF-2352).
 - 🔴 **Piège** : en PDF, `:hover`/`:focus`/`:target` n'agissent pas et le JS ne tourne pas. Tout tooltip JS doit avoir un **équivalent statique** si la page vise le PDF.
 - 🔴 **Un titre de chapitre ne reste pas seul en bas de page** : `break-after: avoid` sur titres et chapeaux ne suffit pas sous Chromium devant une grille ou une carte insécable ; le boilerplate réserve `--reserve-titre` (40 mm) sous chaque `main h2` en `@media print`, et `class="garder-ensemble"` garde une section courte entière quand son premier bloc dépasse la réserve. Jugé par `scripts/check_impression.py` (titre isolé, 4 lignes sous un `h2` au moins). Limite : jusqu'à 40 mm de blanc en bas de page. Voir SKILL.md, « La page IMPRIMÉE se mesure aussi ».
 - 🟡 `@page { size: A4; margin: … }` + `@page :first` pour la page de garde.
@@ -110,7 +117,31 @@ raison contre une heuristique de mise en forme.
 
 ## 8 — Maintenabilité & livrable autonome
 
-- 🔴 **Fichier unique auto-portant** : CSS et JS inline, aucune dépendance externe hormis web fonts (avec repli système).
+- 🔴 **Fichier unique auto-portant** : CSS et JS inline, aucune dépendance externe, polices comprises (A1 ; pile de repli système, cf. §3).
 - 🔴 Tout le design pilotable depuis `:root`.
 - 🟡 Footer normalisé : marque, année de référence (token `--annee-ref`), indice de version (cf. nommage C7).
 - 🟡 Figer la convention de tokens `--head`/`--sans`/`--mono` (résorbe la dette de cohérence).
+
+## 9 — Contrôles K : les grappes de Modern Web Guidance (avertissements)
+
+Adaptés de Modern Web Guidance, Google Chrome, guides sous CC-BY 4.0 (`ATTRIBUTION.md` : source, commit `9eb7c28`, mention « adapté »). `python scripts/check_html.py page.html --regles K` les joue seuls ; `--regles tout` (le défaut) les joue avec le reste. **Aucun ne bloque** : un avertissement se corrige ou se dispense par `data-k-ok="K2 <raison>"` sur l'élément ou un ancêtre (le code, puis au moins un mot de raison). Ils se lisent sur le fichier, sans cascade ni spécificité : un sélecteur à pseudo-classe n'est pas jugé.
+
+| Code | Ce qui est accusé | Correction |
+|---|---|---|
+| K2 | champ de saisie sans `<label for>`, sans `<label>` englobant, sans `aria-label` ni `aria-labelledby` ; le seul `placeholder` ne nomme pas | un libellé visible |
+| K4a | plus d'un `main` visible | un seul `<main>` ; les écrans inactifs en `hidden` |
+| K4b | plusieurs `nav` dont une sans nom | un `aria-label` distinct par `nav` |
+| K4c | un élément atteignable au clavier sous `aria-hidden="true"`, ou un focalisable à `role="presentation"` | `inert`, `hidden` ou `tabindex="-1"` |
+| K5a | `user-scalable=no` ou `maximum-scale` inférieur à 2 dans le viewport | les retirer |
+| K5b | hauteur fixe (`height`, `block-size`) sur un élément qui porte du texte | `min-height` |
+| K6a | `tabindex` positif | `0` ou `-1` |
+| K6b | `tabindex="0"` sur un lien à `href`, un bouton, un champ ou un résumé | le retirer |
+| K7 | `<pre>` à `overflow` auto ou scroll sans `tabindex="0"` | `tabindex="0"` et `role="region"` nommé |
+| K8 | `<img>` sans `width` et `height` ni `aspect-ratio` | déclarer les dimensions |
+| K12 | `content` qui produit des mots (hors `@page`) | le mot dans le DOM, ou `content: "…" / ""` |
+| K13a | `<svg>` ni masqué ni nommé | `role="img"` et `<title>` ou `aria-label` ; `aria-hidden="true"` si décoratif |
+| K13b | `<svg>` d'au moins douze formes sans description longue | `<figcaption>`, `aria-describedby` ou tableau voisin |
+| K18 | `user-select: none` sur du texte de contenu | le réserver au chrome |
+
+**Non jugés par ces contrôles**, et pourquoi : K1 (contraste non textuel) et K3 (cibles tactiles) se mesurent au rendu ; K5, l'espacement réel du texte, aussi ; K11 (`content-visibility`) est un essai à mesurer avec l'export PDF ; K19 (construire des nœuds plutôt que concaténer du HTML) se revoit sur les composants. K9, K10, K14, K15 et K16 sont les règles écrites des § 2, 4 et 5.
+**Écartées nommément** (elles contredisent une décision du socle) : le thème sombre imposé par `color-scheme: light dark` et `prefers-color-scheme` (G1, L38), l'infobulle par `title`, la taille de police en `px`, le plafond de 80 caractères posé sur le paragraphe, le sujet de la page en tête du `<title>` (A4).

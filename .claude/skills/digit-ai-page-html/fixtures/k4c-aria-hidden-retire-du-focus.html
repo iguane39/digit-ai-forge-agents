@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — K4c aria-hidden sans focus — 20261130a</title>
+<style>
+:root{--ink:#0F172A;--muted:#64748B;--line:#E6EAF2;--bg:#FFFFFF;
+ --head:"Montserrat",system-ui,sans-serif;--sans:"Inter",system-ui,sans-serif}
+body{margin:0;background:var(--bg);font-family:var(--sans);font-size:16px;color:var(--ink)}
+main{max-width:70ch;margin:0 auto;padding:20px}
+@media (max-width:640px){main{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  Fixture VERTE du controle K4c (grappe K4 de Modern Web Guidance, avertissement, jamais bloquant).
+  Modern Web Guidance, Google Chrome (https://github.com/GoogleChrome/modern-web-guidance, commit 9eb7c28), guides sous CC-BY 4.0, adaptes : voir ATTRIBUTION.md du skill.
+  Le meme contenu : le focus est retire (tabindex -1, inert, hidden) ; un decor aria-hidden sans focalisable passe.
+  Attendu avec `check_html.py --regles K` : aucun avertissement K.
+-->
+<body><main><h1>Page</h1>
+<div aria-hidden="true"><a href="#a" tabindex="-1">Lien hors tabulation</a></div>
+<div aria-hidden="true" inert><button type="button">Action inerte</button></div>
+<div aria-hidden="true"><p>Un decor, sans focalisable.</p></div>
+<button type="button">Bouton avec son role</button>
+<p id="a">Texte.</p></main></body></html>
