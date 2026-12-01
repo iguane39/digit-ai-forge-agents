@@ -2682,6 +2682,19 @@
    "statut": "ok"
   },
   {
+   "domaine": "Couleur d'une série de graphique distincte de son fond (3:1, WCAG 1.4.11, thèmes clair et sombre)",
+   "ext": [],
+   "type": "cli",
+   "cmd": [
+    "node",
+    "{forges}/digit-ai-forge-design/oracles/oracle-contraste-series.mjs",
+    "{file}",
+    "--json-only"
+   ],
+   "checklist": "CS1 et CS2 en tête d oracle-contraste-series.mjs : la couleur calculée d une série (marque data-serie ou forme d un svg de graphique reconnu, jeton --serie-*/--series-*/--chart-*/--graph-*/--viz-*) contre son fond effectif ou la surface, 3:1 (WCAG 2.2 1.4.11), thèmes clair puis sombre. CS1 et CS2 majeurs. Sans série déclarée ni reconnue : SKIP motivé « aucune série à juger », dit SANS OBJET par run-oracles-design. Une série non déclarée n est pas vue. Joué par run-oracles-design.mjs --rendu et --instance. Invocation explicite (TF-2956, décision R-58 du 01/12/2026).",
+   "statut": "ok"
+  },
+  {
    "domaine": "Liens d'un livrable Markdown d'output vers un autre livrable daté : la cible existe, ou son renommage est retrouvé",
    "ext": [],
    "type": "cli",
