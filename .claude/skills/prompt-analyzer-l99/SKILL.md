@@ -5,8 +5,8 @@ description: >
 # TF-0997 : le mot-cle du lexique RV-6 est cable cote harnais par hook-lexique (UserPromptSubmit,
 # oracles/hook-lexique.mjs du pilot) ; la description ci-dessus reste le declencheur de secours.
 metadata:
-  version: "2.14.2"
-  updated: "2026-11-28"
+  version: "2.14.3"
+  updated: "2026-12-01"
 ---
 
 # Prompt Analyzer L99
@@ -126,7 +126,14 @@ Toujours répondre en **français**, quelle que soit la langue du prompt analys�
    quoi », nomme la note attendue de chaque relecteur et l'outil qui la rendra,
    `scripts/oracle-boucle-l99.mjs`. Le tour qui reçoit les notes rend la restitution complète. Le
    fait : le 16/11/2026, chez un produit, le tour qui attendait deux relecteurs s'est clos sur une
-   attente, refusée par S1 et S4. Hors de la Factory, aucune restitution n'est prescrite ici.
+   attente, refusée par S1 et S4. **Une revue liée « Livré » est figée** (TF-2949) : dès qu'un point
+   d'étape préjugé la lie à la ligne « Livré : », la compléter en place est refusé au préjugement suivant
+   (S94, livrable lié « Livré » changé depuis son sceau). Deux issues : la suite part à l'indice suivant,
+   réservé par `node <pilot>/scripts/allouer-indice.mjs`, et l'ancienne revue se déplace s'il le faut par
+   `node <pilot>/scripts/renommer-livrable.mjs` (jamais `mv`) ; ou la revue se cite au bloc 9 sans « Livré »
+   tant qu'un chapitre attend, et ne se lie « Livré » qu'une fois complète. Le fait : le 30/11/2026, un
+   point d'étape préjugé à 11:22 liait « Livré » la revue 20261130a (chapitres 1 à 7) ; à 11:55, la revue
+   complétée en place a fait refuser le préjugement par S94. Hors de la Factory, aucune restitution n'est prescrite ici.
 
 ## Les 8 couches (vue d'ensemble)
 

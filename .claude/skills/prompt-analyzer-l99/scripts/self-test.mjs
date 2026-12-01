@@ -197,6 +197,16 @@ cas.push(
   ['TF-2912 rouge — la liste des clôtures rangée sous `clotures` rend FAIL B10, la règle du retour', jugeListe.verdict === 'FAIL' && jugeListe.regles.includes('B10')],
   ['TF-2912 vert — l étape 1 bis de boucle.md type `clotures` et `defauts_crees` (nombres) et nomme la clé de la liste', /`clotures` et\s+`defauts_crees`, des NOMBRES/.test(boucle) && /`detail_clotures`/.test(boucle)],
 );
+// TF-2949 (30/11/2026, décidé le 01/12 par R-58) : une revue liée « Livré » dans un point d'étape préjugé est figée ; complétée en place, le
+// préjugement suivant la refuse (S94, livrable lié « Livré » changé depuis son sceau). Le point 12 de SKILL.md le dit et nomme les deux
+// issues : la suite part à l'indice réservé par `allouer-indice.mjs` (l'ancienne se déplace par `renommer-livrable.mjs`), ou la revue
+// se cite au bloc 9 sans « Livré » tant qu'un chapitre attend. Le retrait de la phrase se voit.
+const regleRevueFigee = (texte) => /TF-2949/.test(texte) && /liée « Livré » est figée/.test(texte) && /S94/.test(texte)
+  && /allouer-indice\.mjs/.test(texte) && /renommer-livrable\.mjs/.test(texte) && /bloc 9 sans « Livré »/.test(texte);
+cas.push(
+  ['TF-2949 vert — SKILL.md dit qu une revue liée « Livré » est figée, avec ses deux issues (indice suivant, ou citation sans « Livré »)', regleRevueFigee(skill)],
+  ['TF-2949 rouge — la phrase retirée du point 12 est vue', !regleRevueFigee(skill.replace(/\*\*Une revue liée « Livré » est figée\*\*[\s\S]*?(?=Hors de la Factory, aucune restitution)/, ''))],
+);
 for (const [libelle, tenu] of cas) console.log(`${tenu ? 'ok  ' : 'FAIL'} ${libelle}`);
 const echecs = cas.filter(([, tenu]) => !tenu).length;
 process.exit(r.status === 0 && echecs === 0 ? 0 : 1);
