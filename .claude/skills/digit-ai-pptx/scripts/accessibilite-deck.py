@@ -11,7 +11,8 @@ decoratives non marquees. Le produit a ecrit son propre post-traitement ; le ski
 CE QUE LE SCRIPT CONTROLE (sans --out), sur les diapositives :
   L  chaque passage de texte (`<a:r>`) qui porte une lettre declare une langue francaise (lang="fr-…") ;
   T  chaque tableau (`<a:tbl>`) declare sa premiere ligne comme en-tete (firstRow="1") ;
-  D  chaque forme sans texte et sans espace reserve (rectangle, trait, connecteur) est marquee decorative
+  D  chaque forme sans texte (tout texte non vide compte, chiffres compris : le « 01 » d'un intercalaire en est un,
+     TF-2981) et sans espace reserve (rectangle, trait, connecteur) est marquee decorative
      (extension decorative de Microsoft, val="1") ou porte un texte alternatif (`descr`) ; chaque image
      porte un texte alternatif ou la marque decorative.
 
@@ -61,6 +62,14 @@ def francais(lang):
     return bool(lang) and lang.lower().startswith("fr")
 
 
+def a_du_texte(morceaux):
+    """Vrai quand une forme porte un texte non vide, chiffres et symboles compris (TF-2981).
+    Le numero « 01 » d'un intercalaire, seul dans son paragraphe, est un texte : le compter comme une forme
+    sans texte le marquait decoratif, donc masque a un lecteur d'ecran. Seul l'espace blanc n'est pas un texte.
+    La regle L garde RE_LETTRE : un numero n'a pas de langue a declarer."""
+    return any(html.unescape(t).strip() for t in morceaux)
+
+
 def constats_diapo(xml):
     """Liste (code, detail) des constats d'une diapositive."""
     c = []
@@ -96,8 +105,7 @@ def constats_diapo(xml):
             continue
         if "<p:ph" in forme:
             continue
-        a_texte = any(RE_LETTRE.search(html.unescape(t)) for t in RE_TEXTE.findall(forme))
-        if not a_texte:
+        if not a_du_texte(RE_TEXTE.findall(forme)):
             c.append(("D", "forme « %s » sans texte ni marque decorative" % nom))
     return c
 
@@ -141,7 +149,7 @@ def corriger_diapo(xml):
         descr = re.search(r'\bdescr="([^"]*)"', attrs)
         if "adec:decorative" in n.group(0) or (descr and descr.group(1).strip()):
             return txt
-        if any(RE_LETTRE.search(html.unescape(t)) for t in RE_TEXTE.findall(txt)):
+        if a_du_texte(RE_TEXTE.findall(txt)):
             return txt
         if n.group(2) == "/>":
             neuf = "<p:cNvPr%s>%s</p:cNvPr>" % (attrs, DECORATIF)

@@ -1104,6 +1104,37 @@ function verifierAccessibilite() {
     if (!octets.equals(fs.readFileSync(brut))) findings.push("C16 : le deck d'entrée a été modifié — le script doit écrire ailleurs");
     const r2 = jouer(brut, '--out', vert);
     if (r2.code !== 2) findings.push(`C16 : une sortie existante est écrasée ou mal refusée (code ${r2.code}, attendu 2)`);
+    // TF-2981 (30/11/2026, décidé le 01/12 par R-58) : le numéro « 01 » d'un intercalaire, seul dans son paragraphe (S1 d'oracle-charte-pptx-semantique),
+    // n'a aucune lettre : la règle D le comptait comme une forme sans texte (1 constat par intercalaire, 3 sur 3 chez le produit). Tout texte non vide,
+    // chiffres compris, vaut un texte. Sens VERT : l'intercalaire passe, et `--out` ne marque pas son numéro décoratif (un lecteur d'écran le masquerait).
+    // Sens ROUGE : le même numéro vidé de son texte reste une forme sans texte (D), et un espace seul n'est pas un texte.
+    const inter = path.join(FIX, 'accessibilite', 'deck-intercalaire.pptx');
+    if (!fs.existsSync(inter)) findings.push('C16 TF-2981 : fixtures/accessibilite/deck-intercalaire.pptx est absent (gen-intercalaire.py le régénère)');
+    else {
+      const ri = jouer(inter);
+      if (ri.code !== 0 || !ri.j || ri.j.verdict !== 'PASS' || Object.keys(ri.j.constats_avant || {}).length) findings.push(`C16 TF-2981 sens vert : l'intercalaire au numéro seul doit passer, sans constat (code ${ri.code}, reçu ${JSON.stringify(ri.j && ri.j.constats_avant)})`);
+      const corrige = path.join(dossier, 'intercalaire-corrige.pptx');
+      const rc = jouer(inter, '--out', corrige);
+      const compte = spawnSync(py[0], [...py.slice(1), '-c', 'import sys, zipfile; print(zipfile.ZipFile(sys.argv[1]).read("ppt/slides/slide1.xml").decode("utf-8").count("adec:decorative"))', corrige], { encoding: 'utf8', timeout: 60000, env: { ...process.env, PYTHONUTF8: '1' } });
+      if (rc.code !== 0 || compte.stdout.trim() !== '1') findings.push(`C16 TF-2981 sens vert : --out ne doit marquer décoratif que le bandeau, pas le numéro (code ${rc.code}, marques ${compte.stdout.trim() || '?'}, attendu 1)`);
+      for (const [nom, remplacement] of [['numero-vide', ''], ['numero-espace', ' ']]) {
+        const sortieV = path.join(dossier, `${nom}.pptx`);
+        const rv = spawnSync(py[0], [...py.slice(1), '-c', [
+          'import sys, zipfile',
+          'src, dst, rempl = sys.argv[1:4]',
+          'with zipfile.ZipFile(src) as zi, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zo:',
+          '    for info in zi.infolist():',
+          '        d = zi.read(info.filename)',
+          '        if info.filename == "ppt/slides/slide1.xml":',
+          '            x = d.decode("utf-8"); assert "<a:t>01</a:t>" in x, "altération sans effet"',
+          '            d = x.replace("<a:t>01</a:t>", "<a:t>" + rempl + "</a:t>").encode("utf-8")',
+          '        zo.writestr(info, d)',
+        ].join('\n'), inter, sortieV, remplacement], { encoding: 'utf8', timeout: 60000, env: { ...process.env, PYTHONUTF8: '1' } });
+        if (rv.status !== 0) { findings.push(`C16 TF-2981 : l'altération « ${nom} » a échoué à s'écrire — ${(rv.stderr || '').trim().split('\n').pop()}`); continue; }
+        const xv = jouer(sortieV);
+        if (xv.code !== 1 || !xv.j || !(xv.j.constats || []).some((k) => k.regle === 'D' && /Numero/.test(k.constat))) findings.push(`C16 TF-2981 sens rouge : « ${nom} » (numéro sans texte) doit rougir pour la règle D (code ${xv.code}, reçu ${JSON.stringify(xv.j && xv.j.constats_avant)})`);
+      }
+    }
   } finally {
     try { fs.rmSync(dossier, { recursive: true, force: true }); } catch { /* rien */ }
   }

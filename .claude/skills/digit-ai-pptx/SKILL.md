@@ -14,7 +14,7 @@ description: >
   proposition commerciale (→ digit-ai-propale), pour l'auditer avant envoi
   (→ digit-ai-propale-review), ni pour un livrable hors charte Digit-AI (→ systeme-de-marque).
 metadata:
-  version: "2.10.0"
+  version: "2.10.1"
 ---
 
 # Digit-AI PowerPoint Skill
@@ -22,6 +22,13 @@ metadata:
 Encode les **règles de composition** des livrables PPTX Digit-AI (charte v2) et **consomme** les
 **valeurs** de marque là où elles vivent : chez l'émetteur.
 
+> **Journal du 2026-12-01 — v2.10.1 (TF-2981, décision R-58 du 01/12/2026).** `scripts/accessibilite-deck.py`, règle D :
+> toute zone au texte non vide, chiffres compris, compte comme une forme avec texte. Le numéro « 01 » d'un intercalaire,
+> seul dans son paragraphe comme le veut S1 d'`oracle-charte-pptx-semantique`, était compté sans texte (RE_LETTRE) : 3
+> constats sur 3 intercalaires chez le produit, et `--out` l'aurait marqué décoratif, donc masqué à un lecteur d'écran.
+> La règle L garde la lettre : un numéro n'a pas de langue à déclarer. Self-test : contrôle C16, fixture
+> `fixtures/accessibilite/deck-intercalaire.pptx` (PASS attendu, rouge avant : D=1).
+>
 > **Journal du 2026-11-16 — v2.10.0 (TF-2599, décision R-58 du 16/11/2026).** Un masque de couverture ou d'intercalaire
 > ne porte pas d'espace réservé de titre quand le titre se pose en zone libre : l'espace réservé laissé vide fait afficher
 > « Cliquez pour ajouter un titre » à l'ouverture (25 cas sur cinq supports, 12/11/2026). La règle est écrite à l'étape 6, et
