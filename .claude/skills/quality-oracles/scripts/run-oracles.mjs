@@ -25,19 +25,47 @@ const SKILLSROOT = path.resolve(SKILLDIR, '..');
 const args = process.argv.slice(2);
 const JSONOUT = args.includes('--json');
 const NOCACHE = args.includes('--no-cache');
-const target = args.find(a => !a.startsWith('--'));
+const target = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--option' && args[i - 1] !== '--motif-option');
 // TF-2327 : l'option `--json` existe depuis la 2.8.0 (contrat de sortie, §5) mais rien ne la montrait à qui redirige la
 // sortie vers un fichier .json : il recevait le tableau texte et reconstruisait le rapport depuis le journal. L'usage
 // la décrit maintenant, `--help` l'affiche sur la sortie standard (code 0), et une sortie texte REDIRIGÉE le rappelle
 // sur la sortie d'erreur, sans toucher à la sortie standard.
-const USAGE = 'usage: node run-oracles.mjs <fichier|dossier> [--json] [--profil <nom|chemin>] [--no-cache] [--versionne]\n'
+const USAGE = 'usage: node run-oracles.mjs <fichier|dossier> [--json] [--profil <nom|chemin>] [--no-cache] [--versionne] [--option <oracle>=--<option>[=<valeur>] [--motif-option <texte>]]...\n'
   + '  --json       écrit le JOURNAL (celui de <cible>.oracles.json) en un seul objet JSON sur la sortie standard, rien d\'autre ; code de sortie inchangé\n'
   + '  --profil     profil par nom (profils/<nom>.json) ou par chemin\n'
   + '  --no-cache   ne reprend aucun verdict du cache\n'
-  + '  --versionne  ne juge que le contenu que git suit ou suivrait';
+  + '  --versionne  ne juge que le contenu que git suit ou suivrait\n'
+  + '  --option     relaie une option à UN oracle délégué, désigné par le nom de son script sans extension (TF-2980), par exemple\n'
+  + '               --option oracle-document-imprime=--pages-libres=2 ; répétable ; inscrite au journal et au rapport avec son motif\n'
+  + '  --motif-option  dit pourquoi l\'option précédente est posée ; absent, le motif s\'inscrit « non déclaré »';
 if (args.includes('--help') || args.includes('-h')) { console.log(USAGE); process.exit(0); }
 if (!target || !fs.existsSync(target)) { console.error(USAGE); process.exit(2); }
 if (!JSONOUT && !process.stdout.isTTY) console.error('sortie redirigée : le tableau texte est écrit tel quel ; pour le journal en JSON sur la sortie standard, ajouter --json');
+
+// ---- TF-2980 : options relayées à UN oracle délégué ----------------------------------------------
+// LE FAIT : une page déclarée libre (`--pages-libres 2`) rendait PASS à oracle-document-imprime lancé seul et restait FAIL (DP5)
+// au profil digit-ai, parce que le lanceur n'avait aucun moyen de transmettre l'option. Forme : `--option <oracle>=--<option>[=<valeur>]`,
+// l'oracle étant le nom de son script sans extension (le registre n'a pas d'autre identifiant stable). Une option qui exempte un
+// constat ne passe jamais sous silence : elle s'inscrit au journal (`options_oracles`) et au rapport avec son motif (`--motif-option`,
+// qui suit l'option qu'il justifie ; absent, « non déclaré »), et elle entre dans la clé du cache (un PASS obtenu avec une
+// option n'est jamais recyclé sans elle).
+const OPTIONS_ORACLES = [];   // { oracle, flag, valeur, motif, appliquee_a }
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--option') {
+    const spec = args[i + 1] || '';
+    const m = /^([A-Za-z0-9_.-]+)=(--[A-Za-z][\w-]*)(?:=(.*))?$/.exec(spec);
+    if (!m) { console.error('option mal formée : « ' + spec + ' » — attendu : --option <oracle>=--<option>[=<valeur>], par exemple oracle-document-imprime=--pages-libres=2'); process.exit(2); }
+    OPTIONS_ORACLES.push({ oracle: m[1], flag: m[2], valeur: m[3] === undefined ? null : m[3], motif: null, appliquee_a: 0 });
+    i++;
+  } else if (args[i] === '--motif-option') {
+    if (!OPTIONS_ORACLES.length || !args[i + 1]) { console.error('--motif-option suit un --option et porte un texte : --option <oracle>=--<option>=<valeur> --motif-option "<pourquoi>"'); process.exit(2); }
+    OPTIONS_ORACLES[OPTIONS_ORACLES.length - 1].motif = args[i + 1];
+    i++;
+  }
+}
+const nomOracle = (o) => path.basename((o.cmd || []).find(x => typeof x === 'string' && /\.(mjs|py)$/.test(x)) || '').replace(/\.(mjs|py)$/, '');
+const optionsDe = (o) => OPTIONS_ORACLES.filter(x => x.oracle === nomOracle(o));
+const argsOptionsDe = (o) => optionsDe(o).flatMap(x => (x.valeur === null ? [x.flag] : [x.flag, x.valeur]));
 
 // ---- profil (C1) : politiques contextuelles — nom (→ profils/<nom>.json) ou chemin ------------
 const profArg = args.includes('--profil') ? args[args.indexOf('--profil') + 1] : (process.env.QO_PROFIL || 'digit-ai');
@@ -222,13 +250,16 @@ function cacheKey(o, file) {
   const script = (o.cmd || []).find(x => /\.(mjs|py)$/.test(x)) || '';
   const sp = script.replace('{skilldir}', SKILLDIR).replace('{skillsroot}', SKILLSROOT).replace(MARQUEUR_PILOT, PILOT || MARQUEUR_PILOT).replace(MARQUEUR_FORGES, FORGES || MARQUEUR_FORGES);
   const scriptH = fs.existsSync(sp) ? sha(fs.readFileSync(sp)) : 'noscript';
-  return [o.domaine, hashOf(file), scriptH, profilHash, NIVEAU].join('|');   // §6 — un PASS de niveau inférieur n'est jamais recyclé à un niveau supérieur
+  // §6 — un PASS de niveau inférieur n'est jamais recyclé à un niveau supérieur ; TF-2980 — ni un PASS obtenu avec une option relayée sans elle
+  // (la clé ne change pas quand l'oracle ne reçoit aucune option : les caches existants restent valides)
+  const opts = argsOptionsDe(o);
+  return [o.domaine, hashOf(file), scriptH, profilHash, NIVEAU, ...(opts.length ? [opts.join(' ')] : [])].join('|');
 }
 
 // ---- exécution d'un oracle CLI (async, timeout du registre, contrat JSON strict) ---------------
 function runCli(o, file) {
   return new Promise(res => {
-    const parts = resolveCmd(o.cmd, file);
+    const parts = [...resolveCmd(o.cmd, file), ...argsOptionsDe(o)];   // TF-2980 : les options relayées à CET oracle suivent sa commande
     // TF-1334 — UN ORACLE D'UN AUTRE DÉPÔT (forge sœur, pilot) ABSENT DE CE POSTE EST UN SKIP
     // MOTIVÉ. Un marqueur non résolu, ou un script résolu qui n'existe pas, faisait échouer le
     // lancement, et un lancement en échec se lisait comme un FAIL — sans un mot sur le dépôt
@@ -460,6 +491,7 @@ const slots = new Array(tasks.length);
 let cacheHits = 0;
 const pending = [];
 tasks.forEach((t, i) => {
+  for (const x of optionsDe(t.o)) x.appliquee_a++;   // TF-2980 : un jugement (fichier × oracle) rendu sous l'option, lancé ou repris du cache
   const key = t.f === target ? null : cacheKey(t.o, t.f);
   if (key && cache[key] && cache[key].verdict === 'PASS') { slots[i] = { domaine: t.o.domaine, file: rel(t.f), verdict: 'PASS', detail: (cache[key].detail ? cache[key].detail + ' ' : '') + '(cache)' }; cacheHits++; }
   else pending.push({ ...t, i, key });
@@ -511,6 +543,8 @@ const verdictOracles = nFail ? 'FAIL' : (nPass ? 'PASS' : 'INCONCLUSIF');
 const perime = bouges.length > 0;
 const verdict = perime ? 'PERIME' : verdictOracles;
 const journal = { cible: target, date_iso: new Date().toISOString(), registre_version: registry.version, profil: path.basename(profilPath, '.json'), niveau: NIVEAU, verdict,
+  // TF-2980 : les options relayées à un oracle délégué, avec leur motif et le nombre de jugements rendus sous elles ; omis quand il n'y en a pas.
+  ...(OPTIONS_ORACLES.length ? { options_oracles: OPTIONS_ORACLES.map(x => ({ oracle: x.oracle, option: x.flag + (x.valeur === null ? '' : ' ' + x.valeur), motif: x.motif || 'non déclaré', appliquee_a: x.appliquee_a })) } : {}),
   // TF-1702 : le périmètre jugé se dit — `disque` par défaut, `versionne` sur demande ; le motif d'un repli.
   perimetre: perimetre && perimetre.fichiers ? 'versionne' : 'disque', perimetre_motif: perimetre && !perimetre.fichiers ? 'périmètre versionné demandé, mais ' + perimetre.motif + ' : le disque entier est jugé' : null, resume: { pass: nPass, fail: nFail, skip: nSkip, cache: cacheHits }, bilan_fichiers: bilan, bilan_complet: bilanOk, exemptions_actives: exemptes, resultats: results, actions_couverture: actions,
   // D5 : `release` porte le chemin de la cible, le format reste `empreinte@1` inchange.
@@ -526,13 +560,14 @@ const journalPath = journalPathTot;
 fs.writeFileSync(journalPath, JSON.stringify(journal, null, 2), 'utf8');
 if (horsLivraison && !JSONOUT) console.error('journaux d\'oracles écrits hors de l\'arbre de livraison (TF-0428, corrigé TF-0501) : ' + horsLivraison);
 const histoPath = journalPath.replace(/\.json$/, '-historique.jsonl');
-fs.appendFileSync(histoPath, JSON.stringify({ date_iso: journal.date_iso, verdict, profil: journal.profil, niveau: NIVEAU, resume: journal.resume, fails: results.filter(r => r.verdict === 'FAIL').map(r => r.domaine + ':' + r.file), empreinte: journal.empreinte, empreinte_motif: journal.empreinte_motif }) + '\n', 'utf8');
+fs.appendFileSync(histoPath, JSON.stringify({ date_iso: journal.date_iso, verdict, profil: journal.profil, niveau: NIVEAU, resume: journal.resume, fails: results.filter(r => r.verdict === 'FAIL').map(r => r.domaine + ':' + r.file), empreinte: journal.empreinte, empreinte_motif: journal.empreinte_motif, ...(journal.options_oracles ? { options_oracles: journal.options_oracles } : {}) }) + '\n', 'utf8');
 const exitCode = (verdict === 'FAIL' || verdict === 'PERIME') ? 1 : verdict === 'INCONCLUSIF' ? 2 : 0;
 
 if (JSONOUT) { process.stdout.write(JSON.stringify(journal)); process.exit(exitCode); }
 const L = '─'.repeat(70);
 console.log(L); console.log('Oracles qualité — ' + target + '  [profil : ' + journal.profil + ' · niveau : ' + NIVEAU + ' · périmètre : ' + journal.perimetre + ']'); console.log(L);
 if (journal.perimetre_motif) console.log('  ⚠ ' + journal.perimetre_motif + ' (TF-1702)');
+for (const x of journal.options_oracles || []) console.log('  ⚙ option relayée à ' + x.oracle + ' : ' + x.option + ' — motif : ' + x.motif + ' — appliquée à ' + x.appliquee_a + ' jugement(s)' + (x.appliquee_a === 0 ? ' ⚠ aucun oracle de ce nom n\'a jugé : l\'option est sans effet' : '') + ' (TF-2980)');
 for (const r of results) console.log(`  ${r.verdict === 'PASS' ? '✅' : r.verdict === 'FAIL' ? '❌' : '➖'} [${r.domaine}] ${r.file}${r.detail ? ' — ' + r.detail : ''}`);
 for (const e of exemptes) console.log(`  🔶 [${e.domaine}] ${e.file} — EXEMPTÉ : ${e.justification} (échéance ${e.expire})`);
 if (actions.length) { console.log('\n  Couverture — domaines à vérifier hors oracle CLI (action) :'); for (const a of actions) console.log(`   • [${a.domaine}] ${a.hint}${a.statut === 'todo' ? ' (oracle à outiller)' : ''}`); }

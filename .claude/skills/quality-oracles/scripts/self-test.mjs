@@ -594,6 +594,74 @@ if (reg) {
     }
   }
 
+  // (C bis) TF-2980 (30/11/2026, décidé le 01/12 par R-58) — `--option <oracle>=<option>[=<valeur>]` relaie une option à UN oracle
+  // délégué. Le fait : une page déclarée libre (`--pages-libres 2`) rendait PASS à oracle-document-imprime lancé seul et restait
+  // FAIL (DP5) au profil digit-ai, parce que le lanceur n'avait aucun moyen de la transmettre. Fixture : un PDF de trois pages dont
+  // la page 2, voulue courte, est déclarée libre. Six preuves : sans option FAIL (DP5, la bonne raison) ; avec l'option CONFORME,
+  // l'option et son motif inscrits au journal ; l'option d'une autre page n'exempte pas la page 2 et un motif absent se dit ; un
+  // verdict PASS obtenu avec l'option n'est jamais rejoué par le cache sans elle ; une option sans oracle de ce nom est comptée
+  // « appliquée 0 fois » ; une option mal formée est refusée (exit 2).
+  {
+    const e = entree(/oracle-document-imprime\.mjs$/);
+    const fx = path.join(SKILLDIR, 'fixtures', 'document-imprime-page-libre.pdf');
+    const oraclePresent = FORGES && fs.existsSync(path.join(FORGES, 'digit-ai-forge-design', 'oracles', 'oracle-document-imprime.mjs'));
+    if (!e) ko('TF-2980 : oracle-document-imprime.mjs ABSENT du registre machine');
+    else if (!fs.existsSync(fx)) ko('TF-2980 : la fixture document-imprime-page-libre.pdf est absente de fixtures/');
+    else if (!oraclePresent) ok(`TF-2980 : relais d'option non rejoué — ${FORGES ? 'oracle-document-imprime.mjs de forge-design absent de ce poste' : motifForgesAbsentes(SKILLDIR)}`);
+    else {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-2980-'));
+      try {
+        const dossier = path.join(tmp, 'supports'); fs.mkdirSync(dossier);
+        fs.copyFileSync(fx, path.join(dossier, 'page-libre.pdf'));
+        const regJ = path.join(tmp, 'registre-2980.json');
+        fs.writeFileSync(regJ, JSON.stringify({ version: 'jouet', oracles: [e] }));
+        const jouer = (extra, cache = false) => {
+          const r = spawnSync(process.execPath, [path.join(SKILLDIR, 'scripts', 'run-oracles.mjs'), dossier, '--json', '--registre', regJ, ...(cache ? [] : ['--no-cache']), ...extra],
+            { encoding: 'utf8', timeout: 600000, env: process.env });
+          let j = null; try { j = JSON.parse((r.stdout || '').trim()); } catch { /* sortie illisible : dite plus bas */ }
+          const res = (j?.resultats || []).find((x) => x.domaine === e.domaine);
+          return { j, code: r.status, v: res?.verdict, detail: res?.detail || '', err: (r.stderr || '').slice(0, 160) };
+        };
+        const VIDE_DP5 = /vide sous le dernier bloc/;   // le message de DP5 : le lanceur relaie le message de l'oracle, pas le code de sa règle
+        const OPT = 'oracle-document-imprime=--pages-libres=2';
+        const MOTIF = 'page 2 : intercalaire voulu, un saut de page par section';
+        const sans = jouer([]);
+        const avec = jouer(['--option', OPT, '--motif-option', MOTIF]);
+        const autre = jouer(['--option', 'oracle-document-imprime=--pages-libres=1']);
+        const avecCache = jouer(['--option', OPT, '--motif-option', MOTIF], true);
+        const sansCache = jouer([], true);
+        const inconnu = jouer(['--option', 'oracle-inexistant=--pages-libres=2', '--motif-option', 'sans effet']);
+        const malForme = jouer(['--option', 'pas-une-option']);
+        const optJ = (x) => (x.j?.options_oracles || [])[0] || {};
+        if (!sans.j) ko('TF-2980 : sortie de run-oracles inexploitable — ' + sans.err);
+        else if (sans.v === 'SKIP') ok('TF-2980 : relais d\'option non jugé — oracle-document-imprime.mjs rend SKIP sur ce poste (pymupdf absent)');
+        else {
+          sans.v === 'FAIL' && sans.code === 1 && VIDE_DP5.test(sans.detail)
+            ? ok('TF-2980 rouge : sans option, la page 2 courte est refusée par DP5 (FAIL, exit 1)')
+            : ko(`TF-2980 rouge : sans option, FAIL DP5 attendu — verdict ${sans.v}, exit ${sans.code}, ${sans.detail.slice(0, 120)}`);
+          avec.v === 'PASS' && avec.code === 0 && avec.j?.verdict === 'PASS'
+            ? ok('TF-2980 vert : `--option oracle-document-imprime=--pages-libres=2` rend la page déclarée libre CONFORME (PASS, exit 0)')
+            : ko(`TF-2980 vert : PASS attendu avec l'option — verdict ${avec.v}, exit ${avec.code}, ${avec.detail.slice(0, 120)}`);
+          optJ(avec).oracle === 'oracle-document-imprime' && optJ(avec).option === '--pages-libres 2' && optJ(avec).motif === MOTIF && optJ(avec).appliquee_a === 1
+            ? ok('TF-2980 vert : le journal inscrit l\'option, l\'oracle visé, son motif et le nombre de lancements (1)')
+            : ko(`TF-2980 vert : option mal inscrite au journal — ${JSON.stringify(avec.j?.options_oracles)}`);
+          autre.v === 'FAIL' && VIDE_DP5.test(autre.detail) && /non déclaré/.test(optJ(autre).motif || '')
+            ? ok('TF-2980 rouge : l\'option d\'une autre page n\'exempte pas la page 2, et un motif absent s\'inscrit « non déclaré »')
+            : ko(`TF-2980 rouge : l'option d'une autre page doit laisser FAIL DP5 et un motif « non déclaré » — ${autre.v}, ${JSON.stringify(autre.j?.options_oracles)}`);
+          avecCache.v === 'PASS' && sansCache.v === 'FAIL' && !/\(cache\)/.test(sansCache.detail)
+            ? ok('TF-2980 rouge : un PASS obtenu avec l\'option n\'est pas rejoué par le cache quand l\'option est retirée')
+            : ko(`TF-2980 rouge : le cache recycle un PASS d'une autre option — avec ${avecCache.v}, puis sans ${sansCache.v} ${sansCache.detail.slice(0, 80)}`);
+          optJ(inconnu).appliquee_a === 0 && inconnu.v === 'FAIL'
+            ? ok('TF-2980 : une option dont aucun oracle ne porte le nom est comptée « appliquée 0 fois » et ne change aucun verdict')
+            : ko(`TF-2980 : option sans oracle de ce nom — ${JSON.stringify(inconnu.j?.options_oracles)}, verdict ${inconnu.v}`);
+          malForme.code === 2
+            ? ok('TF-2980 : une option mal formée est refusée (exit 2)')
+            : ko(`TF-2980 : une option mal formée doit rendre exit 2 — rendu ${malForme.code}`);
+        }
+      } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+    }
+  }
+
   // (D) barrière : aucun script de contrôle d'un skill du dépôt n'est hors registre
   {
     const depot = spawnSync('git', ['-C', SKILLSROOT, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
