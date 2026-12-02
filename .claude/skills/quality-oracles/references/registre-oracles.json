@@ -2696,6 +2696,19 @@
    "statut": "ok"
   },
   {
+   "domaine": "Deux contrôles d'une même ligne ou carte qui mènent au même effet (geste en double)",
+   "ext": [],
+   "type": "cli",
+   "cmd": [
+    "node",
+    "{forges}/digit-ai-forge-design/oracles/oracle-effets-controles.mjs",
+    "{file}",
+    "--json-only"
+   ],
+   "checklist": "EC1 et EC2 en tête d oracle-effets-controles.mjs : pour chaque ligne de table ou carte rendue, l effet de chaque contrôle (formulaire : méthode, adresse, champs cachés, bouton d envoi, valeur choisie d un sélecteur ; lien : adresse normalisée ; bouton à script : attribut déclaratif). EC1 bloquant : deux contrôles de libellés différents mènent au même effet d écriture sur le même objet. EC2 avertissement : la même navigation. Même libellé et même cible relèvent de C15. Une carte non balisée et un bouton à script sans attribut déclaratif ne sont pas vus (non_juge). Joué par run-oracles-design.mjs --rendu et --instance, ou --oracle effets-controles. Invocation explicite (TF-3017, retour Produit-82 du 02/12/2026).",
+   "statut": "ok"
+  },
+  {
    "domaine": "Liens d'un livrable Markdown d'output vers un autre livrable daté : la cible existe, ou son renommage est retrouvé",
    "ext": [],
    "type": "cli",
