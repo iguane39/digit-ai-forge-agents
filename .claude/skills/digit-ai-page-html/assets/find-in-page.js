@@ -38,6 +38,13 @@
  * texte nu qu'il remplace, et le libellé garde sa largeur et ses retours. La frappe suivante
  * retire le <span>. Hors de ces boîtes, rien ne change.
  *
+ * ⚠️ LE TEXTE D'UNE COMMANDE N'EST JAMAIS SURLIGNÉ (TF-3014, 02/12/2026). Le texte d'un <button>,
+ * d'un <select>, d'une <option> et d'un <label> est une commande, pas du contenu à fouiller : le
+ * surligner enveloppait le libellé des boutons et des options d'une liste, et la table débordait de
+ * 20 px à 1024 px chez un produit (Produit-82). Ces textes ne sont ni enveloppés ni comptés. Une
+ * recherche qui doit AUSSI réduire les lignes d'un tableau n'est pas ce composant : voir
+ * table-search.js.
+ *
  * Câblage minimal (RA-1, 13/08 : la balise FERMANTE de script est ÉCHAPPÉE en <\/script> dans
  * ce commentaire — cet asset s'inline (règle A1), et une fermante nue dans un commentaire
  * fermerait la balise hôte au milieu du fichier : composant tronqué, silencieusement).
@@ -104,6 +111,16 @@
     return b;
   }
 
+  // Le texte d'une COMMANDE (bouton, liste, option, étiquette) n'est pas du contenu : jamais surligné
+  // (TF-3014). On remonte de l'élément parent du texte jusqu'au conteneur fouillé, sans le dépasser.
+  var COMMANDES = /^(BUTTON|SELECT|OPTION|LABEL)$/i;
+  function dansUneCommande(el, root) {
+    for (var a = el; a && a !== root; a = a.parentNode) {
+      if (a.nodeType === 1 && COMMANDES.test(a.nodeName)) return true;
+    }
+    return false;
+  }
+
   // Une boîte flexible ou en grille traite chaque nœud texte et chaque élément enfant comme un
   // élément à part (TF-2919) : un <mark> posé dans le texte d'un tel parent en change la mise en page.
   function boiteAElementsIndependants(el) {
@@ -129,7 +146,8 @@
     while ((n = walker.nextNode())) {
       var parent = n.parentNode;
       if (!parent || /^(MARK|SCRIPT|STYLE)$/i.test(parent.nodeName)
-          || (parent.getAttribute && parent.getAttribute('class') === 'find-hit')) {
+          || (parent.getAttribute && parent.getAttribute('class') === 'find-hit')
+          || dansUneCommande(parent, root)) {
         courant = null;           // un nœud écarté coupe le texte continu
         continue;
       }

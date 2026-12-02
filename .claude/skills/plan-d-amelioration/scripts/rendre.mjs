@@ -268,7 +268,7 @@ const STYLE = `  <style>
     .vide{color:var(--muted)}
     @media (max-width:900px){.trajectoire{grid-template-columns:1fr}dl.champs{grid-template-columns:1fr}}
     main code{overflow-wrap:anywhere}
-    @media print{tr[data-detail][hidden]{display:table-row}.td-btn{display:none}tr[data-tf-hidden]{display:table-row !important}.find-bar{display:none}nav.barre{display:none}}
+    @media print{tr[data-detail][hidden]{display:table-row}.td-btn{display:none}tr[data-tf-hidden],tr[data-rech-cache]{display:table-row !important}.find-bar{display:none}nav.barre{display:none}}
   </style>
 `;
 
@@ -298,11 +298,12 @@ export async function pageHtml(plan, audit, { domaines = lireDomaines(), socle =
   h = h.replaceAll('{L}', 'P');
   const reste = h.match(/\{[A-ZÉ][^{}<>\n]{0,60}\}/);
   if (reste) throw new Error(`gabarit du socle : l'emplacement ${reste[0]} n'a pas été rempli`);
-  const composants = ['table-filters.css', 'table-filters.js', 'find-in-page.js', 'table-detail.js'];
+  const composants = ['table-filters.css', 'visibilite-lignes.js', 'table-filters.js', 'table-search.js', 'find-in-page.js', 'table-detail.js'];
   const { html: pose, manquants } = poserComposants(h, composants);
   if (manquants && manquants.length) throw new Error(`composants du socle absents : ${manquants.join(', ')}`);
   const init = `  <script>
     ${filtrables.length ? 'DigitAITableFilters.initAll(document);' : ''}
+    ${filtrables.length ? "document.querySelectorAll('table[data-filterable]').forEach(function (t) { DigitAITableSearch.init(document.getElementById('find'), t); });" : ''}
     DigitAITableDetail.initAll();
     DigitAIFindInPage.init(document.getElementById('find'), document.querySelector('main'), document.getElementById('findCount'));
   </script>

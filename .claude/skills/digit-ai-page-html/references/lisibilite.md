@@ -397,6 +397,14 @@ parcourue. Elle doit offrir au minimum **filtre**, **tri** et **recherche**.
 Le seuil et le périmètre exact (colonne catégorielle, exemption motivée) sont ceux du
 composant : voir [composant-filtres-tableau.md](composant-filtres-tableau.md).
 
+**La recherche d'un tableau masque les lignes (TF-3014, 02/12/2026).** Une recherche qui surligne
+sans masquer (`find-in-page.js`) ne tient pas la règle : sur une table de 45 lignes, la saisie d'un
+nom laissait 45 lignes sur 45 et affichait « 1 occurrence » (Produit-82). Le composant de la
+recherche d'un tableau est `assets/table-search.js`, qui retire les lignes non concordantes et se
+combine aux filtres de colonne : [composant-recherche-tableau.md](composant-recherche-tableau.md).
+`oracle-filtres-tableau` (G14, `quality-oracles`) joue la saisie dans un navigateur : une valeur prise
+dans une ligne doit réduire les lignes vues, l'effacer les rendre toutes.
+
 **Exemption.** `data-filterable="off"` **et** `data-filterable-reason="…"`. Sans motif, échec.
 
 **Contrôle mécanique.** `L4` — toute `<table>` de ≥ 8 lignes de `<tbody>` sans

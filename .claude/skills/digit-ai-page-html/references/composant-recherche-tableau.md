@@ -1,0 +1,117 @@
+# Composant — Recherche d'un tableau (elle masque les lignes)
+
+Composant **obligatoire** du socle pour tout tableau de données parcouru (règle L4 : « filtre, tri et
+**recherche** »). Une saisie dans le champ retire de la vue les lignes qui ne correspondent pas ; le
+compteur dit combien il en reste ; effacer la saisie les rend. La recherche se **combine** aux filtres
+de colonne : une ligne est vue quand la recherche ET les filtres la laissent voir.
+
+Asset : [`assets/table-search.js`](../assets/table-search.js) (JS seul, aucune feuille). Il s'embarque
+avec [`assets/visibilite-lignes.js`](../assets/visibilite-lignes.js) et
+[`assets/table-filters.js`](../assets/table-filters.js) (références
+[composant-filtres-tableau.md](composant-filtres-tableau.md)).
+
+## Pourquoi un composant à part de la recherche de document
+
+Le 02/12/2026, un produit (Produit-82, TF-3014) a remonté que la règle L4 se disait tenue avec
+`find-in-page.js`, qui **surligne sans masquer**. Chez lui, 10 tables portaient ce champ. Sur une
+table de 45 lignes, la saisie d'un nom laissait 45 lignes sur 45 et affichait « 1 occurrence » : le
+porteur a jugé la recherche cassée. Aucun oracle ne saisissait une valeur puis ne comptait les lignes
+vues, et `render_page.py --etats-ouverts` remplit la recherche avec « a » pour mesurer la mise en
+page seulement.
+
+| Composant | Fait | Pour |
+|---|---|---|
+| `find-in-page.js` ([composant-recherche.md](composant-recherche.md)) | surligne les occurrences d'un conteneur et les compte | un document parcouru (catalogue, référentiel, fiche) |
+| `table-search.js` (ce fichier) | **masque** les lignes qui ne correspondent pas, et compte les lignes vues | un tableau de données |
+
+Un tableau de 8 lignes ou plus se cherche avec `table-search.js`. `find-in-page.js` peut rester sur la
+même page pour le texte courant : l'oracle `oracle-filtres-tableau` (G14) juge chaque table sur la
+recherche qui la masque, et dit celle du document sans la refuser.
+
+## Câblage
+
+```html
+<label for="rech">Rechercher un agent</label>
+<input id="rech" type="search" data-table-search="agents" autocomplete="off">
+
+<table id="agents" data-filterable> … </table>
+<div class="tf-count" data-tf-count-for="agents" aria-live="polite"></div>
+
+<script src="visibilite-lignes.js"></script>
+<script src="table-filters.js"></script>
+<script src="table-search.js"></script>
+<script>
+  DigitAITableFilters.initAll(document);
+  DigitAITableSearch.initAll(document);
+</script>
+```
+
+`DigitAITableSearch.init(champ, table [, { compteur }])` câble un couple à la main et rend
+`{ appliquer, effacer, requete, detruire }`. L'ordre d'initialisation entre ce composant et celui des
+filtres est indifférent. Règle d'impression du livrable (viewer-only : le JS ne s'exécute pas à
+l'export PDF, les lignes masquées doivent y revenir) :
+
+```css
+@media print { tr[hidden], tr[data-rech-cache] { display: table-row !important; } }
+```
+
+## Comportement
+
+- **Casse et accents ignorés** : `eleonore` trouve `Éléonore`. **Plusieurs mots se lisent ET** :
+  `caron hugo` trouve `Hugo Caron`.
+- **Le texte d'une commande ne se cherche pas** : le libellé d'un `<button>`, d'un `<select>`, d'une
+  `<option>` ou d'un `<label>` d'une ligne n'entre pas dans le texte comparé (même règle que
+  `find-in-page.js`, TF-3014). Chercher « ouvrir » ne trouve pas toutes les lignes qui portent un
+  bouton « Ouvrir ».
+- **Un même champ peut servir `find-in-page.js` et plusieurs tables** : `find-in-page.js` surligne
+  le document pendant que `DigitAITableSearch.init(champ, table)` masque les lignes de chaque table
+  (une fois par table). Le champ publie alors la liste des identifiants dans `data-ts-for`
+  (`"agents agents2"`). Les nœuds texte d'une même cellule se collent avant la comparaison : un
+  surlignage coupe « Hugo » en « Hug » et « o », et la cellule reste trouvable (c'est le cas du plan
+  rendu par `plan-d-amelioration`).
+- **Lignes ignorées** : `tr[data-detail]` (le dépliant suit sa ligne mère) et `tr[data-tf-empty]`
+  (l'état vide du composant de filtres) ne sont pas des données.
+- **Masquage** : une ligne qui ne correspond pas porte `data-rech-cache` (l'attribut que
+  `kpi-filter.js` connaît déjà sous le nom de « recherche »), et son masquage passe par l'arbitrage
+  partagé `visibilite-lignes.js` : `tr.hidden` est la disjonction de TOUS les attributs déclarés
+  (recherche, filtres de colonne, tuiles KPI, pliage d'arbre). Sans l'arbitrage chargé, la ligne
+  reçoit `hidden` : la recherche masque et démasque encore.
+- **Effacer** rend les lignes que la recherche masquait, jamais celles qu'un filtre de colonne masque
+  encore (mesuré : 30 lignes avec « hors Nord » actif, pas 45).
+- **Compteur** : « 4 lignes sur 45 ». Quand le tableau porte le composant de filtres, c'est son compteur
+  `data-tf-count-for` (`aria-live="polite"`, G5) : la recherche lui redonne la main et il recompte avec
+  la disjonction. Sans lui, l'élément `data-ts-count-for="<id>"` ou `opts.compteur`, en `aria-live`.
+- **« Tout réafficher »** de l'état vide du composant de filtres (« Aucune ligne ne correspond aux
+  filtres ») vide aussi la saisie, sinon il proposerait un bouton sans effet.
+- **Marques lisibles** : le champ publie `data-ts-for="<id de la table>"` et la table
+  `data-ts-ready="1"` ; c'est ce que lit `oracle-filtres-tableau` (G14) pour savoir que cette table
+  porte une recherche.
+
+## Ce que l'oracle juge, et ce qu'il ne juge pas
+
+`oracle-filtres-tableau.mjs` (skill `quality-oracles`) joue **G14** dans Chromium : pour chaque couple
+(champ de recherche, table de 8 lignes de données ou plus que ce champ désigne), il compte les lignes
+vues, **tape** une valeur prise dans une ligne, recompte, **efface** et recompte. Il refuse : une saisie
+qui ne réduit pas les lignes vues (la recherche surligne sans masquer), une saisie qui n'en laisse
+aucune alors que la valeur est dans une ligne, un effacement qui ne les rend pas toutes.
+
+```
+node <skills>/quality-oracles/scripts/oracle-filtres-tableau.mjs <page.html> [--instance <url de la page servie>]
+```
+
+Avec `--instance`, la page SERVIE (adresse `http(s)`) se joue à la place du fichier ; le fichier reste
+lu pour G1 à G13. Sans navigateur (Playwright et Chromium), une page qui porte une recherche rend `SKIP`
+avec son motif : un PASS n'aurait pas joué la saisie. Recherches reconnues : `DigitAIFindInPage.init`,
+un champ `data-ts-for` et un champ hors tableau dont `aria-controls` désigne une table ; une recherche
+écrite à la main sans l'un de ces marqueurs n'est pas vue (dit au `non_juge`). Les tables exemptées
+(`data-filterable="off"`), sous le seuil de 8 lignes de L4 ou non visibles à l'ouverture ne sont pas
+jouées, et le disent.
+
+## Recette
+
+`run_recherche_tableau` de `scripts/self_test.py`, sur `fixtures/tf-recherche-tableau.html` (45 lignes,
+l'asset réel chargé dans Chromium) : la saisie (45 → 1, casse, accents, ordre des mots, bouton non
+cherché, effacement), la combinaison avec un filtre de colonne dans les deux ordres, « Tout réafficher »,
+le repli sans arbitrage, `detruire()`, et le témoin `__effacerNaif()` (sens rouge : un effacement sans
+arbitrage rendrait 45 lignes au lieu de 30). Côté oracle, la paire `filtres-recherche-rouge.html` /
+`filtres-recherche-verte.html` du banc de `quality-oracles` (la rouge : 45 lignes sur 45 après la saisie).

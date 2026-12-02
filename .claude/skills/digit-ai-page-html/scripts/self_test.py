@@ -4016,6 +4016,315 @@ def run_recherche_mise_en_page():
     return out
 
 
+def run_recherche_commandes():
+    """TF-3014 (02/12/2026) — LE TEXTE D'UNE COMMANDE N'EST JAMAIS SURLIGNE.
+
+    LE FAIT (lot Produit-82 du 02/12/2026). `find-in-page.js` enveloppait le texte des boutons et des
+    options d'une liste ; chez le produit, la table debordait de 20 px a 1024 px. Le texte d'un
+    `<button>`, d'un `<select>`, d'une `<option>` et d'un `<label>` n'est pas du contenu : il n'est
+    ni enveloppe ni compte.
+
+    LA PAIRE : la fixture VERTE charge le composant du socle ; la fixture ROUGE embarque la copie
+    GELEE du composant d'avant le correctif (exemption datee de oracle-parite-assets, comme les
+    fixtures L22) et PROUVE que le banc voit le defaut : meme page, meme saisie, quatre commandes
+    enveloppees et six occurrences comptees au lieu de deux.
+
+    Silencieux si playwright est absent : un comportement se mesure dans un navigateur.
+    """
+    try:
+        import importlib
+        importlib.import_module("playwright.sync_api")
+    except ImportError:
+        return None
+    from playwright.sync_api import sync_playwright  # noqa: PLC0415
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from render_page import ensure_browser_path  # noqa: PLC0415
+        ensure_browser_path()
+    except Exception:  # noqa: BLE001 — l'auto-detection du navigateur est un confort, pas un du
+        pass
+
+    verte = "recherche-libelles-commandes.html"
+    rouge = "recherche-libelles-commandes-ancienne.html"
+    manquantes = [n for n in (verte, rouge) if not (FIXTURES / n).exists()]
+    if manquantes:
+        return [{"fixture": n, "verdict": "ABSENTE", "attendu": "fixture présente",
+                 "obtenu": "absente", "regle": "TF-3014", "detail": ""} for n in manquantes]
+    out = []
+
+    def cas(nom, etiquette, attendu, obtenu):
+        ok = attendu == obtenu
+        out.append({"fixture": f"{nom} · {etiquette}", "verdict": "OK" if ok else "ECHEC",
+                    "attendu": str(attendu)[:120], "obtenu": str(obtenu)[:120], "regle": "TF-3014",
+                    "detail": "" if ok else f"attendu {attendu!r}, obtenu {obtenu!r}"[:300]})
+
+    commandes = ("() => document.querySelectorAll('#zone button mark, #zone label mark, #zone select mark,"
+                 " #zone option mark, #zone button .find-run, #zone label .find-run').length")
+    contenu = "() => document.querySelectorAll('#zone p mark.find-hit, #zone td mark.find-hit').length"
+    textes = ("() => [document.getElementById('b1').textContent, document.getElementById('s1').textContent,"
+              " document.querySelector('label[for=s1]').textContent]")
+    compte = "() => document.getElementById('findCount').textContent"
+    zone = "() => document.getElementById('zone').innerHTML"
+
+    with sync_playwright() as pw:
+        navigateur = pw.chromium.launch()
+        page = navigateur.new_page(viewport={"width": 1024, "height": 700})
+
+        def jouer(nom):
+            try:
+                page.goto((FIXTURES / nom).resolve().as_uri())
+                page.wait_for_load_state("load")
+                page.wait_for_timeout(100)
+                avant, textes_avant = page.evaluate(zone), page.evaluate(textes)
+                page.fill("#find", "réseau")
+                return {"avant": avant, "textes_avant": textes_avant, "compte": page.evaluate(compte),
+                        "commandes": page.evaluate(commandes), "contenu": page.evaluate(contenu),
+                        "textes": page.evaluate(textes), "efface": (page.fill("#find", ""), page.evaluate(zone))[1]}
+            except Exception as erreur:  # noqa: BLE001 — toute panne se compte, aucune n'arrete
+                out.append({"fixture": f"{nom} · section jouee", "verdict": "ECHEC", "attendu": "section jouee",
+                            "obtenu": type(erreur).__name__, "regle": "TF-3014",
+                            "detail": str(erreur).splitlines()[0][:300]})
+                return None
+
+        v = jouer(verte)
+        if v:
+            cas(verte, "« réseau » : 2 occurrences, le paragraphe et la cellule (le contenu)", "2 occurrences", v["compte"])
+            cas(verte, "aucune commande enveloppée (bouton, étiquette, liste, options)", 0, v["commandes"])
+            cas(verte, "le contenu reste surligné : un paragraphe et une cellule", 2, v["contenu"])
+            cas(verte, "le libellé du bouton, de l'étiquette et de la liste est intact pendant la recherche",
+                v["textes_avant"], v["textes"])
+            cas(verte, "le DOM redevient identique après l'effacement", v["avant"], v["efface"])
+        r = jouer(rouge)
+        if r:
+            cas(rouge, "sens rouge : la copie d'avant le correctif compte 6 occurrences (les 4 commandes comprises)",
+                "6 occurrences", r["compte"])
+            cas(rouge, "sens rouge : la copie d'avant le correctif enveloppe les 4 commandes (bouton, étiquette, 2 options)",
+                4, r["commandes"])
+        navigateur.close()
+    return out
+
+
+def run_recherche_tableau():
+    """TF-3014 (02/12/2026) — LA RECHERCHE D'UN TABLEAU MASQUE LES LIGNES, ET SE COMBINE AUX FILTRES.
+
+    LE FAIT (lot Produit-82 du 02/12/2026). La regle L4 « filtre, tri et recherche » se disait tenue
+    avec find-in-page.js, qui SURLIGNE sans masquer : sur une table de 45 lignes, la saisie d'un nom
+    laissait 45 lignes sur 45 et affichait « 1 occurrence ». `assets/table-search.js` masque les
+    lignes qui ne correspondent pas, par l'arbitrage partage (`visibilite-lignes.js`), et se combine
+    au composant de filtres : une ligne est vue quand la recherche ET les filtres la laissent voir.
+
+    Les sens joues, sur l'asset REEL charge dans Chromium (`tf-recherche-tableau.html`, 45 lignes) :
+    une valeur prise dans une ligne reduit les lignes vues (45 → 1) et le compteur le dit ; casse,
+    accents et ordre des mots sont indifferents ; le texte d'un bouton ne se cherche pas ; effacer
+    rend les 45 lignes ; avec un filtre de colonne actif, effacer rend celles que le filtre laisse
+    voir, pas davantage, dans les deux ordres ; « Tout reafficher » de l'etat vide vide aussi la
+    saisie ; sans l'arbitrage charge, la recherche masque et demasque encore.
+
+    SENS ROUGE JOUE SUR LA MEME PAGE : `__effacerNaif()` rejoue ce qu'une recherche sans arbitrage
+    ferait en effacant (tout reafficher, filtre actif compris) et le banc EXIGE que le compte differe.
+
+    Silencieux si playwright est absent : un comportement se mesure dans un navigateur.
+    """
+    try:
+        import importlib
+        importlib.import_module("playwright.sync_api")
+    except ImportError:
+        return None
+    from playwright.sync_api import sync_playwright  # noqa: PLC0415
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from render_page import ensure_browser_path  # noqa: PLC0415
+        ensure_browser_path()
+    except Exception:  # noqa: BLE001 — l'auto-detection du navigateur est un confort, pas un du
+        pass
+
+    nom = "tf-recherche-tableau.html"
+    if not (FIXTURES / nom).exists():
+        return [{"fixture": nom, "verdict": "ABSENTE", "attendu": "fixture présente",
+                 "obtenu": "absente", "regle": "TF-3014", "detail": ""}]
+    out = []
+
+    def cas(etiquette, attendu, obtenu):
+        ok = attendu == obtenu
+        out.append({"fixture": f"{nom} · {etiquette}", "verdict": "OK" if ok else "ECHEC",
+                    "attendu": str(attendu)[:120], "obtenu": str(obtenu)[:120], "regle": "TF-3014",
+                    "detail": "" if ok else f"attendu {attendu!r}, obtenu {obtenu!r}"[:300]})
+
+    vues = ("() => [...document.querySelectorAll('#agents tbody tr')].filter(tr => "
+            "!tr.hasAttribute('data-tf-empty') && tr.getClientRects().length > 0).length")
+    compteur = "() => document.querySelector('[data-tf-count-for=agents]').textContent"
+    masquees = "() => document.querySelectorAll('#agents tbody tr[data-rech-cache]').length"
+    # Ce que valent, d'apres les DONNEES de la page, la recherche seule, le filtre seul et les deux ensemble.
+    attendu_js = """(q) => {
+      const l = [...document.querySelectorAll('#agents tbody tr')].filter(tr => !tr.hasAttribute('data-tf-empty'));
+      const n = (s) => s.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();
+      const parRech = l.filter(tr => n(tr.cells[0].textContent).includes(n(q)));
+      return { total: l.length, rech: parRech.length, filtre: l.filter(tr => tr.cells[1].textContent !== 'Nord').length,
+               les_deux: parRech.filter(tr => tr.cells[1].textContent !== 'Nord').length };
+    }"""
+    sans_nord = '{version: 1, colonnes: {"Équipe": {exclues: ["Nord"]}}}'
+    sans_filtre = "{version: 1, colonnes: {}}"
+
+    with sync_playwright() as pw:
+        navigateur = pw.chromium.launch()
+        page = navigateur.new_page(viewport={"width": 1280, "height": 900})
+
+        def neuve(sans_arbitrage=False):
+            if sans_arbitrage:
+                page.route("**/visibilite-lignes.js", lambda route: route.fulfill(body="", content_type="text/javascript"))
+            else:
+                page.unroute("**/visibilite-lignes.js")
+            page.goto((FIXTURES / nom).resolve().as_uri())
+            page.wait_for_load_state("load")
+            page.wait_for_timeout(100)
+
+        def section(etiquette, fn):
+            """Une section qui LEVE est un composant en echec, pas un banc casse."""
+            try:
+                fn()
+            except Exception as erreur:  # noqa: BLE001 — toute panne se compte, aucune n'arrete
+                out.append({"fixture": f"{nom} · {etiquette}", "verdict": "ECHEC", "attendu": "section jouee",
+                            "obtenu": type(erreur).__name__, "regle": "TF-3014",
+                            "detail": str(erreur).splitlines()[0][:300]})
+
+        def saisie():
+            neuve()
+            cas("à l'ouverture : 45 lignes vues, compteur « 45 lignes sur 45 »", [45, "45 lignes sur 45"],
+                [page.evaluate(vues), page.evaluate(compteur)])
+            page.fill("#rech", "Hugo Caron")
+            cas("une valeur prise dans une ligne laisse 1 ligne sur 45, le compteur le dit",
+                [1, "1 ligne sur 45", 44], [page.evaluate(vues), page.evaluate(compteur), page.evaluate(masquees)])
+            page.fill("#rech", "eleonore")
+            cas("sans accents ni majuscules : « eleonore » trouve les 5 Éléonore", 5, page.evaluate(vues))
+            page.fill("#rech", "ÉLÉONORE")
+            cas("en capitales accentuées : 5 lignes", 5, page.evaluate(vues))
+            page.fill("#rech", "caron hugo")
+            cas("les mots dans le désordre : « caron hugo » trouve Hugo Caron", 1, page.evaluate(vues))
+            page.fill("#rech", "ouvrir")
+            cas("le texte d'un bouton ne se cherche pas : « ouvrir » ne laisse aucune ligne", 0, page.evaluate(vues))
+            page.fill("#rech", "")
+            cas("effacer rend les 45 lignes, aucune ne garde data-rech-cache, compteur « 45 lignes sur 45 »",
+                [45, 0, "45 lignes sur 45"], [page.evaluate(vues), page.evaluate(masquees), page.evaluate(compteur)])
+            cas("le champ et la table publient leur lien (data-ts-for, data-ts-ready)", ["agents", "1"],
+                page.evaluate("() => [document.getElementById('rech').getAttribute('data-ts-for'),"
+                              " document.getElementById('agents').getAttribute('data-ts-ready')]"))
+
+        def combinaison():
+            neuve()
+            a = page.evaluate(attendu_js, "hugo")
+            cas("les données de la page : Hugo 5 lignes, hors Nord 30, les deux 4", [5, 30, 4],
+                [a["rech"], a["filtre"], a["les_deux"]])
+            # filtre d'abord, recherche ensuite, puis l'effacement de chacun
+            page.evaluate(f"() => window.__tf.restaurer({sans_nord})")
+            cas("filtre « hors Nord » seul : 30 lignes", 30, page.evaluate(vues))
+            page.fill("#rech", "hugo")
+            cas("filtre ET recherche : 4 lignes, compteur « 4 lignes sur 45 »", [4, "4 lignes sur 45"],
+                [page.evaluate(vues), page.evaluate(compteur)])
+            page.fill("#rech", "")
+            cas("effacer la recherche rend les 30 lignes du filtre, pas les 45", [30, "30 lignes sur 45"],
+                [page.evaluate(vues), page.evaluate(compteur)])
+            page.evaluate(f"() => window.__tf.restaurer({sans_filtre})")
+            cas("retirer le filtre rend les 45", 45, page.evaluate(vues))
+            # recherche d'abord, filtre ensuite
+            page.fill("#rech", "hugo")
+            cas("recherche seule : 5 lignes", 5, page.evaluate(vues))
+            page.evaluate(f"() => window.__tf.restaurer({sans_nord})")
+            cas("recherche puis filtre : 4 lignes", 4, page.evaluate(vues))
+            page.evaluate(f"() => window.__tf.restaurer({sans_filtre})")
+            cas("retirer le filtre sous la recherche rend les 5 lignes de la recherche, pas les 45", 5, page.evaluate(vues))
+            page.fill("#rech", "")
+            cas("effacer la recherche rend les 45", 45, page.evaluate(vues))
+
+        def temoin_naif():
+            neuve()
+            page.evaluate(f"() => window.__tf.restaurer({sans_nord})")
+            bon = page.evaluate(vues)
+            page.evaluate("() => window.__effacerNaif()")
+            naif = page.evaluate(vues)
+            cas("témoin : un effacement sans arbitrage rend 45 lignes malgré le filtre (sens rouge), le bon compte est 30",
+                [30, 45], [bon, naif])
+
+        def tout_reafficher():
+            neuve()
+            page.fill("#rech", "zzz")
+            cas("une saisie sans correspondance vide le tableau : 0 ligne, état vide proposé", [0, True],
+                [page.evaluate(vues), page.evaluate("() => !document.querySelector('tr[data-tf-empty]').hidden")])
+            page.click(".tf-reset")
+            cas("« Tout réafficher » vide aussi la saisie : champ vide, 45 lignes, compteur « 45 lignes sur 45 »",
+                ["", 45, "45 lignes sur 45"],
+                [page.evaluate("() => document.getElementById('rech').value"), page.evaluate(vues),
+                 page.evaluate(compteur)])
+
+        def sans_arbitrage():
+            neuve(sans_arbitrage=True)
+            cas("sans l'arbitrage chargé, DigitAIRowVisibility est absent (la page est bien sans lui)", True,
+                page.evaluate("() => typeof window.DigitAIRowVisibility === 'undefined' || !window.DigitAIRowVisibility"))
+            page.fill("#rech", "Hugo Caron")
+            cas("sans l'arbitrage : la saisie masque encore (1 ligne sur 45)", 1, page.evaluate(vues))
+            page.fill("#rech", "")
+            cas("sans l'arbitrage : l'effacement rend les 45 lignes", 45, page.evaluate(vues))
+
+        def detruire():
+            neuve()
+            page.fill("#rech", "hugo")
+            page.evaluate("() => window.__ts.detruire()")
+            cas("detruire() rend les 45 lignes et retire les marques du composant", [45, None, None],
+                [page.evaluate(vues), page.evaluate("() => document.getElementById('agents').getAttribute('data-ts-ready')"),
+                 page.evaluate("() => document.getElementById('rech').getAttribute('data-ts-for')")])
+
+        def plusieurs_tables():
+            neuve()
+            page.evaluate("""() => {
+                const t = document.getElementById('agents'), copie = t.cloneNode(true);
+                copie.id = 'agents2';
+                copie.querySelectorAll('[data-tf-count-for]').forEach((e) => e.remove());
+                t.parentNode.insertBefore(copie, t.nextSibling);
+                window.__ts2 = DigitAITableSearch.init(document.getElementById('rech'), copie);
+            }""")
+            champ = ("() => [document.getElementById('rech').getAttribute('data-ts-for'),"
+                     " document.getElementById('rech').getAttribute('aria-controls')]")
+            cas("un champ qui commande deux tables publie la liste de leurs identifiants",
+                [["agents agents2", "agents agents2"]], [page.evaluate(champ)])
+            page.fill("#rech", "Hugo Caron")
+            vues_deux = ("() => ['agents', 'agents2'].map((id) => [...document.querySelectorAll('#' + id + ' tbody tr')]"
+                         ".filter((tr) => !tr.hasAttribute('data-tf-empty') && tr.getClientRects().length > 0).length)")
+            cas("la même saisie masque les lignes des deux tables : 1 ligne dans chacune", [1, 1],
+                page.evaluate(vues_deux))
+            page.evaluate("() => window.__ts2.detruire()")
+            cas("detruire() de la seconde table retire son identifiant de la liste et garde la première",
+                [["agents", "agents"]], [page.evaluate(champ)])
+
+        def surlignage_dans_la_cellule():
+            neuve()
+            # Un surlignage de find-in-page.js sur le même champ coupe « Hugo » en « Hug » + « o ».
+            page.evaluate("""() => {
+                const td = [...document.querySelectorAll('#agents tbody td')].find((c) => c.textContent === 'Hugo Caron');
+                td.innerHTML = '<mark class="find-hit">Hug</mark>o Caron';
+            }""")
+            # Sens rouge : lire les nœuds texte de la cellule en les joignant par une espace ne retrouve plus le nom.
+            ancienne_lecture = page.evaluate("""() => {
+                const td = [...document.querySelectorAll('#agents tbody td')].find((c) => c.textContent === 'Hugo Caron');
+                const w = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+                const m = []; let n; while ((n = w.nextNode())) m.push(n.nodeValue);
+                return m.join(' ').toLowerCase().includes('hugo caron');
+            }""")
+            cas("témoin : les nœuds texte d'une cellule surlignée joints par une espace ne retrouvent plus « Hugo Caron » (sens rouge)",
+                False, ancienne_lecture)
+            page.fill("#rech", "Hugo Caron")
+            cas("une cellule coupée par un surlignage se trouve encore : « Hugo Caron » laisse 1 ligne", 1, page.evaluate(vues))
+
+        section("saisie", saisie)
+        section("cellule coupée par un surlignage", surlignage_dans_la_cellule)
+        section("plusieurs tables pour un champ", plusieurs_tables)
+        section("combinaison avec les filtres", combinaison)
+        section("témoin sans arbitrage", temoin_naif)
+        section("Tout réafficher", tout_reafficher)
+        section("sans arbitrage chargé", sans_arbitrage)
+        section("detruire", detruire)
+        navigateur.close()
+    return out
+
+
 def run_mesure_prete():
     """TF-1093 (20/09/2026) — LA MESURE SE PUBLIE PRETE, JAMAIS EN GABARIT.
 
@@ -8306,6 +8615,14 @@ def main():
     recherche_flex = run_recherche_mise_en_page()
     if recherche_flex:
         res += recherche_flex
+    # TF-3014 — le texte d'une commande (bouton, liste, option, etiquette) n'est jamais surligne, et la
+    # recherche d'un tableau MASQUE les lignes (table-search.js), combinee aux filtres de colonne.
+    recherche_commandes = run_recherche_commandes()
+    if recherche_commandes:
+        res += recherche_commandes
+    recherche_tableau = run_recherche_tableau()
+    if recherche_tableau:
+        res += recherche_tableau
     # TF-1093 — l'INSTANCE SERVIE et les FILTRES CROISES : un defaut qui n'existe que servi
     # (feuille en chemin absolu) et une intersection vide qu'aucun etat unitaire ne montre.
     # Le banc sert lui-meme ses fixtures, sur un port libre, et ferme son serveur en finally.

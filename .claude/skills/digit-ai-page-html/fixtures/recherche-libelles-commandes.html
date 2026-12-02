@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — recherche : le texte d'une commande n'est pas surligné (sens vert) — 20261202b</title>
+<style>
+[hidden]{display:none !important}
+:root{--ink:#0F172A;--muted:#475569;--line:#E6EAF2;--surface:#FFFFFF;--amber-fill:#fde9c8;
+ --sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans);color:var(--ink);background:var(--surface)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+.find-bar{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}
+mark.find-hit{background:var(--amber-fill);color:var(--ink);display:inline;padding:0;margin:0}
+.find-count{margin-top:4px;font-size:.72rem;color:var(--muted);min-height:1em}
+table{border-collapse:collapse;width:100%}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  TF-3014 (Produit-82, 02/12/2026) — SENS VERT. Cette page charge le composant RÉEL du socle (../assets/find-in-page.js), qui ne surligne pas le texte d'une commande.
+
+  Le mot « réseau » figure dans six textes de la page : un paragraphe, une cellule de tableau (le
+  contenu) et quatre commandes, un bouton, une étiquette et deux options d'une liste. Attendu avec
+  le composant du socle : 2 occurrences, aucune commande enveloppée, la liste et le bouton intacts,
+  le DOM identique après l'effacement. Le composant d'avant en comptait 6 et enveloppait les quatre
+  commandes dans un <mark> (le bouton et les options d'une liste n'ont pas à porter un surlignage).
+-->
+<body><main class="wrap">
+<h1>Recherche et commandes</h1>
+<div class="find-bar">
+  <input id="find" type="search" aria-label="Rechercher dans la page">
+  <div id="findCount" class="find-count" aria-live="polite"></div>
+</div>
+<div id="zone">
+<p>Le rapport décrit le réseau régional de distribution.</p>
+<p><button type="button" id="b1">Exporter le réseau</button>
+<label for="s1">Choisir un réseau à afficher</label>
+<select id="s1"><option>Tous les secteurs</option><option>Réseau nord</option><option>Réseau sud</option></select></p>
+<table id="t"><thead><tr><th>Site</th><th>Statut</th></tr></thead>
+<tbody><tr><td>Lot nord du réseau</td><td>livré</td></tr></tbody></table>
+</div>
+</main>
+<script>
+window.addEventListener('load', function () {
+  window.__find = window.DigitAIFindInPage.init(document.getElementById('find'),
+    document.getElementById('zone'), document.getElementById('findCount'));
+});
+</script>
+<script src="../assets/find-in-page.js"></script>
+</body></html>

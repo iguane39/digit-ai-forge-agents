@@ -4940,6 +4940,119 @@ else {
     : ok('TF-2905 hors portée : init(t) sans affectation visible reste G3 et nomme la variable t en non_juge (dite, jamais devinée)');
 }
 
+// TF-3014 (02/12/2026, Produit-82) — G14 : oracle-filtres-tableau JOUE LA SAISIE d'une recherche de tableau. Le fait : sur une
+// table de 45 lignes, find-in-page.js (qui surligne sans masquer) laissait 45 lignes sur 45 après la saisie d'un nom et affichait
+// « 1 occurrence » ; la règle L4 se disait tenue, aucun oracle ne saisissait une valeur puis ne comptait les lignes vues.
+// Le manifest tient la paire rouge / verte de base (filtres-recherche-rouge / -verte). Ce bloc tient ce que le manifest ne dit
+// pas : (1) la rouge refuse pour la bonne raison, 45 sur 45 ; (2) la verte passe et DIT qu'elle a joué la saisie ; (3) une
+// recherche de document qui ne réduit rien est DITE, non refusée, quand la table a la sienne (fixture mixte) ; (4) deux défauts
+// qu'une seule saisie ne montre pas : une ligne masquée qui ne revient pas à l'effacement (44 sur 45), une saisie qui vide la
+// table (0 ligne) ; (5) le seuil de 8 lignes et l'exemption du tableau se disent, jamais ne refusent ; (6) sans navigateur, la
+// page qui porte une recherche rend SKIP avec son motif, jamais PASS, et une page sans recherche n'est pas touchée ; (7) --instance
+// joue la page SERVIE : la page-fichier est verte, l'instance servie est la rouge, le verdict est FAIL.
+{
+  const FILTRES = path.join(SKILLDIR, 'scripts', 'oracle-filtres-tableau.mjs');
+  const fix = (n) => path.join(SKILLDIR, 'fixtures', n);
+  const absents = modulesAbsents(['playwright']);
+  if (absents.length) {
+    ok('TF-3014 : SKIP motivé — ' + absents.join(', ') + " manque au poste (" + commandeInstallation(absents) + ") ; la saisie de G14 n'est PAS rejouée sur ce poste");
+  } else {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-3014-'));
+    const jouer = (fichier, extra = [], env = {}) => {
+      const r = spawnSync(process.execPath, [FILTRES, fichier, ...extra], { encoding: 'utf8', timeout: 180000, env: { ...process.env, ...env } });
+      let j = null; try { j = JSON.parse(r.stdout); } catch { /* sortie illisible : verdict inconnu */ }
+      return { j, code: r.status };
+    };
+    const g14 = (r) => (r.j ? r.j.findings.filter(f => f.regle === 'G14') : []);
+    const nj = (r, motif) => !!(r.j && r.j.non_juge.some(x => motif.test(x)));
+    const ecrire = (nom, html) => { const f = path.join(tmp, nom); fs.writeFileSync(f, html); return f; };
+    let serveur = null;
+    try {
+      const rouge = fs.readFileSync(fix('filtres-recherche-rouge.html'), 'utf8');
+      const verte = fs.readFileSync(fix('filtres-recherche-verte.html'), 'utf8');
+      const avecScript = (html, code) => html.replace(/<\/body>\s*<\/html>\s*$/, '<script>\n' + code + '\n</script>\n</body>\n</html>\n');
+
+      const r = jouer(fix('filtres-recherche-rouge.html'));
+      const ligneRouge = g14(r)[0];
+      !r.j || r.j.verdict !== 'FAIL' || r.code !== 1 || g14(r).length !== 1 || !/45 lignes vues sur 45/.test(ligneRouge.message) || !/table #agents/i.test(ligneRouge.message)
+        ? ko('TF-3014 rouge : find-in-page sur une table de 45 lignes doit rendre FAIL (exit 1) avec un seul G14 « 45 lignes vues sur 45 » — obtenu ' + (r.j && r.j.verdict) + ' exit ' + r.code + ' ' + JSON.stringify(g14(r).map(f => f.message.slice(0, 120))))
+        : ok('TF-3014 rouge : une recherche qui surligne sans masquer (find-in-page, 45 lignes) → FAIL, un seul G14 « 45 lignes vues sur 45 »');
+
+      const v = jouer(fix('filtres-recherche-verte.html'));
+      !v.j || v.j.verdict !== 'PASS' || v.code !== 0 || v.j.findings.length || !nj(v, /saisie jouee dans Chromium sur 1 table\(s\)/)
+        ? ko('TF-3014 verte : table-search sur 45 lignes doit rendre PASS sans constat et dire que la saisie a été jouée — obtenu ' + (v.j && v.j.verdict) + ' exit ' + v.code + ', non_juge joué : ' + nj(v, /saisie jouee dans Chromium/))
+        : ok('TF-3014 verte : table-search masque les lignes (1 sur 45, puis 45 à l\'effacement) → PASS, aucun constat, la saisie jouée est dite au non_juge');
+
+      const m = jouer(fix('filtres-recherche-mixte.html'));
+      !m.j || m.j.verdict !== 'PASS' || m.j.findings.length || !nj(m, /recherche de document, dite et non refusee/)
+        ? ko('TF-3014 mixte : une recherche de document qui ne réduit rien, avec une recherche de table qui masque, doit rendre PASS et être DITE — obtenu ' + (m.j && m.j.verdict) + ' ' + JSON.stringify(m.j && m.j.findings.map(f => f.regle)))
+        : ok('TF-3014 mixte : find-in-page de la page (45 sur 45) plus table-search de la table → PASS, la recherche de document est dite au non_juge, non refusée');
+
+      const effaceMal = jouer(ecrire('efface-mal.html', avecScript(verte, "var c = document.getElementById('rech');\nc.addEventListener('input', function () { if (!c.value) { var tr = document.querySelector('#agents tbody tr'); tr.hidden = true; tr.setAttribute('data-rech-cache', ''); } });")));
+      !effaceMal.j || effaceMal.j.verdict !== 'FAIL' || g14(effaceMal).length !== 1 || !/laisse 44 lignes vues au lieu de 45/.test(g14(effaceMal)[0].message)
+        ? ko('TF-3014 rouge : une ligne masquée qui ne revient pas à l\'effacement doit rendre G14 « 44 lignes vues au lieu de 45 » — obtenu ' + (effaceMal.j && effaceMal.j.verdict) + ' ' + JSON.stringify(g14(effaceMal).map(f => f.message.slice(0, 140))))
+        : ok('TF-3014 rouge : effacer la saisie laisse 44 lignes sur 45 → FAIL, G14 « 44 lignes vues au lieu de 45 »');
+
+      const toutVide = jouer(ecrire('tout-vide.html', avecScript(verte, "var c = document.getElementById('rech');\nc.addEventListener('input', function () { document.querySelectorAll('#agents tbody tr').forEach(function (tr) { tr.hidden = !!c.value; }); });")));
+      !toutVide.j || toutVide.j.verdict !== 'FAIL' || g14(toutVide).length !== 1 || !/AUCUNE ligne vue sur 45/.test(g14(toutVide)[0].message)
+        ? ko('TF-3014 rouge : une saisie qui vide la table doit rendre G14 « AUCUNE ligne vue sur 45 » — obtenu ' + (toutVide.j && toutVide.j.verdict) + ' ' + JSON.stringify(g14(toutVide).map(f => f.message.slice(0, 140))))
+        : ok('TF-3014 rouge : une saisie prise dans une ligne qui ne laisse aucune ligne → FAIL, G14 « AUCUNE ligne vue sur 45 »');
+
+      const lignes = rouge.split('\n');
+      let n = 0;
+      const sous = lignes.filter(l => !/^ {6}<tr><td>/.test(l) || ++n <= 7).join('\n');
+      const petit = jouer(ecrire('sept-lignes.html', sous));
+      n !== 45 || !petit.j || petit.j.verdict !== 'PASS' || g14(petit).length || !nj(petit, /7 ligne\(s\) de donn[ée]es, sous le seuil de 8/)
+        ? ko('TF-3014 seuil : 7 lignes de données (45 comptées dans la rouge, ' + n + ') ne doivent pas être jouées et se dire (PASS, « sous le seuil de 8 ») — obtenu ' + (petit.j && petit.j.verdict) + ' ' + JSON.stringify(petit.j && petit.j.findings.map(f => f.regle + ' ' + f.message.slice(0, 80))))
+        : ok('TF-3014 seuil : une table de 7 lignes n\'est pas jouée et le dit (PASS, « sous le seuil de 8 », celui de L4)');
+
+      const exemptee = jouer(ecrire('exemptee.html', rouge.replace('<table id="agents" data-filterable>', '<table id="agents" data-filterable="off" data-filterable-reason="fixture : table exemptée de la recherche et des filtres">')));
+      !exemptee.j || exemptee.j.verdict !== 'PASS' || g14(exemptee).length || !nj(exemptee, /exemptée \(data-filterable="off"\)/)
+        ? ko('TF-3014 exemption : une table data-filterable="off" avec motif n\'est pas jouée et le dit (PASS) — obtenu ' + (exemptee.j && exemptee.j.verdict) + ' ' + JSON.stringify(exemptee.j && exemptee.j.findings.map(f => f.regle)))
+        : ok('TF-3014 exemption : une table exemptée par data-filterable="off" avec motif n\'est pas jouée et le dit (PASS)');
+
+      // Sans navigateur : un paquet `playwright` factice, posé devant le vrai par PYTHONPATH, refuse de s'importer.
+      fs.mkdirSync(path.join(tmp, 'sans-navigateur', 'playwright'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'sans-navigateur', 'playwright', '__init__.py'), "raise ImportError('absent pour la recette')\n");
+      const sansNav = { PYTHONPATH: path.join(tmp, 'sans-navigateur') };
+      const s = jouer(fix('filtres-recherche-verte.html'), [], sansNav);
+      !s.j || s.j.verdict !== 'SKIP' || s.code !== 2 || !/Playwright/.test(s.j.motif || '') || !nj(s, /saisie NON JOUEE/)
+        ? ko('TF-3014 sans navigateur : une page qui porte une recherche ne doit jamais rendre PASS sans avoir joué la saisie (SKIP, exit 2, motif Playwright) — obtenu ' + (s.j && s.j.verdict) + ' exit ' + s.code + ' motif ' + (s.j && s.j.motif))
+        : ok('TF-3014 sans navigateur : la verte, sans Playwright, rend SKIP (exit 2) avec son motif et dit « saisie NON JOUEE » — jamais un PASS');
+      const sansRecherche = jouer(fix('filtres-verte.html'), [], sansNav);
+      !sansRecherche.j || sansRecherche.j.verdict !== 'PASS' || sansRecherche.j.non_juge.some(x => /^G14/.test(x))
+        ? ko('TF-3014 sans navigateur : une page sans aucun indice de recherche ne lance pas de navigateur et reste PASS, sans mot de G14 — obtenu ' + (sansRecherche.j && sansRecherche.j.verdict))
+        : ok('TF-3014 sans navigateur : une page sans indice de recherche (filtres-verte) reste PASS, aucun navigateur lancé, aucun mot de G14');
+
+      // --instance : la page servie est celle qui se joue. Le fichier (la verte) donne G1 à G13, l'instance (la rouge) est jouée.
+      fs.writeFileSync(path.join(tmp, 'servie.html'), rouge);
+      fs.writeFileSync(path.join(tmp, 'serveur.mjs'), [
+        "import http from 'node:http';", "import fs from 'node:fs';",
+        "const [page, fichierPort] = process.argv.slice(2);",
+        "const s = http.createServer((q, p) => { p.setHeader('content-type', 'text/html; charset=utf-8'); p.end(fs.readFileSync(page)); });",
+        "s.listen(0, '127.0.0.1', () => fs.writeFileSync(fichierPort, String(s.address().port)));", ''].join('\n'));
+      const fichierPort = path.join(tmp, 'port.txt');
+      serveur = spawn(process.execPath, [path.join(tmp, 'serveur.mjs'), path.join(tmp, 'servie.html'), fichierPort], { stdio: 'ignore' });
+      for (let i = 0; i < 100 && !fs.existsSync(fichierPort); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+      if (!fs.existsSync(fichierPort)) ko('TF-3014 --instance : le serveur de la recette n\'a pas publié son port en 10 s');
+      else {
+        const url = 'http://127.0.0.1:' + fs.readFileSync(fichierPort, 'utf8').trim() + '/servie.html';
+        const i1 = jouer(fix('filtres-recherche-verte.html'), ['--instance', url]);
+        !i1.j || i1.j.verdict !== 'FAIL' || g14(i1).length !== 1 || !/45 lignes vues sur 45/.test(g14(i1)[0].message)
+          ? ko('TF-3014 --instance : le fichier est la verte, la page servie est la rouge : c\'est la page servie qui se joue (FAIL, G14 45 sur 45) — obtenu ' + (i1.j && i1.j.verdict) + ' ' + JSON.stringify(g14(i1).map(f => f.message.slice(0, 100))))
+          : ok('TF-3014 --instance : la page servie (la rouge) est celle qui se joue, le fichier (la verte) ne sert qu\'à G1 à G13 → FAIL, G14 « 45 lignes vues sur 45 »');
+        const i2 = jouer(fix('filtres-recherche-verte.html'), ['--instance', 'pas-une-adresse']);
+        !i2.j || i2.j.verdict !== 'INCONCLUSIF' || i2.code !== 2
+          ? ko('TF-3014 --instance : une valeur qui n\'est pas une adresse http(s) est un usage refusé (INCONCLUSIF, exit 2) — obtenu ' + (i2.j && i2.j.verdict) + ' exit ' + i2.code)
+          : ok('TF-3014 --instance : une valeur qui n\'est pas une adresse http(s) est refusée (INCONCLUSIF, exit 2)');
+      }
+    } finally {
+      if (serveur && serveur.pid) { try { serveur.kill(); } catch { /* déjà arrêté */ } }
+      try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* le serveur arrêté peut tenir le dossier un instant : le dossier est temporaire */ }
+    }
+  }
+}
+
 // TF-2296 (14/11/2026) — oracle-filtres-tableau lit une liste d'exceptions PAR CHEMIN pour une page SCELLÉE.
 // Le fait (09/11) : la maquette remise le 15/08 garde G12 en FAIL sur « Gain /5 » (7 cellules composites sur 10), et sa
 // seule sortie, data-filterable="off", modifie la page donc rompt son sceau. Les deux sens, sur la fixture rouge de

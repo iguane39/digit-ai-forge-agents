@@ -12,6 +12,12 @@ Asset : [`assets/find-in-page.js`](../assets/find-in-page.js).
   d'ADR, une cartographie, une liste de cas d'usage).
 - ⚪ Inutile sur une fiche courte tenant en un écran.
 
+- 🔴 **Une recherche de TABLEAU n'est pas ce composant (TF-3014, 02/12/2026).** Ce composant
+  surligne sans masquer : sur une table de 45 lignes, la saisie d'un nom laissait 45 lignes sur 45 et
+  affichait « 1 occurrence ». La recherche d'un tableau de 8 lignes ou plus masque les lignes qui ne
+  correspondent pas : [composant-recherche-tableau.md](composant-recherche-tableau.md)
+  (`assets/table-search.js`), jugée par G14 d'`oracle-filtres-tableau`.
+
 ## Câblage
 
 Trois éléments — un champ, un compteur (`aria-live="polite"`), un conteneur de contenu :
@@ -121,6 +127,15 @@ input.value = ''; counter.textContent = ''; counter.classList.remove('zero');
   `<span class="find-run">` : il reste un seul élément de la boîte, comme le texte nu qu'il
   remplace. La frappe suivante retire le `<span>`. Le livrable n'a rien à styler, et ne doit pas
   styler `find-run` ; un contournement par un `<span>` autour du libellé n'est plus nécessaire.
+- 🔴 **Le texte d'une commande n'est ni surligné ni compté (TF-3014, 02/12/2026)** : le texte d'un
+  `<button>`, d'un `<select>`, d'une `<option>` et d'un `<label>` est une commande, pas du contenu.
+  Chez un produit (Produit-82), le surlignage enveloppait le libellé des boutons et des options d'une
+  liste, et la table débordait de 20 px à 1024 px. Ces textes ne sont plus enveloppés, et le compteur
+  ne les compte plus (le panneau de chaque facette de `table-filters.js` en porte beaucoup). Un
+  élément qui n'est pas une de ces balises mais se comporte en bouton (un lien `role="button"`) reste
+  fouillé : le cas flexible de TF-2919 y reste couvert. Recette : `recherche-libelles-commandes.html`
+  (verte, composant du socle) et `recherche-libelles-commandes-ancienne.html` (rouge, copie gelée du
+  composant d'avant), `run_recherche_commandes` de `scripts/self_test.py`.
 - Le surlignage ignore les nœuds `MARK`, `SCRIPT`, `STYLE`, noms comparés sans casse — le
   `<style>` d'un schéma SVG compris (pas de double-surlignage ni de
   corruption de scripts).

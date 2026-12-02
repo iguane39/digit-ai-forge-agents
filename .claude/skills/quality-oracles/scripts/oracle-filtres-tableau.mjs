@@ -1,12 +1,27 @@
 #!/usr/bin/env node
 /* Oracle — Filtres de colonne sur les tableaux de donnees (checklist G1-G6).
    Domaine : composants interactifs des pages HTML autonomes Digit-AI.
-   Contrat : {oracle,domaine,artefact,verdict,findings[],non_juge[]} — exit 0 PASS / 1 FAIL / 2 INCONCLUSIF.
+   Contrat : {oracle,domaine,artefact,verdict,findings[],non_juge[]} — exit 0 PASS / 1 FAIL / 2 INCONCLUSIF (usage) ou SKIP (saisie non jouee, G14).
    Regle : references/composant-filtres-tableau.md
 
-   Portee du controle : le CABLAGE statique. Le comportement d'execution (construction des
-   panneaux, bascules Tous/Aucun, recherche, combinaison ET) exige un rendu navigateur et est
-   declare en non_juge — le passer a render_page.py (V1-V7).
+   Portee du controle : le CABLAGE statique, et la SAISIE d'une recherche de tableau (G14, ci-dessous). Le reste du
+   comportement d'execution (construction des panneaux, bascules Tous/Aucun, combinaison ET) exige un rendu
+   navigateur et est declare en non_juge — le passer a render_page.py (V1-V7).
+
+   TF-3014 (02/12/2026, Produit-82) — G14 : UNE RECHERCHE DE TABLEAU FILTRE, ET CELA SE JOUE. La regle L4 « filtre, tri
+   et recherche » se disait tenue avec find-in-page.js, qui surligne sans masquer : sur une table de 45 lignes, la saisie
+   d'un nom laissait 45 lignes sur 45 et affichait « 1 occurrence ». Aucun oracle ne saisissait une valeur puis ne
+   comptait les lignes vues. Pour chaque couple (champ de recherche, table de 8 lignes de donnees ou plus que ce champ
+   designe), l'oracle ouvre la page dans Chromium (scripts/lib/saisie_recherche_tableau.py, Playwright), compte les lignes
+   vues, TAPE une valeur prise dans une ligne, recompte, EFFACE et recompte. Refuse : la saisie ne reduit pas les lignes
+   vues (le champ surligne sans masquer), elle n'en laisse aucune alors que la valeur est dans une ligne, ou l'effacer ne
+   rend pas toutes les lignes. Une table qui porte plusieurs recherches est jugee par chacune, a une exception : une
+   recherche de document qui ne reduit pas (find-in-page sur toute la page) est dite, non refusee, quand une AUTRE
+   recherche de la meme table masque correctement. Recherches reconnues : DigitAIFindInPage.init, champ `data-ts-for`
+   (table-search.js), champ de saisie hors tableau dont aria-controls designe une table ; une recherche ecrite a la main
+   sans l'un de ces marqueurs n'est pas vue (non_juge). Sans navigateur, une page qui porte un indice de recherche rend
+   SKIP avec son motif (exit 2, comme oracle-a11y) : un PASS n'a pas joue la saisie. `--instance <url>` joue la page SERVIE a la place du fichier ;
+   le fichier reste lu pour G1 a G13.
 
    TF-2905 (27/11/2026) : G3 suit `var|let|const x = document.getElementById('id')` ou `querySelector('#id')` jusqu'a init(x) ; le reste se dit en non_juge.
 
@@ -36,11 +51,16 @@
    composant les ecarte (`corps()` de table-filters.js) : G1 et G11 a G13 ne lisent que les lignes de donnees. */
 
 import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolvePython } from './lib/python.mjs';
 
 const LISTE_EXCEPTIONS = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'references', 'exceptions-filtres-tableau.json');
+const SAISIE = resolve(dirname(fileURLToPath(import.meta.url)), 'lib', 'saisie_recherche_tableau.py');
 const SEUIL_LIGNES = 8;
+/* TF-3014 : ce qui, dans la page ou ses assets declares, annonce une recherche de tableau — sans indice, aucun navigateur n'est lance. */
+const INDICE_RECHERCHE = /DigitAIFindInPage|DigitAITableSearch|data-table-search|find-in-page\.js|table-search\.js|<input\b[^>]*\b(?:aria-controls|type\s*=\s*["']?search)/i;
 const OUT = { oracle: 'filtres-tableau', domaine: 'Composant filtres de tableau', artefact: null, verdict: 'INCONCLUSIF', findings: [], non_juge: [] };
 
 const add = (regle, severite, message, ou) => OUT.findings.push({ regle, severite, message, ou });
@@ -297,9 +317,48 @@ function argumentsInitHorsPortee(code) {
   return [...new Set([...code.matchAll(/DigitAITableFilters\s*\.\s*init\s*\(\s*([A-Za-z_$][\w$]*)\s*[,)]/g)].map(m => m[1]))];
 }
 
+/* ---------- G14 : la saisie d'une recherche de tableau (TF-3014) ---------- */
+
+/* Rend null quand la saisie a ete jouee (les constats sont poses), sinon le MOTIF pour lequel elle ne l'a pas ete. */
+function jouerSaisie(cible) {
+  const py = resolvePython();
+  if (!py) return 'aucun interpreteur Python utilisable';
+  const r = spawnSync(py[0], [...py.slice(1), SAISIE, cible, '--seuil', String(SEUIL_LIGNES)], { encoding: 'utf8', timeout: 120000, env: { ...process.env, PYTHONUTF8: '1' } });
+  let j = null;
+  try { j = JSON.parse(r.stdout); } catch { /* sortie illisible : dit ci-dessous */ }
+  if (!j) return `la saisie n'a rendu aucune mesure (exit ${r.status}${r.error ? ', ' + r.error.message : ''}${r.stderr ? ' : ' + r.stderr.split('\n').filter(Boolean).pop().slice(0, 160) : ''})`;
+  if (j.indisponible) return j.indisponible;
+
+  for (const n of j.notes || []) OUT.non_juge.push(`G14 (TF-3014) : ${n}`);
+  if (!j.recherches) OUT.non_juge.push('G14 (TF-3014) : aucune recherche de tableau reconnue sur cette page (DigitAIFindInPage.init, champ data-ts-for, ou champ hors tableau dont aria-controls designe une table) — saisie non jouee.');
+
+  const parTable = new Map();
+  for (const m of j.mesures || []) { if (!parTable.has(m.table)) parTable.set(m.table, []); parTable.get(m.table).push(m); }
+  for (const [nom, ms] of parTable) {
+    const bonne = (m) => m.apres < m.avant && m.apres >= 1 && m.retour === m.avant;
+    const uneAutreBonne = ms.some(bonne);
+    for (const m of ms) {
+      const champ = `${m.champ} (${m.composant})`;
+      const ou = `table ${nom}`;
+      const saisie = `la saisie « ${m.valeur} », prise dans une ligne,`;
+      if (m.apres >= m.avant) {
+        if (uneAutreBonne) { OUT.non_juge.push(`G14 (TF-3014) : ${ou} : ${saisie} dans le champ ${champ} laisse ${m.apres} lignes sur ${m.avant} — recherche de document, dite et non refusee : une autre recherche de la meme table masque correctement.`); continue; }
+        add('G14', 'bloquant', `Table ${nom} (${m.total} lignes) : ${saisie} dans le champ ${champ} laisse ${m.apres} lignes vues sur ${m.avant} — la recherche surligne sans masquer, elle ne filtre pas la table (L4 : « filtre, tri et recherche »). Geste : DigitAITableSearch.init(champ, table) du socle (assets/table-search.js, champ data-table-search="id-de-la-table"), qui masque les lignes et se combine aux filtres de colonne.`, ou);
+      } else if (m.apres < 1) {
+        add('G14', 'bloquant', `Table ${nom} (${m.total} lignes) : ${saisie} dans le champ ${champ} ne laisse AUCUNE ligne vue sur ${m.avant} — la recherche masque la ligne qui porte la valeur. Geste : comparer la saisie au texte de la ligne sans tenir compte de la casse ni des accents (DigitAITableSearch du socle).`, ou);
+      } else if (m.retour !== m.avant) {
+        add('G14', 'bloquant', `Table ${nom} (${m.total} lignes) : effacer la saisie « ${m.valeur} » du champ ${champ} laisse ${m.retour} lignes vues au lieu de ${m.avant} — une ligne masquee par la recherche ne revient pas. Geste : demasquer par l'arbitrage partage (DigitAIRowVisibility.demasquer, assets/visibilite-lignes.js) ou par DigitAITableSearch du socle.`, ou);
+      }
+    }
+  }
+  if (!parTable.size) { OUT.non_juge.push('G14 (TF-3014) : aucune saisie jouee sur cette page (motifs ci-dessus).'); return null; }
+  OUT.non_juge.push(`G14 (TF-3014) : saisie jouee dans Chromium sur ${[...parTable.keys()].length} table(s) de ${SEUIL_LIGNES} lignes de donnees ou plus (${(j.mesures || []).length} couple(s) champ/table) — une valeur prise dans une ligne vue, tapee puis effacee ; la valeur est choisie par l'oracle, jamais par la page ; l'etat est celui de l'ouverture de la page ; les tables exemptees, sous le seuil ou non visibles a l'ouverture ne sont pas jouees (dit ci-dessus) ; une recherche ecrite a la main sans marqueur reconnu n'est pas vue.`);
+  return null;
+}
+
 /* ---------- controles ---------- */
 
-function controler(html, chemin) {
+function controler(html, chemin, instance) {
   OUT.artefact = chemin;
 
   const { texte: externe, lues, manquantes } = corpusExterne(html, chemin);
@@ -409,7 +468,7 @@ function controler(html, chemin) {
   if (filtrables > 0 && !assetPresent) add('G2', 'bloquant', 'Aucune reference a table-filters.js ni a DigitAITableFilters : le composant est declare mais absent.', 'document');
   if (filtrables > 0 && !printOk) add('G6', 'bloquant', 'Aucune regle @media print reaffichant tr[data-tf-hidden] (document ou asset externe declare) : un PDF exporte apres filtrage sortirait tronque.', 'document');
 
-  OUT.non_juge.push('Comportement d\'execution : construction des panneaux, bascules Tous/Aucun, recherche accent-insensible, combinaison ET entre colonnes — exige un rendu navigateur (render_page.py).');
+  OUT.non_juge.push('Comportement d\'execution : construction des panneaux, bascules Tous/Aucun, recherche accent-insensible du panneau, combinaison ET entre colonnes — exige un rendu navigateur (render_page.py) ; seule la saisie d\'une recherche de tableau se joue ici (G14, TF-3014).');
   OUT.non_juge.push("G3 (TF-2905) : l'initialisation se lit dans l'appel init() qui nomme l'id, ou dans init(x) quand une affectation directe (var|let|const x = document.getElementById('id') ou document.querySelector('#id')) rattache x a l'id — une variable recue en parametre, tiree d'une liste ou reaffectee n'est pas suivie.");
   OUT.non_juge.push('Pertinence des colonnes retenues comme categorielles : heuristique de cardinalite, non validee metier.');
   OUT.non_juge.push(`G10 (TF-2158) : seuls les controles ECRITS dans le HTML source sont vus (liste ou champ dans l'en-tete, ou controle hors tableau qui porte aria-controls / data-table = id du tableau ET nomme la colonne) — un filtre pose par un script, une tuile KPI (data-kpi-table) ou un controle qui ne designe pas le tableau ne sont pas comptes.`);
@@ -419,6 +478,10 @@ function controler(html, chemin) {
   if (lues.length) OUT.non_juge.push(`Assets externes lus pour G2/G3/G6 (RS-1, TF-2618) : ${lues.join(', ')}.`);
   if (manquantes.length) OUT.non_juge.push(`Assets externes references mais illisibles depuis le dossier de la page — G2/G3/G6 juges sans leur contenu : ${manquantes.join(', ')}.`);
 
+  /* TF-3014 : la saisie d'une recherche de tableau se JOUE (G14), avant les exceptions par chemin qui peuvent la retenir. */
+  let saisieNonJouee = null;
+  if (/<table\b/i.test(html) && INDICE_RECHERCHE.test(corpus)) saisieNonJouee = jouerSaisie(instance || chemin);
+
   /* TF-2296 : une page scellee ne se modifie pas — ses exceptions se lisent par chemin, avant le verdict. */
   appliquerExceptions(chemin);
 
@@ -426,10 +489,16 @@ function controler(html, chemin) {
      (cas des exemptions non motivees, qui sortent de la boucle avant les compteurs). */
   const bloquants = OUT.findings.filter(f => f.severite === 'bloquant').length;
   if (bloquants) OUT.verdict = 'FAIL';
+  else if (saisieNonJouee) {
+    /* Un PASS qui n'a pas joue la saisie annoncerait une recherche juste qu'aucun navigateur n'a vue (TF-3014). */
+    OUT.verdict = 'SKIP';
+    OUT.motif = `la page porte une recherche de tableau et sa saisie n'a pas pu etre jouee : ${saisieNonJouee}`;
+    OUT.non_juge.push(`G14 (TF-3014) : saisie NON JOUEE — ${saisieNonJouee}. Le cablage statique (G1 a G13) ne rend aucun constat bloquant ; rejouer l'oracle sur un poste ou Playwright et Chromium sont installes.`);
+  }
   else if (enPerimetre === 0 && filtrables === 0) { OUT.verdict = 'PASS'; OUT.non_juge.push('Aucun tableau en perimetre (seuil : >= 8 lignes et >= 1 colonne categorielle).'); }
   else OUT.verdict = 'PASS';
 
-  return OUT.verdict === 'PASS' ? 0 : 1;
+  return OUT.verdict === 'PASS' ? 0 : (OUT.verdict === 'FAIL' ? 1 : 2);
 }
 
 /* ---------- entree ---------- */
@@ -437,11 +506,13 @@ function controler(html, chemin) {
 const argv = process.argv.slice(2);
 const ie = argv.indexOf('--exceptions');
 const listeExplicite = ie >= 0 ? argv.splice(ie, 2)[1] : null;
+const ii = argv.indexOf('--instance');
+const instance = ii >= 0 ? argv.splice(ii, 2)[1] : null;
 const chemin = argv[0];
-if (!chemin) { OUT.verdict = 'INCONCLUSIF'; add('—', 'bloquant', 'Usage : node oracle-filtres-tableau.mjs <page.html> [--exceptions <liste.json>]', 'cli'); console.log(JSON.stringify(OUT, null, 2)); process.exit(2); }
+if (!chemin || (ii >= 0 && !/^https?:\/\//i.test(instance || ''))) { OUT.verdict = 'INCONCLUSIF'; add('—', 'bloquant', 'Usage : node oracle-filtres-tableau.mjs <page.html> [--exceptions <liste.json>] [--instance <url http(s) de la page servie>]', 'cli'); console.log(JSON.stringify(OUT, null, 2)); process.exit(2); }
 
 let code = 2;
-try { EXCEPTIONS = lireExceptions(listeExplicite ? resolve(listeExplicite) : LISTE_EXCEPTIONS, listeExplicite !== null); code = controler(readFileSync(chemin, 'utf8'), chemin); }
+try { EXCEPTIONS = lireExceptions(listeExplicite ? resolve(listeExplicite) : LISTE_EXCEPTIONS, listeExplicite !== null); code = controler(readFileSync(chemin, 'utf8'), chemin, instance); }
 catch (e) { OUT.verdict = 'INCONCLUSIF'; add('—', 'bloquant', `Lecture impossible : ${e.message}`, chemin); code = 2; }
 
 console.log(JSON.stringify(OUT, null, 2));

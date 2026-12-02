@@ -803,7 +803,7 @@ window.addEventListener('load', function () {
 <!-- COMPOSANT-EMBARQUE:DEBUT find-in-page.js — copie du socle digit-ai-page-html/assets/find-in-page.js,
      posée par digit-ai-page-html/scripts/embarquer-composants.mjs. NE PAS ÉDITER ICI : la SOURCE fait foi.
      La copie se régénère (--ecrire) et sa dérive est refusée (--constat, oracle-parite-assets). -->
-<script data-composant="find-in-page.js" data-empreinte="sha256:11b0103739208767ac3ec040e36a34a9fa14ebcbda2f94e38aad993ad4cb3e15">
+<script data-composant="find-in-page.js" data-empreinte="sha256:93fa9cb86fa088755963bc8297b51d4a88c0bbbe34b365acb332abff316b269c">
 /* find-in-page.js — Recherche dans un conteneur + compteur d'occurrences · socle Digit-AI
  *
  * Surligne les correspondances (<mark class="find-hit">) dans un conteneur et affiche
@@ -843,6 +843,13 @@ window.addEventListener('load', function () {
  * surlignage, dans UN <span class="find-run"> : il reste un seul élément de la boîte, comme le
  * texte nu qu'il remplace, et le libellé garde sa largeur et ses retours. La frappe suivante
  * retire le <span>. Hors de ces boîtes, rien ne change.
+ *
+ * ⚠️ LE TEXTE D'UNE COMMANDE N'EST JAMAIS SURLIGNÉ (TF-3014, 02/12/2026). Le texte d'un <button>,
+ * d'un <select>, d'une <option> et d'un <label> est une commande, pas du contenu à fouiller : le
+ * surligner enveloppait le libellé des boutons et des options d'une liste, et la table débordait de
+ * 20 px à 1024 px chez un produit (Produit-82). Ces textes ne sont ni enveloppés ni comptés. Une
+ * recherche qui doit AUSSI réduire les lignes d'un tableau n'est pas ce composant : voir
+ * table-search.js.
  *
  * Câblage minimal (RA-1, 13/08 : la balise FERMANTE de script est ÉCHAPPÉE en <\/script> dans
  * ce commentaire — cet asset s'inline (règle A1), et une fermante nue dans un commentaire
@@ -910,6 +917,16 @@ window.addEventListener('load', function () {
     return b;
   }
 
+  // Le texte d'une COMMANDE (bouton, liste, option, étiquette) n'est pas du contenu : jamais surligné
+  // (TF-3014). On remonte de l'élément parent du texte jusqu'au conteneur fouillé, sans le dépasser.
+  var COMMANDES = /^(BUTTON|SELECT|OPTION|LABEL)$/i;
+  function dansUneCommande(el, root) {
+    for (var a = el; a && a !== root; a = a.parentNode) {
+      if (a.nodeType === 1 && COMMANDES.test(a.nodeName)) return true;
+    }
+    return false;
+  }
+
   // Une boîte flexible ou en grille traite chaque nœud texte et chaque élément enfant comme un
   // élément à part (TF-2919) : un <mark> posé dans le texte d'un tel parent en change la mise en page.
   function boiteAElementsIndependants(el) {
@@ -935,7 +952,8 @@ window.addEventListener('load', function () {
     while ((n = walker.nextNode())) {
       var parent = n.parentNode;
       if (!parent || /^(MARK|SCRIPT|STYLE)$/i.test(parent.nodeName)
-          || (parent.getAttribute && parent.getAttribute('class') === 'find-hit')) {
+          || (parent.getAttribute && parent.getAttribute('class') === 'find-hit')
+          || dansUneCommande(parent, root)) {
         courant = null;           // un nœud écarté coupe le texte continu
         continue;
       }
