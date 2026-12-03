@@ -2710,6 +2710,19 @@
    "statut": "ok"
   },
   {
+   "domaine": "Navigation servie : chaque entrée est un lien vers une page, et la liste est celle de la maquette",
+   "ext": [],
+   "type": "cli",
+   "cmd": [
+    "node",
+    "{forges}/digit-ai-forge-design/oracles/oracle-navigation-servie.mjs",
+    "{file}",
+    "--json-only"
+   ],
+   "checklist": "NS1 à NS5 en tête d oracle-navigation-servie.mjs : liste des entrées des navigations reconnues (nav, role navigation, aside de navigation), rendues à 1920 px. NS1 bloquant : une entrée qui n est pas un lien vers une page (texte, badge, lien sans adresse, # ou javascript:). NS2 avertissement : un bouton dans la navigation. NS3 bloquant : une entrée servie absente de la maquette (libellés normalisés). NS4 avertissement : une entrée de la maquette absente du servi. NS5 : admission motivée par --admettre-entree. Joué par run-oracles-design.mjs --rendu, --instance et --fidele-a, ou --oracle navigation-servie. Invocation explicite (TF-3043, retour Produit-82 du 03/12/2026).",
+   "statut": "ok"
+  },
+  {
    "domaine": "Liens d'un livrable Markdown d'output vers un autre livrable daté : la cible existe, ou son renommage est retrouvé",
    "ext": [],
    "type": "cli",
