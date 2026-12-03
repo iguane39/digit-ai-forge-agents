@@ -203,6 +203,25 @@ le reste de l'arbitre.
   rien. Coût estimé : 10 000 à 15 000 jetons par vérificateur. Critère de l'essai : le banc du
   15/11/2026 rejoué porte au moins 2 défauts graves de moins que le témoin ; sinon la règle se
   retire. B19 contrôle le journal, pas la mesure.
+- **Registre des affirmations du correcteur** (TF-2581, en essai) : `registre_affirmations` : `true`.
+  Le 15/11/2026, les 11 défauts créés restés intacts dans 2 boucles ont été relus un par un : 10 étaient
+  des affirmations ajoutées sans leur preuve, un fait d'environnement, un renvoi interne ou un compte
+  (étude du pilot `output/03-etudes/Digit-AI - Étude - Preuve de chaque affirmation ajoutée par une
+  correction - 20261115a.md`). Les vérificateurs de clôture en avaient rattrapé 14 autres, chaque fois en
+  rejouant une commande ou en citant un passage, mais rien ne leur disait quelles phrases du diff
+  affirmaient. Dès la passe 2, la correction rend donc, avec son texte, le registre de ce qu'elle ajoute
+  ou modifie et qui affirme : `phrase`, `genre` (`fait_environnement`, `renvoi_interne` ou `compte`) et
+  `preuve` (`commande` et `resultat`, `citation` du passage visé, ou `calcul`). Une phrase sans preuve ne
+  s'écrit pas, ou s'écrit en instruction de mesurer à l'exécution. Le vérificateur de clôture reçoit le
+  registre, rejoue chaque preuve au lieu de la lire, et cherche dans le diff les phrases qui affirment
+  sans y figurer. Le journal porte à la passe `registre_affirmations`, et sous `verification_cloture` le
+  `registre_rejoue` (`phrase`, `rejeu`, `verdict` : `confirmee` ou `infirmee`, `sort` d'une infirmée :
+  `retire`, `reformule` ou `corrige`) et les `omissions` (`phrase`, `sort` : `registre` avec son `rejeu`,
+  `retire` ou `reformule`). Le registre s'accroche aux `ajouts` de la vérification sur le diff (TF-2242) :
+  une phrase `verifiee` qui manque au registre est une omission. Coût estimé par l'étude : 15 000 à
+  25 000 jetons par correction. Critère de l'essai (décision du 16/11/2026) : sur le banc de P2, la
+  correction avec registre porte au moins 2 défauts graves de moins que le témoin, à l'union recomptée,
+  et sa note n'est pas inférieure ; sinon la règle se retire. B21 contrôle le journal, pas la mesure.
 
 ## Une passe
 
@@ -323,7 +342,7 @@ l'oracle, `verification_cloture` jouée par B10. Un exemple qui rend FAIL à son
 Sous l'essai D-111 (a), l'arbitre porte en plus
 `retenue`, `verification_cloture` et `rejet_regression`, et l'oracle joue B8 à B10 ; avec
 `recompte_notes` et `reprise_unique` (TF-2202), il joue aussi B11 et B12 ; avec `score_de_passe` :
-`"moyenne"` (TF-2237), B13 ; avec `arret_atteignable` (TF-2238), B14 ; avec `garde_cumulee` (TF-2239), B15 ; avec `jugement_apparie` (TF-2240), B16 ; avec `fiche_premisses` (TF-2236), B17 ; avec `type_relecteur` (TF-2241), B18 ; avec `verification_diff` (TF-2242), B19 ; et, pour tout recompte qui déclare `champ` (TF-2673), B20.
+`"moyenne"` (TF-2237), B13 ; avec `arret_atteignable` (TF-2238), B14 ; avec `garde_cumulee` (TF-2239), B15 ; avec `jugement_apparie` (TF-2240), B16 ; avec `fiche_premisses` (TF-2236), B17 ; avec `type_relecteur` (TF-2241), B18 ; avec `verification_diff` (TF-2242), B19 ; avec `registre_affirmations` (TF-2581), B21 ; et, pour tout recompte qui déclare `champ` (TF-2673), B20.
 
 ## Annexe — sortie demandée au relecteur
 

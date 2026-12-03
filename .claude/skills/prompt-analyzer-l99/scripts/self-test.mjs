@@ -89,6 +89,19 @@ cas.push(
   ['TF-2550 vert — sans journal, rien ne se déclenche et le relevé le dit (gain nul : « null < 3 » vaudrait vrai en JavaScript)', texteVide.includes(NON_DECLENCHEE) && !texteVide.includes(REGLE)],
   ['TF-2550 vert — en --json, `regle_de_revue` suit le même déclenchement', json7.regle_de_revue === NON_DECLENCHEE && json1.regle_de_revue.includes(REGLE)],
 );
+// TF-2236 (03/12/2026) : le relevé lit `relecteur.appels_outil` (nombre seul, tableau ou objet, un nombre par relecteur) et sépare les
+// journaux dont l'arbitre déclare la fiche des prémisses ; le critère de l'essai (40 % d'appels en moins) se lit sur ces deux groupes.
+// Jetables : la fixture à deux passes avec fiche (10 et 8 appels, en tableau puis en nombre seul), la même sans fiche (16 et 17, en
+// objet) ; sans la clé, le relevé dit qu'aucun relecteur ne déclare ses appels.
+const avecAppels = (fiche, a1, a2) => { const j = JSON.parse(JSON.stringify(gain7)); if (fiche) j.arbitre.fiche_premisses = true; j.passes[0].relecteur.appels_outil = a1; j.passes[1].relecteur.appels_outil = a2; return j; };
+const jAvec = avecAppels(true, [10], 8), jSans = avecAppels(false, { 'relecteur-1': 16 }, { 'relecteur-2': 17 });
+const texteAppels = releve([jAvec, jSans]), jsonAppels = JSON.parse(releve([jAvec, jSans], '--json'));
+const ao = jsonAppels.appels_outil || {};
+cas.push(
+  ['TF-2236 vert — appels d outil relevés par relecteur : 9 avec fiche, 16,5 sans, baisse de 45,5 % (nombre, tableau et objet lus)', /avec fiche des prémisses 9 \(2 relecteur\(s\)\), sans fiche 16,5 \(2 relecteur\(s\)\), baisse 45,5 %/.test(texteAppels)],
+  ['TF-2236 vert — en --json, `appels_outil` porte les deux groupes et la baisse', ao.avec_fiche && ao.avec_fiche.moyenne === 9 && ao.sans_fiche && ao.sans_fiche.moyenne === 16.5 && Math.abs(ao.baisse - 7.5 / 16.5) < 1e-9],
+  ['TF-2236 rouge — un journal qui ne déclare pas ses appels n est pas compté : le relevé dit qu aucun relecteur ne les déclare', texte7.includes('aucun relecteur ne les déclare') && !/avec fiche des prémisses \d/.test(texte7)],
+);
 // TF-2551 (14/11/2026) : dans un projet de la Factory, la revue L99 s'écrit dans un fichier et se préjuge avant d'être affichée ;
 // le SKILL.md le rappelle (point 12), et le retrait du point se voit.
 const rappelRestitution = (texte) => /TF-2551/.test(texte) && /s'\*\*écrit d'abord dans un\s+fichier\*\*/.test(texte)
@@ -107,6 +120,8 @@ const REGLES_REVUE = [
   ['TF-2236', 'fiche_premisses', 'B17'],
   ['TF-2241', 'type_relecteur', 'B18'],
   ['TF-2242', 'verification_diff', 'B19'],
+  // TF-2581 (décidé le 16/11/2026, étude 20261115a du pilot) : le registre des affirmations du correcteur, rejoué par le vérificateur.
+  ['TF-2581', 'registre_affirmations', 'B21'],
 ];
 for (const [tf, cle, regle] of REGLES_REVUE) {
   const puce = new RegExp(`- \\*\\*[^\\n]*\\(${tf}[\\s\\S]*?\`${cle}\``);

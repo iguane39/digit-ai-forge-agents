@@ -63,6 +63,12 @@
 //   B19 `verification_diff: true` (TF-2242) : dès la passe 2, `verification_cloture.ajouts` classe chaque phrase
 //       ajoutée ou modifiée : `verifiee` (prémisse, commande, résultat), `sans_premisse` (motif : la phrase
 //       prescrit ou définit) ou `non_verifiable` (retirée ou reformulée, jamais gardée comme un fait).
+// Règle de l'étude 20261115a (TF-2581, décidée le 16/11/2026), jouée seulement si l'arbitre la déclare :
+//   B21 `registre_affirmations: true` (TF-2581) : dès la passe 2, la correction rend `registre_affirmations`, une
+//       entrée par phrase qui affirme (`phrase`, `genre` fait_environnement | renvoi_interne | compte, `preuve` :
+//       commande et résultat, citation, ou calcul) ; `verification_cloture.registre_rejoue` rejoue chaque preuve
+//       (`rejeu`, `verdict` confirmee | infirmee, `sort` d'une infirmée) et `verification_cloture.omissions` liste les
+//       phrases du diff qui affirment hors registre, chacune avec son `sort` (registre, retire, reformule).
 // Règle du retour du 16/11/2026 (TF-2673), jouée seulement si un recompte du journal déclare `champ` :
 //   B20 un recompte qui lit un champ de données lit aussi sa règle d'écriture (`regle_ecriture`, commande +
 //       résultat) et, quand le champ porte un fait, le croise avec une seconde source (`seconde_source`,
@@ -88,6 +94,7 @@ const NJ = [
   "l'exhaustivité de la fiche des prémisses : l'oracle ne sait pas quelles prémisses d'environnement le prompt pose",
   "le type réel de l'agent lancé et son contexte de départ : l'oracle lit la déclaration, il ne lit pas le transcript",
   "l'exhaustivité de la liste des phrases ajoutées ou modifiées et la justesse de leur classement par le vérificateur : l'oracle ne calcule pas le diff entre les deux versions",
+  "la vérité des preuves du registre des affirmations et la réalité de leur rejeu : l'oracle lit la déclaration, il ne rejoue ni les commandes ni les citations, et ne cherche pas lui-même les omissions dans le diff",
   "un recompte qui lit un champ de données sans le déclarer (`champ`) : B20 ne voit que les recomptes qui le déclarent",
 ];
 const GRAVES = new Set(['bloquant', 'majeur']);
@@ -368,6 +375,57 @@ export function juger(j) {
         } else if (x.etat === 'non_verifiable') {
           if (x.sort !== 'retire' && x.sort !== 'reformule') ko('B19', lieu, 'phrase « non_verifiable » gardée : elle se retire, ou se reformule en instruction de mesurer à l exécution (sort: retire | reformule)');
         } else ko('B19', lieu, 'état hors de verifiee, sans_premisse, non_verifiable');
+      });
+    });
+  }
+
+  // B21 — registre des affirmations du correcteur, rejoué par le vérificateur (TF-2581, étude 20261115a) : le 15/11/2026,
+  // 10 des 11 défauts créés relus un par un étaient des affirmations ajoutées sans leur preuve (un fait d'environnement,
+  // un renvoi interne, un compte). La correction rend la liste de ce qu'elle affirme avec sa preuve ; le vérificateur
+  // rejoue chaque preuve et cherche dans le diff les phrases qui affirment hors registre. Une affirmation infirmée au
+  // rejeu, ou omise du registre, n'est jamais gardée telle quelle.
+  if (a && a.registre_affirmations === true) {
+    const GENRES = new Set(['fait_environnement', 'renvoi_interne', 'compte']);
+    const prouvee = (x) => {
+      const pr = x.preuve || {};
+      if (x.genre === 'renvoi_interne') return propre(pr.citation);
+      if (x.genre === 'compte') return (propre(pr.commande) && propre(pr.resultat)) || propre(pr.calcul);
+      return propre(pr.commande) && propre(pr.resultat);
+    };
+    const rejoue = (r) => !!r && propre(r.resultat) && (propre(r.commande) || propre(r.citation) || propre(r.calcul));
+    passes.forEach((p, i) => {
+      if (!(nb(p.n) && p.n >= 2)) return;
+      const reg = p.registre_affirmations;
+      if (!Array.isArray(reg)) { ko('B21', `passes[${i}].registre_affirmations`, 'registre des affirmations absent : la correction rend la liste de ce qu elle affirme, avec sa preuve (liste vide si elle n affirme rien)'); return; }
+      reg.forEach((x, k) => {
+        const lieu = `passes[${i}].registre_affirmations[${k}]`;
+        if (!x || !propre(x.phrase)) ko('B21', lieu, 'affirmation non citée');
+        else if (!GENRES.has(x.genre)) ko('B21', lieu, 'genre hors de fait_environnement, renvoi_interne, compte');
+        else if (!prouvee(x)) ko('B21', lieu, `affirmation « ${x.genre} » sans sa preuve : commande et résultat (fait d environnement, compte), citation du passage visé (renvoi interne) ou calcul (compte)`);
+      });
+      const v = p.verification_cloture || {};
+      const rej = v.registre_rejoue;
+      if (!Array.isArray(rej)) ko('B21', `passes[${i}].verification_cloture.registre_rejoue`, 'rejeu du registre absent : le vérificateur rejoue la preuve de chaque affirmation (liste vide si le registre est vide)');
+      else {
+        const rejouees = new Set(rej.filter((r) => r && propre(r.phrase)).map((r) => r.phrase.trim()));
+        reg.forEach((x, k) => {
+          if (x && propre(x.phrase) && !rejouees.has(x.phrase.trim())) ko('B21', `passes[${i}].registre_affirmations[${k}]`, 'affirmation du registre que le vérificateur n a pas rejouée');
+        });
+        rej.forEach((r, k) => {
+          const lieu = `passes[${i}].verification_cloture.registre_rejoue[${k}]`;
+          if (!r || !propre(r.phrase)) { ko('B21', lieu, 'rejeu sans la phrase rejouée'); return; }
+          if (!rejoue(r.rejeu)) ko('B21', lieu, 'rejeu sans ce qui a été rejoué (commande, citation ou calcul) ni son résultat : une preuve lue n est pas une preuve rejouée');
+          if (r.verdict === 'infirmee') { if (!['retire', 'reformule', 'corrige'].includes(r.sort)) ko('B21', lieu, 'affirmation infirmée au rejeu et gardée : elle se retire, se reformule ou se corrige (sort: retire | reformule | corrige)'); }
+          else if (r.verdict !== 'confirmee') ko('B21', lieu, 'verdict du rejeu hors de confirmee, infirmee');
+        });
+      }
+      const om = v.omissions;
+      if (!Array.isArray(om)) ko('B21', `passes[${i}].verification_cloture.omissions`, 'liste des omissions absente : le vérificateur cherche dans le diff les phrases qui affirment hors registre (liste vide si aucune)');
+      else om.forEach((x, k) => {
+        const lieu = `passes[${i}].verification_cloture.omissions[${k}]`;
+        if (!x || !propre(x.phrase)) ko('B21', lieu, 'omission non citée');
+        else if (!['registre', 'retire', 'reformule'].includes(x.sort)) ko('B21', lieu, 'affirmation hors registre gardée sans preuve : elle entre au registre avec sa preuve rejouée, se retire ou se reformule (sort: registre | retire | reformule)');
+        else if (x.sort === 'registre' && !rejoue(x.rejeu)) ko('B21', lieu, 'omission entrée au registre sans le rejeu de sa preuve (commande, citation ou calcul, et résultat)');
       });
     });
   }
@@ -738,6 +796,40 @@ function selfTest() {
   rougeB('B19 phrase non vérifiable gardée', 'B19', diff, (j) => { j.passes[1].verification_cloture.ajouts[2].sort = 'garde'; });
   rougeB('B19 phrase « sans_premisse » sans motif', 'B19', diff, (j) => { delete j.passes[1].verification_cloture.ajouts[1].motif; });
   rougeB('B19 état hors des trois états', 'B19', diff, (j) => { j.passes[1].verification_cloture.ajouts[1].etat = 'probable'; });
+  // TF-2581 (décidé le 16/11/2026, étude 20261115a) : le registre des affirmations du correcteur, rejoué par le vérificateur.
+  // Le 15/11/2026, 10 des 11 défauts créés relus un par un étaient des affirmations ajoutées sans leur preuve
+  // (« (sous Bash) : node scripts\allouer-indice.mjs », « repris du tableau de Q1 », « la seule durée disponible »).
+  const registre = () => {
+    const j = essai();
+    j.arbitre.registre_affirmations = true;
+    j.passes[1].registre_affirmations = [
+      { phrase: '« (sous Bash) : node scripts/allouer-indice.mjs »', genre: 'fait_environnement', preuve: { commande: 'bash -c "node scripts/allouer-indice.mjs --aide"', resultat: 'exit 0, usage affiché' } },
+      { phrase: '« repris du tableau de Q1 »', genre: 'renvoi_interne', preuve: { citation: 'Q1 : tableau « Défaut créé | Affirmation portée | Preuve qui l aurait démenti »' } },
+      { phrase: '« 7 journaux sur 12 »', genre: 'compte', preuve: { calcul: '12 journaux relevés, 5 portent scores_relecteurs : 12 - 5 = 7' } },
+    ];
+    j.passes[1].verification_cloture.registre_rejoue = [
+      { phrase: '« (sous Bash) : node scripts/allouer-indice.mjs »', rejeu: { commande: 'bash -c "node scripts/allouer-indice.mjs --aide"', resultat: 'exit 0, usage affiché' }, verdict: 'confirmee' },
+      { phrase: '« repris du tableau de Q1 »', rejeu: { citation: 'Q1 : tableau à 3 colonnes', resultat: 'passage retrouvé, 11 lignes' }, verdict: 'confirmee' },
+      { phrase: '« 7 journaux sur 12 »', rejeu: { commande: 'grep -l scores_relecteurs *.boucle.json | wc -l', resultat: '6 : le compte du registre est faux' }, verdict: 'infirmee', sort: 'corrige' },
+    ];
+    j.passes[1].verification_cloture.omissions = [{ phrase: '« la seule durée disponible »', sort: 'retire' }];
+    return j;
+  };
+  cas.push({ nom: 'TF-2581 vert — 3 affirmations prouvées et rejouées, 1 infirmée corrigée, 1 omission retirée', j: registre(), attendu: [] });
+  cas.push({ nom: 'TF-2581 vert — la correction n affirme rien : registre, rejeu et omissions vides mais déclarés', j: (() => { const j = registre(); j.passes[1].registre_affirmations = []; j.passes[1].verification_cloture.registre_rejoue = []; j.passes[1].verification_cloture.omissions = []; return j; })(), attendu: [] });
+  cas.push({ nom: 'TF-2581 vert — une omission entre au registre avec le rejeu de sa preuve', j: (() => { const j = registre(); j.passes[1].verification_cloture.omissions[0] = { phrase: '« publié au-delà de 17 minutes »', sort: 'registre', rejeu: { commande: 'grep -n SEUIL_MIN oracles/oracle-suivi-agents.mjs', resultat: 'SEUIL_MIN = 17' } }; return j; })(), attendu: [] });
+  cas.push({ nom: 'TF-2581 et TF-2242 vert — le registre et le classement des phrases ajoutées se jugent ensemble', j: (() => { const j = registre(); j.arbitre.verification_diff = true; j.passes[1].verification_cloture.ajouts = [{ phrase: '« (sous Bash) : node scripts/allouer-indice.mjs »', etat: 'verifiee', premisse: 'la commande tourne sous Bash', commande: 'bash -c "node scripts/allouer-indice.mjs --aide"', resultat: 'exit 0, usage affiché' }]; return j; })(), attendu: [] });
+  rougeB('B21 registre absent de la passe 2', 'B21', registre, (j) => { delete j.passes[1].registre_affirmations; });
+  rougeB('B21 fait d environnement sans sa commande', 'B21', registre, (j) => { delete j.passes[1].registre_affirmations[0].preuve.commande; });
+  rougeB('B21 renvoi interne sans la citation du passage visé', 'B21', registre, (j) => { j.passes[1].registre_affirmations[1].preuve = {}; });
+  rougeB('B21 genre hors des trois genres', 'B21', registre, (j) => { j.passes[1].registre_affirmations[2].genre = 'opinion'; });
+  rougeB('B21 affirmation du registre que le vérificateur n a pas rejouée', 'B21', registre, (j) => { j.passes[1].verification_cloture.registre_rejoue.pop(); });
+  rougeB('B21 preuve lue et non rejouée (rejeu sans résultat)', 'B21', registre, (j) => { delete j.passes[1].verification_cloture.registre_rejoue[0].rejeu.resultat; });
+  rougeB('B21 affirmation infirmée gardée telle quelle', 'B21', registre, (j) => { delete j.passes[1].verification_cloture.registre_rejoue[2].sort; });
+  rougeB('B21 rejeu du registre absent', 'B21', registre, (j) => { delete j.passes[1].verification_cloture.registre_rejoue; });
+  rougeB('B21 liste des omissions absente', 'B21', registre, (j) => { delete j.passes[1].verification_cloture.omissions; });
+  rougeB('B21 omission gardée sans preuve', 'B21', registre, (j) => { j.passes[1].verification_cloture.omissions[0].sort = 'garde'; });
+  rougeB('B21 omission entrée au registre sans le rejeu de sa preuve', 'B21', registre, (j) => { j.passes[1].verification_cloture.omissions[0] = { phrase: '« publié au-delà de 17 minutes »', sort: 'registre' }; });
   // Les sept règles du 16/11/2026 ensemble : une boucle neuve qui les déclare toutes se juge sans que l'une contredise l'autre.
   const toutes = () => {
     const j = essai();
