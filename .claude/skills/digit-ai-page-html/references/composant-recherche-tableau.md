@@ -96,11 +96,11 @@ qui ne réduit pas les lignes vues (la recherche surligne sans masquer), une sai
 aucune alors que la valeur est dans une ligne, un effacement qui ne les rend pas toutes.
 
 ```
-node <skills>/quality-oracles/scripts/oracle-filtres-tableau.mjs <page.html> [--instance <url de la page servie>]
+node <skills>/quality-oracles/scripts/oracle-filtres-tableau.mjs <page.html> [--instance <url de la page servie> [--etat-session <état de stockage Playwright>]]
 ```
 
 Avec `--instance`, la page SERVIE (adresse `http(s)`) se joue à la place du fichier ; le fichier reste
-lu pour G1 à G13. Sans navigateur (Playwright et Chromium), une page qui porte une recherche rend `SKIP`
+lu pour G1 à G13. Un écran derrière une connexion se joue avec `--etat-session` (voir plus bas). Sans navigateur (Playwright et Chromium), une page qui porte une recherche rend `SKIP`
 avec son motif : un PASS n'aurait pas joué la saisie. Recherches reconnues par marqueur :
 `DigitAIFindInPage.init`, un champ `data-ts-for` et un champ hors tableau dont `aria-controls` désigne
 une table. Les tables exemptées (`data-filterable="off"`), sous le seuil de 8 lignes de L4 ou non
@@ -135,6 +135,32 @@ sortie est l'exception par chemin (`references/exceptions-filtres-tableau.json` 
 Un champ reconnu qui ne peut pas être rempli (lecture seule, élément non éditable) se dit au
 `non_juge`, il ne fait pas tomber les autres.
 
+### Un écran derrière une connexion se joue connecté (TF-3040, 03/12/2026)
+
+Le 03/12/2026, G14 rejoué sur l'écran `/operateur/identites` de Produit-82, derrière une connexion, n'a
+pu juger que le HTML enregistré : les scripts servis du produit ne s'y chargent pas, et la saisie a
+rendu « 25 lignes vues sur 25 », qui ne juge pas le produit. Trois gestes en découlent.
+
+- **`--etat-session <fichier>`**, avec `--instance` : l'état de stockage Playwright (cookies et stockage
+  local, enregistré par `context.storage_state(path=...)` dans le script de connexion du produit) est
+  chargé dans le navigateur avant d'ouvrir l'écran. Le fichier est un secret : l'oracle ne l'ouvre pas,
+  ne le copie pas au rapport, ne le journalise pas, et le motif d'un refus du navigateur ne cite rien
+  de son contenu. Une instance non locale (hors `localhost`, `127.0.0.1`, `::1`) est refusée : une page
+  distante est une donnée tierce, jamais authentifiée.
+- **La page servie décide.** Avec `--instance`, le fichier ne sert plus de portillon : le navigateur est
+  toujours lancé, et un écran servi où aucune recherche n'est reconnue le dit au rapport (avant, un
+  fichier sans table ni signe de recherche rendait PASS sans jouer la page servie, et sans le dire).
+- **Une page qui n'est pas celle qu'on a demandée ne se juge pas.** Une redirection vers la connexion
+  (adresse qui dit connexion, ou page à champ mot de passe) ou vers une autre vue, ou une réponse HTTP
+  d'erreur, rend `SKIP` « écran non atteint » avec l'adresse atteinte (hôte et chemin, jamais la requête),
+  jamais PASS. Joué avec un état que le serveur refuse, le motif dit « session expirée ou refusée ».
+
+Le rapport d'un couple joué dit les lignes vues avant la saisie, après, et après l'effacement.
+
+**Limite.** Un écran qui affiche lui-même sa connexion à l'adresse demandée (HTTP 200, sans redirection),
+ou une redirection que le script de la page déclenche plus de 300 ms après le chargement, n'est pas
+reconnu comme écran non atteint.
+
 ## Recette
 
 `run_recherche_tableau` de `scripts/self_test.py`, sur `fixtures/tf-recherche-tableau.html` (45 lignes,
@@ -144,4 +170,6 @@ le repli sans arbitrage, `detruire()`, et le témoin `__effacerNaif()` (sens rou
 arbitrage rendrait 45 lignes au lieu de 30). Côté oracle, la paire `filtres-recherche-rouge.html` /
 `filtres-recherche-verte.html` du banc de `quality-oracles` (la rouge : 45 lignes sur 45 après la saisie),
 et la paire `filtres-recherche-voisine-rouge.html` / `filtres-recherche-voisine-verte.html` pour un champ
-sans marqueur (TF-3027 : 45 sur 45 après la saisie, contre 1 sur 45 puis 45 à l'effacement).
+sans marqueur (TF-3027 : 45 sur 45 après la saisie, contre 1 sur 45 puis 45 à l'effacement). Pour un
+écran protégé, le self-test de `quality-oracles` lance un serveur local (cookie de session, 302 vers la
+connexion) et joue la rouge et la verte sans puis avec `--etat-session` (TF-3040).

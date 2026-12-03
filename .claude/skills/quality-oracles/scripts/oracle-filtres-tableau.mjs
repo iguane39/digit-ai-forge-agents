@@ -36,6 +36,21 @@
    dont la table n'est pas apres le champ dans le document, n'est pas vue (non_juge) ; une recherche globale posee hors
    nav, en-tete et pied de page au-dessus d'une page a une seule table y est rattachee (sortie : l'exception par chemin).
 
+   TF-3040 (03/12/2026, Produit-82) — G14 JUGE UN ECRAN SERVI DERRIERE UNE CONNEXION, ET LA PAGE SERVIE DECIDE. Le 03/12/2026, G14
+   rejoue sur /operateur/identites (derriere une connexion) n'a pu juger que le HTML enregistre : les scripts servis du
+   produit ne s'y chargent pas, et la saisie a rendu « 25 lignes vues sur 25 », qui ne juge pas le produit. Trois gestes.
+   (1) `--etat-session <fichier>` (avec --instance) : l'etat de stockage Playwright (`context.storage_state(path=...)` :
+   cookies et stockage local) est charge dans le navigateur avant d'ouvrir l'ecran, comme render_page.py --etat-session.
+   Le fichier est un SECRET : l'oracle ne l'ouvre pas, ne le copie pas au rapport et ne le journalise pas (le rapport dit
+   seulement qu'un etat a ete charge) ; une instance NON LOCALE est refusee (une page distante est une donnee tierce, jamais
+   authentifiee). (2) Avec --instance, le portillon ne lit plus le FICHIER : la page SERVIE decide, le navigateur est
+   toujours lance, et un ecran servi sans recherche reconnue le DIT au rapport (avant, un fichier sans table ni signe de
+   recherche rendait PASS sans jouer la page servie, sans le dire). (3) Une page qui n'est pas celle qu'on a demandee ne se
+   juge pas : redirection vers la connexion (ou vers une autre adresse) ou reponse HTTP d'erreur rend SKIP « ecran non
+   atteint », jamais PASS. LIMITE : un ecran qui affiche lui-meme une connexion a l'adresse demandee (sans redirection,
+   HTTP 200) n'est pas reconnu comme tel ; une redirection que le script de la page fait plus de 300 ms apres le chargement
+   n'est pas vue.
+
    TF-2905 (27/11/2026) : G3 suit `var|let|const x = document.getElementById('id')` ou `querySelector('#id')` jusqu'a init(x) ; le reste se dit en non_juge.
 
    TF-2618 (16/11/2026) : G2 (composant present) lit aussi les assets declares, comme G3 et G6 (voir `controler`).
@@ -63,7 +78,7 @@
    TF-2783 (22/11/2026) : les lignes `tr[data-detail]` et `tr[data-tf-empty]` du <tbody> ne sont ni comptees ni jugees, comme le
    composant les ecarte (`corps()` de table-filters.js) : G1 et G11 a G13 ne lisent que les lignes de donnees. */
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -358,18 +373,26 @@ function porteChampDeRecherche(html) {
   return false;
 }
 
-/* Rend null quand la saisie a ete jouee (les constats sont poses), sinon le MOTIF pour lequel elle ne l'a pas ete. */
-function jouerSaisie(cible) {
+/* TF-3040 : vrai quand la page demandee n'a pas ete atteinte (redirection, HTTP d'erreur) : le SKIP le dit, ce n'est pas un navigateur absent. */
+let ECRAN_NON_ATTEINT = false;
+
+/* Rend null quand la saisie a ete jouee (les constats sont poses), sinon le MOTIF pour lequel elle ne l'a pas ete.
+   `etatSession` (TF-3040) : le chemin du fichier d'etat de stockage Playwright, passe tel quel au navigateur — jamais ouvert ici. */
+function jouerSaisie(cible, etatSession) {
   const py = resolvePython();
   if (!py) return 'aucun interpreteur Python utilisable';
-  const r = spawnSync(py[0], [...py.slice(1), SAISIE, cible, '--seuil', String(SEUIL_LIGNES)], { encoding: 'utf8', timeout: 120000, env: { ...process.env, PYTHONUTF8: '1' } });
+  const r = spawnSync(py[0], [...py.slice(1), SAISIE, cible, '--seuil', String(SEUIL_LIGNES), ...(etatSession ? ['--etat-session', etatSession] : [])], { encoding: 'utf8', timeout: 120000, env: { ...process.env, PYTHONUTF8: '1' } });
   let j = null;
   try { j = JSON.parse(r.stdout); } catch { /* sortie illisible : dit ci-dessous */ }
   if (!j) return `la saisie n'a rendu aucune mesure (exit ${r.status}${r.error ? ', ' + r.error.message : ''}${r.stderr ? ' : ' + r.stderr.split('\n').filter(Boolean).pop().slice(0, 160) : ''})`;
+  if (j.non_atteint) { ECRAN_NON_ATTEINT = true; return j.non_atteint; }
   if (j.indisponible) return j.indisponible;
 
+  if (instance) OUT.non_juge.push(etatSession
+    ? "G14 (TF-3040) : la page SERVIE a ete jouee avec un etat de session charge dans le navigateur — le fichier d'etat n'est ni lu par l'oracle ni recopie ici (secret)."
+    : "G14 (TF-3040) : la page SERVIE a ete jouee SANS etat de session — un ecran derriere une connexion se joue avec --etat-session <fichier>.");
   for (const n of j.notes || []) OUT.non_juge.push(`G14 (TF-3014) : ${n}`);
-  if (!j.recherches) OUT.non_juge.push('G14 (TF-3014, TF-3027) : aucune recherche de tableau reconnue sur cette page — ni par marqueur (DigitAIFindInPage.init, champ data-ts-for, champ dont aria-controls designe une table), ni par voisinage (input[type=search], role=searchbox, ou champ de texte dont le nom, l\'etiquette ou l\'indication dit recherche, filtre, search ou query, avec une table qui le suit dans son conteneur) — saisie non jouee.');
+  if (!j.recherches) OUT.non_juge.push('G14 (TF-3014, TF-3027) : aucune recherche de tableau reconnue sur ' + (instance ? 'la page SERVIE (TF-3040 : le fichier ne decide pas)' : 'cette page') + ' — ni par marqueur (DigitAIFindInPage.init, champ data-ts-for, champ dont aria-controls designe une table), ni par voisinage (input[type=search], role=searchbox, ou champ de texte dont le nom, l\'etiquette ou l\'indication dit recherche, filtre, search ou query, avec une table qui le suit dans son conteneur) — saisie non jouee.');
 
   const parTable = new Map();
   for (const m of j.mesures || []) { if (!parTable.has(m.table)) parTable.set(m.table, []); parTable.get(m.table).push(m); }
@@ -392,7 +415,8 @@ function jouerSaisie(cible) {
   }
   if (!parTable.size) { OUT.non_juge.push('G14 (TF-3014) : aucune saisie jouee sur cette page (motifs ci-dessus).'); return null; }
   /* TF-3027 : comment chaque champ joue a ete rattache a sa table (marqueur ou voisinage). */
-  for (const m of j.mesures || []) OUT.non_juge.push(`G14 (TF-3027) : rattachement du champ ${m.champ} a la table ${m.table} — ${m.lien || 'non dit'}.`);
+  /* TF-3040 : les comptes de lignes vues (sans la valeur saisie, prise dans les donnees de la page) disent ce que la saisie a fait, PASS compris. */
+  for (const m of j.mesures || []) OUT.non_juge.push(`G14 (TF-3027) : rattachement du champ ${m.champ} a la table ${m.table} — ${m.lien || 'non dit'} ; lignes vues : ${m.avant} avant la saisie, ${m.apres} apres, ${m.retour} apres l'effacement.`);
   OUT.non_juge.push(`G14 (TF-3014) : saisie jouee dans Chromium sur ${[...parTable.keys()].length} table(s) de ${SEUIL_LIGNES} lignes de donnees ou plus (${(j.mesures || []).length} couple(s) champ/table) — une valeur prise dans une ligne vue, tapee puis effacee ; la valeur est choisie par l'oracle, jamais par la page ; l'etat est celui de l'ouverture de la page ; les tables exemptees, sous le seuil ou non visibles a l'ouverture ne sont pas jouees (dit ci-dessus) ; une recherche sans marqueur n'est jouee que si le champ se reconnait a ce qu'il est (input[type=search], role=searchbox, nom ou libelle de recherche) et que la table qui le suit dans son conteneur est unique (TF-3027).`);
   return null;
 }
@@ -521,7 +545,10 @@ function controler(html, chemin, instance) {
 
   /* TF-3014 : la saisie d'une recherche de tableau se JOUE (G14), avant les exceptions par chemin qui peuvent la retenir. */
   let saisieNonJouee = null;
-  if (/<table\b/i.test(html) && (INDICE_RECHERCHE.test(corpus) || porteChampDeRecherche(html))) saisieNonJouee = jouerSaisie(instance || chemin);
+  /* TF-3040 : avec --instance, la page SERVIE decide — le portillon (une table et un signe de recherche dans le fichier) ne
+     sert qu'a eviter de lancer un navigateur sur un FICHIER sans recherche ; un fichier enregistre n'est pas la page servie. */
+  if (instance) saisieNonJouee = jouerSaisie(instance, etatSession);
+  else if (/<table\b/i.test(html) && (INDICE_RECHERCHE.test(corpus) || porteChampDeRecherche(html))) saisieNonJouee = jouerSaisie(chemin, null);
 
   /* TF-2296 : une page scellee ne se modifie pas — ses exceptions se lisent par chemin, avant le verdict. */
   appliquerExceptions(chemin);
@@ -533,8 +560,14 @@ function controler(html, chemin, instance) {
   else if (saisieNonJouee) {
     /* Un PASS qui n'a pas joue la saisie annoncerait une recherche juste qu'aucun navigateur n'a vue (TF-3014). */
     OUT.verdict = 'SKIP';
-    OUT.motif = `la page porte une recherche de tableau et sa saisie n'a pas pu etre jouee : ${saisieNonJouee}`;
-    OUT.non_juge.push(`G14 (TF-3014) : saisie NON JOUEE — ${saisieNonJouee}. Le cablage statique (G1 a G13) ne rend aucun constat bloquant ; rejouer l'oracle sur un poste ou Playwright et Chromium sont installes.`);
+    if (ECRAN_NON_ATTEINT) {
+      /* TF-3040 : la page demandee n'a pas ete atteinte — le motif est celui de la mesure, pas d'un navigateur absent. */
+      OUT.motif = saisieNonJouee;
+      OUT.non_juge.push(`G14 (TF-3040) : saisie NON JOUEE — ${saisieNonJouee}. Le cablage statique (G1 a G13, lu sur le fichier) ne rend aucun constat bloquant, mais l'ecran demande n'a pas ete vu : le verdict reste SKIP, jamais PASS.`);
+    } else {
+      OUT.motif = `la page porte une recherche de tableau et sa saisie n'a pas pu etre jouee : ${saisieNonJouee}`;
+      OUT.non_juge.push(`G14 (TF-3014) : saisie NON JOUEE — ${saisieNonJouee}. Le cablage statique (G1 a G13) ne rend aucun constat bloquant ; rejouer l'oracle sur un poste ou Playwright et Chromium sont installes.`);
+    }
   }
   else if (enPerimetre === 0 && filtrables === 0) { OUT.verdict = 'PASS'; OUT.non_juge.push('Aucun tableau en perimetre (seuil : >= 8 lignes et >= 1 colonne categorielle).'); }
   else OUT.verdict = 'PASS';
@@ -549,8 +582,24 @@ const ie = argv.indexOf('--exceptions');
 const listeExplicite = ie >= 0 ? argv.splice(ie, 2)[1] : null;
 const ii = argv.indexOf('--instance');
 const instance = ii >= 0 ? argv.splice(ii, 2)[1] : null;
+/* TF-3040 : l'etat de session (secret) n'est ouvert nulle part ici — on verifie qu'il existe, que l'instance est servie et LOCALE. */
+const ie2 = argv.indexOf('--etat-session');
+const etatSession = ie2 >= 0 ? (argv.splice(ie2, 2)[1] ?? '') : null;
 const chemin = argv[0];
-if (!chemin || (ii >= 0 && !/^https?:\/\//i.test(instance || ''))) { OUT.verdict = 'INCONCLUSIF'; add('—', 'bloquant', 'Usage : node oracle-filtres-tableau.mjs <page.html> [--exceptions <liste.json>] [--instance <url http(s) de la page servie>]', 'cli'); console.log(JSON.stringify(OUT, null, 2)); process.exit(2); }
+const HOTES_LOCAUX = ['localhost', '127.0.0.1', '::1', '[::1]'];
+function refusSession() {
+  if (etatSession === null) return null;
+  if (!instance) return '--etat-session n\'a de sens que sur une INSTANCE SERVIE : ajouter --instance <url http(s) locale> (un fichier ouvert en file:// n\'a pas de session)';
+  let hote = '';
+  try { hote = new URL(instance).hostname.toLowerCase(); } catch { /* adresse illisible : refusee ci-dessous */ }
+  if (!HOTES_LOCAUX.includes(hote)) return `--etat-session refuse sur une origine NON LOCALE (${hote || 'adresse illisible'}) : une page distante est une donnee tierce, lue, jamais authentifiee — servir l'application en local et rejouer`;
+  let estFichier = false;
+  try { estFichier = etatSession !== '' && statSync(etatSession).isFile(); } catch { /* absent */ }
+  if (!estFichier) return 'etat de session introuvable : le fichier donne a --etat-session n\'existe pas (l\'enregistrer par la connexion du produit, Playwright : context.storage_state(path=...))';
+  return null;
+}
+const refus = refusSession();
+if (!chemin || (ii >= 0 && !/^https?:\/\//i.test(instance || '')) || refus) { OUT.verdict = 'INCONCLUSIF'; add('—', 'bloquant', refus ? `Usage : ${refus}` : 'Usage : node oracle-filtres-tableau.mjs <page.html> [--exceptions <liste.json>] [--instance <url http(s) de la page servie> [--etat-session <etat de stockage Playwright, secret>]]', 'cli'); console.log(JSON.stringify(OUT, null, 2)); process.exit(2); }
 
 let code = 2;
 try { EXCEPTIONS = lireExceptions(listeExplicite ? resolve(listeExplicite) : LISTE_EXCEPTIONS, listeExplicite !== null); code = controler(readFileSync(chemin, 'utf8'), chemin, instance); }

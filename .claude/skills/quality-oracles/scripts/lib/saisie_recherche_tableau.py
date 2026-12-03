@@ -30,13 +30,25 @@ Quelles recherches il reconnaît, et rien d'autre (le reste se dit au `notes`) :
     recherche du site, non rattaché. Chaque mesure porte `lien` : comment son champ a été rattaché (marqueur ou
     voisinage).
 
-Usage : python saisie_recherche_tableau.py <page.html | url http(s)> [--seuil 8]
+TF-3040 (03/12/2026, Produit-82) — UN ÉCRAN DERRIÈRE UNE CONNEXION SE JOUE CONNECTÉ. Le 03/12/2026, G14 rejoué sur
+l'écran /operateur/identites n'a pu juger que le HTML enregistré : ses scripts servis ne s'y chargent pas, et la saisie
+a rendu « 25 lignes vues sur 25 », qui ne juge pas le produit. `--etat-session <fichier>` charge l'ÉTAT DE STOCKAGE
+Playwright (`context.storage_state(path=...)` : cookies et stockage local) dans le contexte avant d'ouvrir la page. Le
+fichier est un SECRET : il est passé tel quel au navigateur, jamais lu ici, jamais recopié à la sortie ; un refus du
+navigateur se dit sans le message de l'erreur, qui pourrait en citer un extrait. Et une page qui n'est pas celle qu'on
+a demandée ne se juge pas : une redirection vers une autre adresse (la connexion le plus souvent) ou une réponse HTTP
+d'erreur rend `{"non_atteint": "<motif>"}`, jamais une mesure faite sur la page de connexion.
+
+Usage : python saisie_recherche_tableau.py <page.html | url http(s)> [--seuil 8] [--etat-session <fichier>]
 Sortie : un objet JSON sur stdout. `{"indisponible": "<motif>"}` quand le navigateur ne se lance pas
-ou que la page ne se charge pas : l'oracle n'en fait jamais un PASS. Exit 0 dans les deux cas.
+ou que la page ne se charge pas ; `{"non_atteint": "<motif>"}` quand la page demandée n'a pas été atteinte :
+l'oracle n'en fait jamais un PASS. Exit 0 dans tous les cas.
 """
 import json
+import re
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 for _flux in (sys.stdout, sys.stderr):
     try:
@@ -46,6 +58,9 @@ for _flux in (sys.stdout, sys.stderr):
 
 SEUIL_DEFAUT = 8
 ATTENTE_MS = 400
+# TF-3040 : un segment d'adresse qui dit « connexion » (l'adresse finale d'une redirection), et le champ qui la trahit.
+SEGMENT_CONNEXION = re.compile(r"(^|[/_.-])(login|log-in|logon|signin|sign-in|connexion|connecter|auth|oidc|sso|saml|cas)([/_.-]|$)", re.I)
+CHAMP_MOT_DE_PASSE = "input[type=password]"
 
 # La sonde est posée AVANT les scripts de la page : elle capture les appels à
 # DigitAIFindInPage.init(champ, conteneur) sans toucher au composant.
@@ -236,6 +251,40 @@ def emettre(objet):
     sys.exit(0)
 
 
+def lieu(url):
+    """Où l'on est, sans rien qui puisse porter un secret : l'hôte et le chemin, jamais la requête ni l'ancre."""
+    u = urlsplit(url)
+    return (u.hostname or "") + (f":{u.port}" if u.port else "") + (u.path or "/")
+
+
+def ecran_non_atteint(page, reponse, demandee, avec_session):
+    """TF-3040 : le motif pour lequel la page ouverte n'est pas celle qu'on a demandée, ou None quand elle l'est.
+
+    Une redirection vers une autre adresse (la connexion le plus souvent, parfois une autre vue) ou une réponse
+    HTTP d'erreur ne se jugent pas : la mesure faite sur la page de connexion ne dit rien du produit."""
+    voulu, final = urlsplit(demandee), urlsplit(page.url)
+
+    def cle(u):
+        return (u.netloc.lower(), u.path.rstrip("/") or "/")
+
+    if cle(voulu) != cle(final):
+        connexion = bool(SEGMENT_CONNEXION.search(final.path)) or page.locator(CHAMP_MOT_DE_PASSE).count() > 0
+        if not connexion:
+            return f"écran non atteint, redirigé vers {lieu(page.url)} au lieu de {lieu(demandee)} — la page demandée n'a pas été jouée"
+        suite = ("malgré l'état de session donné : session expirée ou refusée, à réenregistrer par la connexion du produit"
+                 if avec_session else
+                 "page jouée sans état de session : rejouer avec --etat-session <fichier> (état de stockage Playwright, "
+                 "enregistré par la connexion du produit)")
+        return f"écran non atteint, redirigé vers la connexion ({lieu(page.url)}) — la page demandée n'a pas été jouée ; {suite}"
+    statut = reponse.status if reponse is not None else None
+    if statut is not None and statut >= 400:
+        indice = ""
+        if statut in (401, 403) and not avec_session:
+            indice = " ; si l'écran est derrière une connexion, rejouer avec --etat-session <fichier>"
+        return f"écran non atteint, le serveur a répondu HTTP {statut} à {lieu(demandee)} — la page demandée n'a pas été jouée{indice}"
+    return None
+
+
 def main():
     args = sys.argv[1:]
     seuil = SEUIL_DEFAUT
@@ -243,14 +292,27 @@ def main():
         i = args.index("--seuil")
         seuil = int(args[i + 1])
         del args[i:i + 2]
+    etat_session = None
+    if "--etat-session" in args:
+        i = args.index("--etat-session")
+        etat_session = args[i + 1] if i + 1 < len(args) else ""
+        del args[i:i + 2]
     if not args:
         emettre({"indisponible": "aucune page donnée"})
     cible = args[0]
     if not cible.lower().startswith(("http://", "https://")):
+        if etat_session is not None:
+            emettre({"indisponible": "un état de session n'a de sens que sur une page servie (adresse http(s)), pas sur un fichier"})
         chemin = Path(cible)
         if not chemin.is_file():
             emettre({"indisponible": f"page introuvable : {cible}"})
         cible = chemin.resolve().as_uri()
+    options = {"viewport": {"width": 1280, "height": 900}}
+    if etat_session is not None:
+        # Le fichier est un secret : on vérifie qu'il existe, on ne l'ouvre pas ; le navigateur le lit.
+        if not etat_session or not Path(etat_session).is_file():
+            emettre({"indisponible": "état de session introuvable (le fichier donné à --etat-session n'existe pas)"})
+        options["storage_state"] = str(Path(etat_session).resolve())
 
     try:
         from playwright.sync_api import sync_playwright
@@ -261,11 +323,20 @@ def main():
         with sync_playwright() as pw:
             nav = pw.chromium.launch()
             try:
-                ctx = nav.new_context(viewport={"width": 1280, "height": 900})
+                try:
+                    ctx = nav.new_context(**options)
+                except Exception as erreur:  # noqa: BLE001 — le message d'une erreur d'état de session peut citer un extrait du fichier : il ne sort pas
+                    if etat_session is not None:
+                        emettre({"indisponible": f"état de session refusé par le navigateur ({type(erreur).__name__}) — le fichier n'est pas un état de stockage Playwright lisible ; son contenu n'est pas affiché"})
+                    raise
                 ctx.add_init_script(SONDE)
                 page = ctx.new_page()
-                page.goto(cible, wait_until="load", timeout=30000)
+                reponse = page.goto(cible, wait_until="load", timeout=30000)
                 page.wait_for_timeout(300)
+                if cible.lower().startswith(("http://", "https://")):
+                    motif = ecran_non_atteint(page, reponse, cible, etat_session is not None)
+                    if motif:
+                        emettre({"non_atteint": motif})
                 trouve = page.evaluate(DECOUVRIR, seuil)
                 mesures = []
                 for p in trouve["paires"]:

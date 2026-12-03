@@ -5138,6 +5138,139 @@ else {
   }
 }
 
+// TF-3040 (03/12/2026, Produit-82) — G14 juge un écran servi DERRIÈRE UNE CONNEXION. Le fait : le 03/12/2026, G14 rejoué sur l'écran
+// /operateur/identites n'a pu juger que le HTML enregistré (ses scripts servis ne s'y chargent pas) et a rendu « 25 lignes vues sur 25 » ;
+// avec --instance, le portillon lisait le FICHIER : un fichier sans table ni signe de recherche rendait PASS sans jouer la page servie,
+// sans le dire. Un serveur local lancé par la recette sert : /ecran-rouge et /ecran-vert (derrière un cookie, 302 vers /login sans lui),
+// /public (la rouge, sans connexion), /sans-recherche (une table sans recherche), /interdit (403), /ancien (301). Les cas : (rouge) sans
+// l'option, l'écran protégé rend SKIP « écran non atteint, redirigé vers la connexion » ; avec l'option, FAIL « 45 lignes vues sur 45 » ;
+// (vert) la version qui filtre, avec l'option, PASS et dit 45 / 1 / 45 ; un état périmé, un 403, une redirection vers une autre vue
+// rendent SKIP ; le portillon : un fichier sans table, --instance vers la rouge → FAIL (b2cfcf6 : PASS) ; un écran servi sans recherche
+// reconnue le dit ; les refus d'usage (sans --instance, origine non locale, fichier absent) ; le secret ne sort jamais.
+{
+  const FILTRES = path.join(SKILLDIR, 'scripts', 'oracle-filtres-tableau.mjs');
+  const fix = (n) => path.join(SKILLDIR, 'fixtures', n);
+  const absents = modulesAbsents(['playwright']);
+  if (absents.length) {
+    ok('TF-3040 : SKIP motivé — ' + absents.join(', ') + " manque au poste (" + commandeInstallation(absents) + ") ; G14 derrière une connexion n'est PAS rejoué sur ce poste");
+  } else {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-3040-'));
+    const jouer = (fichier, extra = []) => {
+      const r = spawnSync(process.execPath, [FILTRES, fichier, ...extra], { encoding: 'utf8', timeout: 180000 });
+      let j = null; try { j = JSON.parse(r.stdout); } catch { /* sortie illisible : verdict inconnu */ }
+      return { j, code: r.status, brut: (r.stdout || '') + (r.stderr || '') };
+    };
+    const g14 = (r) => (r.j ? r.j.findings.filter(f => f.regle === 'G14') : []);
+    const nj = (r, motif) => !!(r.j && r.j.non_juge.some(x => motif.test(x)));
+    const sens = (r) => (r.j ? r.j.verdict + ' exit ' + r.code : 'sortie illisible');
+    const cookie = (valeur) => JSON.stringify({ cookies: [{ name: 'session', value: valeur, domain: '127.0.0.1', path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Lax' }], origins: [] });
+    let serveur = null;
+    try {
+      fs.writeFileSync(path.join(tmp, 'sans-table.html'), '<!DOCTYPE html>\n<html lang="fr"><head><meta charset="utf-8"><title>Enregistree</title></head><body><p>Page enregistree, sans table ni recherche.</p></body></html>\n');
+      fs.writeFileSync(path.join(tmp, 'serveur.mjs'), [
+        "import http from 'node:http';", "import fs from 'node:fs';",
+        "const [rouge, verte, nue, fichierPort] = process.argv.slice(2);",
+        "const html = (p, corps, code = 200) => { p.writeHead(code, { 'content-type': 'text/html; charset=utf-8' }); p.end(corps); };",
+        "const s = http.createServer((q, p) => {",
+        "  const u = new URL(q.url, 'http://x').pathname;",
+        "  const connecte = (q.headers.cookie || '').split(/;\\s*/).includes('session=recette-3040');",
+        "  if (u === '/public') return html(p, fs.readFileSync(rouge));",
+        "  if (u === '/sans-recherche') return html(p, fs.readFileSync(nue));",
+        "  if (u === '/login') return html(p, '<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\"><title>Connexion</title></head><body><form><label>Identifiant <input name=\"u\"></label><label>Mot de passe <input type=\"password\" name=\"p\"></label><button>Entrer</button></form></body></html>');",
+        "  if (u === '/interdit') return html(p, '<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\"><title>Refuse</title></head><body><p>Acces refuse.</p></body></html>', 403);",
+        "  if (u === '/ancien') { p.writeHead(301, { location: '/public' }); return p.end(); }",
+        "  if (u === '/ecran-rouge' || u === '/ecran-vert') {",
+        "    if (!connecte) { p.writeHead(302, { location: '/login?next=' + encodeURIComponent(u) }); return p.end(); }",
+        "    return html(p, fs.readFileSync(u === '/ecran-rouge' ? rouge : verte));",
+        "  }",
+        "  html(p, '<p>Absent.</p>', 404);",
+        "});",
+        "s.listen(0, '127.0.0.1', () => fs.writeFileSync(fichierPort, String(s.address().port)));", ''].join('\n'));
+      const fichierPort = path.join(tmp, 'port.txt');
+      serveur = spawn(process.execPath, [path.join(tmp, 'serveur.mjs'), fix('filtres-recherche-rouge.html'), fix('filtres-recherche-verte.html'), fix('filtres-verte.html'), fichierPort], { stdio: 'ignore' });
+      for (let i = 0; i < 100 && !fs.existsSync(fichierPort); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+      if (!fs.existsSync(fichierPort)) ko("TF-3040 : le serveur de la recette n'a pas publié son port en 10 s");
+      else {
+        const base = 'http://127.0.0.1:' + fs.readFileSync(fichierPort, 'utf8').trim();
+        const etat = path.join(tmp, 'etat-session.json');
+        fs.writeFileSync(etat, cookie('recette-3040'));
+        const verte = fix('filtres-recherche-verte.html');
+
+        // (rouge) sans l'option : l'écran protégé redirige vers la connexion, rien n'est jugé.
+        const sans = jouer(verte, ['--instance', base + '/ecran-rouge']);
+        !sans.j || sans.j.verdict !== 'SKIP' || sans.code !== 2 || g14(sans).length || !/écran non atteint, redirigé vers la connexion \(127\.0\.0\.1:\d+\/login\)/.test(sans.j.motif || '') || !/--etat-session/.test(sans.j.motif || '') || !nj(sans, /saisie NON JOUEE/) || /next=/.test(sans.brut)
+          ? ko('TF-3040 rouge : un écran protégé joué SANS l\'option doit rendre SKIP « écran non atteint, redirigé vers la connexion » (exit 2), nommer --etat-session, sans l\'adresse de retour — obtenu ' + sens(sans) + ' motif ' + (sans.j && sans.j.motif))
+          : ok('TF-3040 rouge : un écran protégé joué sans --etat-session → SKIP « écran non atteint, redirigé vers la connexion » (exit 2), le geste --etat-session nommé, jamais PASS');
+
+        // (rouge) avec l'option : la table de 45 lignes est vue, la recherche ne filtre pas.
+        const avec = jouer(verte, ['--instance', base + '/ecran-rouge', '--etat-session', etat]);
+        !avec.j || avec.j.verdict !== 'FAIL' || avec.code !== 1 || g14(avec).length !== 1 || !/45 lignes vues sur 45/.test(g14(avec)[0].message) || !nj(avec, /la page SERVIE a ete jouee avec un etat de session/)
+          ? ko('TF-3040 rouge : le même écran joué AVEC --etat-session doit rendre FAIL (exit 1), un seul G14 « 45 lignes vues sur 45 » — obtenu ' + sens(avec) + ' ' + JSON.stringify(g14(avec).map(f => f.message.slice(0, 120))))
+          : ok('TF-3040 rouge : le même écran protégé joué avec --etat-session → FAIL, G14 « 45 lignes vues sur 45 »');
+        /recette-3040/.test(avec.brut) || /recette-3040/.test(sans.brut)
+          ? ko('TF-3040 secret : le contenu de l\'état de session (la valeur du cookie) ne doit jamais sortir au rapport — il y figure')
+          : ok('TF-3040 secret : la valeur du cookie de l\'état de session ne figure dans aucun rapport (avec ni sans l\'option)');
+
+        // (vert) la version qui filtre, avec l'option.
+        const vert = jouer(verte, ['--instance', base + '/ecran-vert', '--etat-session', etat]);
+        !vert.j || vert.j.verdict !== 'PASS' || vert.code !== 0 || vert.j.findings.length || !nj(vert, /lignes vues : 45 avant la saisie, 1 apres, 45 apres l'effacement/)
+          ? ko('TF-3040 vert : l\'écran protégé dont la recherche filtre, joué avec --etat-session, doit rendre PASS et dire 45 / 1 / 45 — obtenu ' + sens(vert) + ' ' + JSON.stringify(vert.j && vert.j.non_juge.filter(x => /^G14/.test(x)).map(x => x.slice(0, 160))))
+          : ok('TF-3040 vert : l\'écran protégé dont la recherche filtre, joué avec --etat-session → PASS, lignes vues 45 avant la saisie, 1 après, 45 après l\'effacement');
+
+        // un état périmé : le serveur renvoie à la connexion malgré l'option, et le dit.
+        const perime = path.join(tmp, 'etat-perime.json');
+        fs.writeFileSync(perime, cookie('perime-3040'));
+        const per = jouer(verte, ['--instance', base + '/ecran-vert', '--etat-session', perime]);
+        !per.j || per.j.verdict !== 'SKIP' || per.code !== 2 || !/malgré l'état de session donné : session expirée ou refusée/.test(per.j.motif || '')
+          ? ko('TF-3040 état périmé : une session que le serveur refuse doit rendre SKIP « session expirée ou refusée », jamais PASS — obtenu ' + sens(per) + ' motif ' + (per.j && per.j.motif))
+          : ok('TF-3040 état périmé : une session que le serveur refuse → SKIP « session expirée ou refusée » (exit 2), jamais PASS');
+
+        // une réponse HTTP d'erreur, une redirection vers une autre vue : l'écran demandé n'est pas atteint.
+        const interdit = jouer(verte, ['--instance', base + '/interdit']);
+        !interdit.j || interdit.j.verdict !== 'SKIP' || !/le serveur a répondu HTTP 403/.test(interdit.j.motif || '')
+          ? ko('TF-3040 HTTP 403 : un écran refusé par le serveur doit rendre SKIP « HTTP 403 » — obtenu ' + sens(interdit) + ' motif ' + (interdit.j && interdit.j.motif))
+          : ok('TF-3040 HTTP 403 : un écran refusé par le serveur → SKIP « le serveur a répondu HTTP 403 », jamais PASS');
+        const ancien = jouer(verte, ['--instance', base + '/ancien']);
+        !ancien.j || ancien.j.verdict !== 'SKIP' || !/redirigé vers 127\.0\.0\.1:\d+\/public au lieu de 127\.0\.0\.1:\d+\/ancien/.test(ancien.j.motif || '')
+          ? ko('TF-3040 redirection : une adresse qui redirige vers une autre vue ne se juge pas (SKIP, les deux adresses dites) — obtenu ' + sens(ancien) + ' motif ' + (ancien.j && ancien.j.motif))
+          : ok('TF-3040 redirection : une adresse qui redirige vers une autre vue → SKIP, les deux adresses dites, la page atteinte n\'est pas jugée à la place');
+
+        // le portillon : le fichier n'a ni table ni signe de recherche, la page servie (la rouge) porte une recherche qui ne filtre pas.
+        const portillon = jouer(path.join(tmp, 'sans-table.html'), ['--instance', base + '/public']);
+        !portillon.j || portillon.j.verdict !== 'FAIL' || portillon.code !== 1 || g14(portillon).length !== 1 || !/45 lignes vues sur 45/.test(g14(portillon)[0].message) || !nj(portillon, /la page SERVIE a ete jouee SANS etat de session/)
+          ? ko('TF-3040 portillon : un fichier sans table ni recherche, --instance vers la rouge : la page servie se joue (FAIL, G14 45 sur 45), jamais un PASS lu sur le fichier — obtenu ' + sens(portillon))
+          : ok('TF-3040 portillon : un fichier sans table ni signe de recherche, --instance vers la rouge → FAIL, G14 « 45 lignes vues sur 45 » (sur b2cfcf6 : PASS sans un mot de G14)');
+        const nue = jouer(path.join(tmp, 'sans-table.html'), ['--instance', base + '/sans-recherche']);
+        !nue.j || nue.j.verdict !== 'PASS' || g14(nue).length || !nj(nue, /aucune recherche de tableau reconnue sur la page SERVIE/)
+          ? ko('TF-3040 écran sans recherche : une page servie sans recherche reconnue rend PASS et DIT « aucune recherche de tableau reconnue sur la page SERVIE » — obtenu ' + sens(nue) + ' ' + JSON.stringify(nue.j && nue.j.non_juge.filter(x => /^G14/.test(x)).map(x => x.slice(0, 100))))
+          : ok('TF-3040 écran sans recherche : une page servie sans recherche reconnue dit « aucune recherche de tableau reconnue sur la page SERVIE » (le fichier ne décide pas)');
+
+        // les refus d'usage : l'état de session ne se donne que pour une instance servie et locale, et il existe.
+        const usage = (extra, motif, nom) => {
+          const r = jouer(verte, extra);
+          !r.j || r.j.verdict !== 'INCONCLUSIF' || r.code !== 2 || !motif.test(r.j.findings.map(f => f.message).join(' '))
+            ? ko('TF-3040 usage (' + nom + ') : doit être refusé (INCONCLUSIF, exit 2) — obtenu ' + sens(r) + ' ' + JSON.stringify(r.j && r.j.findings.map(f => f.message.slice(0, 100))))
+            : ok('TF-3040 usage (' + nom + ') : refusé (INCONCLUSIF, exit 2), rien n\'est ouvert');
+        };
+        usage(['--etat-session', etat], /INSTANCE SERVIE/, '--etat-session sans --instance');
+        usage(['--instance', 'http://example.com/x', '--etat-session', etat], /NON LOCALE \(example\.com\)/, 'origine non locale');
+        usage(['--instance', base + '/ecran-rouge', '--etat-session', path.join(tmp, 'absent.json')], /etat de session introuvable/, 'fichier d\'état absent');
+
+        // un état illisible : le navigateur le refuse, le motif ne cite rien du fichier.
+        const casse = path.join(tmp, 'etat-casse.json');
+        fs.writeFileSync(casse, '{"cookies": [ "FUITE-3040-NE-DOIT-PAS-SORTIR');
+        const ill = jouer(verte, ['--instance', base + '/ecran-rouge', '--etat-session', casse]);
+        !ill.j || ill.j.verdict !== 'SKIP' || !/état de session refusé par le navigateur/.test(ill.j.motif || '') || /FUITE-3040/.test(ill.brut)
+          ? ko('TF-3040 état illisible : un fichier d\'état que le navigateur refuse doit rendre SKIP sans citer son contenu — obtenu ' + sens(ill) + ' fuite ' + /FUITE-3040/.test(ill.brut))
+          : ok('TF-3040 état illisible : un fichier d\'état que le navigateur refuse → SKIP « état de session refusé », sans une ligne de son contenu');
+      }
+    } finally {
+      if (serveur && serveur.pid) { try { serveur.kill(); } catch { /* déjà arrêté */ } }
+      try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* le serveur arrêté peut tenir le dossier un instant : le dossier est temporaire */ }
+    }
+  }
+}
+
 // TF-2296 (14/11/2026) — oracle-filtres-tableau lit une liste d'exceptions PAR CHEMIN pour une page SCELLÉE.
 // Le fait (09/11) : la maquette remise le 15/08 garde G12 en FAIL sur « Gain /5 » (7 cellules composites sur 10), et sa
 // seule sortie, data-filterable="off", modifie la page donc rompt son sceau. Les deux sens, sur la fixture rouge de

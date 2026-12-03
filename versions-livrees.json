@@ -103,9 +103,9 @@
       "source": "frontmatter SKILL.md"
     },
     "quality-oracles": {
-      "version": "2.49.0",
+      "version": "2.50.0",
       "source": "frontmatter SKILL.md",
-      "registre": "2.71.0"
+      "registre": "2.72.0"
     },
     "tri-de-sujets": {
       "version": "1.1.1",
