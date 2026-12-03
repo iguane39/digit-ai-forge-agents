@@ -15,6 +15,7 @@ import { MARQUEUR_PILOT, resolvePilot, motifPilotAbsent } from './lib/pilot.mjs'
 import { MARQUEUR_FORGES, resolveForges, motifForgesAbsentes } from './lib/forges.mjs';
 import { motifDeSkip, ecrivainDeContrat } from './lib/contrat.mjs';
 import { lireDeclaration, controlerRangement, materialiser } from './lib/fixtures-vulnerables.mjs';
+import * as SIDECARS from './lib/sidecars.mjs';
 
 const SKILLDIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKILLSROOT = path.resolve(SKILLDIR, '..');
@@ -1107,6 +1108,175 @@ if (fs.existsSync(profDir)) for (const pf of fs.readdirSync(profDir).filter(f =>
     : !fs.existsSync(journal) ? ko("TF-0428/0501 : aucun journal hors de l'arbre — les sidecars ont disparu au lieu d'etre deplaces")
       : ok("TF-0428/0501 : sous output/, aucune trace d'audit chez le client, et le journal existe au-dessus du segment de livraison");
   fs.rmSync(tmp, { recursive: true, force: true });
+}
+// TF-2521 (campagne du 16/11/2026) — OÙ UN SIDECAR S'ÉCRIT, ET CE QU'IL NOMME. Cas de recette à double sens :
+// édition dans une FORGE → aucun sidecar à la racine ; chez un PRODUIT → sidecar écrit comme avant ; dans un ARBRE LIÉ →
+// aucun chemin de cet arbre dans le sidecar. Chaque cas se joue sur un dépôt jetable (`git init`), le lanceur réel, sans `--json`
+// (la sortie terminal est celle que le hook emprunte), cache ACTIVÉ (le troisième sidecar, `.oracles-cache.json`, n'existe qu'ainsi).
+{
+  const RUN = path.join(SKILLDIR, 'scripts', 'run-oracles.mjs');
+  const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-sc-'));
+  const git = (cwd, ...a) => spawnSync('git', ['-C', cwd, ...a], { encoding: 'utf8' });
+  const NOTE = '# Note\n\nUne phrase simple, sans chiffre ni secret.\n';
+  const depot = (nom, origine) => {
+    const d = path.join(racine, nom);
+    fs.mkdirSync(d, { recursive: true });
+    git(d, 'init', '-q'); git(d, 'config', 'user.email', 't@t'); git(d, 'config', 'user.name', 't');
+    if (origine) git(d, 'remote', 'add', 'origin', origine);
+    fs.mkdirSync(path.join(d, 'docs'));
+    fs.writeFileSync(path.join(d, 'note.md'), NOTE, 'utf8');
+    fs.writeFileSync(path.join(d, 'docs', 'guide.md'), NOTE, 'utf8');
+    git(d, 'add', '-A'); git(d, 'commit', '-q', '-m', 'essai');
+    return d;
+  };
+  const arbreLie = (principal, nom) => {
+    const lie = path.join(racine, nom);
+    git(principal, 'worktree', 'add', '-q', lie, '-b', 'b-' + nom);
+    return lie;
+  };
+  const juger = (cible, cwd) => spawnSync(process.execPath, [RUN, cible], { cwd, encoding: 'utf8', timeout: 180000 });
+  const sidecarsDe = (dir) => fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => /\.oracles[.-]/.test(f)).sort() : [];
+  const reel = (p) => { try { return fs.realpathSync.native(p).toLowerCase(); } catch { return path.resolve(p).toLowerCase(); } };
+  const lire = (f) => fs.readFileSync(f, 'utf8');
+  const json = (f) => { try { return JSON.parse(lire(f)); } catch { return null; } };
+  const nomme = (texte, chemin, marqueur) => {   // le texte nomme-t-il cet arbre ? (chemin sous ses deux graphies, séparateurs natifs ou /, ou son nom unique)
+    const t = texte.toLowerCase().replace(/\\\\/g, '/').replace(/\\/g, '/');
+    return [chemin, reel(chemin)].some(c => t.includes(c.toLowerCase().replace(/\\/g, '/'))) || t.includes(marqueur.toLowerCase());
+  };
+  const statut = (d) => git(d, 'status', '--porcelain', '-uall').stdout.split('\n').filter(l => l.startsWith('??')).join('\n').trim();   // les fichiers NON SUIVIS seulement
+  try {
+    // 1 — FORGE : rien à la racine, le journal sous `.oracles/`, et `git status` reste vide (le dossier porte son propre .gitignore).
+    const f = depot('digit-ai-forge-essai');
+    const r1 = juger(path.join(f, 'note.md'), f);
+    const racineF = sidecarsDe(f);
+    racineF.length ? ko(`TF-2521 (forge) : ${racineF.length} sidecar(s) à la RACINE de la forge après l'édition d'un .md : ${racineF.join(', ')}`)
+      : !fs.existsSync(path.join(f, '.oracles', 'note.md.oracles.json')) || !fs.existsSync(path.join(f, '.oracles', 'note.md.oracles-historique.jsonl')) || !fs.existsSync(path.join(f, '.oracles', 'note.md.oracles-cache.json'))
+        ? ko(`TF-2521 (forge) : rien à la racine, mais le journal, l'historique ou le cache manque sous .oracles/ (sorti ${r1.status}) : ${sidecarsDe(path.join(f, '.oracles')).join(', ') || '(vide)'}`)
+        : statut(f) ? ko(`TF-2521 (forge) : le dépôt a des fichiers non suivis après l'édition : ${statut(f).split('\n').join(' ; ')}`)
+          : ok('TF-2521 (forge) : après l\'édition d\'un .md, aucun sidecar à la racine de la forge, les trois sous .oracles/, et git status vide');
+    // 1 bis — un sous-dossier rejoue son chemin sous .oracles/ ; un journal ne se retrouve jamais à côté du document
+    juger(path.join(f, 'docs', 'guide.md'), f);
+    sidecarsDe(path.join(f, 'docs')).length || !fs.existsSync(path.join(f, '.oracles', 'docs', 'guide.md.oracles.json')) || statut(f)
+      ? ko(`TF-2521 (forge, sous-dossier) : à côté du document : ${sidecarsDe(path.join(f, 'docs')).join(', ') || 'rien'} ; sous .oracles/docs : ${sidecarsDe(path.join(f, '.oracles', 'docs')).join(', ') || 'rien'} ; status : ${statut(f) || 'vide'}`)
+      : ok('TF-2521 (forge, sous-dossier) : docs/guide.md → .oracles/docs/guide.md.oracles.json, rien à côté du document');
+    // 1 ter — le journal d'une forge n'inscrit que des chemins relatifs à la racine du dépôt, quel que soit le dossier courant du lanceur
+    const j1 = json(path.join(f, '.oracles', 'docs', 'guide.md.oracles.json')) || { empreinte: {}, bilan_fichiers: {}, resultats: [] };
+    const fichiers1 = [j1.empreinte && j1.empreinte.release, ...Object.keys((j1.empreinte && j1.empreinte.fichiers) || {}), ...(j1.bilan_fichiers['jugé'] || []), ...j1.resultats.map(x => x.file)];
+    fichiers1.length && fichiers1.every(x => x === path.join('docs', 'guide.md'))
+      ? ok('TF-2521 (forge) : release, clés d\'empreinte, bilan et résultats portent « docs\\guide.md », relatif à la racine du dépôt')
+      : ko(`TF-2521 (forge) : chemins inscrits non relatifs à la racine du dépôt : ${JSON.stringify([...new Set(fichiers1)])}`);
+    // 1 quater — une forge se reconnaît aussi à son remote quand le clone porte un autre nom
+    const f2 = depot('clone-essai', 'https://github.com/essai/digit-ai-forge-tests.git');
+    juger(path.join(f2, 'note.md'), f2);
+    sidecarsDe(f2).length || !fs.existsSync(path.join(f2, '.oracles', 'note.md.oracles.json'))
+      ? ko(`TF-2521 (forge reconnue par son remote) : à la racine : ${sidecarsDe(f2).join(', ') || 'rien'}`)
+      : ok('TF-2521 (forge reconnue par son remote) : un clone sous un autre nom, dont origin est digit-ai-forge-tests, écrit sous .oracles/');
+
+    // 2 — PRODUIT : le sidecar s'écrit comme avant, à côté du document (il l'enregistre), et aucun .oracles/ n'apparaît
+    const p = depot('produit-essai');
+    const r2 = juger(path.join(p, 'note.md'), p);
+    const attendu = ['note.md.oracles-cache.json', 'note.md.oracles-historique.jsonl', 'note.md.oracles.json'];
+    JSON.stringify(sidecarsDe(p)) === JSON.stringify(attendu) && !fs.existsSync(path.join(p, '.oracles'))
+      ? ok('TF-2521 (produit) : les trois sidecars restent à côté du document, aucun .oracles/ créé — le produit les enregistre comme avant')
+      : ko(`TF-2521 (produit) : sidecars à la racine : ${sidecarsDe(p).join(', ') || 'aucun'} (sorti ${r2.status}) ; .oracles/ ${fs.existsSync(path.join(p, '.oracles')) ? 'créé' : 'absent'}`);
+    // 2 bis — hors dépôt git : inchangé aussi
+    const nu = path.join(racine, 'hors-depot'); fs.mkdirSync(nu); fs.writeFileSync(path.join(nu, 'note.md'), NOTE, 'utf8');
+    juger(path.join(nu, 'note.md'), nu);
+    sidecarsDe(nu).includes('note.md.oracles.json') && !fs.existsSync(path.join(nu, '.oracles'))
+      ? ok('TF-2521 (hors dépôt) : un dossier qui n\'est pas un dépôt git garde son sidecar à côté du document')
+      : ko(`TF-2521 (hors dépôt) : ${sidecarsDe(nu).join(', ') || 'aucun sidecar'}`);
+
+    // 3 — ARBRE LIÉ d'un produit : le sidecar s'écrit à côté (comme avant) mais ne nomme jamais l'arbre lié ; `cible` redevient celle du dépôt principal.
+    //     Le lanceur joue DEPUIS le dépôt principal : c'est là que le chemin relatif d'avant valait `..\_wt-essai-p\note.md`.
+    const pp = depot('produit-lie');
+    const lieP = arbreLie(pp, '_wt-essai-p');
+    fs.writeFileSync(path.join(lieP, 'note.md'), NOTE + '\nUne ligne de plus.\n', 'utf8');
+    const r3 = juger(path.join(lieP, 'note.md'), pp);
+    const fautifs3 = sidecarsDe(lieP).filter(s => nomme(lire(path.join(lieP, s)), lieP, '_wt-essai-p'));
+    !sidecarsDe(lieP).length ? ko(`TF-2521 (arbre lié, produit) : aucun sidecar écrit à côté du document (sorti ${r3.status})`)
+      : fautifs3.length ? ko(`TF-2521 (arbre lié, produit) : le sidecar nomme l'arbre lié : ${fautifs3.join(', ')}`)
+        : ok(`TF-2521 (arbre lié, produit) : ${sidecarsDe(lieP).length} sidecar(s) écrit(s) à côté du document, aucun ne nomme l'arbre lié (ni chemin absolu, ni « ..\\_wt-… »)`);
+    const j3 = json(path.join(lieP, 'note.md.oracles.json')) || { cible: '(journal absent)', empreinte: null, bilan_fichiers: { 'jugé': [] } };
+    reel(j3.cible) === reel(path.join(pp, 'note.md')) && j3.empreinte && j3.empreinte.release === 'note.md' && Object.keys(j3.empreinte.fichiers).every(x => x === 'note.md') && j3.bilan_fichiers['jugé'].every(x => x === 'note.md')
+      ? ok('TF-2521 (arbre lié, produit) : `cible` est le chemin du dépôt PRINCIPAL, `release`, clés d\'empreinte et bilan sont « note.md »')
+      : ko(`TF-2521 (arbre lié, produit) : cible « ${j3.cible} », release « ${j3.empreinte && j3.empreinte.release} », clés ${JSON.stringify(Object.keys((j3.empreinte && j3.empreinte.fichiers) || {}))}`);
+    // 3 bis — le remède que le pilot rejoue après coup (`--corriger`) n'a plus rien à corriger : le sidecar est né dans cette forme (idempotence de l'écriture)
+    const histo3 = fs.existsSync(path.join(lieP, 'note.md.oracles-historique.jsonl')) ? lire(path.join(lieP, 'note.md.oracles-historique.jsonl')) : '';
+    nomme(histo3, lieP, '_wt-essai-p') ? ko('TF-2521 (arbre lié, produit) : l\'historique nomme l\'arbre lié') : ok('TF-2521 (arbre lié, produit) : l\'historique ne nomme pas l\'arbre lié non plus');
+
+    // 4 — ARBRE LIÉ d'une forge : sous `.oracles/` de l'arbre lié, sans son chemin
+    const ff = depot('digit-ai-forge-lie');
+    const lieF = arbreLie(ff, '_wt-essai-f');
+    fs.writeFileSync(path.join(lieF, 'note.md'), NOTE + '\nUne ligne de plus.\n', 'utf8');
+    const r4 = juger(path.join(lieF, 'note.md'), ff);
+    const sous4 = sidecarsDe(path.join(lieF, '.oracles'));
+    const fautifs4 = sous4.filter(s => nomme(lire(path.join(lieF, '.oracles', s)), lieF, '_wt-essai-f'));
+    sidecarsDe(lieF).length ? ko(`TF-2521 (arbre lié, forge) : sidecar(s) à la racine de l'arbre lié : ${sidecarsDe(lieF).join(', ')}`)
+      : !sous4.includes('note.md.oracles.json') ? ko(`TF-2521 (arbre lié, forge) : pas de journal sous .oracles/ (sorti ${r4.status}) : ${sous4.join(', ') || 'vide'}`)
+        : fautifs4.length ? ko(`TF-2521 (arbre lié, forge) : le sidecar nomme l'arbre lié : ${fautifs4.join(', ')}`)
+          : statut(lieF) !== '' ? ko(`TF-2521 (arbre lié, forge) : non suivi dans l'arbre lié : ${statut(lieF)}`)
+            : ok('TF-2521 (arbre lié, forge) : rien à la racine de l\'arbre lié, journal sous .oracles/, aucun chemin de l\'arbre lié dedans, aucun fichier non suivi');
+
+    // 4 bis — LE HOOK de bout en bout (C7, `qo-gate-write.mjs`) : une édition d'un .md dans une forge. Le hook écarte tout chemin qui passe par `AppData`
+    //         (segment exclu) : la forge jetable vit donc à la racine du disque (`C:\tmp\`, chemin court, TF-1532), pas sous le dossier temporaire du poste.
+    //         Le lanceur que le hook trouve est un relais vers celui de CE skill. Non joué quand le hook ne fait pas partie du dépôt (copie du skill chez une autre forge).
+    const HOOK = path.join(SKILLDIR, '..', '..', 'hooks', 'qo-gate-write.mjs');
+    let racineHook = null;
+    if (fs.existsSync(HOOK)) { try { fs.mkdirSync(path.join(path.parse(os.tmpdir()).root, 'tmp'), { recursive: true }); racineHook = fs.mkdtempSync(path.join(path.parse(os.tmpdir()).root, 'tmp', 'qo-hook-')); } catch { racineHook = null; } }
+    if (racineHook) {
+      try {
+        const relais = path.join(racineHook, 'projet', '.claude', 'skills', 'quality-oracles', 'scripts', 'run-oracles.mjs');
+        fs.mkdirSync(path.dirname(relais), { recursive: true });
+        fs.writeFileSync(relais, `import { spawnSync } from 'node:child_process';\nprocess.exit(spawnSync(process.execPath, [${JSON.stringify(RUN)}, ...process.argv.slice(2)], { stdio: 'inherit' }).status ?? 1);\n`, 'utf8');
+        const jouer = (nom) => {
+          const d = path.join(racineHook, nom);
+          fs.mkdirSync(d, { recursive: true });
+          git(d, 'init', '-q'); git(d, 'config', 'user.email', 't@t'); git(d, 'config', 'user.name', 't');
+          fs.writeFileSync(path.join(d, 'note.md'), NOTE, 'utf8');
+          git(d, 'add', '-A'); git(d, 'commit', '-q', '-m', 'essai');
+          fs.writeFileSync(path.join(d, 'note.md'), NOTE + '\nUne ligne de plus.\n', 'utf8');   // l'édition
+          const h = spawnSync(process.execPath, [HOOK], { cwd: d, encoding: 'utf8', timeout: 240000,
+            input: JSON.stringify({ tool_input: { file_path: path.join(d, 'note.md') }, cwd: d }), env: { ...process.env, CLAUDE_PROJECT_DIR: path.join(racineHook, 'projet') } });
+          return { d, h };
+        };
+        const hf = jouer('digit-ai-forge-hook');
+        const hp = jouer('produit-hook');
+        const sousF = sidecarsDe(path.join(hf.d, '.oracles'));
+        hf.h.status !== 0 ? ko(`TF-2521 (hook) : le hook rend ${hf.h.status} sur une note propre dans une forge : ${(hf.h.stderr || '').slice(0, 200)}`)
+          : sidecarsDe(hf.d).length ? ko(`TF-2521 (hook, forge) : l'édition d'un .md laisse ${sidecarsDe(hf.d).join(', ')} à la racine de la forge`)
+            : !sousF.includes('note.md.oracles.json') ? ko(`TF-2521 (hook, forge) : aucun journal sous .oracles/ — le lanceur a-t-il été joué ? (${sousF.join(', ') || 'vide'})`)
+              : statut(hf.d) ? ko(`TF-2521 (hook, forge) : fichiers non suivis après l'édition : ${statut(hf.d)}`)
+                : ok('TF-2521 (hook, forge) : le hook C7 joué sur l\'édition d\'un .md d\'une forge ne laisse aucun sidecar à la racine, le journal est sous .oracles/, git status vide');
+        hp.h.status !== 0 ? ko(`TF-2521 (hook) : le hook rend ${hp.h.status} sur une note propre chez un produit : ${(hp.h.stderr || '').slice(0, 200)}`)
+          : !sidecarsDe(hp.d).includes('note.md.oracles.json') || fs.existsSync(path.join(hp.d, '.oracles'))
+            ? ko(`TF-2521 (hook, produit) : sidecars à la racine : ${sidecarsDe(hp.d).join(', ') || 'aucun'} ; .oracles/ ${fs.existsSync(path.join(hp.d, '.oracles')) ? 'créé' : 'absent'}`)
+            : ok('TF-2521 (hook, produit) : le hook C7 joué chez un produit écrit son sidecar à côté du document, comme avant');
+      } finally {
+        try { git(path.join(racineHook, 'digit-ai-forge-hook'), 'worktree', 'prune'); } catch { /* best effort */ }
+        fs.rmSync(racineHook, { recursive: true, force: true });
+      }
+    }
+
+    // 5 — les décisions pures (reconnaissance d'une forge, `cible` inscrite) : les deux sens
+    const { estForge, cibleInscrite } = SIDECARS;
+    const cas = [
+      ['C:\\dev\\digit-ai-forge-ops', '', true], ['C:\\dev\\digit-ai-forge-agents-security', '', true],
+      ['C:\\dev\\digit-ai-factory', '', false], ['C:\\dev\\produit-x', 'https://github.com/o/produit-x.git', false],
+      ['C:\\dev\\essai', 'git@github.com:o/digit-ai-forge-tests.git', true], ['C:\\dev\\essai', '', false],
+      ['C:\\dev\\mon-digit-ai-forge-x', '', false],
+    ];
+    const faux5 = cas.filter(([rac, url, attendu]) => estForge(rac, url) !== attendu);
+    faux5.length ? ko(`TF-2521 : estForge se trompe sur ${faux5.map(c => c[0] + ' ' + c[1]).join(' ; ')}`)
+      : ok(`TF-2521 : estForge rend le bon verdict sur ${cas.length} noms (forges, pilot, produit, clone à remote de forge, nom qui contient digit-ai-forge- sans le commencer)`);
+    const ctxLie = { arbre: path.join(racine, 'lie'), principal: path.join(racine, 'principal'), lie: true };
+    cibleInscrite(ctxLie, path.join(racine, 'lie', 'a', 'b.md')) === path.join(racine, 'principal', 'a', 'b.md') && cibleInscrite({ ...ctxLie, lie: false }, 'x.md') === 'x.md' && cibleInscrite(null, 'x.md') === 'x.md'
+      ? ok('TF-2521 : cibleInscrite remplace l\'arbre lié par le dépôt principal, et ne touche ni un arbre principal ni une cible hors dépôt')
+      : ko('TF-2521 : cibleInscrite se trompe');
+  } finally {
+    spawnSync('git', ['-C', racine, 'worktree', 'prune'], { encoding: 'utf8' });
+    for (const d of ['produit-lie', 'digit-ai-forge-lie']) git(path.join(racine, d), 'worktree', 'prune');
+    fs.rmSync(racine, { recursive: true, force: true });
+  }
 }
 // TF-0484 (lot v2-architecture-cible, 22/08) — LE LANCEUR JOUÉ DE BOUT EN BOUT, SANS `--json`.
 // La ligne qui ANNONÇAIT le correctif TF-0428 référençait une variable inexistante (`JSON_OUT`

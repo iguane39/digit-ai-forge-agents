@@ -13,7 +13,7 @@ description: >
   or shipping any deliverable. Ne pas déclencher pour créer un oracle (→ write-an-oracle) ni
   auditer un skill (→ ameliore-un-skill).
 metadata:
-  version: "2.50.0"
+  version: "2.51.0"
 ---
 
 # SKILL — Oracles de qualité (loi transversale)
@@ -189,6 +189,12 @@ Calibrer l'effort à l'**enjeu** et à la **réversibilité** — mécanisé (v2
   était écrite depuis TF-0428 et n'était pas tenue — `_oracles/` était un dossier ENFANT du dossier livré, et le
   message annonçait pourtant « HORS livraison », ce qui rendait le défaut invisible. Un journal écrit avant ce
   correctif reste lu en repli dans l'ancien `_oracles/`, jamais réécrit.
+- **Journaux d'une forge et d'un arbre lié** (TF-2521) — dans une forge (dépôt `digit-ai-forge-*`, reconnu au nom de sa racine
+  ou de son remote `origin`), les journaux s'écrivent sous `.oracles/` de la racine du dépôt, chemin relatif rejoué, dossier qui
+  porte son propre `.gitignore` : l'édition d'un `.md` ne laisse plus trois fichiers non suivis à la racine. Un produit et le pilot
+  les enregistrent : leur emplacement ne change pas. Dans tout arbre lié (`git worktree`), les chemins inscrits sont relatifs à
+  la racine de l'arbre, donc à celle du dépôt principal, et `cible` est le chemin du dépôt principal : le journal ne nomme jamais
+  l'arbre lié (`scripts/lib/sidecars.mjs`). Un journal d'avant, écrit à côté du document, reste lu en repli par `--verifier-empreinte`.
 - **Registre injectable** — `--registre <chemin>` charge un registre d'oracles autre que celui du skill.
   Sert les recettes qui doivent faire passer un oracle particulier sur une cible (TF-0497).
 - **Fraîcheur d'un verdict** — `node scripts/run-oracles.mjs <cible> --verifier-empreinte` : confronte l'empreinte du journal au

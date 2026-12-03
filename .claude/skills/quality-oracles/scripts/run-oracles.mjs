@@ -19,6 +19,7 @@ import { MARQUEUR_PILOT, resolvePilot, motifPilotAbsent } from './lib/pilot.mjs'
 import { MARQUEUR_FORGES, resolveForges, motifForgesAbsentes } from './lib/forges.mjs';
 import { resolvePython } from './lib/python.mjs';
 import { perimetreVersionneDemande, fichiersVersionnes, cleDeChemin } from './lib/perimetre.mjs';
+import { contexteDepot, dossierSidecarsForge, preparerDossierForge, relatifArbre, cibleInscrite } from './lib/sidecars.mjs';
 
 const SKILLDIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKILLSROOT = path.resolve(SKILLDIR, '..');
@@ -119,7 +120,12 @@ if (VERSIONNE) process.env.QO_PERIMETRE = 'versionne';
 const files = perimetre && perimetre.fichiers ? walk(target).filter(f => perimetre.fichiers.has(cleDeChemin(f))) : walk(target);
 const targetIsFile = fs.statSync(target).isFile();   // une cible fichier est un fichier comme les autres (exemptions + bilan) ; seul un dossier-target injecté via trigger_files est hors bilan
 const extOf = f => path.extname(f).toLowerCase();
-const rel = f => path.relative(process.cwd(), f) || f;
+// TF-2521 (campagne du 16/11/2026) — LE CHEMIN D'UN ARBRE LIÉ NE S'INSCRIT JAMAIS DANS UN SIDECAR. `rel` était relatif au dossier courant :
+// lancé depuis le dépôt principal sur un fichier d'un arbre lié, il inscrivait `..\_wt-x\doc.md` (release, clés d'empreinte, bilan, résultats), et
+// `cible` le chemin absolu de cet arbre. Dans une forge, ou dans un arbre lié, les chemins sont désormais relatifs à la racine de l'arbre — la même
+// que celle du dépôt principal — et `cible` redevient celle du dépôt principal (lib/sidecars.mjs). Ailleurs (produit, pilot, hors dépôt) : inchangé.
+const CTX = contexteDepot(target);
+const rel = f => (CTX && (CTX.forge || CTX.lie)) ? relatifArbre(CTX, f) : (path.relative(process.cwd(), f) || f);
 // TF-1064 — `{pilot}` : un oracle indexé au registre peut vivre dans le dépôt du pilot
 // (`oracle-ecriture.mjs`). Non résolu, le marqueur reste tel quel : le lancement échoue et
 // `runCli` le déclare, plutôt qu'un verdict inventé.
@@ -164,6 +170,9 @@ const findExempt = (f, domaine) => exemptions.find(e => (path.basename(f) === e.
 const SEGMENTS_LIVRAISON = new Set(['output', 'old', 'Old', 'dist', 'build']);
 const sousLivraison = p => path.resolve(p).split(/[\\/]/).some(s => SEGMENTS_LIVRAISON.has(s));
 const dossierSidecars = fs.statSync(target).isFile() ? path.dirname(target) : target;
+// TF-2521 — UNE FORGE n'enregistre pas les sidecars de ses documents : ils s'écrivent sous `.oracles/` de la racine du dépôt (chemin relatif rejoué),
+// dossier qui porte son propre `.gitignore`. Un produit et le pilot les enregistrent : leur emplacement ne change pas.
+const dossierForge = CTX && CTX.forge ? dossierSidecarsForge(CTX, dossierSidecars) : null;
 // Racine = le parent du premier segment de livraison ; le reste du chemin est rejoué sous .oracles/.
 const horsLivraisonDe = (dossier) => {
   const parts = path.resolve(dossier).split(/[\\/]/);
@@ -171,25 +180,27 @@ const horsLivraisonDe = (dossier) => {
   if (i < 0) return null;
   return path.join(parts.slice(0, i).join(path.sep), '.oracles', ...parts.slice(i));
 };
-const horsLivraison = sousLivraison(target) ? horsLivraisonDe(dossierSidecars) : null;
+const horsLivraison = !dossierForge && sousLivraison(target) ? horsLivraisonDe(dossierSidecars) : null;
 // Repli de LECTURE sur l'ancien emplacement : un journal écrit avant TF-0501 reste lisible et
 // n'est pas déclaré disparu. Rien n'y est plus écrit — l'ancien dossier ne se recrée jamais.
 const horsLivraisonAncien = sousLivraison(target) ? path.join(dossierSidecars, '_oracles') : null;
 if (horsLivraison) { try { fs.mkdirSync(horsLivraison, { recursive: true }); } catch {} }
 const cheminSidecar = (suffixe, nomDossier) => {
-  if (fs.statSync(target).isFile()) return horsLivraison ? path.join(horsLivraison, path.basename(target) + suffixe) : target + suffixe;
-  return horsLivraison ? path.join(horsLivraison, nomDossier) : path.join(target, nomDossier);
+  const ailleurs = dossierForge || horsLivraison;
+  if (fs.statSync(target).isFile()) return ailleurs ? path.join(ailleurs, path.basename(target) + suffixe) : target + suffixe;
+  return ailleurs ? path.join(ailleurs, nomDossier) : path.join(target, nomDossier);
 };
 const cachePath = cheminSidecar('.oracles-cache.json', '.oracles-cache.json');
 const journalPathTot = cheminSidecar('.oracles.json', '_oracles-journal.json');
 // Pour la LECTURE seule (--verifier-empreinte), un journal d'avant TF-0501 vit encore dans
 // l'ancien `_oracles/`. On l'accepte en repli plutôt que de déclarer disparu un verdict réel.
+// TF-2521 : une forge lit aussi le journal d'AVANT, écrit à côté du document.
 const journalPathLecture = () => {
-  if (fs.existsSync(journalPathTot) || !horsLivraisonAncien) return journalPathTot;
-  const ancien = fs.statSync(target).isFile()
-    ? path.join(horsLivraisonAncien, path.basename(target) + '.oracles.json')
-    : path.join(horsLivraisonAncien, '_oracles-journal.json');
-  return fs.existsSync(ancien) ? ancien : journalPathTot;
+  if (fs.existsSync(journalPathTot)) return journalPathTot;
+  const nom = fs.statSync(target).isFile() ? path.basename(target) + '.oracles.json' : '_oracles-journal.json';
+  const anciens = [dossierForge && (fs.statSync(target).isFile() ? target + '.oracles.json' : path.join(target, nom)),
+    horsLivraisonAncien && path.join(horsLivraisonAncien, nom)].filter(Boolean);
+  return anciens.find(a => fs.existsSync(a)) || journalPathTot;
 };
 let cache = {}; if (!NOCACHE && fs.existsSync(cachePath)) { try { cache = JSON.parse(fs.readFileSync(cachePath, 'utf8')); } catch {} }
 const sha = b => crypto.createHash('sha256').update(b).digest('hex').slice(0, 16);
@@ -244,6 +255,7 @@ if (args.includes('--verifier-empreinte')) {
   if (bouges.length) dire(1, 'PERIME', 'verdict ' + jrn.verdict + ' du ' + jrn.date_iso + ' \u2014 ' + bouges.length + ' fichier(s) modifie(s) depuis : ' + bouges.slice(0, 5).join(' \u00b7 ') + (bouges.length > 5 ? ' (+' + (bouges.length - 5) + ')' : '') + '. Ce verdict ne porte plus sur le contenu present : le citer serait faux.', bouges);
   dire(0, 'FRAIS', 'verdict ' + jrn.verdict + ' du ' + jrn.date_iso + ' \u2014 ' + Object.keys(jrn.empreinte.fichiers).length + ' fichier(s) inchange(s) depuis le run : le verdict porte toujours sur ce contenu.');
 }
+if (dossierForge) preparerDossierForge(CTX, dossierForge);   // TF-2521 : après --verifier-empreinte, qui ne crée rien
 const fileHash = new Map();
 const hashOf = f => { if (!fileHash.has(f)) { try { fileHash.set(f, sha(fs.readFileSync(f))); } catch { fileHash.set(f, 'ERR'); } } return fileHash.get(f); };
 function cacheKey(o, file) {
@@ -542,7 +554,7 @@ const verdictOracles = nFail ? 'FAIL' : (nPass ? 'PASS' : 'INCONCLUSIF');
 // PRONONCE et le code de sortie.
 const perime = bouges.length > 0;
 const verdict = perime ? 'PERIME' : verdictOracles;
-const journal = { cible: target, date_iso: new Date().toISOString(), registre_version: registry.version, profil: path.basename(profilPath, '.json'), niveau: NIVEAU, verdict,
+const journal = { cible: cibleInscrite(CTX, target), date_iso: new Date().toISOString(), registre_version: registry.version, profil: path.basename(profilPath, '.json'), niveau: NIVEAU, verdict,
   // TF-2980 : les options relayées à un oracle délégué, avec leur motif et le nombre de jugements rendus sous elles ; omis quand il n'y en a pas.
   ...(OPTIONS_ORACLES.length ? { options_oracles: OPTIONS_ORACLES.map(x => ({ oracle: x.oracle, option: x.flag + (x.valeur === null ? '' : ' ' + x.valeur), motif: x.motif || 'non déclaré', appliquee_a: x.appliquee_a })) } : {}),
   // TF-1702 : le périmètre jugé se dit — `disque` par défaut, `versionne` sur demande ; le motif d'un repli.
