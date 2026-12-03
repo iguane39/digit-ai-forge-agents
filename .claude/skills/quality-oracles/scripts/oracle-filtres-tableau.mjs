@@ -17,11 +17,24 @@
    vues (le champ surligne sans masquer), elle n'en laisse aucune alors que la valeur est dans une ligne, ou l'effacer ne
    rend pas toutes les lignes. Une table qui porte plusieurs recherches est jugee par chacune, a une exception : une
    recherche de document qui ne reduit pas (find-in-page sur toute la page) est dite, non refusee, quand une AUTRE
-   recherche de la meme table masque correctement. Recherches reconnues : DigitAIFindInPage.init, champ `data-ts-for`
-   (table-search.js), champ de saisie hors tableau dont aria-controls designe une table ; une recherche ecrite a la main
-   sans l'un de ces marqueurs n'est pas vue (non_juge). Sans navigateur, une page qui porte un indice de recherche rend
-   SKIP avec son motif (exit 2, comme oracle-a11y) : un PASS n'a pas joue la saisie. `--instance <url>` joue la page SERVIE a la place du fichier ;
-   le fichier reste lu pour G1 a G13.
+   recherche de la meme table masque correctement. Recherches reconnues par MARQUEUR : DigitAIFindInPage.init, champ
+   `data-ts-for` (table-search.js), champ de saisie hors tableau dont aria-controls designe une table. Sans navigateur,
+   une page qui porte un indice de recherche rend SKIP avec son motif (exit 2, comme oracle-a11y) : un PASS n'a pas joue
+   la saisie. `--instance <url>` joue la page SERVIE a la place du fichier ; le fichier reste lu pour G1 a G13.
+
+   TF-3027 (03/12/2026, Produit-82) — G14 RECONNAIT AUSSI UN CHAMP DE RECHERCHE SANS MARQUEUR. Le 02/12/2026, sur l'ecran
+   /operateur/identites servi de 2 copies de Produit-82, G14 a rendu « aucune recherche de tableau reconnue — saisie non
+   jouee » : le champ du produit est un `input type=search` pose au-dessus de la table, sans aucun des marqueurs ci-dessus ;
+   le controle construit pour le retour de ce produit ne voyait pas son cas reel. Est desormais une recherche tout champ que
+   le pan `controles` de forge-tests (forge_tests/adaptateurs/controles.py, `estRecherche`, a garder aligne) reconnait :
+   `input[type=search]`, `role=searchbox`, ou un champ de texte dans un conteneur role=search, nomme `q`, ou dont l'id, le
+   nom, l'indication, le libelle ou l'etiquette dit recherche, filtre, search ou query. RATTACHEMENT : la table qui le suit
+   dans le conteneur le plus proche qui en porte au moins une ; une seule = rattache (« voisinage ») ; plusieurs = AMBIGU,
+   dit au rapport et non joue, jamais choisi au hasard ; un champ de nav, d'en-tete ou de pied de page (recherche du site)
+   n'est pas rattache. Le rapport dit, pour chaque couple joue, comment le champ a ete rattache (marqueur ou voisinage).
+   LIMITE : une recherche qui ne se reconnait a aucun de ces signes (champ de texte sans nom ni libelle de recherche), ou
+   dont la table n'est pas apres le champ dans le document, n'est pas vue (non_juge) ; une recherche globale posee hors
+   nav, en-tete et pied de page au-dessus d'une page a une seule table y est rattachee (sortie : l'exception par chemin).
 
    TF-2905 (27/11/2026) : G3 suit `var|let|const x = document.getElementById('id')` ou `querySelector('#id')` jusqu'a init(x) ; le reste se dit en non_juge.
 
@@ -61,6 +74,9 @@ const SAISIE = resolve(dirname(fileURLToPath(import.meta.url)), 'lib', 'saisie_r
 const SEUIL_LIGNES = 8;
 /* TF-3014 : ce qui, dans la page ou ses assets declares, annonce une recherche de tableau — sans indice, aucun navigateur n'est lance. */
 const INDICE_RECHERCHE = /DigitAIFindInPage|DigitAITableSearch|data-table-search|find-in-page\.js|table-search\.js|<input\b[^>]*\b(?:aria-controls|type\s*=\s*["']?search)/i;
+/* TF-3027 : les signes d'un champ de recherche sans marqueur (liste du pan `controles` de forge-tests). Ce n'est qu'un
+   PRE-FILTRE statique, pour ne pas lancer de navigateur sur une page sans champ de ce genre : le navigateur tranche. */
+const MOTS_RECHERCHE = /(recherch|search|filtr|cherch|query)/i;
 const OUT = { oracle: 'filtres-tableau', domaine: 'Composant filtres de tableau', artefact: null, verdict: 'INCONCLUSIF', findings: [], non_juge: [] };
 
 const add = (regle, severite, message, ou) => OUT.findings.push({ regle, severite, message, ou });
@@ -319,6 +335,29 @@ function argumentsInitHorsPortee(code) {
 
 /* ---------- G14 : la saisie d'une recherche de tableau (TF-3014) ---------- */
 
+/* TF-3027 : la page porte-t-elle un champ qui ressemble a une recherche, sans marqueur ? role=searchbox, champ de texte
+   nomme q, dans un conteneur role=search, ou dont l'id, le nom, l'indication, le titre ou l'etiquette dit recherche. */
+function porteChampDeRecherche(html) {
+  const nu = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, '');
+  if (/\brole\s*=\s*["']?searchbox/i.test(nu)) return true;
+  const etiquettes = new Map();
+  for (const m of nu.matchAll(/<label\b([^>]*)>([\s\S]*?)<\/label>/gi)) {
+    const a = attrs(m[1]);
+    if (a.for) etiquettes.set(a.for, texte(m[2]));
+    if (/<input\b/i.test(m[2]) && MOTS_RECHERCHE.test(texte(m[2]))) return true;   // champ enveloppe par son etiquette
+  }
+  const dansRecherche = /\brole\s*=\s*["']?search\b|<search\b/i.test(nu);
+  for (const m of nu.matchAll(/<input\b([^>]*)>/gi)) {
+    const a = attrs(m[1]);
+    const type = (a.type ?? '').toLowerCase();
+    if (type === 'search') return true;
+    if (type !== '' && type !== 'text') continue;
+    if (dansRecherche || a.name === 'q') return true;
+    if ([a.id, a.name, a.placeholder, a['aria-label'], a.title, etiquettes.get(a.id)].some(v => MOTS_RECHERCHE.test(v || ''))) return true;
+  }
+  return false;
+}
+
 /* Rend null quand la saisie a ete jouee (les constats sont poses), sinon le MOTIF pour lequel elle ne l'a pas ete. */
 function jouerSaisie(cible) {
   const py = resolvePython();
@@ -330,7 +369,7 @@ function jouerSaisie(cible) {
   if (j.indisponible) return j.indisponible;
 
   for (const n of j.notes || []) OUT.non_juge.push(`G14 (TF-3014) : ${n}`);
-  if (!j.recherches) OUT.non_juge.push('G14 (TF-3014) : aucune recherche de tableau reconnue sur cette page (DigitAIFindInPage.init, champ data-ts-for, ou champ hors tableau dont aria-controls designe une table) — saisie non jouee.');
+  if (!j.recherches) OUT.non_juge.push('G14 (TF-3014, TF-3027) : aucune recherche de tableau reconnue sur cette page — ni par marqueur (DigitAIFindInPage.init, champ data-ts-for, champ dont aria-controls designe une table), ni par voisinage (input[type=search], role=searchbox, ou champ de texte dont le nom, l\'etiquette ou l\'indication dit recherche, filtre, search ou query, avec une table qui le suit dans son conteneur) — saisie non jouee.');
 
   const parTable = new Map();
   for (const m of j.mesures || []) { if (!parTable.has(m.table)) parTable.set(m.table, []); parTable.get(m.table).push(m); }
@@ -352,7 +391,9 @@ function jouerSaisie(cible) {
     }
   }
   if (!parTable.size) { OUT.non_juge.push('G14 (TF-3014) : aucune saisie jouee sur cette page (motifs ci-dessus).'); return null; }
-  OUT.non_juge.push(`G14 (TF-3014) : saisie jouee dans Chromium sur ${[...parTable.keys()].length} table(s) de ${SEUIL_LIGNES} lignes de donnees ou plus (${(j.mesures || []).length} couple(s) champ/table) — une valeur prise dans une ligne vue, tapee puis effacee ; la valeur est choisie par l'oracle, jamais par la page ; l'etat est celui de l'ouverture de la page ; les tables exemptees, sous le seuil ou non visibles a l'ouverture ne sont pas jouees (dit ci-dessus) ; une recherche ecrite a la main sans marqueur reconnu n'est pas vue.`);
+  /* TF-3027 : comment chaque champ joue a ete rattache a sa table (marqueur ou voisinage). */
+  for (const m of j.mesures || []) OUT.non_juge.push(`G14 (TF-3027) : rattachement du champ ${m.champ} a la table ${m.table} — ${m.lien || 'non dit'}.`);
+  OUT.non_juge.push(`G14 (TF-3014) : saisie jouee dans Chromium sur ${[...parTable.keys()].length} table(s) de ${SEUIL_LIGNES} lignes de donnees ou plus (${(j.mesures || []).length} couple(s) champ/table) — une valeur prise dans une ligne vue, tapee puis effacee ; la valeur est choisie par l'oracle, jamais par la page ; l'etat est celui de l'ouverture de la page ; les tables exemptees, sous le seuil ou non visibles a l'ouverture ne sont pas jouees (dit ci-dessus) ; une recherche sans marqueur n'est jouee que si le champ se reconnait a ce qu'il est (input[type=search], role=searchbox, nom ou libelle de recherche) et que la table qui le suit dans son conteneur est unique (TF-3027).`);
   return null;
 }
 
@@ -480,7 +521,7 @@ function controler(html, chemin, instance) {
 
   /* TF-3014 : la saisie d'une recherche de tableau se JOUE (G14), avant les exceptions par chemin qui peuvent la retenir. */
   let saisieNonJouee = null;
-  if (/<table\b/i.test(html) && INDICE_RECHERCHE.test(corpus)) saisieNonJouee = jouerSaisie(instance || chemin);
+  if (/<table\b/i.test(html) && (INDICE_RECHERCHE.test(corpus) || porteChampDeRecherche(html))) saisieNonJouee = jouerSaisie(instance || chemin);
 
   /* TF-2296 : une page scellee ne se modifie pas — ses exceptions se lisent par chemin, avant le verdict. */
   appliquerExceptions(chemin);

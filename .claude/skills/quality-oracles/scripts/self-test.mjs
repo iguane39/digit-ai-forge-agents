@@ -5053,6 +5053,91 @@ else {
   }
 }
 
+// TF-3027 (03/12/2026, Produit-82) — G14 reconnaît un champ de recherche SANS marqueur. Le fait : le 02/12/2026, sur l'écran d'identités
+// servi de 2 copies du produit, G14 a rendu « aucune recherche de tableau reconnue — saisie non jouée » : le champ est un input type=search
+// posé au-dessus de la table, sans DigitAIFindInPage.init, sans data-ts-for, sans aria-controls. Le banc tient la paire de base
+// (filtres-recherche-voisine-rouge / -verte). Ce bloc tient : (1) la rouge refuse pour la bonne raison, 45 sur 45, et dit « voisinage » ; (2) la verte
+// passe et dit comment son champ a été rattaché ; (3) un champ à marqueur dit « marqueur » ; (4) deux tables à la suite : rattachement AMBIGU,
+// dit, jamais choisi — même sur la rouge, qui ne doit pas être refusée sur une table prise au hasard ; (5) un champ dans une nav est la
+// recherche du site, non rattaché ; (6) un champ de texte reconnu à son nom, ou à son étiquette seule, est joué ; un champ sans aucun signe
+// n'est pas vu et le dit ; (7) sans navigateur, un champ reconnu par son étiquette seule rend SKIP, jamais PASS.
+{
+  const FILTRES = path.join(SKILLDIR, 'scripts', 'oracle-filtres-tableau.mjs');
+  const fix = (n) => path.join(SKILLDIR, 'fixtures', n);
+  const absents = modulesAbsents(['playwright']);
+  if (absents.length) {
+    ok('TF-3027 : SKIP motivé — ' + absents.join(', ') + " manque au poste (" + commandeInstallation(absents) + ") ; la reconnaissance d'un champ sans marqueur n'est PAS rejouée sur ce poste");
+  } else {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-3027-'));
+    const jouer = (fichier, env = {}) => {
+      const r = spawnSync(process.execPath, [FILTRES, fichier], { encoding: 'utf8', timeout: 180000, env: { ...process.env, ...env } });
+      let j = null; try { j = JSON.parse(r.stdout); } catch { /* sortie illisible : verdict inconnu */ }
+      return { j, code: r.status };
+    };
+    const g14 = (r) => (r.j ? r.j.findings.filter(f => f.regle === 'G14') : []);
+    const nj = (r, motif) => !!(r.j && r.j.non_juge.some(x => motif.test(x)));
+    const ecrire = (nom, html) => { const f = path.join(tmp, nom); fs.writeFileSync(f, html); return f; };
+    try {
+      const rouge = fs.readFileSync(fix('filtres-recherche-voisine-rouge.html'), 'utf8');
+      const champ = '<input id="recherche-agents" type="search" autocomplete="off">';
+      const etiquette = '<label for="recherche-agents">Rechercher un agent</label>';
+      if (!rouge.includes(champ) || !rouge.includes(etiquette)) ko('TF-3027 : la fixture voisine-rouge ne porte plus le champ attendu — les variantes de ce bloc ne se fabriquent plus');
+      else {
+        const r = jouer(fix('filtres-recherche-voisine-rouge.html'));
+        !r.j || r.j.verdict !== 'FAIL' || r.code !== 1 || g14(r).length !== 1 || !/45 lignes vues sur 45/.test(g14(r)[0].message) || !/voisinage : type=search/.test(g14(r)[0].message) || !nj(r, /rattachement du champ #recherche-agents a la table #agents — voisinage : champ type=search, la seule table qui le suive dans <div#zone>/)
+          ? ko('TF-3027 rouge : un input type=search sans marqueur, dont le script surligne sans masquer, doit rendre FAIL (exit 1), un seul G14 « 45 lignes vues sur 45 » rattaché par voisinage — obtenu ' + (r.j && r.j.verdict) + ' exit ' + r.code + ' ' + JSON.stringify(g14(r).map(f => f.message.slice(0, 120))))
+          : ok('TF-3027 rouge : un champ sans marqueur (input type=search) dont le script surligne sans masquer → FAIL, G14 « 45 lignes vues sur 45 », rattaché par voisinage et dit');
+
+        const v = jouer(fix('filtres-recherche-voisine-verte.html'));
+        !v.j || v.j.verdict !== 'PASS' || v.code !== 0 || v.j.findings.length || !nj(v, /rattachement du champ #recherche-agents a la table #agents — voisinage/) || !nj(v, /saisie jouee dans Chromium sur 1 table\(s\)/)
+          ? ko('TF-3027 verte : le même champ qui masque les lignes doit rendre PASS sans constat, dire son rattachement par voisinage et que la saisie a été jouée — obtenu ' + (v.j && v.j.verdict) + ' exit ' + v.code + ' ' + JSON.stringify(v.j && v.j.findings.map(f => f.regle)))
+          : ok('TF-3027 verte : le même champ qui masque les lignes (1 sur 45, puis 45) → PASS, aucun constat, rattachement par voisinage dit au non_juge');
+
+        const marqueur = jouer(fix('filtres-recherche-verte.html'));
+        !nj(marqueur, /rattachement du champ #rech a la table #agents — marqueur : data-ts-for="agents"/)
+          ? ko('TF-3027 trace : un champ à marqueur (table-search, data-ts-for) doit dire « marqueur : data-ts-for » à son rattachement — non_juge obtenu : ' + JSON.stringify(marqueur.j && marqueur.j.non_juge.filter(x => /^G14/.test(x)).map(x => x.slice(0, 120))))
+          : ok('TF-3027 trace : un champ à marqueur dit son rattachement « marqueur : data-ts-for="agents" »');
+
+        const autreTable = '</table>\n  <table id="legende"><tbody><tr><td>Légende inventée</td></tr></tbody></table>';
+        const ambigu = jouer(ecrire('ambigu.html', rouge.replace('</table>', autreTable)));
+        !ambigu.j || ambigu.j.verdict !== 'PASS' || g14(ambigu).length || !nj(ambigu, /rattachement ambigu — 2 tables le suivent dans <div#zone> \(#agents, #legende\), aucune n'est choisie, saisie non jou[ée]e/)
+          ? ko('TF-3027 ambigu : deux tables à la suite du champ, le rattachement est ambigu — G14 le dit et ne joue pas (la rouge ne doit PAS être refusée sur une table prise au hasard) — obtenu ' + (ambigu.j && ambigu.j.verdict) + ' ' + JSON.stringify(ambigu.j && ambigu.j.findings.map(f => f.regle)))
+          : ok('TF-3027 ambigu : deux tables à la suite du champ → rattachement AMBIGU dit au non_juge, saisie non jouée, aucun refus pris au hasard (PASS)');
+
+        const dansNav = jouer(ecrire('dans-nav.html', rouge.replace('<div class="barre">', '<nav class="barre">').replace('<div id="compte" class="find-count" aria-live="polite"></div>\n  </div>', '<div id="compte" class="find-count" aria-live="polite"></div>\n  </nav>')));
+        !dansNav.j || dansNav.j.verdict !== 'PASS' || g14(dansNav).length || !nj(dansNav, /dans la navigation, l'en-tete ou le pied de page|dans la navigation, l'en-tête ou le pied de page/)
+          ? ko('TF-3027 nav : un champ dans <nav> est la recherche du site, non rattaché à la table — dit, jamais refusé — obtenu ' + (dansNav.j && dansNav.j.verdict) + ' ' + JSON.stringify(dansNav.j && dansNav.j.non_juge.filter(x => /^G14/.test(x)).map(x => x.slice(0, 120))))
+          : ok('TF-3027 nav : un champ de recherche dans <nav> n\'est pas rattaché à la table, et le dit (PASS)');
+
+        const parNom = jouer(ecrire('par-nom.html', rouge.replace(champ, '<input id="recherche-agents" type="text" name="filtre-agents" autocomplete="off">')));
+        !parNom.j || parNom.j.verdict !== 'FAIL' || g14(parNom).length !== 1 || !/voisinage : indice de recherche dans (id|name|étiquette)/.test(g14(parNom)[0].message)
+          ? ko('TF-3027 nom : un champ de texte dont le nom dit « filtre » est une recherche, jouée et refusée (45 sur 45) — obtenu ' + (parNom.j && parNom.j.verdict) + ' ' + JSON.stringify(g14(parNom).map(f => f.message.slice(0, 140))))
+          : ok('TF-3027 nom : un champ de texte nommé « filtre-agents » est reconnu comme recherche, joué et refusé (45 sur 45)');
+
+        const parEtiquette = rouge.replace(champ, '<input id="saisie-agents" type="text" autocomplete="off">').replace(etiquette, '<label for="saisie-agents">Filtrer les agents</label>');
+        const surEtiquette = jouer(ecrire('par-etiquette.html', parEtiquette));
+        !surEtiquette.j || surEtiquette.j.verdict !== 'FAIL' || g14(surEtiquette).length !== 1 || !/indice de recherche dans (étiquette|id)/.test(g14(surEtiquette)[0].message)
+          ? ko('TF-3027 étiquette : un champ de texte dont seule l\'étiquette dit « Filtrer » est une recherche, jouée et refusée — obtenu ' + (surEtiquette.j && surEtiquette.j.verdict) + ' ' + JSON.stringify(g14(surEtiquette).map(f => f.message.slice(0, 140))))
+          : ok('TF-3027 étiquette : un champ de texte reconnu par son seul <label> (« Filtrer les agents ») est joué et refusé (45 sur 45)');
+
+        const sansSigne = jouer(ecrire('sans-signe.html', rouge.replace(champ, '<input id="saisie-agents" type="text" autocomplete="off">').replace(etiquette, '<label for="saisie-agents">Agent</label>')));
+        !sansSigne.j || sansSigne.j.verdict !== 'PASS' || g14(sansSigne).length || sansSigne.j.non_juge.some(x => /^G14/.test(x) && /saisie jouee dans Chromium/.test(x))
+          ? ko('TF-3027 limite : un champ de texte sans aucun signe de recherche n\'est pas vu (PASS, saisie non jouée) — obtenu ' + (sansSigne.j && sansSigne.j.verdict) + ' ' + JSON.stringify(g14(sansSigne).map(f => f.message.slice(0, 100))))
+          : ok('TF-3027 limite : un champ de texte sans nom ni étiquette de recherche n\'est pas vu, rien n\'est joué ni refusé (limite documentée)');
+
+        fs.mkdirSync(path.join(tmp, 'sans-navigateur', 'playwright'), { recursive: true });
+        fs.writeFileSync(path.join(tmp, 'sans-navigateur', 'playwright', '__init__.py'), "raise ImportError('absent pour la recette')\n");
+        const sansNav = jouer(ecrire('par-etiquette-sans-nav.html', parEtiquette), { PYTHONPATH: path.join(tmp, 'sans-navigateur') });
+        !sansNav.j || sansNav.j.verdict !== 'SKIP' || sansNav.code !== 2 || !/Playwright/.test(sansNav.j.motif || '')
+          ? ko('TF-3027 sans navigateur : une page dont le seul signe de recherche est une étiquette ne doit jamais rendre PASS sans avoir joué la saisie (SKIP, exit 2) — obtenu ' + (sansNav.j && sansNav.j.verdict) + ' exit ' + sansNav.code)
+          : ok('TF-3027 sans navigateur : un champ reconnu par son étiquette seule, sans Playwright, rend SKIP (exit 2) avec son motif — jamais un PASS');
+      }
+    } finally {
+      try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* dossier temporaire */ }
+    }
+  }
+}
+
 // TF-2296 (14/11/2026) — oracle-filtres-tableau lit une liste d'exceptions PAR CHEMIN pour une page SCELLÉE.
 // Le fait (09/11) : la maquette remise le 15/08 garde G12 en FAIL sur « Gain /5 » (7 cellules composites sur 10), et sa
 // seule sortie, data-filterable="off", modifie la page donc rompt son sceau. Les deux sens, sur la fixture rouge de

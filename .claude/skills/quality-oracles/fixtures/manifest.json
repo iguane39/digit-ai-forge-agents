@@ -1676,6 +1676,32 @@
    "provenance": "TF-3014 (lot Produit-82 du 02/12/2026) — sur 10 tables du produit, la recherche se disait tenue avec find-in-page.js ; sur une table de 45 lignes, la saisie d'un nom laissait 45 lignes sur 45 et affichait « 1 occurrence » ; aucun oracle ne saisissait une valeur puis ne comptait les lignes vues."
   },
   {
+   "nom": "filtres-tableau-recherche-voisine",
+   "prerequis_python": [
+    "playwright"
+   ],
+   "cmd": [
+    "node",
+    "{skilldir}/scripts/oracle-filtres-tableau.mjs",
+    "{fixture}"
+   ],
+   "red": "filtres-recherche-voisine-rouge.html",
+   "green": "filtres-recherche-voisine-verte.html",
+   "attendu_red": [
+    "FAIL"
+   ],
+   "attendu_messages_red": [
+    "\"regle\":\"G14\"",
+    "voisinage : type=search"
+   ],
+   "attendu_green": [
+    "PASS"
+   ],
+   "dependant_outil": "Playwright et Chromium (Python) pour la saisie G14",
+   "commentaire": "TF-3027 — G14 reconnaît un champ de recherche SANS marqueur. Les deux pages portent la même table de 45 lignes (données inventées), des filtres de colonne câblés (G1 à G6 au vert) et un input type=search posé au-dessus de la table, sans DigitAIFindInPage.init, sans data-ts-for, sans aria-controls ; le script de la page est écrit à la main. La ROUGE surligne la ligne trouvée sans en masquer aucune : la saisie d'un nom laisse 45 lignes sur 45. La VERTE masque les lignes qui ne correspondent pas : 1 ligne sur 45, puis 45 à l'effacement. Avant TF-3027, les deux rendaient PASS avec « aucune recherche de tableau reconnue — saisie non jouée ».",
+   "provenance": "TF-3027 (Produit-82, 02/12/2026) — sur l'écran d'identités servi de 2 copies du produit, G14 a rendu « aucune recherche de tableau reconnue » : le champ est un input type=search placé au-dessus de la table, sans marqueur du socle ; le contrôle construit pour le retour de ce produit ne voyait pas son cas réel."
+  },
+  {
    "nom": "filtres-tableau-composite",
    "cmd": [
     "node",

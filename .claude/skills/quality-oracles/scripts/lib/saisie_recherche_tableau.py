@@ -20,7 +20,15 @@ Quelles recherches il reconnaît, et rien d'autre (le reste se dit au `notes`) :
     l'appel : champ et conteneur) ;
   · un champ qui porte `data-ts-for` (DigitAITableSearch, table-search.js ; la liste des identifiants
     des tables qu'il commande, séparés par une espace) ;
-  · un champ de saisie hors tableau dont `aria-controls` désigne une table ou un conteneur de table.
+  · un champ de saisie hors tableau dont `aria-controls` désigne une table ou un conteneur de table ;
+  · TF-3027 (03/12/2026) : un champ de recherche SANS marqueur, reconnu à ce qu'il est — `input[type=search]`,
+    `role=searchbox`, ou un champ de texte placé dans un conteneur `role=search`, nommé `q`, ou dont l'id, le nom,
+    l'indication, le libellé ou l'étiquette dit recherche, filtre, search ou query (la liste du pan `controles`
+    de forge-tests, `estRecherche`, à garder alignée). Son rattachement : la table qui le suit dans le conteneur
+    le plus proche qui en porte au moins une ; une seule = rattaché (par « voisinage »), plusieurs = AMBIGU, dit
+    aux notes et non joué, jamais choisi au hasard ; un champ de nav, d'en-tête ou de pied de page est la
+    recherche du site, non rattaché. Chaque mesure porte `lien` : comment son champ a été rattaché (marqueur ou
+    voisinage).
 
 Usage : python saisie_recherche_tableau.py <page.html | url http(s)> [--seuil 8]
 Sortie : un objet JSON sur stdout. `{"indisponible": "<motif>"}` quand le navigateur ne se lance pas
@@ -72,21 +80,69 @@ DECOUVRIR = """
     return tb ? [...tb.rows].filter(tr => !tr.hasAttribute('data-detail') && !tr.hasAttribute('data-tf-empty')) : [];
   };
   const recherches = [];
-  const ajouter = (champ, portee, composant) => {
+  const ajouter = (champ, portee, composant, lien) => {
     if (!champ || !portee) return;
     if (recherches.some(r => r.champ === champ && r.portee === portee)) return;
-    recherches.push({ champ, portee, composant });
+    recherches.push({ champ, portee, composant, lien });
   };
-  (window.__oracleRecherches || []).forEach(r => ajouter(r.champ, r.portee, r.composant));
+  (window.__oracleRecherches || []).forEach(r => ajouter(r.champ, r.portee, r.composant, 'marqueur : DigitAIFindInPage.init'));
   document.querySelectorAll('input[data-ts-for]').forEach(i =>
-    i.getAttribute('data-ts-for').split(/\\s+/).filter(Boolean).forEach(id => ajouter(i, document.getElementById(id), 'table-search')));
+    i.getAttribute('data-ts-for').split(/\\s+/).filter(Boolean).forEach(id => ajouter(i, document.getElementById(id), 'table-search', 'marqueur : data-ts-for="' + id + '"')));
   document.querySelectorAll('input[aria-controls]').forEach(i => {
     if (i.hasAttribute('data-ts-for') || i.closest('table, .tf-panel')) return;
     if (!/^(search|text)$/i.test(i.type || 'text')) return;
     const c = document.getElementById(i.getAttribute('aria-controls'));
-    if (c && (c.tagName === 'TABLE' || c.querySelector('table'))) ajouter(i, c, 'declaree par aria-controls');
+    if (c && (c.tagName === 'TABLE' || c.querySelector('table'))) ajouter(i, c, 'declaree par aria-controls', 'marqueur : aria-controls="' + i.getAttribute('aria-controls') + '"');
   });
   const notes = [];
+  // TF-3027 : un champ de recherche SANS marqueur se reconnaît à ce qu'il est (même liste que le pan `controles` de
+  // forge-tests, forge_tests/adaptateurs/controles.py, `estRecherche`) et se rattache à la table qui le suit au plus près.
+  const INDICE = /(recherch|search|filtr|cherch|query)/i;
+  const motifRecherche = (el) => {
+    if (el.matches('input[type=search]')) return 'type=search';
+    if (el.matches('[role=searchbox]')) return 'role=searchbox';
+    if (!el.matches('input:not([type]), input[type=text], input[type=""]')) return null;
+    if (el.closest('[role=search], search')) return 'dans un conteneur de recherche (role=search)';
+    if (el.getAttribute('name') === 'q') return 'nom q';
+    const indices = [['id', el.id], ['name', el.getAttribute('name')], ['placeholder', el.getAttribute('placeholder')],
+      ['aria-label', el.getAttribute('aria-label')], ['title', el.getAttribute('title')]];
+    if (el.labels) Array.from(el.labels).forEach(l => indices.push(['étiquette', l.textContent]));
+    const dit = indices.find(([, v]) => INDICE.test(v || ''));
+    return dit ? 'indice de recherche dans ' + dit[0] : null;
+  };
+  const sansMarqueur = (el) => !recherches.some(r => r.champ === el) && !el.hasAttribute('data-ts-for');
+  const autonomes = (c) => [...c.querySelectorAll('table')].filter(t => !t.parentElement.closest('table, .tf-panel'));
+  const nomEl = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '');
+  document.querySelectorAll('input, [role=searchbox]').forEach(champ => {
+    if (champ.closest('table, .tf-panel') || !sansMarqueur(champ)) return;
+    const motif = motifRecherche(champ);
+    if (!motif) return;
+    const nomChamp = champ.id ? '#' + champ.id : (champ.getAttribute('name') || champ.getAttribute('aria-label') || 'champ sans nom');
+    const ctrl = champ.getAttribute('aria-controls');
+    const designee = ctrl ? document.getElementById(ctrl) : null;
+    if (designee) {
+      if (designee.tagName === 'TABLE' || designee.querySelector('table')) ajouter(champ, designee, `marqueur : aria-controls (${motif})`, 'marqueur : aria-controls="' + ctrl + '"');
+      else notes.push(`champ « ${nomChamp} » (${motif}) : aria-controls désigne #${ctrl}, qui ne contient aucune table — rattachement par voisinage non tenté, saisie non jouée.`);
+      return;
+    }
+    if (champ.closest('nav, [role=navigation], [role=banner], body > header, footer, [role=contentinfo]')) {
+      notes.push(`champ « ${nomChamp} » (${motif}) : dans la navigation, l'en-tête ou le pied de page du site (recherche du site, pas d'une table) — non rattaché, saisie non jouée.`);
+      return;
+    }
+    // le conteneur le plus proche qui porte au moins une table APRÈS le champ ; plusieurs tables à la suite = ambigu, dit.
+    for (let c = champ.parentElement; c; c = c.parentElement) {
+      const suivantes = autonomes(c).filter(t => !t.contains(champ) && (champ.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING));
+      if (!suivantes.length) continue;
+      const lieu = '<' + nomEl(c) + '>';
+      if (suivantes.length > 1) {
+        notes.push(`champ « ${nomChamp} » (${motif}) : rattachement ambigu — ${suivantes.length} tables le suivent dans ${lieu} (${suivantes.map(t => t.id ? '#' + t.id : 'sans id').join(', ')}), aucune n'est choisie, saisie non jouée. Geste : data-ts-for="<id de la table>" ou aria-controls="<id>" sur le champ.`);
+      } else {
+        ajouter(champ, suivantes[0], `voisinage : ${motif}`, `voisinage : champ ${motif}, la seule table qui le suive dans ${lieu}`);
+      }
+      return;
+    }
+    notes.push(`champ « ${nomChamp} » (${motif}) : aucune table ne le suit dans un conteneur commun — non rattaché, saisie non jouée.`);
+  });
   const tables = [];
   const paires = [];
   const champs = [];   // un champ peut servir plusieurs recherches (find-in-page ET une table) : une seule marque par champ
@@ -107,7 +163,7 @@ DECOUVRIR = """
         t.setAttribute('data-oracle-t', String(idx));
         tables.push({ el: t, nom: t.id ? '#' + t.id : 'n°' + (idx + 1), total: lignesDe(t).length });
       }
-      paires.push({ k, t: idx, composant: r.composant, champ: nomChamp });
+      paires.push({ k, t: idx, composant: r.composant, champ: nomChamp, lien: r.lien });
     });
   });
   const jugees = [];
@@ -221,12 +277,18 @@ def main():
                             f"table {trouve['tables'][p['t']]['nom']} · champ « {p['champ']} » : aucune valeur "
                             "d'une ligne vue qui ne soit pas dans toutes les autres — saisie non jouée.")
                         continue
-                    champ.fill(choix["valeur"])
-                    page.wait_for_timeout(ATTENTE_MS)
-                    apres = page.evaluate(VUES, p["t"])
-                    champ.fill("")
-                    page.wait_for_timeout(ATTENTE_MS)
-                    retour = page.evaluate(VUES, p["t"])
+                    try:
+                        champ.fill(choix["valeur"], timeout=5000)
+                        page.wait_for_timeout(ATTENTE_MS)
+                        apres = page.evaluate(VUES, p["t"])
+                        champ.fill("", timeout=5000)
+                        page.wait_for_timeout(ATTENTE_MS)
+                        retour = page.evaluate(VUES, p["t"])
+                    except Exception as erreur:  # noqa: BLE001 — un champ qu'on ne peut pas remplir se dit, il ne fait pas tomber les autres
+                        trouve["notes"].append(
+                            f"table {trouve['tables'][p['t']]['nom']} · champ « {p['champ']} » : la saisie n'a pas pu être jouée "
+                            f"({type(erreur).__name__} : {str(erreur).splitlines()[0][:120] if str(erreur) else ''}).")
+                        continue
                     mesures.append({**p, "table": trouve["tables"][p["t"]]["nom"], "total": avant["total"],
                                     "valeur": choix["valeur"], "lignes_de_la_valeur": choix["n"],
                                     "avant": avant["vues"], "apres": apres["vues"], "retour": retour["vues"]})

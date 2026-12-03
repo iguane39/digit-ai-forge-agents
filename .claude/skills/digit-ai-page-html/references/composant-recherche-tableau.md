@@ -101,11 +101,39 @@ node <skills>/quality-oracles/scripts/oracle-filtres-tableau.mjs <page.html> [--
 
 Avec `--instance`, la page SERVIE (adresse `http(s)`) se joue à la place du fichier ; le fichier reste
 lu pour G1 à G13. Sans navigateur (Playwright et Chromium), une page qui porte une recherche rend `SKIP`
-avec son motif : un PASS n'aurait pas joué la saisie. Recherches reconnues : `DigitAIFindInPage.init`,
-un champ `data-ts-for` et un champ hors tableau dont `aria-controls` désigne une table ; une recherche
-écrite à la main sans l'un de ces marqueurs n'est pas vue (dit au `non_juge`). Les tables exemptées
-(`data-filterable="off"`), sous le seuil de 8 lignes de L4 ou non visibles à l'ouverture ne sont pas
-jouées, et le disent.
+avec son motif : un PASS n'aurait pas joué la saisie. Recherches reconnues par marqueur :
+`DigitAIFindInPage.init`, un champ `data-ts-for` et un champ hors tableau dont `aria-controls` désigne
+une table. Les tables exemptées (`data-filterable="off"`), sous le seuil de 8 lignes de L4 ou non
+visibles à l'ouverture ne sont pas jouées, et le disent.
+
+### Un champ sans marqueur est reconnu à ce qu'il est (TF-3027, 03/12/2026)
+
+Le 02/12/2026, G14 a rendu « aucune recherche de tableau reconnue » sur l'écran d'identités de
+Produit-82 : son champ est un `input type=search` posé au-dessus de la table, sans aucun marqueur du
+socle. G14 reconnaît donc aussi un champ qui se dit recherche : `input[type=search]`, `role=searchbox`,
+ou un champ de texte placé dans un conteneur `role=search`, nommé `q`, ou dont l'id, le nom,
+l'indication, le titre ou l'étiquette dit recherche, filtre, search ou query. La liste est celle du pan
+`controles` de forge-tests (`forge_tests/adaptateurs/controles.py`, `estRecherche`) : les deux se
+tiennent alignées.
+
+Son rattachement à une table suit le voisinage : G14 remonte du champ jusqu'au conteneur le plus
+proche qui porte au moins une table placée après lui dans le document.
+
+- une seule table : le champ lui est rattaché, et le rapport écrit « voisinage » avec le conteneur ;
+- plusieurs tables : le rattachement est **ambigu**, G14 le dit au `non_juge` et ne joue pas la saisie,
+  plutôt que de choisir. Le geste qui lève le doute est de déclarer la cible, `data-ts-for="<id>"`
+  (`DigitAITableSearch`) ou `aria-controls="<id>"` sur le champ ;
+- un champ dans `nav`, `header` de page, `footer` ou `role=navigation` est la recherche du site, pas
+  d'une table : il n'est pas rattaché.
+
+Pour chaque couple joué, le rapport dit comment le champ a été rattaché, par marqueur ou par voisinage.
+
+**Limite.** Un champ de texte sans nom ni étiquette de recherche, ou dont la table précède le champ
+dans le document, n'est pas vu. Une recherche globale posée hors de `nav` et d'`header` au-dessus d'une
+page à une seule table lui est rattachée : si elle ne filtre pas cette table, G14 la refuse, et la
+sortie est l'exception par chemin (`references/exceptions-filtres-tableau.json` de `quality-oracles`).
+Un champ reconnu qui ne peut pas être rempli (lecture seule, élément non éditable) se dit au
+`non_juge`, il ne fait pas tomber les autres.
 
 ## Recette
 
@@ -114,4 +142,6 @@ l'asset réel chargé dans Chromium) : la saisie (45 → 1, casse, accents, ordr
 cherché, effacement), la combinaison avec un filtre de colonne dans les deux ordres, « Tout réafficher »,
 le repli sans arbitrage, `detruire()`, et le témoin `__effacerNaif()` (sens rouge : un effacement sans
 arbitrage rendrait 45 lignes au lieu de 30). Côté oracle, la paire `filtres-recherche-rouge.html` /
-`filtres-recherche-verte.html` du banc de `quality-oracles` (la rouge : 45 lignes sur 45 après la saisie).
+`filtres-recherche-verte.html` du banc de `quality-oracles` (la rouge : 45 lignes sur 45 après la saisie),
+et la paire `filtres-recherche-voisine-rouge.html` / `filtres-recherche-voisine-verte.html` pour un champ
+sans marqueur (TF-3027 : 45 sur 45 après la saisie, contre 1 sur 45 puis 45 à l'effacement).

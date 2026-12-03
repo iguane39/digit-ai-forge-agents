@@ -23,6 +23,9 @@
   facette (data-filter-col="off" + motif) et sa liste déroulante manuelle en est le seul contrôle ;
   État et Client gardent la facette du composant et rien d'autre. Un contrôle qui ne désigne aucun
   tableau (aria-controls absent) n'est pas un filtre de colonne. Attendu : PASS.
+  TF-3027 (03/12/2026) : ce champ de recherche libre est un input type=search posé au-dessus d'une table de
+  plus de 8 lignes, donc G14 le joue (rattaché par voisinage) ; il est câblé (le script de la page masque les
+  lignes qui ne correspondent pas), sinon c'était une affordance sans effet que G14 refuse.
 -->
 <label for="f-mandat">Mandat</label>
 <select id="f-mandat" aria-controls="mandats"><option value="">Tous</option><option>M-001</option><option>M-002</option></select>
@@ -59,5 +62,16 @@
 
 <script src="../../digit-ai-page-html/assets/table-filters.js"></script>
 <script>DigitAITableFilters.init(document.getElementById('mandats'));</script>
+<script>
+(function () {
+  var champ = document.getElementById('f-recherche');
+  var lignes = document.querySelectorAll('#mandats tbody tr');
+  var norm = function (s) { return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); };
+  champ.addEventListener('input', function () {
+    var q = norm(champ.value.trim());
+    lignes.forEach(function (tr) { tr.hidden = q !== '' && norm(tr.textContent).indexOf(q) === -1; });
+  });
+})();
+</script>
 </body>
 </html>
