@@ -30,7 +30,8 @@ Usage :
                           [--timeout 30000]   # TF-0365 : page très haute
 
 Sortie : un PNG par breakpoint (suffixe -w{largeur}) + rapport PASS/FAIL.
-Code retour 0 = PASS (aucun bloquant), 1 = FAIL.
+Code retour 0 = PASS (aucun bloquant), 1 = FAIL, 2 = SKIP : le pilote Playwright ou le navigateur n'a pas
+demarre (ou pas dans les delais, TF-2957) — rien n'est juge, le motif est sur stderr, la sortie standard est vide.
 
 Les PNG ne tombent JAMAIS dans un arbre de LIVRAISON. Deux cas :
   - page hors livraison → `<dossier du HTML>/.oracles/`, sous-dossier d'atelier
@@ -55,11 +56,15 @@ digit-ai-schemas/scripts/render_schema.py — composition, pas duplication) :
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import threading
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 from typing import NamedTuple
@@ -4757,6 +4762,169 @@ def jouer_scenes(page, url: str, js: str, js_large: str, width: int, png_dir: Pa
     return {"declarees": len(declarees), "scenes": scenes, "bloquants": bloquants}
 
 
+# ---------------------------------------------------------------------------
+# TF-2957 (30/11/2026) — LE PILOTE PLAYWRIGHT ET LE NAVIGATEUR SE FERMENT TOUJOURS, ET UN DEMARRAGE QUI
+# ECHOUE OU TRAINE EST UN SKIP MOTIVE, JAMAIS UN PROCESSUS PENDU.
+# Le fait : le 30/11/2026, sur un poste charge, 3 critiques sur 8 de `run-oracles-design --rendu` se sont
+# arretees apres 300 s sans calcul, dont 2 avec un rendu en « PlaywrightContextManager sans _playwright ».
+# Ce que le code faisait : `with sync_playwright() as p:` (1) n'a AUCUN delai — un pilote vivant mais muet
+# suspend `__enter__` pour toujours, a 0 % de processeur (mesure : faux pilote, recette
+# `run_cycle_de_vie_playwright`) ; (2) quand le pilote ferme sa connexion pendant `__enter__`, le gestionnaire
+# leve « no attribute '_playwright' » SANS jouer `__exit__` : le pilote (et son navigateur) n'est ni arrete
+# ni attendu, et il herite la sortie d'erreur de l'appelant, qui ne voit donc jamais la fin du rendu ;
+# (3) `browser.close()` n'etait pas dans un `finally`. CAUSE NON REPRODUITE avec le vrai pilote : seuls les
+# deux defauts de structure le sont, avec un faux pilote.
+# Ce qui change : le pilote et le navigateur sont deux gestionnaires de contexte, fermes dans un `finally` ;
+# le demarrage est borne (`RENDER_PAGE_PILOTE_DEMARRAGE_S`, 90 s) et l'arret aussi
+# (`RENDER_PAGE_PILOTE_ARRET_S`, 30 s) par un garde qui arrete le pilote PAR SON PID (jamais par nom ni par
+# motif) ; un demarrage qui echoue sort en SKIP motive, exit 2, sur stderr, sans trace d'AttributeError.
+# ---------------------------------------------------------------------------
+EXIT_SKIP = 2
+PILOTE_DEMARRAGE_S_DEFAUT = 90.0
+PILOTE_ARRET_S_DEFAUT = 30.0
+_GESTIONNAIRES_PILOTE: dict[int, object] = {}   # id(pilote rendu) -> gestionnaire qui l'a rendu (garde du navigateur)
+
+
+class PiloteIndisponible(Exception):
+    """Le pilote Playwright ou le navigateur n'a pas demarre : rien n'a ete rendu, ni juge (SKIP, exit 2)."""
+
+
+def _delai_env(nom: str, defaut: float) -> float:
+    try:
+        valeur = float(os.environ.get(nom, ""))
+    except ValueError:
+        return defaut
+    return valeur if valeur > 0 else defaut
+
+
+def _processus_pilote(gestionnaire):
+    """Le processus du pilote (asyncio.subprocess.Process), ou None s'il n'est pas (encore) lance."""
+    try:
+        return gestionnaire._connection._transport._proc
+    except AttributeError:
+        return None
+
+
+def _arreter_par_pid(pid: int) -> None:
+    """Arrete le processus `pid` et ses descendants (le navigateur) : par PID seulement, jamais par nom d'image."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=20, check=False)
+        else:
+            os.kill(pid, getattr(signal, "SIGKILL", 9))
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+@contextmanager
+def _garde(gestionnaire, delai_s: float):
+    """Si le bloc dure plus de `delai_s`, arrete le pilote par son PID : sa connexion tombe et l'appel bloque
+    rend la main. `etat["declenche"]` dit si le garde a tire."""
+    etat = {"declenche": False}
+
+    def tirer() -> None:
+        proc = _processus_pilote(gestionnaire)
+        if proc is not None and proc.pid:
+            etat["declenche"] = True
+            _arreter_par_pid(proc.pid)
+
+    minuteur = threading.Timer(delai_s, tirer)
+    minuteur.daemon = True
+    minuteur.start()
+    try:
+        yield etat
+    finally:
+        minuteur.cancel()
+
+
+def _fermer_boucle(gestionnaire) -> None:
+    """Ferme la boucle d'evenements qu'un `__enter__` echoue a laissee ouverte (best-effort, jamais bloquant)."""
+    boucle = getattr(gestionnaire, "_loop", None)
+    if boucle is None or not getattr(gestionnaire, "_own_loop", False):
+        return
+    try:
+        # L'erreur d'initialisation est deja rapportee : la lire evite « Task exception was never retrieved ».
+        init = getattr(getattr(gestionnaire, "_connection", None), "_init_task", None)
+        if init is not None and init.done() and not init.cancelled():
+            init.exception()
+        if boucle.is_running() or boucle.is_closed():
+            return
+        restantes = list(asyncio.all_tasks(boucle))
+        for tache in restantes:
+            tache.cancel()
+        if restantes:
+            boucle.run_until_complete(asyncio.wait_for(asyncio.gather(*restantes, return_exceptions=True), 5))
+        boucle.run_until_complete(boucle.shutdown_asyncgens())
+        boucle.close()
+    except Exception:  # noqa: BLE001 — la boucle d'un demarrage rate ne decide de rien
+        pass
+
+
+@contextmanager
+def pilote_playwright(sync_playwright, demarrage_s: float | None = None, arret_s: float | None = None):
+    """`with sync_playwright() as p`, borne et a fermeture garantie (TF-2957). Un demarrage qui echoue ou depasse
+    `demarrage_s` leve `PiloteIndisponible` apres avoir arrete le pilote ; l'arret, lui, est borne par `arret_s`."""
+    if demarrage_s is None:
+        demarrage_s = _delai_env("RENDER_PAGE_PILOTE_DEMARRAGE_S", PILOTE_DEMARRAGE_S_DEFAUT)
+    if arret_s is None:
+        arret_s = _delai_env("RENDER_PAGE_PILOTE_ARRET_S", PILOTE_ARRET_S_DEFAUT)
+    gestionnaire = sync_playwright()
+    garde = {"declenche": False}
+    try:
+        with _garde(gestionnaire, demarrage_s) as garde:
+            pilote = gestionnaire.__enter__()
+    except BaseException as erreur:
+        proc = _processus_pilote(gestionnaire)
+        if proc is not None and proc.pid and not garde["declenche"]:
+            _arreter_par_pid(proc.pid)   # un pilote qui a coupe sa connexion peut rester vivant
+        _fermer_boucle(gestionnaire)
+        if not isinstance(erreur, Exception):
+            raise
+        if garde["declenche"]:
+            motif = f"le pilote Playwright n'a pas repondu en {demarrage_s:g} s (arrete par son PID)"
+        else:
+            detail = (str(erreur).splitlines() or [""])[0]
+            motif = (f"le pilote Playwright a coupe sa connexion au demarrage ({type(erreur).__name__}"
+                     f"{' : ' + detail if detail else ''})")
+        raise PiloteIndisponible(motif) from erreur
+    proc = _processus_pilote(gestionnaire)
+    _GESTIONNAIRES_PILOTE[id(pilote)] = gestionnaire
+    try:
+        yield pilote
+    finally:
+        _GESTIONNAIRES_PILOTE.pop(id(pilote), None)
+        with _garde(gestionnaire, arret_s) as garde_arret:
+            try:
+                gestionnaire.__exit__(None, None, None)
+            except Exception as erreur:  # noqa: BLE001 — le verdict est deja pris ; l'echec d'arret se dit
+                print(f"[render_page] arret du pilote Playwright : {type(erreur).__name__} — il est arrete par son PID",
+                      file=sys.stderr)
+        if not garde_arret["declenche"] and proc is not None and proc.pid and proc.returncode is None:
+            _arreter_par_pid(proc.pid)
+
+
+@contextmanager
+def navigateur_chromium(pilote, arret_s: float | None = None):
+    """`pilote.chromium.launch()` ferme dans un `finally` ; un lancement qui echoue leve `PiloteIndisponible`."""
+    if arret_s is None:
+        arret_s = _delai_env("RENDER_PAGE_PILOTE_ARRET_S", PILOTE_ARRET_S_DEFAUT)
+    try:
+        navigateur = pilote.chromium.launch()
+    except Exception as erreur:  # noqa: BLE001
+        detail = (str(erreur).strip().splitlines() or [""])[0]
+        raise PiloteIndisponible(f"le navigateur n'a pas demarre ({type(erreur).__name__}"
+                                 f"{' : ' + detail if detail else ''})") from erreur
+    try:
+        yield navigateur
+    finally:
+        with _garde(_GESTIONNAIRES_PILOTE.get(id(pilote)), arret_s):
+            try:
+                navigateur.close()
+            except Exception:  # noqa: BLE001 — l'arret du pilote qui suit ferme ce que close() laisse
+                pass
+
+
 def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool,
         out_dir: Path | None = None, etats_ouverts: bool = False,
         capture_timeout: int = CAPTURE_TIMEOUT_DEFAUT, sections: str | None = None,
@@ -4797,8 +4965,7 @@ def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool
     canvas_par_largeur: dict[int, dict] = {}   # TF-1859 : bilan de la mesure des canvas, par largeur
     scenes_par_largeur: dict[int, dict] = {}   # TF-2299 : scenes declarees jouees, par largeur
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch()
+    with pilote_playwright(sync_playwright) as p, navigateur_chromium(p) as browser:   # TF-2957
         for width in widths:
             page = browser.new_page(viewport={"width": width, "height": 900},
                                     device_scale_factor=scale, **contexte)
@@ -5190,7 +5357,6 @@ def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool
                 scenes_par_largeur[width] = jeu_scenes
                 report["breakpoints"][width]["scenes"] = jeu_scenes
             page.close()
-        browser.close()
 
     report["verdict"] = "PASS" if blocking_total == 0 else "FAIL"
 
@@ -5855,13 +6021,20 @@ def main() -> None:
     if not cible.servie and not cible.chemin.is_file():
         sys.exit(f"ERREUR : fichier introuvable : {args.html}")
     widths = [int(w) for w in str(args.widths).split(",") if w.strip()]
-    raise SystemExit(run(cible, widths, args.selector, args.scale,
-                         args.output == "json", args.out_dir, args.etats_ouverts,
-                         args.capture_timeout, args.sections,
-                         args.matrice_etats, args.matrice_toutes_largeurs,
-                         args.hauteur_max, args.matrice_paires, args.paires_max,
-                         args.origine_distante, etat_session=args.etat_session,
-                         theme=args.theme))
+    # TF-2957 — un pilote ou un navigateur qui ne demarre pas est un SKIP motive (exit 2, stderr), jamais un traceback.
+    try:
+        code = run(cible, widths, args.selector, args.scale,
+                   args.output == "json", args.out_dir, args.etats_ouverts,
+                   args.capture_timeout, args.sections,
+                   args.matrice_etats, args.matrice_toutes_largeurs,
+                   args.hauteur_max, args.matrice_paires, args.paires_max,
+                   args.origine_distante, etat_session=args.etat_session,
+                   theme=args.theme)
+    except PiloteIndisponible as erreur:
+        print(f"SKIP : rendu NON JOUE, rien n'est juge — {erreur}. Ce n'est ni un PASS ni un FAIL : rejouer quand "
+              "le poste est moins charge, ou verifier `playwright install chromium`.", file=sys.stderr)
+        code = EXIT_SKIP
+    raise SystemExit(code)
 
 
 if __name__ == "__main__":

@@ -8495,6 +8495,220 @@ def run_prescription_lanceur_complet():
              "detail": "" if ok else "le SKILL.md ne prescrit pas le lanceur complet avant sceau et publication"}]
 
 
+# TF-2957 — un faux pilote Playwright, posé par `sitecustomize` (PYTHONPATH) : l'exécutable du pilote est l'interpréteur
+# Python lui-même (`PLAYWRIGHT_NODEJS_PATH`), qui reçoit `cli.js run-driver` ; seul ce lancement-là joue le rôle.
+_FAUX_PILOTE_SITECUSTOMIZE = '''import os, sys, time
+if sys.argv[-1:] == ["run-driver"]:
+    mode = os.environ.get("RP_FAUX_PILOTE", "")
+    if mode == "mort":
+        os._exit(1)
+    if mode == "muet":
+        with open(os.environ["RP_FAUX_PILOTE_PID"], "w") as f:
+            f.write(str(os.getpid()))
+        time.sleep(300)
+        os._exit(0)
+'''
+
+
+def _processus_vivant(pid):
+    """Vrai si le processus `pid` existe encore (lecture seule : jamais d'os.kill sous Windows, il tue)."""
+    if os.name == "nt":
+        r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"],
+                           capture_output=True, timeout=30)   # sortie en page de code OEM : lue en octets
+        return f'"{pid}"'.encode() in r.stdout
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def run_cycle_de_vie_playwright():
+    """TF-2957 (30/11/2026) — le pilote Playwright et le navigateur se ferment toujours, et un démarrage qui échoue
+    est un SKIP motivé (exit 2), jamais un traceback ni un processus laissé vivant. ROUGE AVANT, VERT APRÈS.
+
+    Le fait : `run-oracles-design --rendu` restait vivant après avoir écrit son verdict quand le poste était chargé,
+    et 2 rendus sur 8 sortaient en « PlaywrightContextManager sans _playwright ». Cette erreur est celle d'un pilote
+    qui ferme sa connexion pendant `sync_playwright().__enter__()` : le gestionnaire n'a alors jamais rendu la main,
+    donc `__exit__` ne s'est jamais joué. Mesuré ici avec un faux pilote : un pilote vivant mais muet suspend
+    `__enter__` sans limite (aucun délai dans Playwright), à 0 % de processeur.
+
+    Cas : (A) pilote mort au démarrage ; (B) pilote vivant mais muet : le démarrage est borné et le pilote arrêté ;
+    (C) navigateur introuvable (vrai pilote) ; (D) le navigateur et le pilote sont fermés quand le corps lève ;
+    (E) un arrêt qui ne finit pas est borné ; (F) un rendu normal reste inchangé. Les pilotes de A et B sont des
+    faux (`sitecustomize`), le reste joue le vrai Playwright ou des doublures de ses objets."""
+    try:
+        import importlib
+        importlib.import_module("playwright.sync_api")
+    except ImportError:
+        return None
+    import json as _json
+    import tempfile
+    import threading
+    import time
+    out = []
+
+    def cas(nom, ok, attendu, obtenu, detail=""):
+        out.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": attendu,
+                    "obtenu": obtenu, "regle": "TF-2957", "detail": "" if ok else detail[:300]})
+
+    scripts = Path(__file__).resolve().parent
+    rendu = str(scripts / "render_page.py")
+    fixture = str(FIXTURES / "lisibilite-verte.html")
+    dossier = Path(tempfile.mkdtemp(prefix="self-test-cycle-pw-"))
+    faux = dossier / "faux"
+    faux.mkdir()
+    (faux / "sitecustomize.py").write_text(_FAUX_PILOTE_SITECUSTOMIZE, encoding="utf-8")
+    captures = dossier / "captures"
+    pidfile = dossier / "faux-pilote.pid"
+
+    def jouer(nom, env_extra, borne_s=90):
+        """Rend le processus de rendu terminé : sorties dans des FICHIERS (un tuyau tenu par un orphelin
+        retiendrait la lecture), durée mesurée ; None si la borne est dépassée."""
+        env = dict(os.environ)
+        env.update(env_extra)
+        sortie, erreur = dossier / f"{nom}.out", dossier / f"{nom}.err"
+        debut = time.monotonic()
+        with open(sortie, "w", encoding="utf-8") as so, open(erreur, "w", encoding="utf-8") as se:
+            p = subprocess.Popen([sys.executable, "-X", "utf8", rendu, fixture, "--widths", "1440",
+                                  "--output", "json", "--out", str(captures)],
+                                 stdout=so, stderr=se, env=env)
+            try:
+                code = p.wait(timeout=borne_s)
+            except subprocess.TimeoutExpired:
+                subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"] if os.name == "nt"
+                               else ["kill", "-9", str(p.pid)], capture_output=True)
+                code = None
+        return (code, time.monotonic() - debut, sortie.read_text(encoding="utf-8", errors="replace"),
+                erreur.read_text(encoding="utf-8", errors="replace"))
+
+    faux_env = {"PYTHONPATH": str(faux), "PLAYWRIGHT_NODEJS_PATH": sys.executable, "RP_FAUX_PILOTE_PID": str(pidfile)}
+    try:
+        # A — le pilote meurt à l'initialisation : SKIP motivé, exit 2, pas de traceback « _playwright ».
+        code, duree, _so, se = jouer("mort", {**faux_env, "RP_FAUX_PILOTE": "mort"})
+        cas("pilote mort au démarrage · SKIP motivé qui dit la connexion coupée, exit 2, pas de Traceback",
+            code == 2 and "SKIP" in se and "connexion" in se and "Traceback" not in se,
+            "exit 2, « SKIP » et « connexion » sur stderr, pas de Traceback",
+            f"exit {code}, {duree:.0f} s, stderr : {se.strip()[-160:]!r}", se)
+
+        # B — le pilote est vivant mais muet : le démarrage est borné (5 s ici), le pilote arrêté par son PID.
+        code, duree, _so, se = jouer("muet", {**faux_env, "RP_FAUX_PILOTE": "muet", "RENDER_PAGE_PILOTE_DEMARRAGE_S": "5"},
+                                     borne_s=45)
+        pid = int(pidfile.read_text()) if pidfile.exists() and pidfile.read_text().strip().isdigit() else 0
+        vivant = bool(pid) and _processus_vivant(pid)
+        if vivant:  # nettoyage : le faux pilote est le nôtre, visé par le PID qu'il a écrit
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"] if os.name == "nt"
+                           else ["kill", "-9", str(pid)], capture_output=True)
+        cas("pilote muet · démarrage borné, SKIP motivé, exit 2, pilote arrêté",
+            code == 2 and "SKIP" in se and bool(pid) and not vivant,
+            "exit 2 (rendu terminé de lui-même en moins de 45 s), « SKIP » sur stderr, faux pilote arrêté",
+            f"exit {code}, {duree:.0f} s, pid du faux pilote {pid or 'non écrit'}, vivant après la sortie : {vivant}", se)
+
+        # C — navigateur introuvable (vrai pilote) : SKIP motivé qui nomme le navigateur, exit 2.
+        vide = dossier / "navigateurs-absents"
+        vide.mkdir()
+        code, duree, _so, se = jouer("navigateur", {"PLAYWRIGHT_BROWSERS_PATH": str(vide)})
+        cas("navigateur introuvable · SKIP motivé qui nomme le navigateur, exit 2",
+            code == 2 and "SKIP" in se and "navigateur" in se.lower() and "Traceback" not in se,
+            "exit 2, « SKIP » et « navigateur » sur stderr, pas de Traceback",
+            f"exit {code}, {duree:.0f} s, stderr : {se.strip()[-160:]!r}", se)
+
+        # F — un rendu normal ne change pas : exit 0 ou 1, JSON complet, verdict cohérent avec l'exit.
+        code, duree, so, se = jouer("normal", {})
+        try:
+            verdict = _json.loads(so)["verdict"]
+        except Exception:
+            verdict = None
+        cas("rendu normal · JSON complet, exit cohérent avec le verdict, pas de Traceback",
+            verdict in ("PASS", "FAIL") and code == (0 if verdict == "PASS" else 1) and "Traceback" not in se,
+            "verdict PASS/FAIL et exit 0/1 assorti", f"verdict {verdict}, exit {code}, {duree:.0f} s", se)
+    finally:
+        shutil.rmtree(dossier, ignore_errors=True)
+
+    # D et E — le gestionnaire du module, joué avec des doublures de Playwright (aucun navigateur).
+    sys.path.insert(0, str(scripts))
+    try:
+        import render_page as rp
+        pilote_playwright = rp.pilote_playwright
+        navigateur_chromium = rp.navigateur_chromium
+        rp.PiloteIndisponible  # noqa: B018 — présence exigée
+    except AttributeError as erreur:
+        for nom in ("fermeture garantie quand le corps lève", "arrêt borné d'un pilote qui ne s'arrête pas"):
+            cas(f"{nom} · gestionnaire du module", False, "pilote_playwright, navigateur_chromium, PiloteIndisponible",
+                "absents de render_page.py", str(erreur))
+        return out
+
+    class Journal:
+        def __init__(self):
+            self.appels = []
+
+    class FauxNavigateur:
+        def __init__(self, journal):
+            self.journal = journal
+
+        def close(self):
+            self.journal.appels.append("navigateur.close")
+
+    class FauxPilote:
+        def __init__(self, journal):
+            self.chromium = self
+            self.journal = journal
+
+        def launch(self):
+            return FauxNavigateur(self.journal)
+
+    class FauxGestionnaire:
+        def __init__(self, journal, bloque=None):
+            self.journal, self.bloque = journal, bloque
+            self._exit_was_called = False
+
+        def __enter__(self):
+            return FauxPilote(self.journal)
+
+        def __exit__(self, *args):
+            self.journal.appels.append("pilote.stop")
+            if self.bloque is not None:
+                self.bloque.wait(30)
+
+    # D — le corps lève : le navigateur PUIS le pilote sont fermés, et l'exception du corps traverse.
+    journal = Journal()
+    leve = None
+    try:
+        with pilote_playwright(lambda: FauxGestionnaire(journal)) as p, navigateur_chromium(p):
+            raise RuntimeError("corps")
+    except RuntimeError as e:
+        leve = str(e)
+    cas("fermeture garantie quand le corps lève · navigateur puis pilote fermés, exception intacte",
+        journal.appels == ["navigateur.close", "pilote.stop"] and leve == "corps",
+        "['navigateur.close', 'pilote.stop'] et RuntimeError('corps')", f"{journal.appels}, {leve!r}")
+
+    # E — un arrêt qui ne finit pas est borné : le garde arrête le pilote par son PID après `arret_s`.
+    journal = Journal()
+    bloque = threading.Event()
+    tues = []
+    vrai_arreter = rp._arreter_par_pid
+    vrai_processus = rp._processus_pilote
+
+    class FauxProc:
+        pid = 987654321
+        returncode = None
+
+    rp._arreter_par_pid = lambda pid: (tues.append(pid), bloque.set())
+    rp._processus_pilote = lambda gestionnaire: FauxProc()
+    debut = time.monotonic()
+    try:
+        with pilote_playwright(lambda: FauxGestionnaire(journal, bloque), arret_s=1):
+            pass
+        duree = time.monotonic() - debut
+    finally:
+        rp._arreter_par_pid = vrai_arreter
+        rp._processus_pilote = vrai_processus
+    cas("arrêt borné d'un pilote qui ne s'arrête pas · arrêté par PID après le délai, retour rapide",
+        tues == [FauxProc.pid] and duree < 10, "pilote visé par son PID, retour en moins de 10 s",
+        f"PID visés {tues}, {duree:.1f} s")
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description="Auto-test des règles de lisibilité L1-L10.")
     ap.add_argument("--output", choices=["text", "json"], default="text")
@@ -8544,6 +8758,10 @@ def main():
         res += console
     # TF-2478 — la création d'une jonction ne lit plus la sortie OEM de `cmd` comme de l'UTF-8.
     res += run_jonction_sortie_oem()
+    # TF-2957 — le pilote Playwright et le navigateur se ferment toujours ; un démarrage qui échoue est un SKIP motivé.
+    cycle_pw = run_cycle_de_vie_playwright()
+    if cycle_pw:
+        res += cycle_pw
     # TF-1875 — quatre defauts de rendu des composants de graphique, rouge avant / vert apres, et le composant
     # d entonnoir.
     graphiques = run_graphiques_tf1875()
