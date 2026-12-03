@@ -24,6 +24,12 @@
  * l'agent : `modele: inherit` sans effort reprend celui de la session, et `haiku`, absent du rejeu,
  * ne reçoit pas de défaut — un effort déclaré lui est compilé tel quel.
  *
+ * LEDGER — TF-2620, décision humaine du 16/11/2026. Le corps de tout agent prescrivait « Consigner chaque étape au
+ * ledger du run », y compris à un agent dont le contrat fait du rapport la seule sortie (agents de campagne du pilot) :
+ * le pilot remplaçait la phrase après la compilation. Le champ optionnel `ledger` (ecriture | rapport) se déclare à la
+ * source : `rapport` compile la prescription « proposer les entrées de ledger dans le rapport final, la session les
+ * écrit » ; absent ou `ecriture`, la phrase d'avant reste, car un agent de produit écrit légitimement au ledger du run.
+ *
  * Usage : node compile-agent-def.mjs <def1.yaml> [def2.yaml ...] --out <dir>
  */
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
@@ -31,13 +37,18 @@ import { join, basename } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const MANDATORY = ["id", "mandat", "outils", "arbitre", "entrees", "sorties"];
-const OPTIONAL = ["parallel", "skill", "expert_refs", "provenance", "modele", "effort"];
+const OPTIONAL = ["parallel", "skill", "expert_refs", "provenance", "modele", "effort", "ledger"];
 // Noms de famille admis (CONTRAT-INTERFACE §4 du pilot) ; `inherit` reprend le modèle de la session.
 export const MODELES = ["haiku", "sonnet", "opus", "fable", "inherit"];
 export const MODELE_DEFAUT = "sonnet";
 // TF-1561 — niveaux d'effort de Claude Code ; `inherit` reprend l'effort de la session.
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max", "inherit"];
 export const EFFORT_DEFAUT = "high";
+// TF-2620 — qui écrit le ledger du run. `ecriture` (défaut) : l'agent consigne ses étapes lui-même, comme un agent de
+// produit qui tient le ledger du run. `rapport` : le rapport de l'agent est sa seule sortie, il y propose ses entrées de
+// ledger et la session qui l'a lancé les écrit (contrat d'agent de campagne du pilot).
+export const LEDGERS = ["ecriture", "rapport"];
+export const LEDGER_DEFAUT = "ecriture";
 /** L'effort compilé d'une définition, ou null quand l'agent hérite (aucune ligne `effort:`). */
 export function effortDe(def) {
   const declare = typeof def.effort === "string" ? def.effort.trim() : "";
@@ -130,6 +141,12 @@ export function validate(def, file) {
     if (!EFFORTS.includes(e))
       fail(`${file}: effort « ${def.effort} » refusé — niveaux admis : ${EFFORTS.join(" | ")} (TF-1561)`);
   }
+  // ledger (optionnel) — qui écrit le ledger du run : l'agent (`ecriture`, défaut) ou la session, sur proposition du rapport (TF-2620).
+  if (def.ledger !== undefined) {
+    const l = typeof def.ledger === "string" ? def.ledger.trim() : "";
+    if (!LEDGERS.includes(l))
+      fail(`${file}: ledger « ${def.ledger} » refusé — valeurs admises : ${LEDGERS.join(" | ")} (TF-2620)`);
+  }
   // provenance (optionnel) — traçabilité d'une capacité importée d'une source externe.
   // { source, author, confidence, date } ; confidence ∈ [0,1]. Fail-closed si présent mais mal formé.
   if (def.provenance !== undefined) {
@@ -198,7 +215,9 @@ function render(def) {
   lines.push(`## Règles de frontière`);
   lines.push(`- Ne lire que les entrées déclarées ci-dessus — jamais le contexte d'autres agents.`);
   lines.push(`- Chaque sortie porte un en-tête de provenance : agent émetteur, verdict d'arbitre, hypothèses non résolues.`);
-  lines.push(`- Un ✗ traverse la frontière signalé — jamais masqué. Consigner chaque étape au ledger du run.`);
+  lines.push(`- Un ✗ traverse la frontière signalé — jamais masqué. ${(def.ledger ?? LEDGER_DEFAUT).trim() === "rapport"
+    ? "Proposer chaque étape comme entrée de ledger dans le rapport final : la session qui a lancé l'agent l'écrit, jamais l'agent."
+    : "Consigner chaque étape au ledger du run."}`);
   return lines.join("\n") + "\n";
 }
 

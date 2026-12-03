@@ -1103,6 +1103,28 @@ check("TF-1561 : `effort: inherit`, ou `modele: inherit` sans effort, ou `haiku`
 check("TF-1561 rouge : un effort hors des niveaux de Claude Code (`maximal`) → refus qui nomme les niveaux admis", () =>
   mustRefuse(compile, [ecrireDef("effort-inconnu", "effort: maximal"), "--out", out], "niveaux admis"));
 
+// ---- TF-2620 (décision humaine du 16/11/2026) : la définition d'un agent dont le rapport est la seule sortie
+// ne lui prescrit pas d'écrire au ledger. Le fait : la phrase « Consigner chaque étape au ledger du run »,
+// écrite pour tout agent, contredisait le contrat d'agent de campagne du pilot (le rapport est la seule
+// sortie, la session écrit le ledger) et le pilot la remplaçait à la compilation. Le défaut ne change pas :
+// un agent d'un produit qui écrit légitimement au ledger du run garde sa consigne.
+const PHRASE_LEDGER_ECRITURE = "Consigner chaque étape au ledger du run.";
+check("TF-2620 : `ledger: rapport` → la définition compilée ne prescrit plus d'écrire au ledger, l'agent propose ses entrées dans son rapport", () => {
+  const md = compilerUn("ledger-rapport", "ledger: rapport");
+  if (/Consigner chaque étape au ledger/.test(md)) throw new Error("la consigne d'écriture au ledger figure encore dans la définition compilée");
+  if (!md.includes("Proposer chaque étape comme entrée de ledger dans le rapport final")) throw new Error("la prescription du rapport est absente");
+  if (!md.includes("jamais l'agent")) throw new Error("la définition ne dit pas qui écrit le ledger");
+});
+check("TF-2620 (non-régression) : sans `ledger`, ou `ledger: ecriture`, la consigne d'écriture au ledger du run reste — un agent de produit qui écrit au ledger n'est pas touché", () => {
+  for (const [nom, sup] of [["ledger-absent", ""], ["ledger-ecriture", "ledger: ecriture"]]) {
+    const md = compilerUn(nom, sup);
+    if (!md.includes(PHRASE_LEDGER_ECRITURE)) throw new Error(`${nom} : la consigne d'écriture au ledger a disparu`);
+    if (md.includes("Proposer chaque étape comme entrée de ledger")) throw new Error(`${nom} : la prescription du rapport s'est glissée dans une définition qui ne la demande pas`);
+  }
+});
+check("TF-2620 rouge : un `ledger` hors des valeurs admises (`fichier`) → refus qui nomme les valeurs admises", () =>
+  mustRefuse(compile, [ecrireDef("ledger-inconnu", "ledger: fichier"), "--out", out], "valeurs admises"));
+
 const SID = "00000000-aaaa-bbbb-cccc-000000000001";
 function racineTranscripts(principal, sousAgent) {
   const racine = mkdtempSync(join(tmpdir(), "fa-transcripts-"));

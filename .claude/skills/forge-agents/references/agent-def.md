@@ -18,6 +18,7 @@ expert_refs:  # fiches du registre experts-forge consommées par l'agent (statut
 provenance:   # capacité importée d'une source externe : { source: …, author: …, confidence: 0-1, date: … }
 modele:       # NOM DE FAMILLE du modèle : haiku | sonnet | opus | fable | inherit ; absent = sonnet
 effort:       # niveau d'effort : low | medium | high | xhigh | max | inherit ; absent = high (sauf haiku et inherit)
+ledger:       # qui écrit le ledger du run : ecriture (l'agent) | rapport (la session, sur proposition du rapport) ; absent = ecriture
 ```
 
 ## Règles
@@ -55,6 +56,12 @@ effort:       # niveau d'effort : low | medium | high | xhigh | max | inherit ; 
   du pilot) ; `medium` y est retenu sur 5 tâches et échoue 2 fois sur 2 sur la réparation de code,
   donc à réserver aux extractions, restitutions et études. `inherit`, ou `modele: inherit` sans
   effort, reprend celui de la session ; `haiku`, absent du rejeu, ne reçoit pas de défaut.
+
+- **`ledger`** *(TF-2620, décision humaine du 16/11/2026)* : qui écrit le ledger du run. Absent ou
+  `ecriture`, la définition compilée dit à l'agent « Consigner chaque étape au ledger du run » : le cas d'un
+  agent de produit qui tient le ledger. `rapport` s'impose à un agent dont le contrat fait du rapport la seule
+  sortie (agents de campagne du pilot) : la définition lui dit de proposer ses entrées de ledger dans le rapport
+  final, et la session qui l'a lancé les écrit. Toute autre valeur est refusée.
 
 ## Contrôle de cohérence du lot
 
