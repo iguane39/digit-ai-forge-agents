@@ -97,12 +97,13 @@ Toujours répondre en **français**, quelle que soit la langue du prompt analys�
    sur l'absence de défaut grave dans le texte écrit par la dernière correction, majeurs restants
    listés (TF-2238, B14) ; une passe qui dépasse de 30 % la longueur de la passe 1 dit pourquoi elle
    ajoute, en alerte motivée et non en refus (TF-2239, B15) ; chaque relecteur neuf de la passe 2 juge
-   à l'aveugle les deux versions et la décision de garder suit ce jugement apparié (TF-2240, B16).
+   à l'aveugle les deux versions et la décision de garder suit ce jugement apparié (TF-2240, B16) ;
+   les relecteurs aveugles se lancent avec le type d'agent dédié `relecteur`, qui ouvrait avec 17 783
+   jetons de contexte contre 57 267 pour un agent général au banc du 03/12/2026 (TF-2241, B18).
    En essai, avec leur critère de mesure : une fiche des prémisses d'environnement vérifiées une fois
-   et remise aux relecteurs (TF-2236, B17) ; le type d'agent dédié `relecteur` pour les relecteurs
-   aveugles (TF-2241, B18) ; un vérificateur de clôture qui classe chaque phrase ajoutée par la
-   correction (TF-2242, B19) ; un registre des affirmations que la correction ajoute, chacune avec sa
-   preuve, que le vérificateur rejoue (TF-2581, B21, étude 20261115a du pilot).
+   et remise aux relecteurs (TF-2236, B17) ; un vérificateur de clôture qui classe chaque phrase
+   ajoutée par la correction (TF-2242, B19) ; un registre des affirmations que la correction ajoute,
+   chacune avec sa preuve, que le vérificateur rejoue (TF-2581, B21, étude 20261115a du pilot).
    Relecteur tiers (D-240 (b), 23/11/2026) : l'un des 2 relecteurs d'une passe peut être Codex ou Gemini,
    lancé par `delegue-a-codex-et-gemini` ; le journal déclare son type et son modèle (B18). Sur un poste
    où aucun n'est configuré, les 2 relecteurs restent des Claude, sans erreur.

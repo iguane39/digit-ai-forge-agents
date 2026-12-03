@@ -133,6 +133,20 @@ for (const [tf, cle, regle] of REGLES_REVUE) {
     [`${tf} rouge — la puce retirée de boucle.md est vue`, !puce.test(sansPuce(boucle))],
   );
 }
+// TF-2241 (03/12/2026) : le critère de l'essai, un contexte de départ du relecteur sous 25 000 jetons, est tenu au banc du 03/12/2026
+// (17 783 jetons pour chacun des 2 relecteurs de type `relecteur`, 57 267 pour 2 agents généraux faisant la même lecture) ; la règle passe
+// de l'essai au défaut. boucle.md et SKILL.md le disent avec la mesure, et un retour de la puce au libellé « en essai » se voit.
+const regleDefaut2241 = (b, s) => /\(TF-2241, défaut\)/.test(b) && /17 783 jetons/.test(b) && !/\(TF-2241, en essai\)/.test(b)
+  && /17 783\s+jetons/.test(s) && !/En essai[^.]*\(TF-2241/.test(s);
+cas.push(
+  ['TF-2241 vert — boucle.md et SKILL.md portent la règle au défaut, avec la mesure du banc du 03/12/2026 (17 783 jetons)', regleDefaut2241(boucle, skill)],
+  ['TF-2241 rouge — la puce ramenée au libellé « en essai » est vue', !regleDefaut2241(boucle.replace('(TF-2241, défaut)', '(TF-2241, en essai)'), skill)],
+  ['TF-2241 rouge — SKILL.md qui range encore le type relecteur parmi les règles en essai est vu', !regleDefaut2241(boucle, skill.replace('En essai, avec leur critère de mesure : ', 'En essai, avec leur critère de mesure : le type relecteur (TF-2241, B18) ; '))],
+);
+// TF-2236 (03/12/2026) : boucle.md dit que le relevé des boucles rend les appels d'outil par relecteur, avec et sans fiche.
+cas.push(
+  ['TF-2236 vert — boucle.md dit que releve-boucles rend les appels d outil par relecteur, avec et sans fiche des prémisses', /Depuis TF-2236, il rend aussi les appels d'outil par\s+relecteur \(`relecteur\.appels_outil`\)/.test(boucle)],
+);
 // TF-2632 (16/11/2026) : le nom prescrit au point 9 donnait un journal au-delà du plafond de chemin de R-4 (116 caractères
 // utiles : 150 moins les 34 du sidecar d'oracle). SKILL.md et couches.md rappellent le plafond, le suffixe `.boucle.json` et
 // l'objet en 4 mots ; couches.md porte un exemple dont le chemin de journal se mesure ici (même arithmétique que

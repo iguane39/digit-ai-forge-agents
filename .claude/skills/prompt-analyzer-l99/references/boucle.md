@@ -163,7 +163,7 @@ le reste de l'arbitre.
   doit réduire d'au moins 40 % les appels d'outil des relecteurs (16,5 par relecteur au relevé du
   06/11/2026, à relire au rapport de chaque agent et à porter à `relecteur.appels_outil`) sans perdre
   un majeur que le témoin trouvait ; sinon la fiche se retire. B17 contrôle le journal, pas la mesure.
-- **Type d'agent dédié pour le relecteur** (TF-2241, en essai) : `type_relecteur` : `"relecteur"`.
+- **Type d'agent dédié pour le relecteur** (TF-2241, défaut) : `type_relecteur` : `"relecteur"`.
   Mesuré le 06/11/2026 : les 10 relecteurs, agents `general-purpose` sur Opus, ouvrent avec 46 190 à
   46 279 jetons de contexte avant leur première lecture, soit 55 % de leurs 835 459 jetons ; les 5
   vérificateurs, agent dédié, avec 17 362 à 17 435. Le pilot définit le type `relecteur`
@@ -175,8 +175,10 @@ le reste de l'arbitre.
   les commandes que le relecteur lançait, et tout besoin de rejeu se rend à l'orchestrateur, qui
   recompte (étape 3). Le modèle ne change pas ; sa substitution se teste à part (étude 20261106b,
   section 5). Le contexte de départ de chaque relecteur se lit au transcript de l'agent et se porte
-  à `relecteur.contexte_depart` (jetons) ; critère de l'essai : moins de 25 000 jetons, sinon le type
-  se retire de l'arbitre. B18 contrôle le type déclaré, pas la mesure.
+  à `relecteur.contexte_depart` (jetons). Le critère de l'essai, moins de 25 000 jetons, est tenu au
+  banc du 03/12/2026 : 17 783 jetons pour chacun des 2 relecteurs de type `relecteur`, contre 57 267
+  pour les 2 agents `general-purpose` qui faisaient la même lecture au pilot. La règle passe donc de
+  l'essai au défaut. B18 contrôle le type déclaré, pas la mesure.
 - **Relecteur tiers, Codex ou Gemini** (D-240 (b) et réponse du porteur à D-231, 23/11/2026) : l'un des
   2 relecteurs d'une passe peut être un autre modèle, lancé par le skill `delegue-a-codex-et-gemini`
   (`agent-tiers.mjs relire --json`), sur une copie du prompt dans un dossier jetable et avec la même
@@ -356,10 +358,11 @@ Sous l'essai D-111 (a), l'arbitre porte en plus
 
 `node {skilldir}/scripts/releve-boucles.mjs <racine> [--json]` relève tous les journaux
 `*.boucle.json` sous une racine. Il rend le score de la passe 1 et celui de l'arrêt, les défauts
-graves avant et après, puis le gain médian. Règle de l'étude d'origine : si le gain médian reste
-sous 3 points, le mode redevient optionnel et le seul score mesuré devient le défaut. La revue
-est datée au registre du pilot (TF-1831, `revue_le` 2026-11-16), et le relevé d'ouverture du pilot
-la signale à sa date.
+graves avant et après, puis le gain médian. Depuis TF-2236, il rend aussi les appels d'outil par
+relecteur (`relecteur.appels_outil`), avec et sans fiche des prémisses, et leur baisse. Règle de
+l'étude d'origine : si le gain médian reste sous 3 points, le mode redevient optionnel et le seul
+score mesuré devient le défaut. La revue est datée au registre du pilot (TF-1831, `revue_le`
+2026-11-16), et le relevé d'ouverture du pilot la signale à sa date.
 
 ## Coût mesuré
 
