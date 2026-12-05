@@ -10,6 +10,9 @@
   - Couloirs verticaux dédiés pour chaque flèche de peering, points d'arrivée distincts sous le hub
   - Le cadre des zones isolées (rect.svg-frame) CONTIENT ses zones par construction : il les déclare par paires
     (data-overlap-ok = ids des zones, TF-1146) ; une zone dupliquée reçoit un id et s'ajoute à la liste. TF-2263.
+  - Le groupe d'une zone, du hub et d'une pastille de bande porte data-role="fond-noeud" ou "fond-pastille" : sa case est un
+    fond de carte, pas une série de graphique. oracle-contraste-series (CS1) exempte un fond par son nom ; la légende d'un cadre
+    reprend la classe svg-frame. Un vrai tracé de série reste jugé à 3:1 contre son fond (WCAG 1.4.11). Lot fa5, 05/12/2026.
 -->
 
 <div class="diagram-wrap">
@@ -27,7 +30,7 @@
     </defs>
 
     <!-- ===== BANDE 1 · ZONES ISOLÉES (y: 8 → 220) ===== -->
-    <g id="bande-1-pastille"><title>Bande 1 · {{NOM_BANDE_ISOLEE}}</title>
+    <g id="bande-1-pastille" data-role="fond-pastille"><title>Bande 1 · {{NOM_BANDE_ISOLEE}}</title>
       <rect x="20" y="8" width="430" height="22" rx="6" stroke-width="0.6" style="fill:var(--bg);stroke:var(--c-slate-fg)"/>
       <text x="32" y="24" class="svg-tband" style="fill:var(--c-slate-fg);font-size:9.5px">1 · {{NOM_BANDE_ISOLEE}}</text>
     </g>
@@ -36,7 +39,7 @@
     <rect id="cadre-zones-isolees" x="40" y="50" width="470" height="160" rx="14" class="svg-frame" style="stroke:var(--c-slate-stroke)" data-overlap-ok="zone-isolee-1 zone-isolee-2"/>
 
     <!-- Zone isolée 1 (gray) -->
-    <g id="zone-isolee-1" class="svg-c-gray">
+    <g id="zone-isolee-1" class="svg-c-gray" data-role="fond-noeud">
       <title>{{NOM_ZONE_1}} | {{DETAIL_1}} | Peering : aucun | Subscription : `{{SUB_1}}`</title>
       <rect x="60" y="76" width="200" height="114" rx="8"/>
       <text x="160" y="100" text-anchor="middle" class="svg-th" style="font-size:12px">{{TITRE_ZONE_1}}</text>
@@ -46,7 +49,7 @@
     </g>
 
     <!-- Zone isolée 2 (blue) -->
-    <g id="zone-isolee-2" class="svg-c-blue">
+    <g id="zone-isolee-2" class="svg-c-blue" data-role="fond-noeud">
       <title>{{NOM_ZONE_2}} | {{DETAIL_2}} | Subscription : `{{SUB_2}}`</title>
       <rect x="290" y="76" width="200" height="114" rx="8"/>
       <text x="390" y="100" text-anchor="middle" class="svg-th" style="font-size:12px">{{TITRE_ZONE_2}}</text>
@@ -56,13 +59,13 @@
     </g>
 
     <!-- ===== BANDE 2 · HUB CENTRAL (y: 240 → 360) ===== -->
-    <g id="bande-2-pastille"><title>Bande 2 · {{NOM_BANDE_HUB}}</title>
+    <g id="bande-2-pastille" data-role="fond-pastille"><title>Bande 2 · {{NOM_BANDE_HUB}}</title>
       <rect x="20" y="240" width="320" height="22" rx="6" stroke-width="0.6" style="fill:var(--bg);stroke:var(--c-purple-fg)"/>
       <text x="32" y="256" class="svg-tband" style="fill:var(--c-purple-fg);font-size:9.5px">2 · {{NOM_BANDE_HUB}}</text>
     </g>
 
     <!-- Hub central (purple) -->
-    <g class="svg-c-purple">
+    <g class="svg-c-purple" data-role="fond-noeud">
       <title>{{NOM_HUB}} | {{COMPOSANTS_HUB}} | Topologie : tous les spokes DSI s'y peerent | {{NOTE_HUB}}</title>
       <rect x="350" y="278" width="700" height="74" rx="10"/>
       <text x="700" y="304" text-anchor="middle" class="svg-th" style="font-size:13px">{{TITRE_HUB}}</text>
@@ -71,7 +74,7 @@
     </g>
 
     <!-- Connexion externe (amber) à droite du hub -->
-    <g class="svg-c-amber">
+    <g class="svg-c-amber" data-role="fond-noeud">
       <title>{{NOM_CONNEXION}} | {{USAGE_CONNEXION}} | {{NOTE_CONNEXION}}</title>
       <rect x="1080" y="278" width="200" height="74" rx="8"/>
       <text x="1180" y="304" text-anchor="middle" class="svg-th" style="font-size:12px">{{TITRE_CONNEXION}}</text>
@@ -86,7 +89,7 @@
     </line>
 
     <!-- ===== BANDE 3 · SPOKES PEERÉS (y: 380 → 660) ===== -->
-    <g id="bande-3-pastille"><title>Bande 3 · {{NOM_BANDE_SPOKES}}</title>
+    <g id="bande-3-pastille" data-role="fond-pastille"><title>Bande 3 · {{NOM_BANDE_SPOKES}}</title>
       <rect x="212" y="380" width="185" height="22" rx="6" stroke-width="0.6" style="fill:var(--bg);stroke:var(--c-slate-fg)"/>
       <text x="224" y="396" class="svg-tband" style="fill:var(--c-slate-fg);font-size:9.5px">3 · {{NOM_BANDE_SPOKES}}</text>
     </g>
@@ -98,7 +101,7 @@
     -->
 
     <!-- SPOKE 1 (blue) — exemple DEV MVP -->
-    <g class="svg-c-blue">
+    <g class="svg-c-blue" data-role="fond-noeud">
       <title>{{NOM_SPOKE_1}} | VNet : `{{VNET_1}}` peeré au hub | Subnets : Container Apps délégué, Private Endpoints, Management | {{NOTE_SPOKE_1}}</title>
       <rect x="40" y="418" width="305" height="240" rx="10"/>
       <text x="192" y="442" text-anchor="middle" class="svg-th" style="font-size:13px">{{TITRE_SPOKE_1}}</text>
@@ -158,7 +161,7 @@
       <line x1="0" y1="7" x2="40" y2="7" stroke-width="1.5" marker-end="url(#arrNet)" style="stroke:var(--c-slate-fg)"/>
       <text x="48" y="11" class="svg-ts" style="font-size:11px">Peering VNet bidirectionnel</text>
 
-      <rect x="240" y="0" width="14" height="14" rx="3" stroke-dasharray="4 4" style="fill:var(--bg);stroke:var(--c-slate-stroke)"/>
+      <rect x="240" y="0" width="14" height="14" rx="3" class="svg-frame" style="stroke:var(--c-slate-stroke)"/>
       <text x="262" y="11" class="svg-ts" style="font-size:11px">Spoke isolé (sans peering hub)</text>
 
       <text x="470" y="11" class="svg-tlabel" style="font-size:10px;letter-spacing:0.04em;fill:var(--c-slate-fg)">Tous les services PaaS (Key Vault, ACR, AI Foundry, Storage)</text>
