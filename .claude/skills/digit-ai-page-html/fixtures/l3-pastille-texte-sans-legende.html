@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L3 — pastille qui montre un texte — 20261205a</title>
+<style>
+:root{--ink:#0F172A;--head:"Roboto",system-ui,sans-serif;
+ --sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+.pastille{display:inline-block;min-width:18px;padding:0 4px;border-radius:9px;background:#DBEAFE;text-align:center}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  TF-2825, ROUGE conservée. Une pastille qui MONTRE un texte (« 12 ») est une valeur, même déclarée aria-hidden : le lecteur voit un chiffre
+  sans savoir ce qu'il compte. L3 la refuse comme avant. Attendu : L3.
+-->
+<body><main class="wrap">
+<h1>L3 — la pastille qui montre un chiffre</h1>
+<p>Alertes en cours : <span class="pastille" aria-hidden="true">12</span></p>
+</main></body></html>

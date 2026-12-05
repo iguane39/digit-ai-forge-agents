@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — Format A4 tenu sur trois feuilles — 20261205a</title>
+<!--
+  Fixture VERTE de TF-2839 (RT-143) : un document de trois feuilles A4. A l'ecran, les feuilles se suivent avec 14 mm d'espace entre
+  elles (933 mm au total) ; a l'impression chaque feuille tient sur une page, dans les quatre conditions du lecteur.
+  check_format_a4.py --pages 3 : PASS (borne d'ecran = 3 x 297 mm + 3 x 20 mm = 951 mm). Avant correctif, la borne d'ecran valait 297 mm
+  quel que soit --pages : 4 largeurs d'ecran en FAIL pour un document qui tient en 3 pages sur 3.
+-->
+<style>
+:root{--ink:#0F172A;--muted:#475569;--line:#CBD5E1;--sans:"DM Sans",system-ui,sans-serif}
+@page{size:A4;margin:12.7mm}
+body{margin:0;font-family:var(--sans);font-size:12px;line-height:1.4;color:var(--ink);background:#fff}
+.feuille{box-sizing:border-box;width:210mm;min-height:297mm;margin:0 auto 14mm;padding:16mm;border:1px solid var(--line)}
+h1{font-size:20px;margin:0 0 8px}
+p{margin:0 0 6px}
+@media print{
+  .feuille{width:auto;height:250mm;min-height:0;margin:0;padding:0;border:0;overflow:hidden;break-after:page}
+  .feuille:last-child{break-after:auto}
+}
+</style></head>
+<body>
+<section class="feuille"><h1>Feuille une</h1>
+  <p>Chaque environnement garde ses propres clés, renouvelées tous les quatre-vingt-dix jours, et personne ne les copie dans un message.</p>
+</section>
+<section class="feuille"><h1>Feuille deux</h1>
+  <p>Les accès se demandent par écrit, se donnent pour une durée limitée et se retirent à la fin de la mission.</p>
+</section>
+<section class="feuille"><h1>Feuille trois</h1>
+  <p>Une revue trimestrielle relit la liste des accès ouverts et ferme ceux qui ne servent plus.</p>
+</section>
+</body></html>

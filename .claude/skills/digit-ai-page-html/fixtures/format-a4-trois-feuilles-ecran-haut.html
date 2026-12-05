@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — Format A4 sur trois feuilles, écran trop haut — 20261205a</title>
+<!--
+  Fixture ROUGE de TF-2839 (RT-143), sens conserve : les trois feuilles de format-a4-trois-feuilles.html, plus un bandeau d'ecran de
+  300 mm masque a l'impression. L'impression tient sur 3 pages dans les quatre conditions (aucun echec d'impression) ; a l'ecran la page
+  mesure 1233 mm pour une borne de 951 mm (3 x 297 + 3 x 20) : l'ecart entre feuilles est admis, un bandeau de 300 mm ne l'est pas.
+  check_format_a4.py --pages 3 : FAIL, quatre largeurs d'ecran seulement.
+-->
+<style>
+:root{--ink:#0F172A;--muted:#475569;--line:#CBD5E1;--sans:"DM Sans",system-ui,sans-serif}
+@page{size:A4;margin:12.7mm}
+body{margin:0;font-family:var(--sans);font-size:12px;line-height:1.4;color:var(--ink);background:#fff}
+.ecran-seul{height:300mm;background:#E0E7F1;margin:0 0 14mm}
+.feuille{box-sizing:border-box;width:210mm;min-height:297mm;margin:0 auto 14mm;padding:16mm;border:1px solid var(--line)}
+h1{font-size:20px;margin:0 0 8px}
+p{margin:0 0 6px}
+@media print{
+  .ecran-seul{display:none}
+  .feuille{width:auto;height:250mm;min-height:0;margin:0;padding:0;border:0;overflow:hidden;break-after:page}
+  .feuille:last-child{break-after:auto}
+}
+</style></head>
+<body>
+<div class="ecran-seul" aria-hidden="true"></div>
+<section class="feuille"><h1>Feuille une</h1>
+  <p>Chaque environnement garde ses propres clés, renouvelées tous les quatre-vingt-dix jours, et personne ne les copie dans un message.</p>
+</section>
+<section class="feuille"><h1>Feuille deux</h1>
+  <p>Les accès se demandent par écrit, se donnent pour une durée limitée et se retirent à la fin de la mission.</p>
+</section>
+<section class="feuille"><h1>Feuille trois</h1>
+  <p>Une revue trimestrielle relit la liste des accès ouverts et ferme ceux qui ne servent plus.</p>
+</section>
+</body></html>

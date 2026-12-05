@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — V30 — grille de page, deux panneaux — 20261205a</title>
+<style>
+:root{--ink:#0F172A;--muted:#475569;--line:#CBD5E1;--surface:#FFFFFF;--bg:#F8FAFC;--blue:#1D4ED8;
+ --head:"Roboto",system-ui,sans-serif;--sans:"DM Sans",system-ui,sans-serif}
+body{margin:0;font-family:var(--sans);font-size:15px;color:var(--ink);background:var(--bg)}
+h1{font-family:var(--head);font-size:1.5rem;margin:0 0 16px}
+h2{font-family:var(--head);font-size:1.05rem;margin:0 0 8px}
+.page{display:grid;grid-template-columns:1fr 1fr;gap:24px;padding:24px;align-items:start}
+.panneau{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px;min-height:360px}
+.panneau p{margin:0 0 12px;color:var(--muted)}
+select{height:44px;font:inherit;padding:0 10px}
+.joindre{height:34px;font:inherit;padding:0 12px;border:1px solid var(--blue);background:#fff;color:var(--blue);margin-top:6px}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  TF-2992, VERTE. Une grille de page à deux panneaux : la liste des modèles est dans le panneau de gauche (44 px), le bouton de pièce jointe dans
+  le panneau de droite (34 px, décalé de 6 px). Les deux boîtes se recouvrent verticalement et se tiennent côte à côte, mais elles ne sont pas
+  sur une même rangée : leur conteneur commun est la grille de page, bien plus haute que les deux contrôles. Avant correctif, V30 y relevait un
+  écart de hauteur. Les rouges `v30-champ-bouton-flex-start.html` et `v30-champ-bouton-en-ligne.html` (la vraie rangée) restent refusées.
+  Attendu : 0 constat champ_bouton_desaligne.
+-->
+<body><main><div class="page">
+<section class="panneau"><h1>Modèles</h1><p>Choisir le modèle de réponse que l'assistant utilisera pour cette conversation.</p>
+<label for="modele">Modèle</label><br><select id="modele"><option>Réponse courte</option><option>Réponse détaillée</option></select></section>
+<section class="panneau"><h1>Pièces jointes</h1><p>Ajouter un document que l'assistant lira avant de répondre.</p>
+<button class="joindre" type="button">Joindre un fichier</button></section>
+</div></main></body></html>

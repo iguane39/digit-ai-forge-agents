@@ -1978,6 +1978,14 @@ def check_lisibilite(html: str, a: Arbre):
             bool(cl & CL_SCORE_AMBIGUE) and bool(RE_NM.match(n.texte_propre() or ""))) or (
             RE_NM.match(n.texte_propre() or "") and n.tag in ("span", "b", "strong", "td", "em"))
         est_valeur = bool(cl & CL_VALEUR)
+        # TF-2825 (factory-digit-ai-fr, 15/11/2026) — UN MARQUEUR DECORATIF N'EST PAS UNE VALEUR. Une pastille de couleur posee a cote du
+        # texte qui dit le statut (`<span class="pastille" aria-hidden="true"></span>`) a ete renommee `station-statut` pour passer L3 : le
+        # mot « pastille » est reserve, mais un element declare decoratif (aria-hidden="true", lui-meme ou un ancetre) ET sans aucun
+        # texte visible ne porte aucune valeur a legender. Une pastille qui montre un texte (« 12 »), ou qui n'est pas declaree
+        # decorative (une couleur seule est une valeur sans legende), reste jugee.
+        if est_valeur and not (n.texte_propre() or "").strip() and any(
+                (x.att("aria-hidden") or "").strip().lower() == "true" for x in [n, *n.ancetres()]):
+            est_valeur = False
         if not (est_score or est_valeur):
             continue
         if id(n) in vus:
@@ -2971,6 +2979,14 @@ def check_lisibilite(html: str, a: Arbre):
                 # élément non déclaré suffit à garder le constat (fixture l19-coupure-declaree-
                 # partielle.html).
                 habilles = _noeuds_du_selecteur(a, m)
+                # TF-2987 (Produit-82, RT-91, 01/12/2026) — UN SELECTEUR QUI N'HABILLE AUCUN ELEMENT DE LA PAGE N'EST PAS UNE
+                # COUPURE DE MOT AU RENDU. Les 18 maquettes d'un portail portaient la feuille commune du portail, dont un
+                # `p, li, td { overflow-wrap: anywhere }` ne touchait aucun element de la maquette (aucun `p`, `li` ni `td`) :
+                # 18 refus sans defaut propre, a trier a la main. La regle juge ce que la page rend : un sujet de selecteur
+                # lu (_sujet_du_selecteur) que le document ne porte nulle part n'est pas juge. Un selecteur dont le sujet ne se
+                # lit pas reste juge comme avant, et `anywhere` sur une prose presente reste refuse.
+                if _sujet_du_selecteur(m) and not habilles:
+                    continue
                 if habilles and all(
                         any((x.att("data-coupure-ok") or "").strip() for x in [h, *h.ancetres()])
                         for h in habilles):
@@ -3369,7 +3385,9 @@ def check_lisibilite(html: str, a: Arbre):
         if n.tag == "mark":
             cl_marks |= n.classes()
     for sel, d in css:
-        vise_mark = bool(re.search(r"\bmark\b", sel)) or any(
+        # TF-2987 : `\bmark\b` lisait `.brand-mark` (le tiret est une frontiere de mot) comme un surlignage : un logo de marque
+        # en `display:flex` etait refuse. Le jeton `mark` est l'element `<mark>` ou la classe `.mark`, jamais un morceau de nom compose.
+        vise_mark = bool(re.search(r"(?<![\w-])\.?mark(?![\w-])", sel)) or any(
             re.search(r"(^|[\s,>+~])\." + re.escape(c) + r"(?![\w-])", sel)
             for c in cl_marks
         )
@@ -4967,7 +4985,9 @@ def check_feuille_parsable(a: Arbre):
     fails, warns = [], []
     for i, bloc in enumerate(a.styles, 1):
         regles = regles_css([bloc])
-        taille = len(RE_A5_URL_DATA.sub("url()", bloc))
+        # TF-2816 : la taille se compte SANS les commentaires. Une feuille de jetons documentee (13 956 caracteres dont l'essentiel
+        # en commentaires, 2 regles) etait declaree « non parsable » : le commentaire n'est pas du texte qui avale des regles.
+        taille = len(re.sub(r"/\*.*?\*/", " ", RE_A5_URL_DATA.sub("url()", bloc), flags=re.S))
         residu = next((sel for sel, _d in regles if RE_RESIDU_BALISE.search(sel)), None)
         if residu is not None:
             extrait = " ".join(residu.split())[:70]
@@ -6401,9 +6421,19 @@ def juger_style_html(html: str) -> list:
         juger_style = module.juger_style         # même dossier : même résolution du pilot
     except Exception as e:                       # noqa: BLE001
         return [f"EC (texte rendu, avertissement) style NON JOUÉ : check_markdown illisible ({e})"]
-    md = texte_visible_markdown(construire(html))
+    arbre = construire(html)
+    md = texte_visible_markdown(arbre)
     if len(md.split()) < 20:
         return []
+    # TF-2816 (factory-digit-ai-fr, 14/11/2026) — UN TITRE IMPOSE PAR UN CONTRAT SE DECLARE AUSSI DANS LA PAGE. Le Markdown source d'une
+    # page de site porte `titres_imposes:` et `titres_imposes_par:` en en-tete (TF-1974) ; le texte visible ramene ici n'a pas d'en-tete,
+    # et EC-8 refusait un titre que le Markdown source admettait. La page porte les deux champs dans `<meta name="titres-imposes"
+    # content="titre | titre">` et `<meta name="titres-imposes-par" content="le contrat">` ; le second reste exige, comme dans le source.
+    metas = {(n.att("name") or "").strip().lower(): (n.att("content") or "").strip()
+             for n in arbre.racine.descendants() if n.tag == "meta"}
+    imposes, par = metas.get("titres-imposes", ""), metas.get("titres-imposes-par", "")
+    if imposes and par:
+        md = "---\ntitres_imposes: " + " ".join(imposes.split()) + "\ntitres_imposes_par: " + " ".join(par.split()) + "\n---\n\n" + md
     import tempfile
     d = tempfile.mkdtemp(prefix="style-html-")
     try:
