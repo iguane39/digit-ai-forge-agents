@@ -665,6 +665,10 @@ CAS_RENDU = {
     "rogne-champ-valeur-entiere.html": ("contenu_rogne", 0),
     "l2f-caption-ecrasee-en-filet.html": ("l2_filet", 1),
     "l2f-caption-pleine-largeur.html": ("l2_filet", 0),
+    # TF-3075 (RT-139 de Produit-82, 05/12/2026) : une reponse mise en forme (titres, puces, tableau) n'est pas
+    # une colonne de prose ; la colonne de prose ecrasee reste rouge.
+    "l2f-reponse-mise-en-forme.html": ("l2_filet", 0),
+    "l2f-colonne-prose-ecrasee.html": ("l2_filet", 1),
     # TF-0582 (lot Produit-02 20260824) : ce qui PEINT sans etre un `background-color`.
     # Mesure en production : un fond peint par `.color-exp::before` sous un texte dont l'element
     # porte `background: transparent`. Une mesure par styles calcules remonte au conteneur, y lit

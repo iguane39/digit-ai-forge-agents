@@ -1431,8 +1431,35 @@ MEASURE_JS = r"""
       if (!visible(el) || vusF.has(el)) continue;
       if (dansDetailsFerme(el)) continue;           // TF-2220 : un panneau fermé n'est pas jugé à la largeur de son résumé
       vusF.add(el);
-      const txt = (el.textContent || '').trim();
-      const mots = txt.split(/\s+/).filter(Boolean).length;
+      // TF-3075 (RT-139 de Produit-82, 05/12/2026) : un bloc qui CONTIENT des titres, des elements de liste ou des cellules
+      // n'est pas une colonne de prose. Ses lignes courtes sont celles des titres, des puces et des cellules (un mot, un chiffre),
+      // pas d'une colonne trop etroite : une reponse mise en forme, large de 18 % de 3840 px, rendait FAIL, et l'elargir faisait
+      // sonner L2-largeur. Les mots et les lignes se mesurent alors sur le seul texte courant du bloc, hors titre, puce et cellule.
+      // Un bloc sans titre, sans liste ni tableau garde la mesure d'avant, a l'identique (le vrai positif reste rouge).
+      const STRUCTURE_F = 'h1, h2, h3, h4, h5, h6, li, td, th, dt, summary';
+      let txt = (el.textContent || '').trim();
+      let motsCourants = null, lignesCourantes = null;
+      if (el.querySelector(STRUCTURE_F)) {
+        const noeuds = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const hauts = new Set();
+        let nb = 0, n;
+        const bout = [];
+        while ((n = noeuds.nextNode())) {
+          const parent = n.parentElement;
+          if (!parent || parent.closest('script, style, template')) continue;
+          const struct = parent.closest(STRUCTURE_F);
+          if (struct && struct !== el && el.contains(struct)) continue;   // titre, puce ou cellule : hors mesure
+          const mn = (n.textContent || '').split(/\s+/).filter(Boolean).length;
+          if (!mn) continue;
+          nb += mn; bout.push(n.textContent);
+          const rg = document.createRange();
+          rg.selectNodeContents(n);
+          for (const r of rg.getClientRects()) if (r.width > 0 && r.height > 0) hauts.add(Math.round(r.top));
+        }
+        txt = bout.join(' ').trim();
+        motsCourants = nb; lignesCourantes = hauts.size;
+      }
+      const mots = motsCourants !== null ? motsCourants : txt.split(/\s+/).filter(Boolean).length;
       if (mots < 6) continue;                       // trop court pour distinguer un filet d'un titre
       if (el.closest(NAV_DECLAREE)) continue;       // TF-2776 : une navigation declaree sort de la mesure
       // `caption` est volontairement admise : l'exclusion `closest('table')` de L2-largeur vise
@@ -1447,7 +1474,7 @@ MEASURE_JS = r"""
       const cs2 = getComputedStyle(el);
       let lh = parseFloat(cs2.lineHeight);
       if (!isFinite(lh) || lh <= 0) lh = parseFloat(cs2.fontSize) * 1.2;
-      const lignes = Math.round(el.getBoundingClientRect().height / lh);
+      const lignes = lignesCourantes !== null ? lignesCourantes : Math.round(el.getBoundingClientRect().height / lh);
       if (lignes < mots * 0.8) continue;            // il passe a la ligne normalement
       issues.l2_filet.push({ what: label(el), detail:
         `${Math.round(w)}px de large pour ${Math.round(wp)}px de conteneur (${Math.round(100 * w / wp)}%), `
