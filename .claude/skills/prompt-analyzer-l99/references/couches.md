@@ -32,6 +32,33 @@ Chaque défaut identifié porte un tag :
 Les bloquants et majeurs traversent tout le pipeline jusqu'à correction au Chapitre 8.
 Les mineurs sont listés une fois, sans suivi.
 
+## Le contenu visible que la règle des deux catégories a retiré du prompt n'est pas un défaut (TF-3072, 05/12/2026)
+
+**Cette section est lue par le relecteur aveugle** de la boucle, avec la rubrique du Ch1 et les définitions de
+sévérité ci-dessus : la règle ne se joue pas de mémoire, le relecteur la reçoit en texte.
+
+**Le fait mesuré.** Le 05/12/2026, à la passe 2 de la boucle du prompt d'un exercice, un code d'accès (D-239) et une
+consigne sur les données (D-240) avaient été retirés du prompt réécrit par la règle des deux catégories d'écarts (TF-1391,
+Ch8, point 5 bis : un contenu visible que l'humain n'a pas demandé se pose en décision distincte, hors du prompt). Les deux
+relecteurs aveugles ne recevaient que la sévérité, ils ont relevé l'absence de ces deux contenus comme défauts majeurs, et
+la boucle a payé une passe de correction (environ 150 000 jetons) pour les remettre dans le cadrage du prompt. Récidive de
+TF-1972 : la règle existait au Ch8, mais aucun relecteur ne la lisait.
+
+**Règle.**
+
+1. **Un contenu retiré par la règle des deux catégories ne se note ni bloquant ni majeur.** Quand le texte que le relecteur
+   reçoit ne porte pas un contenu que le livrable montrera (phrase, source, mention, ligne, colonne, avertissement, contrôle
+   bloquant) parce que la décision de l'ajouter est ouverte chez le porteur, cette absence est voulue : elle se pose en
+   **question** (une ligne, sans sévérité), jamais en défaut dont la correction ajouterait le contenu.
+2. **Le relecteur reçoit la liste des décisions ouvertes**, une ligne par contenu retiré, avec l'identifiant de la décision.
+   Un contenu qui figure à cette liste n'est pas un trou. Un contenu absent qui n'y figure pas reste un défaut ordinaire,
+   noté comme avant : la règle ne rend aucun défaut invisible.
+3. **Le relecteur ne propose jamais de remettre ce contenu dans le prompt.** Une correction qui le réintroduit défait la règle
+   (TF-1391) ; la seule suite d'une décision ouverte est la décision elle-même, posée au porteur, hors du prompt.
+
+**Borne** : cette règle ne change ni la sévérité d'un défaut présent, ni la règle des ajouts (`demandé` ou `déduit`,
+TF-2830) ; elle dit seulement ce que le relecteur fait d'une absence que le prompt déclare décidée ailleurs.
+
 
 ## Forme de la sortie L99 — non négociable (TF-0770, 02/09/2026)
 

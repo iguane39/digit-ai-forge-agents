@@ -5,8 +5,8 @@ description: >
 # TF-0997 : le mot-cle du lexique RV-6 est cable cote harnais par hook-lexique (UserPromptSubmit,
 # oracles/hook-lexique.mjs du pilot) ; la description ci-dessus reste le declencheur de secours.
 metadata:
-  version: "2.14.3"
-  updated: "2026-12-01"
+  version: "2.15.0"
+  updated: "2026-12-05"
 ---
 
 # Prompt Analyzer L99
@@ -137,7 +137,11 @@ Toujours répondre en **français**, quelle que soit la langue du prompt analys�
    point d'étape préjugé à 11:22 liait « Livré » la revue 20261130a (chapitres 1 à 7) ; à 11:55, la revue
    complétée en place a fait refuser le préjugement par S94. Hors de la Factory, aucune restitution n'est prescrite ici.
 
-13. **Ce que la réécriture ajoute et applique** (TF-2834, TF-2830, TF-2813 ; détail : `references/couches.md`) :
+13. **Ce que la réécriture ajoute et applique** (TF-2834, TF-2830, TF-2813, TF-3072 ; détail : `references/couches.md`) :
+   - **Le contenu visible que TF-1391 a retiré du prompt n'est pas un défaut** (TF-3072) : en boucle, le relecteur aveugle
+     reçoit le texte de la règle et la liste des décisions de contenu ouvertes ; une absence qui y figure se pose en question,
+     jamais en bloquant ni en majeur. Le 05/12/2026, deux relecteurs sur deux ont noté majeurs deux contenus retirés, et une
+     passe de correction (environ 150 000 jetons) les a remis.
    - **Une contrainte de forme du prompt soumis se tient par le livrable** (TF-2834) : le Ch1 relève chaque
      contrainte (`F1`, `F2`…), le prompt réécrit la reprend dans une section **Format de sortie** appliquée au
      livrable, le contrat de sortie la juge par un point `[F<n>]` (titres, ordre). Le 23/11/2026, « un chapitre

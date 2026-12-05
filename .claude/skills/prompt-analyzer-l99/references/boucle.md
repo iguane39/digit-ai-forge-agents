@@ -252,6 +252,13 @@ le reste de l'arbitre.
    défaut). Il reçoit uniquement :
    - le chemin du prompt réécrit, extrait seul dans un fichier ;
    - la rubrique du Ch1 et les définitions de sévérité du Ch3 (`references/couches.md`) ;
+   - **le texte de la règle TF-1391** (TF-3072) : la section « Le contenu visible que la règle des deux catégories a retiré du
+     prompt n'est pas un défaut » de `references/couches.md`, jointe à la sévérité, et **la liste des décisions de contenu
+     visible ouvertes**, une ligne par contenu que le prompt réécrit a retiré (identifiant de la décision, contenu nommé), vide
+     si aucune. Une absence qui figure à cette liste ne se note ni bloquant ni majeur : le relecteur la pose en question, jamais
+     en défaut dont la correction ajoute le contenu. Le fait : le 05/12/2026, deux relecteurs sur deux ont noté majeurs un code
+     d'accès et une consigne sur les données que TF-1391 avait retirés, et une passe de correction (environ 150 000 jetons) les a
+     remis au cadrage ; le relecteur ne recevait que la sévérité ;
    - l'autorisation de vérifier les prémisses en lecture seule, et la fiche des prémisses déjà
      vérifiées par commande quand la boucle la joue (TF-2236) ;
    - l'INTERDIT d'ouvrir l'analyse, les passes précédentes et leur journal.

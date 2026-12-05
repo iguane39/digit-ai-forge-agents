@@ -294,6 +294,24 @@ cas.push(
   ['TF-2813 vert — couches.md porte la règle (Ch3, Ch8) et SKILL.md la rappelle', regle2813(couches) && /TF-2813/.test(couches.split('### Chapitre 3')[1] || '') && /TF-2813/.test(skill)],
   ['TF-2813 rouge — la section retirée de couches.md est vue', !regle2813(couches.replace(/## Un mot vague du commanditaire[\s\S]*?(?=\n## Nom du livrable)/, ''))],
 );
+// TF-3072 (RP-233, 05/12/2026) : en boucle, les relecteurs aveugles ne recevaient que la sévérité et notaient majeur le contenu visible que
+// TF-1391 avait retiré du prompt (2 sur 2, une passe de correction à environ 150 000 jetons). La règle se lit en texte dans couches.md, juste
+// après la sévérité que le relecteur reçoit, et boucle.md la fait remettre avec la liste des décisions de contenu ouvertes. Les cas jouent la
+// présence de la règle chez les trois fichiers, et son retrait se voit ; la recette d'un relecteur vivant (aucun relecteur ne relève
+// l'absence) se joue en boucle réelle, pas ici.
+const regle3072Couches = (t) => reglePose(t, 'Le contenu visible que la règle des deux catégories a retiré du prompt n\'est pas un défaut',
+  ['TF-3072', 'lue par le relecteur aveugle', 'ne se note ni bloquant ni majeur', 'liste des décisions ouvertes', 'ne propose jamais de remettre']);
+const regle3072Boucle = (t) => /\*\*le texte de la règle TF-1391\*\* \(TF-3072\)/.test(t) && /liste des décisions de contenu\s+visible ouvertes/.test(t)
+  && /ne se note ni bloquant ni majeur/.test(t);
+const sevAvantRegle = (t) => t.indexOf('## Sévérité') >= 0 && t.indexOf('## Sévérité') < t.indexOf('## Le contenu visible que la règle des deux catégories')
+  && t.indexOf('## Le contenu visible que la règle des deux catégories') < t.indexOf('## Forme de la sortie L99');
+cas.push(
+  ['TF-3072 vert — couches.md porte la règle, entre la sévérité que le relecteur reçoit et la forme de la sortie', regle3072Couches(couches) && sevAvantRegle(couches)],
+  ['TF-3072 vert — boucle.md fait remettre au relecteur le texte de TF-1391 et la liste des décisions ouvertes', regle3072Boucle(boucle)],
+  ['TF-3072 vert — SKILL.md rappelle la règle (TF-3072, contenu retiré posé en question)', /TF-3072/.test(skill) && /jamais en bloquant ni en majeur/.test(skill)],
+  ['TF-3072 rouge — la section retirée de couches.md est vue', !regle3072Couches(couches.replace(/## Le contenu visible que la règle des deux catégories a retiré du prompt[\s\S]*?(?=\n## Forme de la sortie L99)/, ''))],
+  ['TF-3072 rouge — le point retiré de boucle.md est vu (le relecteur ne recevrait que la sévérité, le cas du 05/12)', !regle3072Boucle(boucle.replace(/   - \*\*le texte de la règle TF-1391\*\*[\s\S]*?remis au cadrage ; le relecteur ne recevait que la sévérité ;\n/, ''))],
+);
 for (const [libelle, tenu] of cas) console.log(`${tenu ? 'ok  ' : 'FAIL'} ${libelle}`);
 const echecs = cas.filter(([, tenu]) => !tenu).length;
 process.exit(r.status === 0 && echecs === 0 ? 0 : 1);
