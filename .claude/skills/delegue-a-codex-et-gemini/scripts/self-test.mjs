@@ -449,6 +449,25 @@ check("TF-3047 ROUGE→VERT : le même JSON vide rend PARTIEL chez Antigravity",
   const r = geste("agy-json-vide", "antigravity", JSON_VIDE, { args: ["--json"] });
   ok(r.j.verdict === "PARTIEL" && r.code === 4, `verdict ${r.j.verdict}, exit ${r.code}`);
 });
+// TF-3053 (RP-229, nouvelle occurrence de TF-3047) : la consigne interdisait les commandes, Codex a rendu en 32 s
+// {defauts: [], verdict: null, erreur: "sans exécuter de commande"}, classé PASS ; relancé avec les commandes de lecture : 3 graves, 18 majeurs.
+// La phrase d'erreur est une valeur, donc le JSON n'était pas « vide » au sens de TF-3047. Un JSON qui avoue une erreur et ne porte rien d'autre rend FAIL.
+const JSON_ERREUR_SEULE = '```json\n{"defauts": [], "verdict": null, "erreur": "sans exécuter de commande"}\n```';
+const JSON_ERREUR_ET_DEFAUT = '```json\n{"defauts": [{"citation": "ligne 4 : « N\'exécute aucune commande »", "gravite": "majeur"}], "verdict": null, "erreur": "relecture partielle, le fichier annexe était illisible"}\n```';
+check("TF-3053 ROUGE→VERT : un JSON qui porte une clé erreur et un verdict nul, sans autre valeur, rend FAIL (code 1), jamais PASS — Codex et Antigravity", () => {
+  for (const [nom, agent] of [["codex-json-erreur", "codex"], ["agy-json-erreur", "antigravity"]]) {
+    const r = geste(nom, agent, JSON_ERREUR_SEULE, { args: ["--json"] });
+    ok(r.j.verdict === "FAIL" && r.code === 1, `${agent} : verdict ${r.j.verdict}, exit ${r.code}`);
+    ok(/sans exécuter de commande/.test(r.j.motif || "") && /rien n'a été lu/.test(r.j.motif || ""), `${agent} : le motif cite la phrase d'erreur de l'agent : ${r.j.motif}`);
+    ok(r.j.json && r.j.json.verdict === null, `${agent} : le JSON rendu reste dans la sortie`);
+  }
+});
+check("TF-3053 VERT : une clé erreur à côté d'un défaut renseigné reste PASS (la lecture a eu lieu) ; sans --json aucun contrôle", () => {
+  const a = geste("codex-json-erreur-et-defaut", "codex", JSON_ERREUR_ET_DEFAUT, { args: ["--json"] });
+  ok(a.j.verdict === "PASS" && a.code === 0, `un défaut renseigné prouve la lecture : verdict ${a.j.verdict}, exit ${a.code}`);
+  const b = geste("codex-erreur-sans-json", "codex", JSON_ERREUR_SEULE);
+  ok(b.j.verdict === "PASS" && b.j.json === null, `sans --json : ${b.j.verdict}`);
+});
 check("TF-3047 VERT : un JSON qui porte une note, ou une seule preuve, reste PASS (code 0) ; sans --json aucun contrôle de JSON", () => {
   ok(geste("codex-json-plein", "codex", JSON_PLEIN, { args: ["--json"] }).j.verdict === "PASS", "JSON plein refusé");
   const b = geste("codex-json-une-preuve", "codex", JSON_NOTE_SANS_DEFAUT, { args: ["--json"] });

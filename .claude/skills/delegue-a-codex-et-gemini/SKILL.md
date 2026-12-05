@@ -13,7 +13,7 @@ description: >
   juger un livrable par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un
   produit (→ integre-openai-gemini).
 metadata:
-  version: "1.8.0"
+  version: "1.9.0"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir, dessiner et transcrire
@@ -150,6 +150,14 @@ autorisées chez Codex, aucune commande chez Antigravity. Il rend `PARTIEL` (cod
 aucune valeur n'est renseignée (nulle, à zéro, vide, à toute profondeur) : le JSON reste dans la sortie, avec
 un `motif`, et Claude refait la relecture ou relance une fois. Non jugé : un JSON qui porte une note mais
 aucune preuve, que le lanceur laisse passer, la relecture d'un document sans défaut en portant légitimement.
+
+**Un JSON qui avoue une erreur est un FAIL (TF-3053, récidive de TF-3047).** Le 05/12/2026 (RP-229), une consigne
+de relecture interdisait les commandes ; Codex a rendu en 32 s `{defauts: [], verdict: null, erreur: "sans exécuter de
+commande"}`, classé PASS : la phrase d'erreur est une valeur, donc le JSON n'était pas « vide » au sens de TF-3047.
+Relancée avec les commandes de lecture permises, la même relecture a pris 325 s et rendu 3 défauts graves et 18
+majeurs. Un JSON `--json` dont la clé `erreur` (ou `error`) est renseignée et dont toutes les autres valeurs sont
+vides rend désormais `FAIL` (code 1), la phrase de l'agent citée dans le `motif`. Une clé `erreur` à côté d'un défaut
+ou d'une note renseignés reste `PASS` : la lecture a eu lieu.
 
 **Aucun nom réel ne part chez un tiers (TF-2989).** Avant tout lancement, `relire`, `concevoir` et `image`
 passent le dossier jetable (contenus et noms de fichiers) et la consigne à la porte des noms du skill
