@@ -48,6 +48,15 @@
  *          charger-page.py) : sortie {livrables_suspects, emplacements_non_remplis, erreurs_chargement, motif}.
  *          Un PASS de concevoir porte `controle` {emplacements, chargement} ; sans navigateur de banc le
  *          chargement y est dit « non vérifié ».
+ *        · 4 aussi (TF-3047) : geste relire ou concevoir avec --json, l'agent a rendu un JSON dont AUCUNE valeur n'est
+ *          renseignée (notes nulles ou à zéro, listes et preuves vides) : il n'a rien lu, le JSON est au schéma et vide.
+ *          Sortie {json, motif} ; Claude refait la relecture ou relance une fois, il ne compte pas ce JSON comme une note.
+ *          Chaque agent reçoit SA consigne d'outil, après celle de l'appelant (la dernière prime) : Codex lit ses fichiers
+ *          par des commandes de lecture seule, Antigravity (relire) n'en lance aucune.
+ *        · 2 aussi (TF-2989) : un nom de la table des noms interdits (ou des produits) est trouvé dans le dossier jetable
+ *          (contenu et noms de fichiers) ou dans la consigne : l'envoi au service tiers est refusé avant tout lancement.
+ *          Le message dit le nombre d'occurrences et l'emplacement, jamais le nom. Sortie `controle_noms` {verdict
+ *          PASS|REFUS|NON_VERIFIE, fichiers, produits} ; NON_VERIFIE (table absente du poste) laisse l'envoi partir et le dit.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
@@ -73,12 +82,16 @@ const MOTIFS_GABARIT = [
 // Le navigateur de banc : charger-page.py (Playwright + Chromium) ; AGENT_TIERS_BANC le remplace (script JS, pour les recettes) et
 // AGENT_TIERS_PYTHON choisit l'interpréteur. Absent, le contrôle le dit (« non vérifié »), il ne rend ni échec ni faux « sans erreur ».
 const BANC = process.env.AGENT_TIERS_BANC || join(dirname(fileURLToPath(import.meta.url)), "charger-page.py");
+// TF-2989 : la porte des noms est celle du skill frère quality-oracles, jamais une copie.
+const PORTE_NOMS = join(dirname(dirname(dirname(fileURLToPath(import.meta.url)))), "quality-oracles", "scripts", "oracle-nom-client-publie.mjs");
+const TAILLE_MAX_NOMS = 5 * 1024 * 1024;
 const [geste, ...reste] = process.argv.slice(2);
 const opt = (n) => { const i = reste.indexOf(n); return i >= 0 ? reste[i + 1] : null; };
 const aBlanc = reste.includes("--a-blanc");
 
+let controleNoms = null;   // TF-2989 : le verdict de la porte des noms, porté par toute sortie qui suit le contrôle
 function fin(verdict, corps, code) {
-  const s = JSON.stringify({ verdict, geste, ...corps }, null, 1) + "\n";
+  const s = JSON.stringify({ verdict, geste, ...corps, ...(controleNoms && !corps.controle_noms ? { controle_noms: controleNoms } : {}) }, null, 1) + "\n";
   if (opt("--sortie") && !aBlanc) writeFileSync(opt("--sortie"), s);
   process.stdout.write(s);
   process.exit(code);
@@ -156,6 +169,13 @@ if (geste === "image") {
   consigne = readFileSync(f, "utf8");
 }
 
+// TF-2989 : rien ne part vers un service tiers avant que la porte des noms ait jugé le dossier jetable et la consigne.
+{
+  const noms = controlerNoms(dossier, consigne);
+  controleNoms = noms.controle;
+  if (noms.message) refus(noms.message);
+}
+
 const modele = opt("--modele") || MODELES[agent];
 const effort = opt("--effort") || "high";
 const delai = Number(opt("--delai") || (geste === "concevoir" ? 600 : 400));
@@ -179,6 +199,14 @@ if (geste === "concevoir") {
   regles = "\n\n" + readFileSync(REGLES_JUGEES, "utf8").replaceAll("{FORGE_ROOT}", racine || "<racine du parc>").trimEnd();
 }
 const lecture = geste === "relire" ? "\n\nTu es en LECTURE SEULE : n'écris, ne modifie et ne supprime aucun fichier." : "";
+// TF-3047 (RT-124 du lot Produit-82 20261205a, récidive de TF-2915) : une consigne de relecture écrite pour Antigravity interdit les commandes ;
+// Codex, lui, lit les fichiers PAR des commandes (Get-Content, Select-String) : sous cette consigne il n'a rien lu et a rendu en 48 s un JSON
+// au schéma, notes nulles et preuves vides. Chaque agent reçoit donc sa consigne d'outil APRÈS celle de l'appelant, la dernière prime ; elle
+// est posée par le lanceur, jamais laissée à l'appelant. Le bac à sable reste `-s read-only` chez Codex : ses commandes ne peuvent rien écrire.
+const rappelOutil = geste !== "relire" ? ""
+  : agent === "codex"
+  ? "\n\nRappel d'outil (Codex), posé par le lanceur : il prime sur toute consigne qui précède. Tu LIS les fichiers par des commandes de lecture seule (Get-Content, Get-ChildItem, Select-String ; node ou python en lecture) : une consigne ci-dessus qui interdit les commandes vise un autre agent et ne te concerne pas. N'invente aucune citation : un fichier que tu n'as pas lu n'a ni note ni défaut, et un JSON aux champs tous vides est un échec, pas une réponse ; si tu ne peux pas lire un fichier, dis lequel en une phrase."
+  : "\n\nRappel d'outil (Antigravity), posé par le lanceur : il prime sur toute consigne qui précède. N'exécute AUCUNE commande, même si la consigne ci-dessus en demande ; lis les fichiers avec ton seul outil de lecture.";
 // TF-2856 (RT-50 du lot Produit-82 20261125b) : Antigravity a écrit ses 2 livrables complets, puis sa
 // propre vérification (Playwright) a dépassé le délai de 20 minutes. La consigne de `concevoir` borne
 // donc ce que l'agent se donne comme vérification, et l'ordre est dit : les livrables d'abord.
@@ -186,7 +214,7 @@ const verifMax = Math.max(1, Math.round(delai / 4));
 const borne = geste === "concevoir"
   ? `\n\nBorne de vérification (posée par le lanceur) : écris d'abord tes livrables complets dans le dossier courant. Ta propre vérification (rendu, capture, test) vient ensuite, tient en une seule passe et ne dépasse pas ${verifMax} secondes en tout ; une commande de vérification qui dépasse ${Math.min(60, verifMax)} secondes est abandonnée, jamais relancée. Ton délai total est de ${delai} secondes : au-delà, tu es arrêté et seuls tes fichiers écrits comptent.`
   : "";
-const texte = `${prealable}${lecture}\n\n${consigne}${regles}${borne}`;
+const texte = `${prealable}${lecture}\n\n${consigne}${regles}${borne}${rappelOutil}`;
 
 // Construction de la commande. Aucun drapeau de levée du bac à sable n'existe dans ce fichier.
 const tmp = mkdtempSync(join(tmpdir(), "agent-tiers-"));
@@ -253,6 +281,12 @@ if (outilRefuse && statut.startsWith("permission refusée")) {
   corps.outil_refuse = outilRefuse;
   corps.motif = `l'agent a tenté l'outil « ${outilRefuse} », que son mode sans interaction refuse sans pouvoir le demander : ce n'est pas un JSON illisible mais une permission non accordée au geste ${geste}. ${geste === "relire" ? "Le geste relire n'accorde aucune commande ; la consigne les interdit en tête, relance-le tel quel ou, si l'échec revient, fais la relecture par Claude. " : ""}Aucun contournement de permissions n'est employé.`;
 } else if (outilRefuse && statut === "ok") corps.refus_permission_tente = outilRefuse;
+if (statut === "ok" && json !== null && jsonSansValeur(json)) {
+  // TF-3047 : un JSON au schéma dont aucune valeur n'est renseignée est la trace d'une relecture qui n'a rien lu, pas une relecture sans défaut :
+  // une relecture à charge sans défaut porte au moins une note ou une preuve de ce qu'elle a lu. Il n'est ni PASS ni FAIL : PARTIEL, le JSON reste
+  // dans la sortie, Claude décide de relancer une fois ou de faire la relecture seul.
+  fin("PARTIEL", { ...corps, motif: `le JSON rendu est vide : aucune note, aucune citation, aucune preuve (valeurs nulles, à zéro ou vides). ${NOMS[agent]} n'a probablement lu aucun fichier. Ce n'est pas une relecture sans défaut : Claude ne compte pas ce JSON, refait la relecture seul, ou relance le geste une fois après avoir vérifié que le dossier contient le fichier à relire.` }, 4);
+}
 if (statut === "ok") {
   // TF-2916 (ledger seq 438 du lot Produit-82) : 3 maquettes dont les emplacements `/*__CHARTE_CSS__*/`, `/*__MOTEUR_JS__*/` et
   // `/*__THEME_JS__*/` étaient restés vides ont rendu PASS, parce que leurs fichiers existaient et n'étaient pas vides ; la page
@@ -290,6 +324,69 @@ if (geste === "concevoir") {
   }
 }
 fin("FAIL", corps, 1);
+
+/** TF-3047 : vrai quand aucune valeur du JSON n'est renseignée (null, 0, false, chaîne ou liste vides, à toute profondeur). */
+function jsonSansValeur(v) {
+  if (v === null || v === undefined || v === false || v === 0) return true;
+  if (typeof v === "string") return v.trim() === "";
+  if (Array.isArray(v)) return v.every(jsonSansValeur);
+  if (typeof v === "object") return Object.values(v).every(jsonSansValeur);
+  return false;
+}
+
+/**
+ * TF-2989 : la porte des noms (oracle-nom-client-publie, skill quality-oracles) juge le dossier jetable et la consigne avant tout envoi.
+ * La porte juge un dépôt git : les fichiers du dossier sont copiés sous des noms NEUTRES (f0001.ext) dans un dépôt jetable hors du dossier,
+ * avec un fichier `chemins.txt` (les chemins relatifs, un par ligne) et un `consigne.txt`, pour que le nom d'un fichier se juge comme un contenu
+ * sans que la sortie le répète. Les tables viennent de FORGE_NOMS_INTERDITS, FORGE_PRODUITS_PSEUDO ou du canal confidentiel du parc, comme
+ * partout. Rien de ce que la porte écrit n'est relayé : son message porte le nom, le lanceur ne rend que des comptes et des emplacements.
+ * Rend { controle, message } ; `message` n'existe que pour un refus. Table absente : NON_VERIFIE, l'envoi part et le dit (non jugé : binaires,
+ * fichiers de plus de 5 Mo, et tout nom que la table ne connaît pas).
+ */
+function controlerNoms(dossier, consigneTexte) {
+  const fichiers = lister(dossier);
+  const retenus = [], tropGros = [];
+  for (const f of fichiers) (statSync(join(dossier, f)).size > TAILLE_MAX_NOMS ? tropGros : retenus).push(f);
+  const base = { fichiers: retenus.length, ...(tropGros.length ? { non_copies_taille: tropGros.length } : {}) };
+  if (!existsSync(PORTE_NOMS)) return { controle: { verdict: "NON_VERIFIE", ...base, motif: "la porte des noms (skill quality-oracles) est absente de ce poste : le dossier n'a pas été contrôlé" } };
+  const repo = mkdtempSync(join(tmpdir(), "agent-tiers-noms-"));
+  try {
+    const env = { ...process.env };
+    for (const k of ["GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"]) delete env[k];
+    const git = (...a) => spawnSync("git", ["-C", repo, ...a], { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] });
+    if (spawnSync("git", ["init", "-q", repo], { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] }).status !== 0) return { controle: { verdict: "NON_VERIFIE", ...base, motif: "git absent : le dossier n'a pas été contrôlé" } };
+    const neutre = new Map();
+    retenus.forEach((f, i) => {
+      const ext = (/\.[A-Za-z0-9]{1,8}$/.exec(f) || [""])[0];
+      const n = `f${String(i + 1).padStart(4, "0")}${ext}`;
+      writeFileSync(join(repo, n), readFileSync(join(dossier, f)));
+      neutre.set(n, f);
+    });
+    writeFileSync(join(repo, "chemins.txt"), fichiers.join("\n") + "\n");
+    writeFileSync(join(repo, "consigne.txt"), consigneTexte);
+    git("add", "-A");
+    const r = spawnSync(process.execPath, [PORTE_NOMS, repo], { encoding: "utf8", timeout: 180000, env, maxBuffer: 64 * 1024 * 1024 });
+    let j = null; try { j = JSON.parse(String(r.stdout || "").trim()); } catch { /* sortie illisible : dite ci-dessous */ }
+    if (!j || j.verdict === "SKIP") {
+      return { controle: { verdict: "NON_VERIFIE", ...base, motif: j ? "table des noms interdits absente ou illisible sur ce poste : le dossier n'a pas été contrôlé" : "la porte des noms n'a pas rendu de verdict lisible : le dossier n'a pas été contrôlé" } };
+    }
+    const produits = (j.non_juge || []).some((s) => /C5 NON JOUÉE/.test(s)) ? "non jouée" : "jouée";
+    if (j.verdict !== "FAIL") return { controle: { verdict: "PASS", ...base, produits } };
+    const bloquants = (j.findings || []).filter((x) => x.sev === "bloquant");
+    const ou = bloquants.map((x) => { const m = /^(.*):(\d+)$/.exec(String(x.where || "")); return m ? { f: m[1], l: Number(m[2]) } : { f: String(x.where || ""), l: 0 }; });
+    const dansChemins = ou.filter((o) => o.f === "chemins.txt").length;
+    const dansConsigne = ou.filter((o) => o.f === "consigne.txt");
+    const dansFichiers = ou.filter((o) => neutre.has(o.f));
+    // Un chemin qui porte un nom n'est jamais affiché ; les autres le sont (fichier:ligne), un nom de fichier propre ne risque rien.
+    const emplacements = dansFichiers.map((o) => (dansChemins ? `fichier n°${[...neutre.keys()].indexOf(o.f) + 1}` : neutre.get(o.f)) + (o.l ? `:${o.l}` : ""));
+    const dit = [];
+    if (emplacements.length) dit.push(`dans le contenu de ${[...new Set(emplacements)].join(", ")}`);
+    if (dansChemins) dit.push(`dans ${dansChemins} chemin(s) de fichier du dossier (renommer le fichier ; les chemins ne sont pas affichés)`);
+    if (dansConsigne.length) dit.push(`dans la consigne (ligne ${[...new Set(dansConsigne.map((o) => o.l))].join(", ")})`);
+    const message = `nom interdit trouvé (${bloquants.length} occurrence(s)) ${dit.join(" ; ") || "à un emplacement que le lanceur ne sait pas situer"} : l'envoi à ${NOMS[agent]} est refusé. Remplacer le nom par son pseudonyme de rôle (Client-X, Produit-NN) dans le dossier jetable et la consigne, puis relancer. Le nom n'est pas répété ici.`;
+    return { controle: { verdict: "REFUS", ...base, produits, occurrences: bloquants.length }, message };
+  } finally { try { rmSync(repo, { recursive: true, force: true }); } catch { /* zone temporaire */ } }
+}
 
 function chargerPage(fichierAbs) {
   const viaNode = /\.(c|m)?js$/i.test(BANC);

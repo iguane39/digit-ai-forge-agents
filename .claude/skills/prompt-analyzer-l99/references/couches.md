@@ -126,6 +126,87 @@ nominal. Un contrat qui prévoit un repli Markdown sans `check_markdown.py` est 
 **Borne** : L99 **cite** ces oracles, il ne les exécute pas ; le producteur du livrable les joue
 avant de le remettre.
 
+## Contrainte de forme du prompt soumis : relevée au Ch1, tenue par le livrable au Ch8, jugée par le contrat (TF-2834, 23/11/2026)
+
+**Le fait mesuré.** Le 23/11/2026, un prompt soumis ne posait qu'une contrainte de forme : un chapitre
+synthétique au début, puis plusieurs chapitres de détails. Le prompt réécrit l'appliquait à la page de
+présentation d'un produit, un sous-contenu, et non au livrable ; sa section Livrable ne fixait que le nom ;
+et le point 10 du contrat de sortie plaçait les mesures de l'étape 0 en tête. Le porteur l'a relevé
+(« Le prompt ne respecte pas le format de sortie ») : une version de revue et un aller-retour de plus. La
+consigne la plus vérifiable du prompt soumis avait échappé au contrat de sortie.
+
+**Règle.** Une contrainte de forme du prompt soumis (ordre des parties, nombre de chapitres, titres, longueur,
+présence d'une synthèse, format de fichier) porte sur le **livrable**, sauf si le prompt dit qu'elle vise un
+sous-contenu. L99 la suit en trois temps :
+
+1. **Ch1** : l'Observe relève, sous le titre « Contraintes de forme du prompt soumis », chaque contrainte de
+   forme, numérotée `F1`, `F2`…, avec sa citation ; « aucune contrainte de forme » se dit alors en une ligne,
+   jamais par omission.
+2. **Ch8, prompt réécrit** : une section **Format de sortie** reprend chaque `F<n>` et dit à quel objet elle
+   s'applique, le livrable lui-même ; un prompt réécrit qui l'applique à un sous-contenu le dit et le justifie
+   à la rubrique « Écarts à la lettre » (point 5 bis).
+3. **Ch8, contrat de sortie** : un point du contrat, marqué `[F<n>]`, juge chaque contrainte par ce que le
+   lecteur peut vérifier (la liste des titres dans l'ordre, le nombre de chapitres). Les mesures de l'étape 0
+   ne passent jamais devant ce que la contrainte place en tête du livrable.
+
+La recette du skill joue le contrôle sur deux fixtures qui ne diffèrent que par ce que le Ch8 en fait
+(`fixtures/forme-prompt-soumis-*.md`).
+
+**Borne** : L99 **prescrit** la section et le point du contrat, il ne juge pas le livrable produit.
+
+## Une description du public n'est pas un objectif de contenu : chaque ajout se classe demandé ou déduit (TF-2830, 22/11/2026)
+
+**Le fait mesuré.** Le prompt du porteur disait « ne connaissant pas forcément tous les rouages des LLMs » : une
+description du public. La revue L99 l'a classée en défaut majeur et a imposé un domaine sur le fonctionnement des
+modèles de langage, sans fixer de part de pratique ; le prompt réécrit l'a prescrit, la page produite a été rejetée
+(« pas sur les LLMs », « didactique », « pratiquer »), une page complète refaite, environ 1 h perdue (retour
+RA-233 du lot 20261122b de `digit-ai-marketing`, non rejoué ici). Récidive de TF-1391 : la règle des deux
+catégories d'écarts existait, et l'ajout est passé parce que la revue l'avait rangé en défaut, pas en écart.
+
+**Règle.**
+
+1. **Une phrase qui décrit le lecteur ou le contexte** (son niveau, son métier, ce qu'il ignore) **décrit le
+   public**. Elle règle le ton, le vocabulaire et le niveau de détail ; elle ne devient ni un thème, ni un
+   chapitre, ni un « domaine à couvrir ».
+2. **Au Ch3, l'absence d'un contenu que le prompt ne demande pas n'est pas un défaut.** Elle se pose en
+   ambiguïté, sous forme de question, jamais en bloquant ni en majeur dont la correction ajoute du contenu.
+3. **Au Ch8, le changelog classe chaque ajout du prompt réécrit** (un thème, un domaine, une section, une
+   exigence, une part de pratique ou de théorie) : `demandé` avec la citation littérale du prompt soumis, ou
+   `déduit` sans citation. Chaque `déduit` se pose au porteur **avant production**, en décision distincte hors du
+   prompt, avec trois options dont les libellés nomment l'ajout (« ne pas l'ajouter » par défaut, « l'ajouter »,
+   « l'ajouter reformulé »), et le prompt réécrit n'en porte aucun tant que la décision est ouverte. Un doute se
+   tranche vers `déduit`.
+
+La recette du skill joue le contrôle sur trois fixtures (`fixtures/ajouts-classes-*.md`).
+
+**Borne** : la règle étend la seconde catégorie de TF-1391 (« contenu visible ajouté ») à tout ajout de
+périmètre ; elle ne change pas la première (« manière d'exécuter »).
+
+## Un mot vague du commanditaire : un fait vérifiable, ou rien (TF-2813, 14/11/2026)
+
+**Le fait mesuré.** Le critère 4 d'une revue L99 (run du 14/11/2026, ledger seq 177 de `forge-digit-ai-fr`)
+disait « complète n'apparaît que défini sur la page », et aucun budget de mots ne bornait le texte hors de la
+présentation. Résultat : la phrase « Cette solution est complète au sens précis suivant : » et 1 910 mots lus par
+le visiteur (mesure du retour, non rejouée ici). Récidive de TF-1142, TF-1283, TF-1751 et TF-2346.
+
+**Règle.** Un mot vague du commanditaire (« complète », « robuste », « rapide », « simple ») se traite au Ch8,
+dans le prompt réécrit :
+
+- **il se traduit en un fait vérifiable** (un compte, un seuil, une liste) que le contrat de sortie juge ; ou
+- **il se retire** du texte que le prompt prescrit ;
+- il n'est **jamais défini dans le texte publié** : le lecteur du livrable ne lit pas la définition d'un mot que
+  le commanditaire a choisi pour son brief.
+
+Le Ch8 tient la liste « Mots vagues du commanditaire », une ligne par mot : `« mot » → fait vérifiable : <…>` ou
+`« mot » → retiré`. Pour un livrable de contenu lu par un visiteur (page, fiche, article), le contrat de sortie
+porte aussi un **budget de mots par section et au total**, mesuré par une commande (`wc -w`, ou l'oracle de
+forme du format).
+
+La recette du skill joue le contrôle sur deux fixtures (`fixtures/mots-vagues-*.md`).
+
+**Borne** : un budget de mots par section dans les gabarits de page, mesuré par un oracle, est du ressort du
+socle `digit-ai-page-html` : L99 prescrit le budget au prompt réécrit, il ne l'impose pas aux gabarits.
+
 ## Nom du livrable : dans un projet de la factory, le Ch8 cite R-4 et R-25 (TF-1441, 28/09/2026)
 
 **Le fait mesuré.** Dans un projet de la factory, le Chapitre 8 d'une analyse a prescrit au
@@ -181,7 +262,7 @@ par la conformité du pilot.
 
 Structurer en 4 sous-sections + 1 étalon noté :
 
-- **Observe** : Que dit réellement ce prompt ? Faits, intentions et contraintes explicites. Citer les passages clés.
+- **Observe** : Que dit réellement ce prompt ? Faits, intentions et contraintes explicites. Citer les passages clés. **Relever sous « Contraintes de forme du prompt soumis » chaque contrainte de forme, numérotée `F1`, `F2`…, ou dire « aucune contrainte de forme »** (TF-2834, section « Contrainte de forme du prompt soumis »).
 - **Orient** : Dans quel contexte s'inscrit-il ? Objectif profond derrière la demande ? Persona implicite de l'auteur et du destinataire (le LLM).
 - **Decide** : 2-3 stratégies alternatives pour y répondre de manière optimale.
 - **Act** : Approche concrète recommandée, justifiée.
@@ -236,6 +317,12 @@ Identifier ce que le prompt **ne dit pas** :
 - Biais cognitifs probables de l'auteur (ancrage, confirmation, curse of knowledge…)
 
 Chaque entrée : description + tag **bloquant / majeur / mineur**.
+
+**Ce que le prompt ne dit pas n'est pas toujours un trou** (TF-2830). Une phrase qui décrit le public (« ne
+connaissant pas forcément… ») règle le ton, elle n'ouvre pas un domaine à couvrir ; l'absence d'un contenu que le
+prompt ne demande pas se range en ambiguïté posée en question, jamais en bloquant ni en majeur dont la correction
+ajoute du contenu (section « Une description du public n'est pas un objectif de contenu »). Un **mot vague** du
+commanditaire est une ambiguïté du Ch3 dont le Ch8 tire un fait vérifiable ou un retrait (TF-2813).
 
 ---
 
@@ -360,8 +447,14 @@ Ce chapitre est le livrable principal. Il contient :
      juger, ouvrir la décision d'accès avec son mode opératoire (qui la prend, auprès de qui).
    - **Nommer le livrable selon R-4 et R-25 dans un projet de la factory**, en citant les deux
      règles (TF-1441 ; voir « Nom du livrable » plus haut) — jamais un gabarit de nom composé ici.
-4. **Contrat de sortie** : critères d'acceptation **vérifiables** que la réponse produite par le prompt réécrit devra satisfaire (ex. « doit contenir X », « ≤ N mots », « cite ses sources », « pas de Y »). L'étalon Ch1 cadre le *prompt* ; le contrat cadre la *sortie*. Embarquer ce contrat dans le prompt réécrit chaque fois que c'est possible, et le rappeler ici en clair. **Le contrat nomme l'oracle de forme de chaque format que le prompt peut produire, voie de repli comprise** (TF-2194 ; voir « Contrat de sortie : l'oracle de forme de chaque format produit ») : `check_html.py` pour une page HTML, `check_markdown.py` pour un Markdown.
-5. **Changelog tracé** : chaque modification est rattachée au défaut qu'elle corrige (ex. « +audience → bloquant Ch3 #2 / cause d'échec Ch5 #1 »). Aucune correction ne sort du chapeau : tout se rattache à un défaut nommé.
+   - **Traiter chaque mot vague du commanditaire** (TF-2813) : un fait vérifiable que le contrat juge, ou un
+     retrait ; jamais une définition dans le texte publié ; budget de mots par section pour un livrable de
+     contenu lu par un visiteur (section « Un mot vague du commanditaire »).
+   - **Porter une section « Format de sortie » qui applique au livrable chaque contrainte de forme `F<n>`
+     relevée au Ch1** (TF-2834 ; voir « Contrainte de forme du prompt soumis ») : ordre des parties, titres,
+     nombre de chapitres. Une contrainte appliquée à un sous-contenu seulement est un écart à la lettre.
+4. **Contrat de sortie** : critères d'acceptation **vérifiables** que la réponse produite par le prompt réécrit devra satisfaire (ex. « doit contenir X », « ≤ N mots », « cite ses sources », « pas de Y »). L'étalon Ch1 cadre le *prompt* ; le contrat cadre la *sortie*. Embarquer ce contrat dans le prompt réécrit chaque fois que c'est possible, et le rappeler ici en clair. **Le contrat nomme l'oracle de forme de chaque format que le prompt peut produire, voie de repli comprise** (TF-2194 ; voir « Contrat de sortie : l'oracle de forme de chaque format produit ») : `check_html.py` pour une page HTML, `check_markdown.py` pour un Markdown. **Le contrat porte un point marqué `[F<n>]` par contrainte de forme du prompt soumis** (TF-2834) : il la juge par ce que le lecteur vérifie (titres, ordre, nombre de chapitres), et les mesures de l'étape 0 ne passent jamais devant ce que la contrainte place en tête du livrable.
+5. **Changelog tracé** : chaque modification est rattachée au défaut qu'elle corrige (ex. « +audience → bloquant Ch3 #2 / cause d'échec Ch5 #1 »). Aucune correction ne sort du chapeau : tout se rattache à un défaut nommé. **Chaque ajout de périmètre** (thème, domaine, section, exigence) **se classe `demandé`, avec la citation littérale du prompt soumis, ou `déduit`** ; un `déduit` se pose au porteur avant production, en décision distincte (TF-2830 ; section « Une description du public n'est pas un objectif de contenu »).
 5 bis. **Écarts à la lettre (obligatoire, TF-0176 du 13/08)** : quand le prompt d'origine porte une demande humaine, le Ch8 liste EXPLICITEMENT chaque endroit où le prompt réécrit s'écarte du texte littéral de cette demande (seuil ajouté, périmètre restreint, condition introduite, formulation adoucie) — un tableau « vous avez écrit → je propose → pourquoi », soumis à validation poste par poste. Un affaiblissement noyé dans un prompt long que l'humain valide en bloc N'EST PAS un écart validé : le 13/08, « pour chaque liste, des filtres » devenu « dès 8 lignes » a traversé une validation humaine sans être vu, et le livrable a été refusé. Aucun écart = le dire (« aucun écart à la lettre »).
 
    **Deux catégories d'écarts, deux validations (TF-1391, 27/09/2026).** Le tableau classe chaque écart dans l'une des deux, et la seconde ne se valide JAMAIS avec le prompt :

@@ -30,6 +30,12 @@ const check = (nom, fn) => { try { fn(); console.log(`  [PASS] ${nom}`); pass++;
 const ok = (c, m) => { if (!c) throw new Error(m); };
 
 const T = mkdtempSync(join(tmpdir(), "agent-tiers-test-"));
+// TF-2989 : le lanceur passe le dossier à la porte des noms avant tout envoi. Les tables de la recette sont des fixtures jetables aux
+// noms inventés, désignées par les variables d'environnement : la recette ne lit ni n'affiche jamais la table réelle du poste.
+const NOM_FICTIF = "Zorglub-Fictif";
+const TABLE_NOMS = join(T, "table-noms-fictive.json"); writeFileSync(TABLE_NOMS, JSON.stringify({ noms: [NOM_FICTIF], identifiants: [] }));
+const TABLE_PRODUITS = join(T, "table-produits-fictive.json"); writeFileSync(TABLE_PRODUITS, JSON.stringify({ produits: { "Produit-Fictif-Quark": "Produit-00" } }));
+process.env.FORGE_NOMS_INTERDITS = TABLE_NOMS; process.env.FORGE_PRODUITS_PSEUDO = TABLE_PRODUITS;
 const J = join(T, "jetable"); mkdirSync(J);
 const D = join(T, "depot", "sous"); mkdirSync(join(T, "depot", ".git"), { recursive: true }); mkdirSync(D, { recursive: true });
 const C = join(T, "consigne.md"); writeFileSync(C, "Relis le fichier et rends un JSON.");
@@ -389,6 +395,112 @@ check("TF-2916 : le délai atteint avec un emplacement non rempli reste PARTIEL 
     });
   }
 }
+
+// TF-3047 (RT-124 du lot Produit-82 20261205a, récidive de TF-2915) : une consigne de relecture commune à Codex et à Antigravity interdisait
+// les commandes, comme TF-2915 le demande pour Antigravity. Codex lit ses fichiers par des commandes : il n'a rien lu et a rendu en 48 s un
+// JSON au schéma, notes nulles et preuves vides, que le lanceur a classé PASS. Le lanceur donne donc à chaque agent SA consigne d'outil, après
+// celle de l'appelant (la dernière prime), et rend PARTIEL un JSON qui ne porte aucune valeur. Les faux agents écrivent la consigne reçue.
+const fauxCodexRend = (rendu) => `const fs = require("fs"), path = require("path");
+const d = process.argv[process.argv.indexOf("-C") + 1];
+fs.writeFileSync(path.join(d, "consigne-recue.txt"), process.argv[process.argv.length - 1]);
+const o = process.argv.indexOf("-o"); fs.writeFileSync(process.argv[o + 1], ${JSON.stringify(rendu)});
+`;
+const fauxAgyRend = (nom, rendu) => fauxAgy(nom, `process.stdout.write(JSON.stringify({ status: "SUCCESS", response: ${JSON.stringify(rendu)} })); process.exit(0);`);
+const geste = (nom, agent, rendu, { consigne = "Relis le fichier et rends un JSON.", fichiers = {}, args = [], env = {}, verbe = "relire" } = {}) => {
+  const js = agent === "codex" ? fauxCodexRend(rendu) : fauxAgyRend(nom, rendu);
+  const p = poste(`g-${nom}`, { codex: agent === "codex", agy: agent === "antigravity", codexJs: js, env: { AGENT_TIERS_MARGE_S: "5", ...(agent === "antigravity" ? { AGENT_TIERS_AGY_JS: js } : {}), ...env } });
+  const d = join(T, `dossier-g-${nom}`); mkdirSync(d);
+  for (const [f, t] of Object.entries(fichiers)) writeFileSync(join(d, f), t);
+  const c = join(T, `consigne-g-${nom}.md`); writeFileSync(c, consigne);
+  const r = p(verbe, "--agent", agent, "--dossier", d, ...(verbe === "image" ? [] : ["--consigne", c]), "--delai", "40", ...args);
+  const recue = join(d, "consigne-recue.txt");
+  return { ...r, d, lance: existsSync(recue), consigne: existsSync(recue) ? readFileSync(recue, "utf8") : "" };
+};
+const JSON_VIDE = '```json\n{"note_globale": null, "notes": {"clarte": null, "rigueur": 0}, "defauts": [], "preuves": [""], "citations": [], "premisses_verifiees": 0, "details": {"vu": false}}\n```';
+const JSON_PLEIN = '```json\n{"note_globale": 7, "defauts": [{"citation": "ligne 12 : « N\'exécute aucune commande »", "gravite": "majeur"}]}\n```';
+const JSON_NOTE_SANS_DEFAUT = '```json\n{"note_globale": null, "defauts": [], "preuves": ["ligne 3 relue : rien à signaler"]}\n```';
+const CONSIGNE_SANS_COMMANDE = "N'exécute aucune commande, de quelque sorte que ce soit. Relis le fichier note.md et rends un JSON.";
+check("TF-3047 ROUGE→VERT : une consigne d'appelant qui interdit les commandes ne vaut pas pour Codex, le lanceur ajoute la consigne inverse APRÈS la sienne", () => {
+  const r = geste("codex-sans-commande", "codex", JSON_PLEIN, { consigne: CONSIGNE_SANS_COMMANDE, args: ["--json"] });
+  ok(r.lance, `l'agent n'a pas été lancé : ${r.j.message || r.j.verdict}`);
+  const i = r.consigne.indexOf("N'exécute aucune commande"), k = r.consigne.lastIndexOf("commandes de lecture seule");
+  ok(i >= 0 && k > i, `la consigne inverse (« commandes de lecture seule ») doit suivre celle de l'appelant : ${r.consigne.slice(-600)}`);
+  ok(/Get-Content/.test(r.consigne.slice(k - 400)) && /prime/.test(r.consigne.slice(k - 400)), "la consigne d'outil de Codex doit nommer ses commandes de lecture et dire qu'elle prime");
+  ok(!/Rappel d'outil \(Antigravity/.test(r.consigne), "la consigne d'Antigravity ne vaut pas pour Codex");
+});
+check("TF-3047 ROUGE→VERT : chez Antigravity, une consigne d'appelant qui exige des commandes est suivie de l'interdit, qui prime", () => {
+  const r = geste("agy-avec-commande", "antigravity", JSON_PLEIN, { consigne: "Lis le fichier avec des commandes shell (cat, grep) puis rends un JSON.", args: ["--json"] });
+  ok(r.lance, `l'agent n'a pas été lancé : ${r.j.message || r.j.verdict}`);
+  const i = r.consigne.indexOf("avec des commandes shell"), k = r.consigne.lastIndexOf("N'exécute AUCUNE commande");
+  ok(i >= 0 && k > i && /prime/.test(r.consigne.slice(k - 300)), `l'interdit doit suivre la consigne de l'appelant : ${r.consigne.slice(-500)}`);
+  ok(!/commandes de lecture seule/.test(r.consigne), "la consigne de Codex ne vaut pas pour Antigravity");
+});
+check("TF-3047 VERT : concevoir et image n'ajoutent aucun rappel d'outil de relire", () => {
+  const r = geste("codex-concevoir", "codex", "direction rendue", { verbe: "concevoir" });
+  ok(r.lance && !/Rappel d'outil/.test(r.consigne), `rappel présent hors relire : ${r.consigne.slice(-400)}`);
+});
+check("TF-3047 ROUGE→VERT : un JSON dont aucune valeur n'est renseignée (notes nulles, preuves vides) rend PARTIEL, code 4, jamais PASS — Codex", () => {
+  const r = geste("codex-json-vide", "codex", JSON_VIDE, { args: ["--json"] });
+  ok(r.j.verdict === "PARTIEL" && r.code === 4, `verdict ${r.j.verdict}, exit ${r.code}`);
+  ok(/vide/.test(r.j.motif || "") && /lu aucun fichier|relu|relance|refais/i.test(r.j.motif || ""), `motif : ${r.j.motif}`);
+  ok(r.j.json && r.j.json.note_globale === null, "le JSON rendu reste dans la sortie, pour que Claude le voie");
+});
+check("TF-3047 ROUGE→VERT : le même JSON vide rend PARTIEL chez Antigravity", () => {
+  const r = geste("agy-json-vide", "antigravity", JSON_VIDE, { args: ["--json"] });
+  ok(r.j.verdict === "PARTIEL" && r.code === 4, `verdict ${r.j.verdict}, exit ${r.code}`);
+});
+check("TF-3047 VERT : un JSON qui porte une note, ou une seule preuve, reste PASS (code 0) ; sans --json aucun contrôle de JSON", () => {
+  ok(geste("codex-json-plein", "codex", JSON_PLEIN, { args: ["--json"] }).j.verdict === "PASS", "JSON plein refusé");
+  const b = geste("codex-json-une-preuve", "codex", JSON_NOTE_SANS_DEFAUT, { args: ["--json"] });
+  ok(b.j.verdict === "PASS" && b.code === 0, `une preuve non vide suffit : verdict ${b.j.verdict}, exit ${b.code}`);
+  const c = geste("codex-sans-json", "codex", "Relecture en prose : rien à signaler.");
+  ok(c.j.verdict === "PASS" && c.j.json === null, `sans --json : ${c.j.verdict}`);
+});
+
+// TF-2989 (RT-93 du lot Produit-82 20261201c, récidive de TF-2089, 2105, 2131, 2895, 2924) : `concevoir` envoyait le kit à des services
+// tiers sans contrôler les noms réels ; un nom de client réel était à un geste d'être envoyé. Le lanceur passe le dossier jetable (contenu
+// et noms de fichiers), et la consigne qui part avec, à la porte des noms avant tout lancement ; un nom trouvé refuse l'envoi, et la sortie
+// ne répète jamais le nom : elle dit le nombre d'occurrences et l'emplacement. Les tables de la recette sont des fixtures à noms inventés.
+const sansLeNom = (r) => !JSON.stringify(r.j).includes(NOM_FICTIF) && !/Zorglub/i.test(JSON.stringify(r.j));
+check(`TF-2989 ROUGE→VERT : un nom interdit dans un fichier du dossier refuse l'envoi (code 2), l'agent n'est pas lancé, le nom n'est pas répété`, () => {
+  const r = geste("noms-contenu", "codex", JSON_PLEIN, { fichiers: { "note.md": `# Note\n\nLe client ${NOM_FICTIF} a demandé une refonte.\n`, "propre.md": "rien" }, args: ["--json"] });
+  ok(r.code === 2 && r.j.verdict === "REFUS", `exit ${r.code}, verdict ${r.j.verdict}`);
+  ok(!r.lance, "l'agent a été lancé alors qu'un nom interdit était dans le dossier");
+  ok(/nom interdit/.test(r.j.message || "") && /note\.md:3/.test(r.j.message || "") && !/propre\.md/.test(r.j.message || ""), `message : ${r.j.message}`);
+  ok(sansLeNom(r), `le nom est répété dans la sortie : ${JSON.stringify(r.j)}`);
+});
+check("TF-2989 ROUGE→VERT : un nom interdit dans la consigne, ou dans le prompt d'une image, refuse l'envoi", () => {
+  const a = geste("noms-consigne", "codex", JSON_PLEIN, { consigne: `Relis la note du client ${NOM_FICTIF}.`, fichiers: { "note.md": "rien" } });
+  ok(a.code === 2 && !a.lance && /consigne/.test(a.j.message || "") && sansLeNom(a), `consigne : exit ${a.code}, ${a.j.message}`);
+  const p = poste("g-noms-image", { codex: true, codexJs: fauxCodexRend("ok"), env: { AGENT_TIERS_MARGE_S: "5" } });
+  const d = join(T, "dossier-g-noms-image"); mkdirSync(d);
+  const b = p("image", "--agent", "codex", "--dossier", d, "--prompt", `un phare pour ${NOM_FICTIF}`, "--nom", "phare.png", "--delai", "40");
+  ok(b.code === 2 && b.j.verdict === "REFUS" && sansLeNom(b) && !existsSync(join(d, "consigne-recue.txt")), `image : exit ${b.code}, ${b.j.message}`);
+});
+check("TF-2989 ROUGE→VERT : un nom interdit dans le NOM d'un fichier refuse l'envoi sans afficher le chemin", () => {
+  const r = geste("noms-chemin", "codex", JSON_PLEIN, { fichiers: { [`${NOM_FICTIF}-brief.md`]: "rien" } });
+  ok(r.code === 2 && !r.lance && /chemin/.test(r.j.message || "") && sansLeNom(r), `exit ${r.code}, message ${r.j.message}`);
+});
+check("TF-2989 ROUGE→VERT : un nom de PRODUIT de la table des produits refuse l'envoi de même, et concevoir est couvert", () => {
+  const r = geste("noms-produit", "codex", "direction rendue", { verbe: "concevoir", fichiers: { "brief.md": "Maquette pour Produit-Fictif-Quark, tableau de bord." } });
+  ok(r.code === 2 && !r.lance && /nom interdit/.test(r.j.message || "") && !/Quark/.test(JSON.stringify(r.j)), `exit ${r.code}, message ${r.j.message}`);
+});
+check("TF-2989 VERT : un dossier propre part, et la sortie dit ce que la porte a contrôlé (controle_noms)", () => {
+  const r = geste("noms-propre", "codex", JSON_PLEIN, { fichiers: { "note.md": "Une note sans aucun nom de la table." }, args: ["--json"] });
+  ok(r.j.verdict === "PASS" && r.code === 0 && r.lance, `verdict ${r.j.verdict}, exit ${r.code}`);
+  ok(r.j.controle_noms && r.j.controle_noms.verdict === "PASS" && r.j.controle_noms.fichiers === 1 && r.j.controle_noms.produits === "jouée", JSON.stringify(r.j.controle_noms));
+});
+check("TF-2989 VERT : sans table des noms sur le poste, l'envoi part et le dit (« non vérifié »), jamais un faux « sans nom »", () => {
+  const r = geste("noms-sans-table", "codex", JSON_PLEIN, { fichiers: { "note.md": `un nom ${NOM_FICTIF}` }, args: ["--json"],
+    env: { FORGE_NOMS_INTERDITS: join(T, "table-introuvable.json"), FORGE_PRODUITS_PSEUDO: join(T, "table-introuvable.json"), FORGE_ROOT: join(T, "racine-sans-canal") } });
+  ok(r.j.verdict === "PASS" && r.lance, `verdict ${r.j.verdict} ${r.j.message || ""}`);
+  ok(r.j.controle_noms && r.j.controle_noms.verdict === "NON_VERIFIE" && /table/.test(r.j.controle_noms.motif || ""), JSON.stringify(r.j.controle_noms));
+});
+check("TF-2989 ROUGE→VERT : la voie --a-blanc refuse aussi un nom interdit (la recette voit le même refus que le vrai lancement)", () => {
+  const d = join(T, "dossier-noms-a-blanc"); mkdirSync(d); writeFileSync(join(d, "note.md"), `client ${NOM_FICTIF}`);
+  const r = jouer("relire", "--agent", "codex", "--dossier", d, "--consigne", C);
+  ok(r.code === 2 && r.j.verdict === "REFUS" && !JSON.stringify(r.j).includes(NOM_FICTIF), `exit ${r.code}`);
+});
 
 rmSync(T, { recursive: true, force: true });
 console.log(`agent-tiers : ${pass} PASS, ${fail} FAIL`);

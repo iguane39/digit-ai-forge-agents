@@ -101,14 +101,52 @@ for (const f of codeFiles) {
 // un produit : semgrep, absent du PATH mais joignable par uvx, a trouvé un constat réel que cet oracle
 // rendait PASS sur ses seules règles intégrées. Une voie qui échoue (téléchargement, sortie hors JSON)
 // se DIT au non_juge, elle ne se tait plus.
-const SEMGREP = have('semgrep') ? { cmd: 'semgrep', pre: [], voie: 'semgrep (PATH)' }
-  : have('uvx') ? { cmd: 'uvx', pre: ['semgrep'], voie: 'uvx semgrep' } : null;
-if (SEMGREP) {
-  const g = spawnSync(SEMGREP.cmd, [...SEMGREP.pre, '--quiet', '--json', '--config', 'auto', target], { encoding: 'utf8', timeout: 300000 });
-  let lu = null; try { lu = JSON.parse(g.stdout || ''); } catch { /* sortie illisible : dite plus bas */ }
-  if (lu) (lu.results || []).filter(r => !horsBorne(r.path)).forEach(r => findings.push({ sev: 'bloquant', msg: 'semgrep ' + (r.check_id || '').split('.').pop(), where: (r.path || '') + ':' + (r.start && r.start.line) }));
-  else NJ.push(SEMGREP.voie + ' injoignable (exit ' + g.status + (g.error ? ', ' + g.error.code : '') + ') — règles intégrées seules (couverture moindre)');
-} else NJ.push('semgrep non installé et uvx absent — règles intégrées utilisées (couverture moindre)');
+// TF-3022 (lot Produit-89 20261201a) — LE BARREAU CONTENEUR. Le 01/12/2026, `uvx --from semgrep semgrep` échouait sur un poste
+// (os error 4551, stratégie de contrôle des applications) : l'oracle rendait PASS sur ses règles intégrées et déclarait une
+// couverture moindre, alors que semgrep 1.140.0 en conteneur Docker, sur le même poste, jouait 267 règles sur 88 fichiers et
+// trouvait 1 constat réel (AES-GCM sans authTagLength) que les règles intégrées n'avaient pas vu. L'échelle devient : semgrep du
+// PATH, puis `uvx semgrep`, puis semgrep EN CONTENEUR (image ÉPINGLÉE, montée en lecture seule) ; la voie suivante n'est tentée que
+// si la précédente n'a rendu aucun JSON, et chaque voie qui échoue se DIT au non_juge. Le conteneur n'est tenté que si l'image
+// épinglée est DÉJÀ sur le poste (`docker image inspect`) : l'oracle ne tire jamais 1,4 Go de lui-même, il dit la commande à jouer.
+// QO_SAST_SEMGREP, QO_SAST_UVX et QO_SAST_DOCKER désignent l'outil à la place de la commande du PATH (recette : outil simulé ; un
+// chemin injouable simule l'absence), comme QO_SCA_UVX chez oracle-sca.
+const IMAGE_SEMGREP = 'semgrep/semgrep:1.140.0';
+const outilSast = (nom, variable) => {
+  const force = process.env[variable];
+  if (!force) return { cmd: nom, pre: [] };
+  return /\.(mjs|cjs|js)$/i.test(force) ? { cmd: process.execPath, pre: [force] } : { cmd: force, pre: [] };
+};
+const repond = (o, args) => { try { const r = spawnSync(o.cmd, [...o.pre, ...args], { encoding: 'utf8', timeout: 30000 }); return r.error === undefined && r.status === 0; } catch { return false; } };
+const voiesSemgrep = [];
+const oSemgrep = outilSast('semgrep', 'QO_SAST_SEMGREP'), oUvx = outilSast('uvx', 'QO_SAST_UVX'), oDocker = outilSast('docker', 'QO_SAST_DOCKER');
+const dispo = (variable, nom, o) => (process.env[variable] ? repond(o, ['--version']) : have(nom));
+if (dispo('QO_SAST_SEMGREP', 'semgrep', oSemgrep)) voiesSemgrep.push({ cmd: oSemgrep.cmd, args: [...oSemgrep.pre, '--quiet', '--json', '--config', 'auto', target], voie: 'semgrep (PATH)', delai: 300000 });
+if (dispo('QO_SAST_UVX', 'uvx', oUvx)) voiesSemgrep.push({ cmd: oUvx.cmd, args: [...oUvx.pre, 'semgrep', '--quiet', '--json', '--config', 'auto', target], voie: 'uvx semgrep', delai: 300000 });
+const cibleEstDossier = fs.statSync(target).isDirectory();
+const montage = path.resolve(cibleEstDossier ? target : path.dirname(target));
+const cibleConteneur = cibleEstDossier ? '/src' : '/src/' + path.basename(target);
+let conteneurAbsent = null;
+if (dispo('QO_SAST_DOCKER', 'docker', oDocker)) {
+  if (repond(oDocker, ['image', 'inspect', IMAGE_SEMGREP])) voiesSemgrep.push({ cmd: oDocker.cmd, args: [...oDocker.pre, 'run', '--rm', '-v', montage + ':/src:ro', '-w', '/src', IMAGE_SEMGREP, 'semgrep', '--quiet', '--json', '--config', 'auto', cibleConteneur], voie: 'semgrep en conteneur (' + IMAGE_SEMGREP + ')', delai: 600000, conteneur: true });
+  else conteneurAbsent = 'image ' + IMAGE_SEMGREP + ' absente du poste (docker pull ' + IMAGE_SEMGREP + ' pour ouvrir la voie conteneur)';
+}
+if (voiesSemgrep.length) {
+  const echecs = [];
+  let joue = null;
+  for (const v of voiesSemgrep) {
+    const g = spawnSync(v.cmd, v.args, { encoding: 'utf8', timeout: v.delai });
+    let lu = null; try { lu = JSON.parse(g.stdout || ''); } catch { /* sortie illisible : dite plus bas */ }
+    if (!lu) { echecs.push(v.voie + ' injoignable (exit ' + g.status + (g.error ? ', ' + g.error.code : '') + ')'); continue; }
+    // En conteneur, le chemin d'un constat est celui du montage (/src/...) : il se ramène au chemin de la cible, comme les autres voies.
+    const vers = r => (v.conteneur && typeof r.path === 'string' && r.path.startsWith('/src') ? path.join(montage, r.path.slice('/src'.length)) : r.path);
+    (lu.results || []).filter(r => !horsBorne(vers(r))).forEach(r => findings.push({ sev: 'bloquant', msg: 'semgrep ' + (r.check_id || '').split('.').pop(), where: (vers(r) || '') + ':' + (r.start && r.start.line) }));
+    joue = v;
+    break;
+  }
+  for (const e of echecs) NJ.push(e + (joue ? ' — voie suivante jouée' : ' — règles intégrées seules (couverture moindre)'));
+  if (joue && joue.conteneur) NJ.push('semgrep joué EN CONTENEUR (' + IMAGE_SEMGREP + ', cible montée en lecture seule) : les voies du poste ont échoué ou manquent (TF-3022)');
+  if (!joue && conteneurAbsent) NJ.push('voie conteneur non tentée : ' + conteneurAbsent);
+} else NJ.push('semgrep non installé et uvx absent' + (conteneurAbsent ? ' ; voie conteneur : ' + conteneurAbsent : '') + ' — règles intégrées utilisées (couverture moindre)');
 if (have('bandit') && codeFiles.some(f => f.endsWith('.py'))) {
   const b = spawnSync('bandit', ['-r', target, '-f', 'json'], { encoding: 'utf8', timeout: 120000 });
   try { (JSON.parse(b.stdout || '{}').results || []).filter(r => !horsBorne(r.filename)).forEach(r => { if (/HIGH|MEDIUM/i.test(r.issue_severity)) findings.push({ sev: r.issue_severity === 'HIGH' ? 'bloquant' : 'warn', msg: 'bandit ' + r.test_id + ' ' + r.issue_text.slice(0, 60), where: r.filename + ':' + r.line_number }); }); } catch {}

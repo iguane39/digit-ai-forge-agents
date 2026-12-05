@@ -43,7 +43,8 @@ const findings = [];
 if (!new RegExp(nom.regex).test(base)) {
   const hints = [];
   if (/_/.test(base)) hints.push('underscore interdit (espaces et tirets simples)');
-  if (!/\d{8}[a-z]\./.test(base)) hints.push('date AAAAMMJJ + suffixe alphabétique (a, b, c…) attendus avant l\'extension');
+  // TF-2815 : l'indice ne s'arrête plus à « z » (décision du 15/11/2026 : « après z, za, zb, zc ») — z?[a-z] (a à z puis za à zz, 52 par jour, comme allouer-indice.mjs et lib-indice-nom.mjs du pilot), comme la regex des profils.
+  if (!/\d{8}z?[a-z]\./.test(base)) hints.push('date AAAAMMJJ + suffixe alphabétique (a, b, c… z, puis za, zb… zz) attendus avant l\'extension');
   if ((base.match(/ - /g) || []).length < 2) hints.push('deux séparateurs «  -  » attendus : projet, objet, puis date');
   findings.push({ sev: 'bloquant', msg: 'nom hors convention « ' + libelle + ' »' + (hints.length ? ' : ' + hints.join(' ; ') : ''), where: base });
 }

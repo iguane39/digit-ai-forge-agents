@@ -111,7 +111,7 @@ node {skilldir}/scripts/agent-tiers.mjs image     --agent codex|antigravity --do
 3. Lis la sortie JSON : `verdict` PASS, PARTIEL ou FAIL, `reponse`, `json` (avec `--json`), `fichiers_ecrits`.
 4. Juge le résultat, puis ressors du dossier jetable ce qui sert, vers sa place chez le produit.
 
-**`PARTIEL` (code 4), geste `concevoir` seulement.** L'agent a atteint son délai alors que ses livrables
+**`PARTIEL` (code 4), geste `concevoir` (et `relire --json` à JSON vide, plus bas, TF-3047).** L'agent a atteint son délai alors que ses livrables
 étaient écrits, le plus souvent parce que sa propre vérification (rendu, capture) a dépassé le délai :
 le 25/11/2026, Antigravity avait écrit `maquette.html` (168 796 octets) et `DIRECTION.md`, puis sa
 vérification Playwright a dépassé 20 minutes, et le lanceur rendait FAIL sur 2 livrables complets. Le
@@ -135,6 +135,31 @@ l'agent a tout de même tenté un outil refusé, le statut `permission refusée 
 et un `motif` lisible. Un refus tenté puis repris, qui laisse un geste réussi, reste PASS et se note à
 `refus_permission_tente`. Le remède est la consigne : jamais `--dangerously-skip-permissions`, jamais
 d'autre contournement de permissions, aucun n'est construit par le lanceur.
+
+**Chaque agent reçoit sa consigne d'outil, et un JSON vide n'est pas un PASS (TF-3047).** Antigravity
+ne peut lancer aucune commande en `relire` ; Codex, lui, lit ses fichiers par des commandes de lecture
+(`Get-Content`, `Select-String`). Au lot Produit-82 20261205a (RT-124), une consigne de relecture commune
+interdisait les commandes, comme TF-2915 le demande pour Antigravity : Codex n'a rien lu et a rendu en 48 s
+un JSON au schéma, notes nulles et preuves vides, que le lanceur a classé PASS (un geste perdu et relancé,
+et 5 notes vides qui seraient entrées dans une synthèse à trois modèles). Le lanceur ajoute désormais, APRÈS
+la consigne de l'appelant, un rappel d'outil propre à l'agent, qui prime : commandes de lecture seule
+autorisées chez Codex, aucune commande chez Antigravity. Il rend `PARTIEL` (code 4) un JSON `--json` dont
+aucune valeur n'est renseignée (nulle, à zéro, vide, à toute profondeur) : le JSON reste dans la sortie, avec
+un `motif`, et Claude refait la relecture ou relance une fois. Non jugé : un JSON qui porte une note mais
+aucune preuve, que le lanceur laisse passer, la relecture d'un document sans défaut en portant légitimement.
+
+**Aucun nom réel ne part chez un tiers (TF-2989).** Avant tout lancement, `relire`, `concevoir` et `image`
+passent le dossier jetable (contenus et noms de fichiers) et la consigne à la porte des noms du skill
+`quality-oracles` (`oracle-nom-client-publie.mjs`, tables du poste : `FORGE_NOMS_INTERDITS`,
+`FORGE_PRODUITS_PSEUDO` ou canal confidentiel du parc). Un nom trouvé refuse l'envoi, code 2, verdict `REFUS` :
+le message dit le nombre d'occurrences et l'emplacement (fichier et ligne, la consigne, ou « un chemin » dont
+le nom n'est pas affiché), jamais le nom. Le remède est de remplacer le nom par son pseudonyme de rôle dans le
+dossier jetable puis de relancer. Au lot Produit-82 20261201c (RT-93), un nom de client réel était à un geste
+d'être envoyé à un tiers, neutralisé à la main. Toute sortie porte `controle_noms` : `PASS` (avec le nombre de
+fichiers contrôlés et l'état de la table des produits), ou `NON_VERIFIE` quand la table des noms est absente du
+poste, ce qui laisse l'envoi partir et le dit. Non jugé : un nom que la table ne connaît pas, les fichiers
+binaires, les fichiers de plus de 5 Mo (comptés à `non_copies_taille`). Sur un poste sans table, la garde ne
+voit rien : elle n'est pas un substitut à la relecture du dossier avant l'envoi.
 
 **Un livrable de `concevoir` s'ouvre avant le PASS (TF-2916).** Au lot Produit-82 (ledger seq 438), 3
 maquettes portaient encore `/*__CHARTE_CSS__*/`, `/*__MOTEUR_JS__*/` et `/*__THEME_JS__*/`, les
@@ -209,4 +234,4 @@ règles sans elles, et Claude rejoue les deux commandes sur chaque livrable reç
 - Antigravity, `--sandbox` : l'écriture hors du dossier est refusée par l'outil comme par le terminal,
   sauf sous `%TEMP%` ; le réseau des commandes est coupé (essai A-6, 3 appels, témoin intact).
 - Le lanceur ne construit jamais `--dangerously-*`, `danger-full-access` ni de contournement :
-  sa recette le vérifie (`node {skilldir}/scripts/self-test.mjs`, 25 cas, dont 6 sur des postes sans agent, avec un seul ou avec les deux, 7 sur un faux Codex qui dépasse son délai, plante ou rend à temps, 3 sur l'extrait des règles jugées joint à `concevoir`, et 1 sur la description et le compte des livrables).
+  sa recette le vérifie (`node {skilldir}/scripts/self-test.mjs`, 53 cas au 05/12/2026, dont 6 sur des postes sans agent, avec un seul ou avec les deux, 7 sur un faux Codex qui dépasse son délai, plante ou rend à temps, 3 sur l'extrait des règles jugées joint à `concevoir`, 1 sur la description et le compte des livrables, 6 sur la consigne d'outil de chaque agent et le JSON vide, et 7 sur la garde des noms, avec des tables à noms inventés).

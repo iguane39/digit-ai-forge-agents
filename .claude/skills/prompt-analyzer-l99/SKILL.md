@@ -137,6 +137,20 @@ Toujours répondre en **français**, quelle que soit la langue du prompt analys�
    point d'étape préjugé à 11:22 liait « Livré » la revue 20261130a (chapitres 1 à 7) ; à 11:55, la revue
    complétée en place a fait refuser le préjugement par S94. Hors de la Factory, aucune restitution n'est prescrite ici.
 
+13. **Ce que la réécriture ajoute et applique** (TF-2834, TF-2830, TF-2813 ; détail : `references/couches.md`) :
+   - **Une contrainte de forme du prompt soumis se tient par le livrable** (TF-2834) : le Ch1 relève chaque
+     contrainte (`F1`, `F2`…), le prompt réécrit la reprend dans une section **Format de sortie** appliquée au
+     livrable, le contrat de sortie la juge par un point `[F<n>]` (titres, ordre). Le 23/11/2026, « un chapitre
+     synthétique au début, puis des chapitres de détails » a été appliqué à la page de présentation d'un produit,
+     et le contrat plaçait l'étape 0 en tête : le porteur l'a relevé.
+   - **Une description du public n'est pas un objectif de contenu** (TF-2830) : « ne connaissant pas forcément
+     tous les rouages » règle le ton, elle n'ouvre pas un domaine ; chaque ajout du changelog se classe
+     `demandé` (citation) ou `déduit`, et un `déduit` se pose au porteur avant production. Le 22/11/2026, un
+     domaine déduit a fait rejeter une page complète.
+   - **Un mot vague du commanditaire** (TF-2813) devient un fait vérifiable que le contrat juge, ou se retire,
+     jamais défini dans le texte publié ; un livrable de contenu lu par un visiteur porte un budget de mots par
+     section. Le 14/11/2026, « complète » défini sur la page : 1 910 mots lus par le visiteur.
+
 ## Les 8 couches (vue d'ensemble)
 
 | # | Couche | Objet |

@@ -237,6 +237,10 @@ function controlesDeFiltre(htmlFragment) {
   for (const m of htmlFragment.matchAll(/<select\b([^>]*)>/gi)) trouves.push({ balise: 'select', attrs: attrs(m[1]) });
   for (const m of htmlFragment.matchAll(/<input\b([^>]*)>/gi)) {
     const a = attrs(m[1]);
+    /* TF-3005 : sur le DOM APRES execution du script, le panneau que le composant pose dans l'en-tete (div.tf-panel) porte son
+       champ de recherche (input.tf-search) : c'est la facette elle-meme, pas un second controle. Ses cases (input.tf-opt) sont
+       deja des cases a cocher. Un champ ou une liste ecrits a la main n'ont pas ces classes et restent comptes. */
+    if (/(?:^|\s)tf-(?:search|opt)(?:\s|$)/.test(a.class || '')) continue;
     if (!TYPES_NON_FILTRE.test(a.type || 'text')) trouves.push({ balise: 'input', attrs: a });
   }
   for (const m of htmlFragment.matchAll(/<(?!select\b|input\b)[a-z]+\b([^>]*\brole\s*=\s*["']combobox["'][^>]*)>/gi)) trouves.push({ balise: 'combobox', attrs: attrs(m[1]) });
@@ -537,6 +541,7 @@ function controler(html, chemin, instance) {
   OUT.non_juge.push("G3 (TF-2905) : l'initialisation se lit dans l'appel init() qui nomme l'id, ou dans init(x) quand une affectation directe (var|let|const x = document.getElementById('id') ou document.querySelector('#id')) rattache x a l'id — une variable recue en parametre, tiree d'une liste ou reaffectee n'est pas suivie.");
   OUT.non_juge.push('Pertinence des colonnes retenues comme categorielles : heuristique de cardinalite, non validee metier.');
   OUT.non_juge.push(`G10 (TF-2158) : seuls les controles ECRITS dans le HTML source sont vus (liste ou champ dans l'en-tete, ou controle hors tableau qui porte aria-controls / data-table = id du tableau ET nomme la colonne) — un filtre pose par un script, une tuile KPI (data-kpi-table) ou un controle qui ne designe pas le tableau ne sont pas comptes.`);
+  OUT.non_juge.push(`ETAT DE LA PAGE JUGEE (TF-3005) : l'oracle juge le fichier qu'on lui donne ; sa reference est le HTML SOURCE, avant tout script. Joue sur un DOM APRES execution (page enregistree depuis le navigateur), le panneau que le composant a pose dans l'en-tete (input.tf-search et input.tf-opt de div.tf-panel) ne compte pas pour un second controle de G10 ; un champ ou une liste ecrits a la main restent comptes.`);
   OUT.non_juge.push(`G11 (TF-2158) : seuils de ${SEUIL_VALEURS_UNIQUES} valeurs distinctes et de ${Math.round(PART_VALEURS_UNIQUES * 100)} % de lignes distinctes — poses par l'agent de TF-2158, non fondes sur une mesure du parc ; seules les lignes du premier <tbody> sont comptees.`);
   OUT.non_juge.push(`G12/G13 (TF-2196) : G12 refuse une colonne dont la moitie au moins des cellules sont composites (seuil pose par l'agent) ; une cellule est composite quand elle porte au moins deux fragments de texte separes par du marquage — un script qui remplit les cellules apres le chargement n'est pas vu ; G13 s'arrete a ${SEUIL_VALEURS_UNIQUES} lignes (au-dela, G11 refuse) et signale une valeur par ligne, pas la pertinence d'un regroupement.`);
   if (exemptees) OUT.non_juge.push(`${exemptees} tableau(x) exempte(s) par data-filterable="off" — non juge(s).`);

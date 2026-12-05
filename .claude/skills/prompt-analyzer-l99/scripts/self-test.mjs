@@ -236,6 +236,64 @@ cas.push(
   ['TF-2949 vert — SKILL.md dit qu une revue liée « Livré » est figée, avec ses deux issues (indice suivant, ou citation sans « Livré »)', regleRevueFigee(skill)],
   ['TF-2949 rouge — la phrase retirée du point 12 est vue', !regleRevueFigee(skill.replace(/\*\*Une revue liée « Livré » est figée\*\*[\s\S]*?(?=Hors de la Factory, aucune restitution)/, ''))],
 );
+// TF-2834, TF-2830, TF-2813 (05/12/2026) : trois règles du Ch8 sur la FORME de ce qu'une réécriture rend. Chacune est jouée par un contrôle
+// exécuté sur des fixtures à double sens (une verte qui passe, des rouges qui échouent pour la bonne raison), puis rappelée au texte du
+// skill, dont le retrait se voit. Le contrôle lit un extrait de revue : ses sections « ## Ch1 — … » et « ## Ch8 — … ».
+//  - TF-2834 : chaque contrainte de forme `F<n>` relevée au Ch1 est appliquée au livrable (section « Format de sortie ») et jugée par un
+//    point du contrat marqué `[F<n>]` ;
+//  - TF-2830 : chaque ajout du changelog est `demandé : « citation »` ou `déduit`, et un déduit est posé au porteur avant production ;
+//  - TF-2813 : chaque mot vague du commanditaire devient un fait vérifiable ou se retire (jamais défini sur la page), et le contrat
+//    porte un budget de mots.
+const fixtureL99 = (nom) => readFileSync(path.join(ICI, '..', 'fixtures', nom), 'utf8').replace(/\r\n/g, '\n');
+const sectionsL99 = (t) => { const out = {}; let cle = null; for (const l of t.split('\n')) { if (/^## /.test(l)) { cle = l.slice(3).trim(); out[cle] = ''; } else if (cle !== null) out[cle] += l + '\n'; } return out; };
+const formeNonTenue = (t) => {
+  const s = sectionsL99(t), ch1 = s['Ch1 — Contraintes de forme du prompt soumis'];
+  if (ch1 === undefined) return ['Ch1 : section « Contraintes de forme du prompt soumis » absente'];
+  const ids = [...ch1.matchAll(/^- (F\d+) :/gm)].map((m) => m[1]);
+  const fmt = (/### Format de sortie\n([\s\S]*?)(?=\n###? |$)/.exec(s['Ch8 — Prompt réécrit'] || '') || [, ''])[1];
+  const contrat = s['Ch8 — Contrat de sortie'] || '';
+  return ids.flatMap((id) => [new RegExp(`^- ${id} :`, 'm').test(fmt) ? null : `${id} absente de « Format de sortie »`, contrat.includes(`[${id}]`) ? null : `${id} sans point du contrat`]).filter(Boolean);
+};
+const ajoutsMalPoses = (t) => {
+  const s = sectionsL99(t), dec = s['Ch8 — Décisions à poser avant production'] || '';
+  return (s['Ch8 — Changelog tracé'] || '').split('\n').filter((l) => /^- \+ /.test(l)).flatMap((l) => {
+    const m = /^- \+ (.*?) → (.*)$/.exec(l);
+    if (!m) return [`ajout non classé : ${l}`];
+    if (/^demandé : « [^»]+ »$/.test(m[2])) return [];
+    if (m[2] === 'déduit') return dec.includes(`Ajout déduit : ${m[1]}.`) ? [] : [`déduit sans décision : ${m[1]}`];
+    return [`ajout ni demandé ni déduit : ${m[1]}`];
+  });
+};
+const motsVaguesMalTraites = (t) => {
+  const s = sectionsL99(t), contrat = s['Ch8 — Contrat de sortie'] || '';
+  const pb = (s['Ch8 — Mots vagues du commanditaire'] || '').split('\n').filter((l) => /^- « /.test(l)).filter((l) => !/→ (fait vérifiable : \S|retiré\s*$)/.test(l)).map((l) => `mot non traité : ${l.slice(2, 16)}`);
+  if (!/budget de mots/i.test(contrat)) pb.push('contrat sans budget de mots');
+  return pb;
+};
+const formeVert = fixtureL99('forme-prompt-soumis-vert.md'), formeRougeFmt = fixtureL99('forme-prompt-soumis-rouge-format.md'), formeRougeCtr = fixtureL99('forme-prompt-soumis-rouge-contrat.md');
+const ajoutsVert = fixtureL99('ajouts-classes-vert.md'), ajoutsRougeNc = fixtureL99('ajouts-classes-rouge-non-classe.md'), ajoutsRougeSd = fixtureL99('ajouts-classes-rouge-sans-decision.md');
+const motsVert = fixtureL99('mots-vagues-vert.md'), motsRouge = fixtureL99('mots-vagues-rouge.md');
+const reglePose = (texte, titre, marqueurs) => new RegExp(`## ${titre}`).test(texte) && marqueurs.every((m) => texte.includes(m));
+const regle2834 = (t) => reglePose(t, 'Contrainte de forme du prompt soumis', ['TF-2834', 'Contraintes de forme du prompt soumis', 'section **Format de sortie**', '`[F<n>]`']);
+const regle2830 = (t) => reglePose(t, 'Une description du public n\'est pas un objectif de contenu', ['TF-2830', '`demandé`', '`déduit`', 'avant production']);
+const regle2813 = (t) => reglePose(t, 'Un mot vague du commanditaire', ['TF-2813', 'Mots vagues du commanditaire', 'budget de mots', 'jamais défini dans le texte publié']);
+cas.push(
+  ['TF-2834 vert — la contrainte de forme du prompt soumis, tenue par le livrable et jugée par un point `[F1]`, n est pas refusée', formeNonTenue(formeVert).length === 0],
+  ['TF-2834 rouge — une contrainte relevée au Ch1 mais absente du « Format de sortie » est refusée (le cas du 23/11 : appliquée à un sous-contenu)', formeNonTenue(formeRougeFmt).includes('F1 absente de « Format de sortie »')],
+  ['TF-2834 rouge — une contrainte appliquée au livrable mais sans point du contrat est refusée, et elle seule', formeNonTenue(formeRougeCtr).join('|') === 'F1 sans point du contrat'],
+  ['TF-2834 rouge — une revue sans la section « Contraintes de forme du prompt soumis » au Ch1 est refusée', formeNonTenue(formeVert.replace(/## Ch1 — Contraintes de forme du prompt soumis[\s\S]*?(?=\n## )/, '')).length === 1],
+  ['TF-2834 vert — couches.md porte la règle (Ch1, Format de sortie, point `[F<n>]` du contrat) et SKILL.md la rappelle', regle2834(couches) && /TF-2834/.test(couches.split('### Chapitre 1')[1] || '') && /TF-2834/.test(skill)],
+  ['TF-2834 rouge — la section retirée de couches.md est vue', !regle2834(couches.replace(/## Contrainte de forme du prompt soumis[\s\S]*?(?=\n## Une description du public)/, ''))],
+  ['TF-2830 vert — chaque ajout est demandé (citation) ou déduit (décision posée) : rien n est refusé', ajoutsMalPoses(ajoutsVert).length === 0],
+  ['TF-2830 rouge — un ajout classé ni demandé ni déduit (rattaché à un « défaut majeur ») est refusé (le cas du 22/11)', ajoutsMalPoses(ajoutsRougeNc).join('|').includes('ajout ni demandé ni déduit : un domaine sur le fonctionnement des modèles de langage')],
+  ['TF-2830 rouge — un ajout déduit sans décision au porteur est refusé, et lui seul', ajoutsMalPoses(ajoutsRougeSd).join('|') === 'déduit sans décision : le domaine sur le fonctionnement des modèles de langage'],
+  ['TF-2830 vert — couches.md porte la règle (Ch3, changelog Ch8) et SKILL.md la rappelle', regle2830(couches) && /TF-2830/.test(couches.split('### Chapitre 3')[1] || '') && /TF-2830/.test(skill)],
+  ['TF-2830 rouge — la section retirée de couches.md est vue', !regle2830(couches.replace(/## Une description du public n'est pas un objectif de contenu[\s\S]*?(?=\n## Un mot vague)/, ''))],
+  ['TF-2813 vert — un mot vague traduit en fait vérifiable ou retiré, et un contrat à budget de mots, ne sont pas refusés', motsVaguesMalTraites(motsVert).length === 0],
+  ['TF-2813 rouge — un mot défini sur la page, un mot sans traitement et un contrat sans budget de mots sont refusés (le cas du 14/11)', motsVaguesMalTraites(motsRouge).length === 3],
+  ['TF-2813 vert — couches.md porte la règle (Ch3, Ch8) et SKILL.md la rappelle', regle2813(couches) && /TF-2813/.test(couches.split('### Chapitre 3')[1] || '') && /TF-2813/.test(skill)],
+  ['TF-2813 rouge — la section retirée de couches.md est vue', !regle2813(couches.replace(/## Un mot vague du commanditaire[\s\S]*?(?=\n## Nom du livrable)/, ''))],
+);
 for (const [libelle, tenu] of cas) console.log(`${tenu ? 'ok  ' : 'FAIL'} ${libelle}`);
 const echecs = cas.filter(([, tenu]) => !tenu).length;
 process.exit(r.status === 0 && echecs === 0 ? 0 : 1);
