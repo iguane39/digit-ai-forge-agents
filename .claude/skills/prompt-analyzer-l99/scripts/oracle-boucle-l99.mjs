@@ -18,7 +18,9 @@
 //       et aucune passe antérieure n'atteignait déjà « 0 bloquant et 0 majeur ».
 //   B6  borne tenue : au plus `borne` passes, et une borne d'au plus 3 ; une extension déclarée
 //       (`arbitre.extension`) la porte jusqu'à 5, avec son motif, décidée après une passe qui gagne
-//       encore au moins `gain_min` points (TF-2024).
+//       encore au moins `gain_min` points (TF-2024). Sous `jugement_apparie`, ce gain (B5 comme B6) est l'écart
+//       apparié moyen de la passe, corrigée moins gardée chez les mêmes relecteurs, non l'écart des notes
+//       absolues de jurys différents (TF-2986).
 //   B7  le score affiché est le score MESURÉ de la passe d'arrêt, jamais un score projeté.
 // Règles de l'essai D-111 (a) du 29/10/2026 (TF-2026), jouées seulement si l'arbitre les déclare,
 // pour que les journaux d'avant restent jugés par leurs propres règles :
@@ -115,6 +117,17 @@ const retenus = (p) => (p.defauts || []).filter((d) => GRAVES.has(d.severite) &&
 const notesRelecteurs = (p) => { const s = p && (p.scores_relecteurs ?? p.scores); return (Array.isArray(s) ? s : s && typeof s === 'object' ? Object.values(s) : []).filter(nb); };
 const ecartRelecteurs = (p) => { const v = notesRelecteurs(p); return v.length >= 2 ? Math.max(...v) - Math.min(...v) : 0; };
 
+// TF-2986 : le gain d'une passe sur la passe gardée précédente. Sous `jugement_apparie` (TF-2240), c'est l'écart apparié moyen (note de la
+// version corrigée moins note de la version gardée, chez les MÊMES relecteurs de la passe) : la note absolue de deux jurys différents
+// porte un biais de configuration de 4 à 7 points et ne décide plus de garder, donc pas davantage d'arrêter (B5) ni de prolonger (B6).
+// Sans jugement apparié, ou sans notes appariées à la passe, le gain reste l'écart des notes absolues, comme avant.
+const gainDePasse = (a, p, avant) => {
+  const rel = a && a.jugement_apparie === true && p.jugement_apparie && Array.isArray(p.jugement_apparie.relecteurs) ? p.jugement_apparie.relecteurs : [];
+  const ecarts = rel.filter((r) => nb(r.note_corrigee) && nb(r.note_gardee)).map((r) => r.note_corrigee - r.note_gardee);
+  if (ecarts.length) return { valeur: ecarts.reduce((s, e) => s + e, 0) / ecarts.length, nature: 'écart apparié moyen' };
+  return { valeur: p.score_mesure - avant.score_mesure, nature: 'notes absolues' };
+};
+
 export function juger(j) {
   const f = [];
   const ko = (regle, lieu, message) => f.push({ regle, statut: 'FAIL', lieu, message });
@@ -190,8 +203,11 @@ export function juger(j) {
       }
       if (ar.raison === 'gain_insuffisant') {
         if (!avant) ko('B5', 'arret.raison', 'gain insuffisant déclaré sans passe retenue précédente');
-        else if (!(pa.score_mesure - avant.score_mesure < (a && nb(a.gain_min) ? a.gain_min : 3)))
-          ko('B5', 'arret.raison', `gain de ${pa.score_mesure - avant.score_mesure} points, pas inférieur au gain minimal`);
+        else {
+          const g = gainDePasse(a, pa, avant);
+          if (!(g.valeur < (a && nb(a.gain_min) ? a.gain_min : 3)))
+            ko('B5', 'arret.raison', `gain de ${g.valeur} points (${g.nature}), pas inférieur au gain minimal`);
+        }
       }
       const borneEff = a && a.extension && nb(a.extension.borne) ? a.extension.borne : a && a.borne;
       if (ar.raison === 'borne' && nb(borneEff) && passesBorne < borneEff)
@@ -239,8 +255,9 @@ export function juger(j) {
         const garde = passes.slice(0, iD).filter((p) => !(p.rejetee === true || p.decision === 'rejeter'));
         const prec = garde[garde.length - 1];
         const gainMin = nb(a.gain_min) ? a.gain_min : 3;
-        if (prec && passes[iD].score_mesure - prec.score_mesure < gainMin)
-          ko('B6', 'arbitre.extension', `la passe ${x.decidee_apres_passe} gagne ${passes[iD].score_mesure - prec.score_mesure} point(s), moins que ${gainMin} : la boucle ne converge plus, pas d extension`);
+        const g = prec ? gainDePasse(a, passes[iD], prec) : null;
+        if (g && g.valeur < gainMin)
+          ko('B6', 'arbitre.extension', `la passe ${x.decidee_apres_passe} gagne ${g.valeur} point(s) (${g.nature}), moins que ${gainMin} : la boucle ne converge plus, pas d extension`);
         if (retenus(passes[iD]).length === 0) ko('B6', 'arbitre.extension', `la passe ${x.decidee_apres_passe} n a plus de défaut grave retenu : rien à prolonger`);
       }
     }
@@ -743,6 +760,37 @@ function selfTest() {
   rougeB('B16 verdict qui contredit les voix', 'B16', apparie, (j) => { j.passes[1].jugement_apparie.verdict = 'gardee'; j.passes[1].rejetee = true; j.passes[1].decision = 'rejeter'; j.arret = { passe: 1, raison: 'regression' }; j.score_affiche = { valeur: 84, nature: 'mesure' }; });
   rougeB('B16 préférence des relecteurs pour la gardée, passe gardée quand même', 'B16', apparieGardee, (j) => { j.passes[1].rejetee = false; j.passes[1].decision = 'arreter'; j.arret = { passe: 2, raison: 'zero_majeur' }; j.score_affiche = { valeur: 91, nature: 'mesure' }; });
   rougeB('B5 arrêt « regression » sans jugement apparié qui préfère la gardée', 'B5', apparieGardee, (j) => { j.passes[1].jugement_apparie.verdict = 'corrigee'; j.passes[1].jugement_apparie.relecteurs.forEach((r) => { r.prefere = 'corrigee'; }); });
+  // TF-2986 (02/12/2026, revue L99 « Prompt tests du front ») : sous le jugement apparié, le gain de l'arrêt (B5) et de l'extension (B6)
+  // se mesure par l'écart apparié moyen (note corrigée moins note gardée, chez les MÊMES relecteurs), non par la note absolue de jurys
+  // différents (biais de configuration de 4 à 7 points, TF-2240). Le fait : la passe 3, préférée 2 voix sur 2, notée 75,5 contre 81 à
+  // la passe 2 par un autre jury, s'est vu imposer l'arrêt « gain_insuffisant » et refuser l'extension, alors qu'elle fermait des majeurs.
+  // Ici la passe 2 est notée 80 contre 84 à la passe 1 (autre jury, écart absolu de -4) : l'écart apparié vaut +7 (rouge) ou +1 (vert).
+  const gainApparie = (ecart) => () => {
+    const j = apparie();
+    j.passes[1].score_mesure = 80;
+    j.passes[1].defauts.push({ severite: 'majeur', citation: 'l. 41 : « 14 dépôts »', recompte: { commande: 'git grep -c "14 dépôts" prompt-p2.md', resultat: '1 occurrence' }, statut: 'retenu' });
+    j.passes[1].jugement_apparie.relecteurs = [voix('relecteur-2a', 'gardee_en_premier', 'corrigee', 83, 83 + ecart + 1), voix('relecteur-2b', 'corrigee_en_premier', 'corrigee', 84, 84 + ecart - 1)];
+    j.passes[1].decision = 'arreter'; j.passes[1].rejetee = false;
+    j.arret = { passe: 2, raison: 'gain_insuffisant' }; j.score_affiche = { valeur: 80, nature: 'mesure' };
+    return j;
+  };
+  cas.push({ nom: 'TF-2986 vert B5 — arrêt « gain_insuffisant » : l écart apparié moyen est de +1, sous le gain minimal de 3', j: gainApparie(1)(), attendu: [] });
+  rougeB('B5 arrêt « gain_insuffisant » imposé par la note absolue d un autre jury (-4) alors que l écart apparié moyen est de +7', 'B5', gainApparie(7), () => {});
+  // L'extension décidée après la passe 2 (borne de base 2, extension à 3) : la passe 3, rejetée, clôt la boucle sur la passe 2.
+  const extensionApparie = (ecart) => () => {
+    const j = gainApparie(ecart)();
+    j.arbitre.borne = 2; j.arbitre.extension = { borne: 3, motif: 'la passe gagne encore et des majeurs restent ouverts', decidee_apres_passe: 2 };
+    j.passes[1].decision = 'continuer';
+    j.passes.push({ n: 3, fichier: 'prompt-p3.md', mots: 1300, relecteur: { agent: 'relecteur-3', aveugle: true, interdits: ['analyse', 'passes précédentes'] },
+      score_mesure: 70, defauts: [{ severite: 'mineur', citation: 'l. 120', statut: 'retenu' }], majeurs_clos: 0, rejetee: true, decision: 'rejeter',
+      verification_cloture: { agent: 'verificateur-1', note: false, clotures: 0, defauts_crees: 0 },
+      jugement_apparie: { presentation: 'sans_etiquette', verdict: 'gardee',
+        relecteurs: [voix('relecteur-3a', 'gardee_en_premier', 'gardee', 88, 80), voix('relecteur-3b', 'corrigee_en_premier', 'gardee', 87, 82)] } });
+    j.arret = { passe: 2, raison: 'regression' };
+    return j;
+  };
+  cas.push({ nom: 'TF-2986 vert B6 — extension décidée après une passe notée 4 points plus bas par un autre jury, mais gagnante de +7 en écart apparié', j: extensionApparie(7)(), attendu: [] });
+  rougeB('B6 extension décidée après une passe dont l écart apparié moyen n est que de +1 (sous le gain minimal de 3)', 'B6', extensionApparie(1), () => {});
   // TF-2236 (16/11/2026) : la fiche des prémisses d'environnement. Le 06/11/2026, les 10 relecteurs ont revérifié chacun
   // `bootstrap.mjs --pull` et `allouer-indice.mjs` (10 sur 10) et les règles R-4 et R-25 : 112 de leurs 165 appels d'outil.
   const fiche = () => {

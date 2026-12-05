@@ -144,7 +144,14 @@ le reste de l'arbitre.
   différence moyenne des notes (corrigée moins gardée) tranche, et un écart nul va à la gardée. Une
   passe dont le verdict est `gardee` est rejetée, et la boucle s'arrête sur la passe gardée avec la
   raison `regression`. La note absolue reste affichée (`score_mesure`) mais ne décide plus : B8 ne
-  joue pas sous cette clé. Les relecteurs restent neufs et aveugles ; le coût estimé est de 10 000 à
+  joue pas sous cette clé. **Le gain de l'arrêt et de l'extension se mesure de même** (TF-2986,
+  02/12/2026) : sous `jugement_apparie`, B5 (`gain_insuffisant`) et B6 (extension) lisent l'écart apparié
+  moyen de la passe, la note corrigée moins la note gardée chez les mêmes relecteurs, non l'écart des
+  notes absolues de deux jurys. Le fait : une passe 3, préférée 2 voix sur 2, notée 75,5 contre 81 à la
+  passe 2 par un autre jury, s'est vu imposer l'arrêt « gain_insuffisant » et refuser l'extension, alors
+  qu'elle gardait 5 majeurs qui rendaient l'étape 4 du prompt inexécutable ; une passe 4 jouée hors
+  boucle a été préférée 2 voix sur 2. Une passe sans notes appariées garde l'écart des notes
+  absolues. Les relecteurs restent neufs et aveugles ; le coût estimé est de 10 000 à
   20 000 jetons de plus par relecteur. B16 contrôle le journal.
 - **Fiche des prémisses d'environnement** (TF-2236, en essai) : `fiche_premisses` : `true`. Mesuré
   le 06/11/2026 sur les 10 relecteurs des 2 boucles de Produit-84 : 112 de leurs 165 appels d'outil
