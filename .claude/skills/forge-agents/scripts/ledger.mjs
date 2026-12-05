@@ -223,6 +223,11 @@
  * quand `champ` est absent ou vaut `seq`, `ts`, `type` ou `rectifie`, quand `valeur` manque ou quand la cause est courte (fonction
  * problemeRectificationGenerale) ; admise au journal hors run. Mêmes champs et mêmes refus que `gabarits/ledger.py` du pilot.
  *
+ * DÉCISION DÉJÀ POSÉE (TF-3080, 05/12/2026 ; parité avec TF-3078 de `gabarits/ledger.py`). Une `question_humain` qui nomme un D-N (`decisions_posees`, `decision`
+ * ou `decisions`) que le ledger du run, le journal hors run (`ledger.jsonl` et `hors-run.jsonl` du dossier du journal écrit) ou le registre commun du poste
+ * (`<git rev-parse --git-common-dir>/forge-decisions.jsonl`, pour une AUTRE question) portent déjà est refusée AVANT d'écrire, `--essai` compris : deux sessions ne
+ * posent pas deux questions sous le même numéro. Le numéro se réserve par `node <pilot>/scripts/reserver-decision.mjs --question "<la question ?>"`.
+ *
  * SIGNATURE DE SESSION (TF-2822, D-218 (b)). Chaque entrée nouvelle, `consigner` compris, porte `session` (8 premiers caractères
  * de l'identifiant de la session qui l'écrit) et `session_source` : `session_start` (`FORGE_SESSION_ID`, posée par le hook
  * SessionStart), `heritee_possible` (`CLAUDE_CODE_SESSION_ID` seule, qu'une session enfant hérite de sa mère) ou `inconnue`
@@ -720,6 +725,87 @@ function problemeRectificationGenerale(obj, seqsExistants) {
   return null;
 }
 
+//: TF-3080 (campagne du 05/12/2026, lot fa8) — UNE DÉCISION DÉJÀ POSÉE, comme `controler_decision_posee` de `gabarits/ledger.py` du pilot (TF-3078, commit 59b92a0c).
+//: Le fait (RP-234 d'un produit, ledger seq 1173-1174, 05/12/2026) : deux sessions ont posé D-241, l'une par `reserver-decision.mjs`, l'autre par l'écrivain du ledger,
+//: qui a répondu code 0 ; le pilot a fermé la voie de `ledger.py`, et celle de ce script restait ouverte. Une `question_humain` qui nomme un D-N que le ledger du run,
+//: le journal hors run ou le registre commun du poste (pour une AUTRE question) portent déjà est refusée AVANT d'écrire, avec les mêmes messages que `ledger.py`. Le registre
+//: commun est `<git rev-parse --git-common-dir>/forge-decisions.jsonl`, partagé par tous les arbres de travail du produit. La réservation de `reserver-decision.mjs` passe : elle
+//: inscrit le numéro au registre commun avec la MÊME question, puis l'écrit ici sous un numéro que le ledger ne porte pas encore.
+const D_NUMERO = /(?<![\p{L}\p{N}_])D\s*-?\s*(\d{1,4})(?!\d)/iu;
+const REGISTRE_COMMUN_NOM = "forge-decisions.jsonl";
+const NOM_LEDGER_RUN = "ledger.jsonl";
+/** `D-241` d'un texte qui porte « D-241 », « d 241 » ou « D241 » ; chaîne vide sinon. */
+function numeroDecision(brut) {
+  const m = typeof brut === "string" ? D_NUMERO.exec(brut) : null;
+  return m ? `D-${parseInt(m[1], 10)}` : "";
+}
+/** Les décisions qu'une entrée `question_humain` nomme : `decisions_posees` (objet `{"D-12": "question ?"}`, liste ou texte), `decision`, `decisions`.
+ *  Rend `Map` « D-12 » -> question ou null ; la question n'est lue que pour `decision` ou `decisions` (la question de l'entrée). */
+function decisionsNommees(champs) {
+  const nommees = new Map();
+  const posees = champs.decisions_posees;
+  if (posees && typeof posees === "object" && !Array.isArray(posees)) {
+    for (const [k, v] of Object.entries(posees)) if (numeroDecision(k)) nommees.set(numeroDecision(k), typeof v === "string" ? v : null);
+  } else if (posees !== undefined && posees !== null) {
+    for (const x of (Array.isArray(posees) ? posees : [posees])) if (numeroDecision(x) && !nommees.has(numeroDecision(x))) nommees.set(numeroDecision(x), null);
+  }
+  const question = typeof champs.question === "string" ? champs.question : null;
+  for (const cle of ["decision", "decisions"]) {
+    const v = champs[cle];
+    for (const x of (Array.isArray(v) ? v : (v === undefined || v === null ? [] : [v]))) if (numeroDecision(x) && !nommees.has(numeroDecision(x))) nommees.set(numeroDecision(x), question);
+  }
+  return nommees;
+}
+//: Sans la casse ni les espaces ; `toUpperCase().toLowerCase()` rend le `casefold` de ledger.py (« ß » devient « ss »).
+const normaliserQuestion = (texte) => String(texte).split(/\s+/).filter(Boolean).join(" ").toUpperCase().toLowerCase();
+/** Le registre commun des décisions du poste, `Map` « D-241 » -> Set des questions normalisées ; vide quand `dossier` n'est pas dans un dépôt git, ou que le fichier manque
+ *  ou est illisible (le contrôle se tait alors : il ne bloque jamais sur ce qu'il ne peut pas lire). */
+function registreCommun(dossier) {
+  const pris = new Map();
+  const r = spawnSync("git", ["rev-parse", "--git-common-dir"], { cwd: dossier, encoding: "utf8", timeout: 15000 });
+  if (r.error || r.status !== 0 || !String(r.stdout).trim()) return pris;
+  let contenu;
+  try { contenu = readFileSync(join(resolve(dossier, String(r.stdout).trim()), REGISTRE_COMMUN_NOM), "utf8").split(/\r?\n/); } catch { return pris; }
+  for (const ligne of contenu) {
+    let x;
+    try { x = JSON.parse(ligne); } catch { continue; }
+    if (x && typeof x === "object" && Number.isInteger(x.n)) {
+      const cle = `D-${x.n}`;
+      if (!pris.has(cle)) pris.set(cle, new Set());
+      pris.get(cle).add(normaliserQuestion(x.question ?? ""));
+    }
+  }
+  return pris;
+}
+/** Le défaut d'une `question_humain` qui nomme un D-N déjà posé, ou null. `journaux` : [{ nom, entrees }] — le journal où l'entrée s'écrit (lu sous verrou), le ledger du run et le
+ *  journal hors run. Le registre commun du poste refuse en plus un numéro qu'il tient pour une AUTRE question que celle de l'entrée (comparée sans la casse ni les espaces) ;
+ *  une entrée qui ne dit pas sa question n'est pas comparable à lui, et seul le ledger la juge. */
+function problemeDecisionPosee(obj, journaux, dossier) {
+  if (obj.type !== "question_humain") return null;
+  const nommees = decisionsNommees(obj);
+  if (!nommees.size) return null;
+  const remede = "réserve un numéro libre par `node <pilot>/scripts/reserver-decision.mjs --question \"<la question ?>\"` ; pour reposer la MÊME décision, aucune entrée de plus n'est due";
+  for (const n of [...nommees.keys()].sort()) {
+    for (const { nom, entrees } of journaux) {
+      for (const x of entrees) {
+        if (x && typeof x === "object" && x.type === "question_humain" && decisionsNommees(x).has(n)) {
+          return `\`question_humain\` : ${n} est déjà posée par l'entrée seq ${x.seq} de ${nom} — une seconde réservation du même numéro est refusée ` +
+            `(deux questions s'afficheraient sous ${n}) ; ${remede} — rien n'est écrit`;
+        }
+      }
+    }
+  }
+  const commun = registreCommun(dossier);
+  for (const n of [...nommees.keys()].sort()) {
+    const question = nommees.get(n);
+    if (question !== null && commun.get(n) && !commun.get(n).has(normaliserQuestion(question))) {
+      return `\`question_humain\` : ${n} est prise au registre commun du poste (${REGISTRE_COMMUN_NOM}) pour une AUTRE question — une seconde réservation du ` +
+        `même numéro est refusée ; ${remede} — rien n'est écrit`;
+    }
+  }
+  return null;
+}
+
 //: TF-2822 / D-218 (b), item I1 (15/11/2026) — LA SIGNATURE DE SESSION, comme `session_courante` de `gabarits/ledger.py` du pilot. Chaque entrée NOUVELLE porte
 //: `session` (les 8 premiers caractères de l'identifiant de la session qui l'écrit) et `session_source` : `session_start` quand `FORGE_SESSION_ID`, posée par le
 //: hook SessionStart de la session elle-même, répond ; `heritee_possible` quand seule `CLAUDE_CODE_SESSION_ID` répond (une session lancée depuis une autre l'hérite
@@ -818,6 +904,7 @@ function ecrireSousVerrou(file, objs, essai = false) {
   let schemaActif = null;
   const seqs = [];
   const seqsExistants = new Set(); // TF-3009 : les seq du MÊME journal, que `rectification` peut viser
+  const entreesExistantes = []; // TF-3080 : les entrées du MÊME journal, que `question_humain` compare à ses D-N
   try {
     let tsMax = "", tsMaxMs = -Infinity;
     // TF-2424 : l'identité des entrées DU RUN COURANT (identité -> seq de la première), et celle de toutes (seq -> identités).
@@ -843,6 +930,7 @@ function ecrireSousVerrou(file, objs, essai = false) {
           if (ms > tsMaxMs) { tsMaxMs = ms; tsMax = t; }
           if (parsed.type === "run_open") identitesDuRun = new Map(); // TF-2424 : un run_open ouvre un run neuf
           if (Number.isInteger(parsed.seq)) { noterIdentite(parsed, parsed.seq); seqsExistants.add(parsed.seq); }
+          entreesExistantes.push(parsed);
           // Schéma ACTIF pour juger CETTE entrée (TF-1366 c) : celui du DERNIER run_open qui en
           // déclare un dans le fichier — même lecture que verify (schemaDeclare), au sens d'un
           // seul journal (un run de version ne change pas ce choix, pour rester simple).
@@ -881,6 +969,15 @@ function ecrireSousVerrou(file, objs, essai = false) {
       if (defautRetour) throw new Error(`entrée refusée (type \`${obj.type}\`, quel que soit le schéma, TF-2913) — ${defautRetour} — rien n'est écrit`);
       const defautRectification = problemeRectificationGenerale(obj, seqsExistants);
       if (defautRectification) throw new Error(`entrée refusée (type \`${obj.type}\`, quel que soit le schéma, TF-3009) — ${defautRectification} — rien n'est écrit`);
+      if (obj.type === "question_humain") { // TF-3080 : un D-N déjà posé, au journal où l'on écrit, au ledger du run ou au journal hors run (parité avec TF-3078 de ledger.py)
+        const journaux = [{ nom: basename(file), entrees: entreesExistantes }];
+        for (const autre of [join(dirname(file), NOM_LEDGER_RUN), join(dirname(file), NOM_JOURNAL_HORS_RUN)]) {
+          if (resolve(autre) === resolve(file) || !existsSync(autre)) continue;
+          try { journaux.push({ nom: basename(autre), entrees: readFileSync(autre, "utf8").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l)) }); } catch { /* illisible : le contrôle ne bloque pas sur ce qu'il ne lit pas (ledger.py : ValueError) */ }
+        }
+        const defautDecision = problemeDecisionPosee(obj, journaux, resolve(dirname(file)));
+        if (defautDecision) throw new Error(defautDecision);
+      }
       // L'entrée elle-même, si c'est un run_open qui déclare (ou redéclare) un schéma, DEVIENT le
       // schéma actif — pour SE juger elle-même (cas du tout premier run_open d'un ledger neuf).
       if (obj.type === "run_open" && typeof obj.schema_ledger === "string" && obj.schema_ledger.trim()) {

@@ -2649,6 +2649,146 @@ check("ledger TF-2822 vert — la signature ne fait pas partie de l'identité : 
   }
 }
 
+// --- TF-3080 (campagne du 05/12/2026, lot fa8) : une `question_humain` qui nomme un D-N déjà posé est refusée, comme `gabarits/ledger.py` du pilot (TF-3078, commit 59b92a0c) ------
+// Le fait (RP-234 d'un produit, ledger seq 1173-1174, 05/12/2026) : D-241 posée par `reserver-decision.mjs`, puis réécrite par un écrivain de ledger qui répondait code 0. Rouge : le
+// ledger.mjs privé du contrôle (chirurgie vérifiée) écrit les deux entrées. Vert : le même appel est refusé, rien n'est écrit, le refus nomme l'entrée et le remède ; le vrai positif
+// reste (un numéro neuf s'écrit), et la réservation de l'outil du pilot passe, puis sa répétition est refusée. Les cas sont ceux de la recette de `gabarits/ledger.test.mjs` du pilot.
+const Q241_FA8 = "Quel hébergement retient-on pour le poste ?";
+const dossierFa8 = (nom) => { const d = mkdtempSync(join(out, `${nom}-`)); mkdirSync(join(d, "forge")); return d; };
+const posteFa8 = (script, lf, n, q = Q241_FA8) => ecrireFa4(script, lf, { type: "question_humain", decisions_posees: { [n]: q } });
+const nommantFa8 = (lf, n) => lignesDe(lf).filter((x) => x.type === "question_humain" && JSON.stringify(x).includes(n));
+const ouvertFa8 = (d, script = ledger) => { const lf = join(d, "forge", "ledger.jsonl"); const r = ecrireFa4(script, lf, { type: "run_open", substrat: "t3080" }); if (r.status !== 0) throw new Error(`run_open refusé : ${sortieFa4(r)}`); return lf; };
+const gitFa8 = (d) => { if (spawnSync("git", ["init", "-q", d], { encoding: "utf8" }).status !== 0) throw new Error("git init refusé"); return d; };
+const registreCommunFa8 = (d, entrees) => writeFileSync(join(d, ".git", "forge-decisions.jsonl"), entrees.map((x) => JSON.stringify(x)).join("\n") + "\n", "utf8");
+const SANS_CONTROLE_FA8 = ["const defautDecision = problemeDecisionPosee(obj, journaux, resolve(dirname(file)));", "const defautDecision = null;"];
+const REFUS_DECISION_FA8 = (r, motifs) => r.status !== 0 && motifs.every((m) => m.test(r.stderr || ""));
+
+check("ledger TF-3080 rouge — sans le contrôle, D-241 s'écrit deux fois, par deux entrées de questions différentes (le défaut du 05/12)", () => {
+  const mutant = mutantFa4("t3080", ...SANS_CONTROLE_FA8);
+  const lf = ouvertFa8(dossierFa8("t3080-rouge"));
+  const a = posteFa8(mutant, lf, "D-241"), b = ecrireFa4(mutant, lf, { type: "question_humain", decision: "D-241", question: "Autre sujet entièrement ?" });
+  if (a.status !== 0 || b.status !== 0 || nommantFa8(lf, "D-241").length !== 2) throw new Error(`le témoin ne reproduit pas le défaut : ${a.status}/${b.status} ${sortieFa4(b)}`);
+});
+check("ledger TF-3080 vert — la seconde `question_humain` du même D-N est refusée, par `decision`, `decisions_posees` et `decisions`, `--essai` compris, et rien n'est écrit", () => {
+  const lf = ouvertFa8(dossierFa8("t3080-vert"));
+  if (posteFa8(ledger, lf, "D-241").status !== 0) throw new Error("la première réservation est refusée");
+  const n = lignesDe(lf).length;
+  const motifs = [/D-241 est déjà posée par l'entrée seq 2 de ledger\.jsonl/, /reserver-decision\.mjs/, /rien n'est écrit/];
+  for (const payload of [{ decision: "D-241", question: "Autre sujet entièrement ?" }, { decisions_posees: { "D-241": "Autre sujet entièrement ?" } },
+    { decisions_posees: { "D-241": Q241_FA8 } }, { decisions: ["D-250", "D-241"], question: Q241_FA8 }]) {
+    const r = ecrireFa4(ledger, lf, { type: "question_humain", ...payload });
+    if (!REFUS_DECISION_FA8(r, motifs)) throw new Error(`${JSON.stringify(payload)} : exit ${r.status} ${sortieFa4(r)}`);
+  }
+  if (lignesDe(lf).length !== n) throw new Error("une entrée a été écrite malgré le refus");
+  if (ecrireFa4(ledger, lf, { type: "question_humain", decision: "D-241", question: "x ?" }, { essai: true }).status === 0) throw new Error("--essai accepte la seconde réservation");
+});
+check("ledger TF-3080 vert — le vrai positif reste : un numéro neuf s'écrit, une `reponse_humain` du D-N posé s'écrit, une question sans numéro s'écrit", () => {
+  const lf = ouvertFa8(dossierFa8("t3080-positif"));
+  posteFa8(ledger, lf, "D-241");
+  const a = posteFa8(ledger, lf, "D-242", "Autre question ?"), b = ecrireFa4(ledger, lf, { type: "reponse_humain", decision: "D-241", reponse: "a" });
+  const c = ecrireFa4(ledger, lf, { type: "question_humain", resume: "sans numéro" });
+  if (a.status !== 0 || b.status !== 0 || c.status !== 0 || nommantFa8(lf, "D-242").length !== 1) throw new Error(`exit ${a.status}/${b.status}/${c.status} ${sortieFa4(a)}${sortieFa4(b)}${sortieFa4(c)}`);
+});
+check("ledger TF-3080 vert — hors run, la seconde réservation est refusée au journal hors run ; un run ouvert ensuite la refuse aussi, en nommant le journal hors run", () => {
+  const d = dossierFa8("t3080-hors-run"), hr = join(d, "forge", "hors-run.jsonl");
+  if (posteFa8(ledger, hr, "D-12", "Garde-t-on le gabarit ?").status !== 0) throw new Error("hors run : première réservation refusée");
+  const motifs = [/D-12 est déjà posée par l'entrée seq 1 de hors-run\.jsonl/];
+  const b = posteFa8(ledger, hr, "D-12", "Un autre sujet ?");
+  if (!REFUS_DECISION_FA8(b, motifs)) throw new Error(`hors run : exit ${b.status} ${sortieFa4(b)}`);
+  const lf = ouvertFa8(d);
+  const c = posteFa8(ledger, lf, "D-12", "Un autre sujet ?");
+  if (!REFUS_DECISION_FA8(c, motifs)) throw new Error(`run ouvert : exit ${c.status} ${sortieFa4(c)}`);
+  if (lignesDe(lf).length !== 1) throw new Error("une entrée a été écrite au ledger malgré le refus");
+});
+check("ledger TF-3080 rouge → vert — le registre commun du poste : un D-N pris pour une AUTRE question est refusé ; la MÊME question passe (casse et espaces près) ; sans question dite, seul le ledger juge", () => {
+  const d = gitFa8(dossierFa8("t3080-commun"));
+  registreCommunFa8(d, [{ type: "decision", n: 301, question: Q241_FA8 }, { type: "decision", n: 302, question: "Autre ?" }]);
+  const lf = ouvertFa8(d);
+  const meme = posteFa8(ledger, lf, "D-301", "  quel   HÉBERGEMENT retient-on pour le poste ?  ");
+  if (meme.status !== 0) throw new Error(`la même question est refusée : ${sortieFa4(meme)}`);
+  const autre = posteFa8(ledger, lf, "D-302", "Une question sans rapport ?");
+  if (!REFUS_DECISION_FA8(autre, [/D-302 est prise au registre commun du poste \(forge-decisions\.jsonl\) pour une AUTRE question/]) || nommantFa8(lf, "D-302").length !== 0) throw new Error(`autre question : exit ${autre.status} ${sortieFa4(autre)}`);
+  const sansTexte = ecrireFa4(ledger, lf, { type: "question_humain", decision: "D-302" });
+  if (sansTexte.status !== 0) throw new Error(`une entrée sans question n'est pas comparable au registre : ${sortieFa4(sansTexte)}`);
+  const t = gitFa8(dossierFa8("t3080-commun-temoin"));
+  registreCommunFa8(t, [{ type: "decision", n: 302, question: "Autre ?" }]);
+  const temoin = mutantFa4("t3080-commun", ...SANS_CONTROLE_FA8), tlf = ouvertFa8(t, temoin);
+  if (posteFa8(temoin, tlf, "D-302", "Une question sans rapport ?").status !== 0) throw new Error("le témoin sans contrôle devrait écrire D-302 sur la question d'un autre");
+});
+{
+  const reserver = join(process.env.FORGE_ROOT || join(here, "..", "..", "..", "..", ".."), "digit-ai-factory", "scripts", "reserver-decision.mjs");
+  if (!existsSync(reserver)) console.log(`  [NON JOUÉ] ledger TF-3080 : remède joué avec reserver-decision.mjs — outil du pilot introuvable (${reserver})`);
+  else check("ledger TF-3080 vert — le remède joué : la réservation de `reserver-decision.mjs` passe cet écrivain, et sa répétition par `ledger.mjs` est refusée (D-N pris deux fois impossible)", () => {
+    // reserver-decision cherche l'écrivain sous `<racine du parc>/digit-ai-forge-agents/.claude/skills/forge-agents/scripts/ledger.mjs` : un parc jetable y range CE ledger.mjs, pas celui du poste.
+    const parc = mkdtempSync(join(out, "t3080-parc-")), scripts = join(parc, "digit-ai-forge-agents", ".claude", "skills", "forge-agents", "scripts");
+    mkdirSync(scripts, { recursive: true });
+    writeFileSync(join(scripts, "ledger.mjs"), SOURCE_LEDGER_FA4, "utf8");
+    const d = gitFa8(dossierFa8("t3080-remede"));
+    mkdirSync(join(d, "forge", "retours"), { recursive: true });
+    const lf = ouvertFa8(d);
+    const env = { ...ENV_SANS_SESSION_FA4, FORGE_ROOT: parc, PYTHONUTF8: "1" };
+    const reserve = (question) => { const r = spawnSync(process.execPath, [reserver, "--question", question, "--produit", d, "--sans-fetch"], { encoding: "utf8", env }); let s = {}; try { s = JSON.parse(r.stdout.trim().split("\n").pop()); } catch { /* ci-dessous */ } return { r, s }; };
+    const { r, s } = reserve(Q241_FA8);
+    if (r.status !== 0 || !/^D-\d+$/.test(s.reserve || "")) throw new Error(`réservation refusée : exit ${r.status} ${r.stdout} ${r.stderr}`);
+    if (nommantFa8(lf, s.reserve).length !== 1) throw new Error(`la réservation n'est pas inscrite une fois : ${nommantFa8(lf, s.reserve).length}`);
+    const deuxieme = ecrireFa4(ledger, lf, { type: "question_humain", decision: s.reserve, question: "Une autre session pose autre chose ?" });
+    if (!REFUS_DECISION_FA8(deuxieme, [/est déjà posée par l'entrée seq/]) || nommantFa8(lf, s.reserve).length !== 1) throw new Error(`seconde réservation : exit ${deuxieme.status} ${sortieFa4(deuxieme)}`);
+    const suivante = reserve("Une autre question encore ?");
+    if (suivante.r.status !== 0 || suivante.s.reserve === s.reserve) throw new Error(`la réservation suivante rend le même numéro : ${suivante.r.stdout}`);
+  });
+}
+{
+  const gabarit = join(process.env.FORGE_ROOT || join(here, "..", "..", "..", "..", ".."), "digit-ai-factory", "gabarits", "ledger.py");
+  const PYTHON_FA8 = ["python", "python3", "py"].find((bin) => { const r = spawnSync(bin, ["--version"], { encoding: "utf8" }); return !r.error && r.status === 0; });
+  if (!existsSync(gabarit)) console.log(`  [NON JOUÉ] ledger TF-3080 : parité avec gabarits/ledger.py — gabarit du pilot introuvable (${gabarit})`);
+  else if (!PYTHON_FA8) console.log("  [NON JOUÉ] ledger TF-3080 : comportement croisé avec ledger.py — aucun interpréteur python sur ce poste");
+  else check("ledger TF-3080 : parité avec gabarits/ledger.py du pilot — mêmes refus et mêmes écritures sur les mêmes cas (ledger du run, journal hors run, registre commun), même entrée nommée", () => {
+    const py = readFileSync(gabarit, "utf8").replace(/\r\n/g, "\n");
+    if (!py.includes("def controler_decision_posee")) throw new Error("ledger.py ne porte pas `controler_decision_posee` (TF-3078) : il n'y a rien à égaler");
+    const envPy = { ...ENV_SANS_SESSION_FA4, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" };
+    // Deux produits jetables par cas : l'un écrit par ledger.py, l'autre par ledger.mjs, avec le même registre commun.
+    const paire = (nom, commun) => {
+      const racinePy = gitFa8(dossierFa8(`${nom}-py`)), racineMjs = gitFa8(dossierFa8(`${nom}-mjs`));
+      writeFileSync(join(racinePy, "forge", "ledger.py"), py, "utf8");
+      if (commun) { registreCommunFa8(racinePy, commun); registreCommunFa8(racineMjs, commun); }
+      return { racinePy, racineMjs, lfMjs: join(racineMjs, "forge", "ledger.jsonl"), hrMjs: join(racineMjs, "forge", "hors-run.jsonl") };
+    };
+    const ecrirePy = (racine, type, options) => spawnSync(PYTHON_FA8, [join(racine, "forge", "ledger.py"), type, ...Object.entries(options).flatMap(([k, v]) => [`--${k}`, typeof v === "string" ? v : JSON.stringify(v)])], { encoding: "utf8", env: envPy, cwd: racine });
+    const memeVerdict = (cas, p, m) => {
+      if ((p.status === 0) !== (m.status === 0)) throw new Error(`${cas} : ledger.py ${p.status === 0 ? "écrit" : "refuse"}, ledger.mjs ${m.status === 0 ? "écrit" : "refuse"} — ${(p.stderr || "").slice(0, 200)} | ${(m.stderr || "").slice(0, 200)}`);
+      const nomme = (t) => ((t || "").match(/(D-\d+) est (déjà posée par l'entrée seq \d+ de \S+|prise au registre commun du poste \(forge-decisions\.jsonl\) pour une AUTRE question)/) || [])[0];
+      if (nomme(p.stderr) !== nomme(m.stderr)) throw new Error(`${cas} : l'entrée nommée diverge — ledger.py « ${nomme(p.stderr)} », ledger.mjs « ${nomme(m.stderr)} »`);
+      return p.status === 0;
+    };
+    const a = paire("t3080-croise");
+    ecrirePy(a.racinePy, "run_open", { run_id: "croise" }); ecrireFa4(ledger, a.lfMjs, { type: "run_open", substrat: "croise" });
+    let refus = 0;
+    for (const [cas, type, options, payload] of [
+      ["première réservation", "question_humain", { decisions_posees: { "D-241": Q241_FA8 } }, { decisions_posees: { "D-241": Q241_FA8 } }],
+      ["seconde, autre question, par `decision`", "question_humain", { decision: "D-241", question: "Autre sujet entièrement ?" }, { decision: "D-241", question: "Autre sujet entièrement ?" }],
+      ["seconde, même question, par `decisions_posees`", "question_humain", { decisions_posees: { "D-241": Q241_FA8 } }, { decisions_posees: { "D-241": Q241_FA8 } }],
+      ["numéro neuf", "question_humain", { decisions_posees: { "D-242": "Autre question ?" } }, { decisions_posees: { "D-242": "Autre question ?" } }],
+      ["réponse du D-N posé", "reponse_humain", { decision: "D-241", reponse: "a" }, { decision: "D-241", reponse: "a" }],
+      ["question sans numéro", "question_humain", { resume: "sans numéro" }, { resume: "sans numéro" }],
+    ]) {
+      if (!memeVerdict(cas, ecrirePy(a.racinePy, type, options), ecrireFa4(ledger, a.lfMjs, { type, ...payload }))) refus++;
+    }
+    if (refus !== 2) throw new Error(`les deux écrivains devaient refuser 2 cas sur 6, ils en refusent ${refus}`);
+    const h = paire("t3080-croise-hors-run");
+    for (const [cas, question] of [["hors run, première réservation", "Garde-t-on le gabarit ?"], ["hors run, seconde réservation", "Un autre sujet ?"]]) {
+      memeVerdict(cas, ecrirePy(h.racinePy, "question_humain", { decisions_posees: { "D-12": question } }), ecrireFa4(ledger, h.hrMjs, { type: "question_humain", decisions_posees: { "D-12": question } }));
+    }
+    ecrirePy(h.racinePy, "run_open", { run_id: "croise" }); ecrireFa4(ledger, h.lfMjs, { type: "run_open", substrat: "croise" });
+    if (memeVerdict("run ouvert après le hors run", ecrirePy(h.racinePy, "question_humain", { decisions_posees: { "D-12": "Un autre sujet ?" } }), ecrireFa4(ledger, h.lfMjs, { type: "question_humain", decisions_posees: { "D-12": "Un autre sujet ?" } }))) throw new Error("le run ouvert devait refuser D-12, déjà posée hors run");
+    const c = paire("t3080-croise-commun", [{ type: "decision", n: 301, question: Q241_FA8 }, { type: "decision", n: 302, question: "Autre ?" }]);
+    ecrirePy(c.racinePy, "run_open", { run_id: "croise" }); ecrireFa4(ledger, c.lfMjs, { type: "run_open", substrat: "croise" });
+    for (const [cas, n, question] of [["registre commun, même question", "D-301", "  quel   HÉBERGEMENT retient-on pour le poste ?  "], ["registre commun, autre question", "D-302", "Une question sans rapport ?"]]) {
+      memeVerdict(cas, ecrirePy(c.racinePy, "question_humain", { decisions_posees: { [n]: question } }), ecrireFa4(ledger, c.lfMjs, { type: "question_humain", decisions_posees: { [n]: question } }));
+    }
+    memeVerdict("registre commun, entrée sans question", ecrirePy(c.racinePy, "question_humain", { decision: "D-302" }), ecrireFa4(ledger, c.lfMjs, { type: "question_humain", decision: "D-302" }));
+  });
+}
+
 rmSync(out, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 console.log(`\nSelf-test forge-agents : ${pass} PASS, ${failCount} FAIL`);
 process.exit(failCount === 0 ? 0 : 1);
