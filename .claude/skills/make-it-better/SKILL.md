@@ -10,7 +10,7 @@ description: >
   une maquette ou une critique graphique (→ ameliore-le-design, critique-le-design), ni pour juger un
   livrable fini (→ quality-oracles).
 metadata:
-  version: "1.3.2"
+  version: "1.3.3"
 ---
 
 # make-it-better — le test de l'itération longue
@@ -89,3 +89,5 @@ Sans modèle : tous les cas de `--simuler`, le bilan, l'oracle, le serveur. Les 
 ## Frontière
 
 Convergence courte → `la-boucle` · maquette et critique graphique → `ameliore-le-design`, `critique-le-design` · juger un livrable fini → `quality-oracles` · remplir un PDF → `digit-ai-pdf` · générer un Word → `digit-ai-docx`.
+
+Variantes d'un skill exécutées et comparées sur une même tâche (méthode Harness², arXiv 2610.14224) : hors de ce skill, qui itère un document. Son lanceur a servi à l'essai du 05/12/2026 sur `digit-ai-pdf`, sans gain mesurable (note `20261205b` du pilot, TF-3056) ; ce que la méthode peut changer est borné par `forge-agents/references/agent-def.md`, section « Les 8 composants d'un harness ».

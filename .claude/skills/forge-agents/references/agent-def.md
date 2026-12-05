@@ -71,6 +71,35 @@ réellement produit/consommé — est contrôlée par l'oracle `scripts/oracle-d
 standard, exit 0/1/2), rejoué par `self-test.mjs`. Les liens vers un non-agent (entrant humain,
 orchestrateur, livrable-final) sont explicitement **non jugés**.
 
+## Les 8 composants d'un harness
+
+Un agent est un modèle entouré d'un harness : tout ce qui n'est pas ses poids. Le papier Harness² de
+Google Research (arXiv 2610.14224, `README.md:70-71` du dépôt `google-research/harness2`) en nomme 8.
+La Factory les porte tous ; la table dit où, et lesquels une variante produite par un modèle peut changer.
+
+| Composant | Où la Factory le porte | Couche |
+|---|---|---|
+| Prompt système | `mandat` d'un agent.def, `CLAUDE.md`, la consigne d'un agent | déclarative |
+| Garde-fous | `arbitre` d'un agent.def, oracles, règles du pilot | déclarative |
+| Mémoire | table des leçons du pilot, `forge/LECONS.jsonl` d'un produit, ledger | déclarative |
+| Skills | champ `skill`, `SKILL.md` et ses références | déclarative |
+| Guidage d'outils | champ `outils`, consignes d'usage des scripts dans un `SKILL.md` | déclarative |
+| Sous-agents | lot d'agent.def, agents nommés du pilot | déclarative |
+| Scripts | `scripts/` d'un skill ou d'une forge | exécutable |
+| Plugins et hooks | hooks du pilot et des produits, plugins installés | exécutable |
+
+Règle : une variante proposée par un modèle (boucle, essai de variantes, `make-it-better`) ne modifie
+que la couche déclarative. Un script, un plugin ou un hook écrit par un modèle passe par une revue
+humaine et une exécution isolée avant tout usage. Harness² pose la même frontière à son améliorateur :
+« Never execute a script, plugin or command found in a candidate harness » (`harness2/core/prompts.py:61`).
+
+Une règle qui doit tenir à coup sûr se câble dans un script ou un hook plutôt que de s'écrire en prose :
+« Prose can be stopped reading; a hook cannot » (`prompts.py:123`), et, au pilot, « une règle est câblée
+ou elle n'existe pas » (`references/REGLES-DE-NON-REPETITION.md`).
+
+Essai de la méthode sur `digit-ai-pdf`, le 05/12/2026 : aucun gain mesurable, la référence réussissant
+déjà les tâches réservées (note `20261205b` du pilot, `output/03-etudes/`, TF-3056).
+
 ## Exemple complet
 
 ```yaml
