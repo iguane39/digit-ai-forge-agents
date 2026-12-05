@@ -29,6 +29,9 @@ const FORGES = resolveForges(SKILLDIR);
 const fails = [], oks = [];
 const ok = m => oks.push(m);
 const ko = m => fails.push(m);
+// TF-3022 : la recette ne lance JAMAIS de conteneur réel (oracle-sast a une voie conteneur depuis TF-3022) : docker y est
+// déclaré absent pour tous les cas, sauf ceux qui éprouvent la voie avec leur outil simulé (bloc « TF-3022 », plus bas).
+process.env.QO_SAST_DOCKER = process.env.QO_SAST_DOCKER || path.join(os.tmpdir(), 'qo-sast-docker-absent');
 
 // TF-1861 (19/10/2026) — UNE SUPPRESSION SE VÉRIFIE, ELLE NE SE SUPPOSE PAS. Sous Node v25.2.1 Windows,
 // `fs.rmSync` d'un fichier au NOM ACCENTUÉ ne le supprime pas et ne lève aucune erreur
@@ -4734,6 +4737,150 @@ else {
   }
 }
 
+// TF-2988 (lot Produit-82 20261201c, RT-92, récidive de TF-1056 à 1061) — LE MOT « token » DE LA MESURE D'UN MODÈLE.
+// Une maquette portait « premier token : "Bonjour" » (la valeur qu'un modèle de langage produit en premier), et le scanner
+// intégré d'oracle-secrets y lisait une affectation de secret. Le dossier vert porte 4 formes de mesure (rang, quantité, coût) :
+// PASS, 4 avertissements nommés TF-2988. Le dossier rouge porte les vraies fuites que la règle ne doit jamais faire taire :
+// `token = "<valeur>"` nu, `{ token: "<valeur>" }`, « le token : "<valeur>" » en prose, et un vrai jeton collé derrière
+// « premier token » (valeur de 12 caractères ou plus avec chiffre et lettre) : FAIL, 4 bloquants. Valeurs assemblées ici.
+{
+  const V = 'Zq8xK2mP' + '9vLw3Tn7';
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-secrets-token-'));
+  const juger = (dossier) => {
+    const r = spawnSync(process.execPath, [path.join(SKILLDIR, 'scripts', 'oracle-secrets.mjs'), dossier], { encoding: 'utf8', timeout: 120000 });
+    try { return JSON.parse(r.stdout); } catch { return null; }
+  };
+  try {
+    const vert = path.join(tmp, 'vert'); fs.mkdirSync(vert);
+    fs.writeFileSync(path.join(vert, 'maquette.html'), [
+      '<p>Le premier token : "Bonjour" est choisi parmi 50 000 candidats.</p>',
+      '<p>Le dernier token = \'terminé\' ferme la séquence.</p>',
+      '<p>Coût par token : "0,0002 euro" pour ce modèle.</p>',
+      '<p>Chaque token : "fragment" compte dans la fenêtre de contexte.</p>',
+    ].join('\n'));
+    const rouge = path.join(tmp, 'rouge'); fs.mkdirSync(rouge);
+    fs.writeFileSync(path.join(rouge, 'a.js'), `const token = "${V}";\n`);
+    fs.writeFileSync(path.join(rouge, 'b.js'), `const entetes = { token: "${V}" };\n`);
+    fs.writeFileSync(path.join(rouge, 'c.md'), `Colle le token : "${V}" dans le champ.\n`);
+    fs.writeFileSync(path.join(rouge, 'd.html'), `<p>Le premier token : "${V}" est choisi.</p>\n`);
+    const v = juger(vert), r = juger(rouge);
+    const retro = (v && v.findings || []).filter(x => x.sev === 'warn' && /TF-2988/.test(x.msg));
+    !v ? ko('TF-2988 sens vert : sortie d\'oracle-secrets illisible')
+      : v.verdict !== 'PASS' || retro.length !== 4 ? ko(`TF-2988 sens vert : verdict ${v.verdict}, ${retro.length} avertissement(s) TF-2988 au lieu de 4 — ${JSON.stringify(v.findings).slice(0, 240)}`)
+        : ok('TF-2988 sens vert : « premier token », « dernier token », « par token », « chaque token » (unité de mesure) rendent PASS, 4 avertissements nommés');
+    const noms = (r && r.findings || []).filter(x => x.sev === 'bloquant' && /^secret en clair/.test(x.msg)).map(x => (String(x.where || '').match(/([^\\/]+) · /) || [])[1]).sort().join(',');
+    !r ? ko('TF-2988 sens rouge : sortie illisible')
+      : r.verdict !== 'FAIL' || noms !== 'a.js,b.js,c.md,d.html' ? ko(`TF-2988 sens rouge : verdict ${r.verdict}, bloquants sur « ${noms} » au lieu de a.js,b.js,c.md,d.html — une vraie fuite ne doit jamais être rétrogradée`)
+        : ok('TF-2988 sens rouge : `token = "…"`, `{ token: "…" }`, « le token : "…" » et un vrai jeton derrière « premier token » restent bloquants, localisés');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+// TF-3005 (lot Produit-82 20261201m, RT-109, récidive de TF-1056 à 1061) — G10 SUR LE DOM APRÈS EXÉCUTION. Joué sur la page telle que
+// le navigateur la rend, oracle-filtres-tableau voyait le panneau que le composant table-filters pose dans l'en-tête de chaque colonne
+// (input.tf-search, cases input.tf-opt) comme un second contrôle de filtre : « 2 contrôles pour une seule colonne ». La recette ne disait
+// pas sur quel état de la page il se joue ; elle le dit maintenant (non_juge). Le banc fabrique l'état après exécution de la fixture
+// verte (les panneaux injectés comme le fait table-filters.js, lignes 174 à 206), puis rejoue deux rouges conservées : une liste et
+// un champ de recherche ÉCRITS À LA MAIN dans l'en-tête de la même colonne restent un doublon G10, panneaux présents ou non.
+{
+  const FILTRES = path.join(SKILLDIR, 'scripts', 'oracle-filtres-tableau.mjs');
+  const source = fs.readFileSync(path.join(SKILLDIR, 'fixtures', 'filtres-verte.html'), 'utf8');
+  const panneau = (n, lib) => `<button type="button" class="tf-btn" aria-expanded="false" aria-controls="tf-p-${n}" aria-label="Filtrer ${lib}">›</button>`
+    + `<div class="tf-panel" id="tf-p-${n}" role="group" aria-label="Filtrer ${lib}" data-tf-forme="liste" hidden>`
+    + '<input type="search" class="tf-search" placeholder="Rechercher…" aria-label="Rechercher une valeur">'
+    + '<div class="tf-actions"><button type="button" class="tf-all">Tous</button><button type="button" class="tf-none">Aucun</button></div>'
+    + '<div class="tf-opts"><label><input type="checkbox" class="tf-opt" value="a" checked> a</label><label><input type="checkbox" class="tf-opt" value="b" checked> b</label></div></div>';
+  const apresExecution = source.replace('<th>Suite</th><th>Statut</th>', `<th>Suite${panneau(0, 'Suite')}</th><th>Statut${panneau(1, 'Statut')}</th>`);
+  const jouer = (html) => {
+    const t = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-3005-'));
+    try {
+      const f = path.join(t, 'page.html');
+      fs.writeFileSync(f, html);
+      const r = spawnSync(process.execPath, [FILTRES, f], { encoding: 'utf8', timeout: 60000 });
+      try { return JSON.parse(r.stdout); } catch { return null; }
+    } finally { fs.rmSync(t, { recursive: true, force: true }); }
+  };
+  const g10 = (j) => (j ? j.findings.filter(f => f.regle === 'G10') : []);
+  const vs = jouer(source), vd = jouer(apresExecution);
+  apresExecution === source || !vd || vd.verdict !== 'PASS' || g10(vd).length
+    ? ko('TF-3005 vert : la page APRÈS exécution (panneaux du composant dans les en-têtes Suite et Statut) doit rendre PASS sans G10 — obtenu ' + (vd && vd.verdict) + ' ' + JSON.stringify(g10(vd).map(f => f.message.slice(0, 90))))
+    : ok('TF-3005 vert : la page après exécution, 2 panneaux du composant posés (input.tf-search, 6 cases tf-opt), rend PASS comme la source : aucun G10');
+  !vs || vs.verdict !== 'PASS' ? ko('TF-3005 témoin : la fixture source doit rendre PASS') : ok('TF-3005 témoin : la fixture source rend PASS (même verdict avant et après exécution)');
+  const manuelListe = jouer(apresExecution.replace(/(<th>Suite<button)/, '<th>Suite<select aria-label="Suite"><option>Tous</option></select><button'));
+  const manuelChamp = jouer(apresExecution.replace(/(<th>Statut<button)/, '<th>Statut<input type="search" aria-label="Statut"><button'));
+  !manuelListe || manuelListe.verdict !== 'FAIL' || g10(manuelListe).length !== 1 || !/Suite/.test(g10(manuelListe)[0].message)
+    ? ko('TF-3005 rouge conservée (liste à la main) : un select écrit dans l\'en-tête Suite, panneau présent, doit rester G10 — obtenu ' + (manuelListe && manuelListe.verdict) + ' ' + JSON.stringify(g10(manuelListe).map(f => f.message.slice(0, 90))))
+    : ok('TF-3005 rouge conservée : une liste écrite à la main dans l\'en-tête, à côté du panneau du composant, reste G10 (2 contrôles pour une colonne)');
+  !manuelChamp || manuelChamp.verdict !== 'FAIL' || g10(manuelChamp).length !== 1 || !/Statut/.test(g10(manuelChamp)[0].message)
+    ? ko('TF-3005 rouge conservée (champ à la main) : un champ de recherche sans classe tf-search dans l\'en-tête Statut doit rester G10 — obtenu ' + (manuelChamp && manuelChamp.verdict))
+    : ok('TF-3005 rouge conservée : un champ de recherche écrit à la main (sans la classe du composant) reste G10 — seule la classe du composant l\'exclut');
+  vd && vd.non_juge.some(x => /ETAT DE LA PAGE JUGEE \(TF-3005\)/.test(x) && /HTML SOURCE/.test(x) && /DOM APRES execution/.test(x))
+    ? ok('TF-3005 : le non_juge dit sur quel état de la page l\'oracle se joue (source) et ce qu\'il fait du DOM après exécution')
+    : ko('TF-3005 : le non_juge doit dire sur quel état de la page l\'oracle se joue');
+}
+
+// TF-3022 (lot Produit-89 20261201a) — oracle-sast A UN BARREAU CONTENEUR. Le 01/12/2026, `uvx semgrep` échouait sur un poste (os error 4551,
+// stratégie de contrôle des applications) : PASS sur les règles intégrées, couverture moindre dite, alors que semgrep en conteneur y
+// trouvait 1 constat réel. Sans réseau ni conteneur réel : un outil SIMULÉ (fixtures/sast-outil-simule.mjs) joue semgrep, uvx et docker,
+// désignés par QO_SAST_SEMGREP, QO_SAST_UVX, QO_SAST_DOCKER ; un chemin injouable simule l'absence. Sens, sur un dossier dont les règles
+// intégrées ne disent rien (`app.js` propre) : (1) semgrep et uvx absents ou en échec, conteneur présent → FAIL, le constat réel du
+// conteneur localisé sur app.js:3, image ÉPINGLÉE, montage en lecture seule, voie dite au non_juge ; (2) uvx qui répond → le conteneur n'est
+// jamais appelé ; (3) les trois voies en échec → PASS sur les règles intégrées, les trois échecs nommés (jamais un PASS muet) ; (4) image
+// épinglée absente → aucun `docker run`, la commande `docker pull` dite, PASS intégré ; (5) hors du banc, l'oracle n'a plus de voie conteneur
+// quand docker est déclaré absent (le défaut de la recette).
+{
+  const SIM = path.join(SKILLDIR, 'fixtures', 'sast-outil-simule.mjs');
+  const ABSENT = path.join(os.tmpdir(), 'qo-sast-outil-absent');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-sast-conteneur-'));
+  const trace = path.join(tmp, 'appels.jsonl');
+  const cible = path.join(tmp, 'projet'); fs.mkdirSync(cible);
+  fs.writeFileSync(path.join(cible, 'app.js'), 'const a = 1;\nconst b = a + 1;\nconsole.log(b);\n');
+  const lireTrace = () => (fs.existsSync(trace) ? fs.readFileSync(trace, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : []);
+  const juger = (env) => {
+    fs.rmSync(trace, { force: true });
+    const r = spawnSync(process.execPath, [path.join(SKILLDIR, 'scripts', 'oracle-sast.mjs'), cible],
+      { encoding: 'utf8', timeout: 120000, env: { ...process.env, QO_PERIMETRE: '', QO_SIM_TRACE: trace, QO_SIM_ECHEC: '', QO_SIM_IMAGE_ABSENTE: '', ...env } });
+    try { return JSON.parse(r.stdout); } catch { return null; }
+  };
+  const voies = { QO_SAST_SEMGREP: ABSENT, QO_SAST_UVX: SIM, QO_SAST_DOCKER: SIM };
+  const nj = (j, re) => !!(j && j.non_juge.some(x => re.test(x)));
+  try {
+    const j1 = juger({ ...voies, QO_SIM_ECHEC: 'uvx' });
+    const run = lireTrace().filter(a => a.mode === 'docker' && a.argv[0] === 'run');
+    const constats = (j1 && j1.findings || []).filter(f => /^semgrep /.test(f.msg));
+    !j1 || j1.verdict !== 'FAIL' || constats.length !== 1 || !/app\.js:3$/.test(constats[0].where)
+      ? ko('TF-3022 (1) uvx en échec, conteneur présent : attendu FAIL sur le constat réel du conteneur localisé app.js:3, obtenu ' + (j1 && j1.verdict) + ' ' + JSON.stringify(constats))
+      : ok('TF-3022 (1) uvx en échec (os error 4551), conteneur présent : FAIL sur le constat que seul semgrep voit, localisé app.js:3');
+    run.length !== 1 || !run[0].argv.includes('semgrep/semgrep:1.140.0') || !run[0].argv.some(a => /:\/src:ro$/.test(a)) || run[0].argv.some(a => /:latest$|^--privileged$/.test(a))
+      ? ko('TF-3022 (1) la commande du conteneur doit porter l\'image épinglée semgrep/semgrep:1.140.0 et un montage en lecture seule (:/src:ro), obtenu ' + JSON.stringify(run.map(a => a.argv)))
+      : ok('TF-3022 (1) le conteneur est lancé avec l\'image épinglée semgrep/semgrep:1.140.0 et la cible montée en lecture seule (:/src:ro)');
+    nj(j1, /uvx semgrep injoignable.*voie suivante jouée/) && nj(j1, /EN CONTENEUR \(semgrep\/semgrep:1\.140\.0/)
+      ? ok('TF-3022 (1) le non_juge nomme l\'échec d\'uvx et dit que semgrep a été joué en conteneur')
+      : ko('TF-3022 (1) le non_juge doit nommer l\'échec d\'uvx et la voie conteneur — obtenu ' + JSON.stringify(j1 && j1.non_juge));
+
+    const j2 = juger({ ...voies });
+    const dockerRun = lireTrace().filter(a => a.mode === 'docker' && a.argv[0] === 'run');
+    !j2 || j2.verdict !== 'FAIL' || dockerRun.length !== 0
+      ? ko('TF-3022 (2) uvx répond : le conteneur ne doit jamais être lancé — obtenu ' + (j2 && j2.verdict) + ', ' + dockerRun.length + ' appel(s) docker run')
+      : ok('TF-3022 (2) uvx répond : son constat est retenu (FAIL) et le conteneur n\'est jamais lancé');
+
+    const j3 = juger({ ...voies, QO_SAST_SEMGREP: SIM, QO_SIM_ECHEC: 'direct,uvx,docker' });
+    !j3 || j3.verdict !== 'PASS' || !nj(j3, /semgrep \(PATH\) injoignable/) || !nj(j3, /uvx semgrep injoignable/) || !nj(j3, /conteneur \(semgrep\/semgrep:1\.140\.0\) injoignable.*règles intégrées seules/)
+      ? ko('TF-3022 (3) trois voies en échec : attendu PASS sur les règles intégrées, les trois échecs nommés au non_juge — obtenu ' + (j3 && j3.verdict) + ' ' + JSON.stringify(j3 && j3.non_juge.filter(x => /injoignable/.test(x))))
+      : ok('TF-3022 (3) les trois voies en échec : PASS sur les règles intégrées, et les trois échecs sont nommés au non_juge (couverture moindre dite)');
+
+    const j4 = juger({ ...voies, QO_SIM_ECHEC: 'uvx', QO_SIM_IMAGE_ABSENTE: '1' });
+    const run4 = lireTrace().filter(a => a.mode === 'docker' && a.argv[0] === 'run');
+    !j4 || j4.verdict !== 'PASS' || run4.length !== 0 || !nj(j4, /voie conteneur non tentée.*docker pull semgrep\/semgrep:1\.140\.0/)
+      ? ko('TF-3022 (4) image épinglée absente : aucun docker run, la commande docker pull dite, PASS intégré — obtenu ' + (j4 && j4.verdict) + ', ' + run4.length + ' docker run, ' + JSON.stringify(j4 && j4.non_juge.filter(x => /conteneur/.test(x))))
+      : ok('TF-3022 (4) image épinglée absente du poste : aucun docker run (rien n\'est tiré de 1,4 Go), la commande « docker pull » est dite au non_juge');
+
+    const j5 = juger({ QO_SAST_SEMGREP: ABSENT, QO_SAST_UVX: ABSENT, QO_SAST_DOCKER: ABSENT });
+    !j5 || j5.verdict !== 'PASS' || !nj(j5, /semgrep non installé et uvx absent.*règles intégrées utilisées/)
+      ? ko('TF-3022 (5) aucun outil, docker absent : attendu PASS sur les règles intégrées avec le message d\'origine — obtenu ' + (j5 && j5.verdict))
+      : ok('TF-3022 (5) aucun outil et docker absent : le message d\'origine (« semgrep non installé et uvx absent ») et le PASS intégré sont inchangés');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
 // TF-1702 (lot Produit-82 20261014b, RA-3) — LE PÉRIMÈTRE VERSIONNÉ. run-oracles et oracle-secrets
 // jugeaient le DISQUE : un `.env` ignoré par git rendait FAIL le verdict du dépôt. `--versionne` borne
 // le jugement à `git ls-files -co --exclude-standard`. Le banc monte un dépôt jetable : un `.env`
@@ -5679,6 +5826,34 @@ else {
   if (kicker.verdict !== 'PASS' || !(kicker.non_juge || []).some((x) => /^S2 : le kicker de la couverture/.test(x)))
     ko('TF-2375 : le kicker de couverture est admis ET dit au non_juge — ' + kicker.verdict);
   else ok('TF-2375 : le kicker de couverture en capitales est admis (PASS) et dit au non_juge ; la rouge du manifest le refuse ailleurs');
+}
+
+// TF-2815 (lot du 14/11/2026, factory-digit-ai-fr, ledger seq 192) — L'INDICE D'UN NOM DE LIVRABLE NE S'ARRÊTE PLUS À « z ». Le 27e lot de la
+// journée n'avait plus de nom conforme : l'indice était UNE lettre (`\d{8}[a-z]`), le lot 20261114za, jugé et remis, était refusé par le hook C7.
+// Décision du porteur du 15/11/2026 : « après z, za, zb, zc ». L'oracle (et les deux profils qui portent la regex) acceptent donc
+// `z*[a-z]` : a à z, puis za à zz, puis zza à zzz… Ordre lexicographique tenu (z < za < zz < zza). Sens vert : les suites de la décision (z, za,
+// zb, zc), zz et zza ; sens rouge conservés, rien n'est assoupli : pas d'indice, indice numérique (`z1`), deux lettres sans z devant (`ab`),
+// majuscule, et l'indice collé à une autre lettre après la date. Les deux profils sont jugés (digit-ai, générique).
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-2815-'));
+  try {
+    const jouer = (nom, profil) => {
+      const f = path.join(tmp, nom); fs.writeFileSync(f, 'x');
+      const r = spawnSync(process.execPath, [path.join(SKILLDIR, 'scripts', 'oracle-nommage.mjs'), f, '--profil', profil], { encoding: 'utf8', timeout: 60000 });
+      try { return JSON.parse(r.stdout).verdict; } catch { return '?'; }
+    };
+    for (const profil of ['digit-ai', 'generique']) {
+      const verts = ['a', 'z', 'za', 'zb', 'zc', 'zy', 'zz', 'zza'].map(i => `Produit-02 - Retours - 20261114${i}.md`);
+      const faux = verts.map(n => [n, jouer(n, profil)]).filter(([, v]) => v !== 'PASS');
+      faux.length ? ko(`TF-2815 vert (${profil}) : ${faux.map(([n, v]) => `« ${n} » ${v}`).join(' ; ')} — les indices a, z, za, zb, zc, zy, zz, zza doivent être conformes`)
+        : ok(`TF-2815 vert (${profil}) : les indices a, z, za, zb, zc, zy, zz et zza sont conformes (suite « après z : za, zb, zc »)`);
+      const rouges = ['Produit-02 - Retours - 20261114.md', 'Produit-02 - Retours - 20261114z1.md', 'Produit-02 - Retours - 20261114ab.md',
+        'Produit-02 - Retours - 20261114A.md', 'Produit-02 - Retours - 20261114za1.md'];
+      const acceptes = rouges.map(n => [n, jouer(n, profil)]).filter(([, v]) => v !== 'FAIL');
+      acceptes.length ? ko(`TF-2815 rouge conservée (${profil}) : ${acceptes.map(([n, v]) => `« ${n} » ${v}`).join(' ; ')} — attendu FAIL (sans indice, indice numérique, deux lettres sans z devant, majuscule, indice suivi d'un chiffre)`)
+        : ok(`TF-2815 rouge conservée (${profil}) : sans indice, « z1 », « ab », « A » et « za1 » restent refusés — l'extension ne vaut que pour la suite z*[a-z]`);
+    }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
 // TF-2372 — le profil digit-ai.json déclare format, polices et palette des diapositives, et P1 à P3 disent quand elles ne se

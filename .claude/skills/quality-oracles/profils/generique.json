@@ -19,7 +19,7 @@
     "prefixe": null,
     "libelle": "<Projet> - <Objet> - AAAAMMJJ{a…}.<ext>",
     "declencheur": "^.+ - .+ - \\d{8}",
-    "regex": "^[^_]+ - [^_]+ - \\d{8}[a-z](?: .*)?\\.[A-Za-z0-9]+$"
+    "regex": "^[^_]+ - [^_]+ - \\d{8}z*[a-z](?: .*)?\\.[A-Za-z0-9]+$"
   },
   "claims": {
     "actif": false,

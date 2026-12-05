@@ -30,7 +30,7 @@
     "prefixe": "Digit-AI",
     "libelle": "<Projet> - <Objet> - AAAAMMJJ{a…}.<ext>",
     "declencheur": "^.+ - .+",
-    "regex": "^[^_]+ - [^_]+ - \\d{8}[a-z](?: .*)?\\.[A-Za-z0-9]+$"
+    "regex": "^[^_]+ - [^_]+ - \\d{8}z*[a-z](?: .*)?\\.[A-Za-z0-9]+$"
   },
   "claims": {
     "actif": true,

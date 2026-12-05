@@ -57,6 +57,16 @@ const PLACEHOLDER = /\{\{|\$\{|<[^>]+>|x{3,}|changeme|example|redacted|\*{3,}|pl
 // bloquants partout, fichiers de test compris : un vrai jeton dans une fixture est une fuite.
 const FICHIER_DE_TEST = /(?:^|[\\/])(?:tests?|__tests__|spec|specs|fixtures?|e2e|testdata)[\\/]|(?:^|[\\/])(?:[^\\/]+\.(?:test|spec)\.[a-z0-9]+|test_[^\\/]+\.py|[^\\/]+_test\.(?:py|go)|conftest\.py)$/i;
 const LIBELLE = /^[\p{L}'’.,!?:\-]+(?:\s+[\p{L}'’.,!?:\-]+)+$/u;
+// TF-2988 (lot Produit-82 20261201c, RT-92, récidive de TF-1056 à 1061) — LE MOT « token » EST AUSSI L'UNITÉ DE MESURE D'UN MODÈLE DE LANGAGE.
+// Une maquette d'interface de modèle a été refusée sur un libellé « premier token : "Bonjour" », sans aucun secret. Le mot `token`, seul, suivi
+// de `:` ou `=` et d'une valeur entre guillemets, est rétrogradé en avertissement (nommé, jamais retiré) quand il est PRÉCÉDÉ, sur la même
+// ligne, d'un mot qui le prend pour une unité : un rang (premier, dernier, prochain, suivant, précédent, 1er, first, last, next, previous), une
+// quantité (chaque, par, each, per, « nombre de », un nombre) ou un coût (« coût du », « prix d'un »). « le token » ou « ce token » ne sont pas
+// dans la liste : en prose ils peuvent introduire un vrai secret. Une valeur qui RESSEMBLE à un secret (12 caractères ou plus sans espace, avec
+// chiffre et lettre) reste bloquante dans tous les cas : un vrai jeton collé derrière « premier token » est une fuite.
+const UNITE_DE_MESURE = /(?:premier|premiers|dernier|prochain|suivant|précédent|precedent|first|last|next|previous|chaque|each|par|per|nombre\s+de|(?:coût|cout|prix)\s+(?:du|d'un|d’un)|\d+(?:er|e|ème|eme|ᵉ)?)\s+$/i;
+const RESSEMBLE_A_UN_SECRET = /^(?=.*\d)(?=.*[A-Za-z])\S{12,}$/;
+const ligneAvant = (txt, i) => txt.slice(txt.lastIndexOf('\n', i - 1) + 1, i);
 function scanText(txt, file, findings) {
   for (const [re, label] of HIGH) { const m = txt.match(re); if (m) findings.push({ sev: 'bloquant', msg: 'secret probable : ' + label, where: file + ' · ' + m[0].slice(0, 6) + '…' }); }
   // Le chemin jugé est RELATIF À LA CIBLE scannée : un dossier de test du produit compte, le dossier
@@ -68,6 +78,7 @@ function scanText(txt, file, findings) {
     const val = m[2];
     if (PLACEHOLDER.test(val) || /^(true|false|null|none|)$/i.test(val)) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » à valeur non réelle (placeholder/env) — OK', where: file });
     else if (LIBELLE.test(val.trim())) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » à un LIBELLÉ (mots séparés par des espaces), pas à un secret — rétrogradée (TF-1349)', where: file });
+    else if (/^token$/i.test(m[1]) && UNITE_DE_MESURE.test(ligneAvant(txt, m.index)) && !RESSEMBLE_A_UN_SECRET.test(val.trim())) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » : le mot désigne ici l\'UNITÉ DE MESURE d\'un modèle de langage (« premier token », « par token »), pas un jeton d\'accès — rétrogradée (TF-2988)', where: file });
     else if (deTest) findings.push({ sev: 'warn', msg: 'valeur en clair dans un fichier de TEST : affectation « ' + m[1] + ' » — rétrogradée en avertissement (TF-1349) ; vérifier qu\'elle n\'ouvre aucun service réel', where: file + ' · ' + val.slice(0, 4) + '…' });
     else findings.push({ sev: 'bloquant', msg: 'secret en clair : affectation « ' + m[1] + ' »', where: file + ' · ' + val.slice(0, 4) + '…' });
   }
