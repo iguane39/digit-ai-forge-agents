@@ -3,6 +3,12 @@
 Version 1.0.0 — 11/08/2026 — Statut registre : **ok** — admise le 11/08/2026 (verdict MATERIEL 5/5,
 oracle-judge session S′ `claude -p` ; dossier A/B : `fixtures/fixture-ops-azure.md` ; verdict : `run-admission/verdict-ops-azure.json`).
 
+**Corpus relu et complété le 05/12/2026 (TF-2749, L-14)** : section « Relecture du 05/12/2026 », placée avant le point 8 des réglages,
+sur trois pages de Microsoft Learn datées (secrets, 30/11/2026 ; accès aux coûts, 23/10/2025 ; rétention des journaux, 29/09/2026) :
+le rôle « Container Apps Contributor » du point 6 lit les secrets en clair (révision), `secretref:` et Key Vault, rôle de lecteur des coûts,
+30 jours de journaux par défaut, profil `az` d'un autre abonnement, réveil à froid de 153,7 s (constats C-052 à C-056). Points 1 à 5 non
+relus. Mise à jour du corpus source uniquement — rubrique, frontière et verdict d'admission du 11/08/2026 non rejugés.
+
 ## 0. Mérite un expert (3 conditions, renseignées à la création)
 1. Récurrence : mandat humain TF-0081 — Azure cité au brief d'extension (continuité avec l'écosystème M365 des missions) ; toute cible `plan azure` de forge-ops consommera cette fiche
 2. Corpus disponible : checklist propre constituée (`references/corpus-ops-azure.md`, sources officielles)

@@ -2,6 +2,12 @@
 
 Version 1.0.0 — 24/07/2026 — Statut registre : **ok** — admise le 24/07/2026 (verdict MATERIEL, oracle-judge en session S′ ; dossier A/B : `fixtures/fixture-copilot-m365.md`).
 
+**Corpus relu le 05/12/2026 (TF-2749, L-17)** : les points 1, 4 et 5 relus sur deux pages de Microsoft Learn citées par adresse et datées
+(licences, mise à jour le 04/12/2026 ; confidentialité, mise à jour le 04/11/2026) : Copilot inclus dans E7 ou vendu en option, modèles
+tiers d'Anthropic et d'OpenAI activables par l'administrateur, ceux d'Anthropic hors de la frontière de données de l'UE (énoncé du point 4
+remplacé, gardé à l'« Historique »), permissions de SharePoint comme périmètre de fuite. Points 2, 3 et 6 non relus. Mise à jour du corpus
+source uniquement — rubrique, frontière et verdict d'admission du 24/07/2026 non rejugés.
+
 ## 0. Mérite un expert (3 conditions, renseignées à la création)
 1. Récurrence : 3 chantiers (un pilote 330 E3 / ~50 Copilot sous cadre « aucun LLM externe », un agent Teams retail, une plateforme M365)
 2. Corpus disponible : checklist propre constituée (licences, Copilot Studio, environnements/DLP, frontière PSSI, permissions sources)

@@ -2,6 +2,11 @@
 
 Version 1.0.0 — 24/07/2026 — Statut registre : **ok** — admise le 24/07/2026 (verdict MATERIEL, oracle-judge en session S′ ; dossier A/B : `fixtures/fixture-data-platform-cloud.md`).
 
+**Corpus relu le 05/12/2026 (TF-2749, L-17)** : le point 2 relu sur deux pages citées par adresse et datées (Account Usage de Snowflake,
+sans date affichée ; application de mesure des capacités Fabric, mise à jour le 20/11/2026) : latence et rétention des vues système,
+édition exigée pour l'historique d'accès, 14 jours de calcul et aucune alerte côté Fabric. Autres points non relus. Mise à jour du corpus
+source uniquement — rubrique, frontière et verdict d'admission du 24/07/2026 non rejugés.
+
 ## 0. Mérite un expert (3 conditions, renseignées à la création)
 1. Récurrence : 4 clients plateformes data (Databricks, Fabric, Fabric Medallion, Snowflake)
 2. Corpus disponible : checklist propre constituée (couches, vues système, FinOps, RBAC, catalogage, Fabric vs Snowflake)
