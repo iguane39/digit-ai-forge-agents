@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — Table large en conteneur defilant nomme — 20261205a</title>
+<style>
+:root{--ink:#0F172A;--muted:#64748B;--line:#E6EAF2;--surface:#FFFFFF;--blue:#2563EB;
+ --head:"Montserrat",system-ui,sans-serif;--sans:"Inter",system-ui,sans-serif}
+body{margin:0;font-family:var(--sans);color:var(--ink);background:var(--surface)}
+.wrap{max-width:960px;margin:0 auto;padding:16px}
+/* Le socle (composants.md §6) prescrit ce conteneur sous 1280 px : il defile, prend le focus et porte un nom. */
+.hote{max-width:911px;overflow-x:auto}
+.hote table{width:1052px;border-collapse:collapse}
+th,td{padding:8px 12px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+</style></head>
+<!--
+  TF-3066 (RT-135, lot Produit-82 20261205h), sens VERT. A 1024 px, une table de 1052 px dans un conteneur de 911 px qui defile,
+  prend le focus (tabindex="0") et porte un nom (aria-label) ne fait pas deborder la page : V1 ne l'accuse pas (attendu 0 a 1024 px)
+  et la dit en non mesure.
+-->
+<body><main class="wrap">
+<h1>Echeances par lot</h1>
+<div class="hote" role="region" aria-label="Echeances par lot, tableau a faire defiler horizontalement" tabindex="0">
+<table>
+<caption>Echeances par lot</caption>
+<thead><tr><th scope="col">Lot</th><th scope="col">Responsable</th><th scope="col">Debut prevu</th><th scope="col">Fin prevue</th><th scope="col">Charge estimee</th><th scope="col">Dependance principale</th><th scope="col">Commentaire de suivi</th></tr></thead>
+<tbody>
+<tr><td>Lot 1</td><td>Cheffe de projet</td><td>12 janvier 2027</td><td>26 fevrier 2027</td><td>35 jours de travail</td><td>Validation du perimetre</td><td>Perimetre arrete au comite</td></tr>
+<tr><td>Lot 2</td><td>Responsable metier</td><td>1 mars 2027</td><td>30 avril 2027</td><td>48 jours de travail</td><td>Livraison du lot 1</td><td>En attente de la grille</td></tr>
+</tbody>
+</table>
+</div>
+</main></body></html>

@@ -7794,6 +7794,13 @@ CAS_LOT_A_RENDU = [
     ("v1-bande-sommaire-defilante.html", 390, "v1_overflow", 0, []),
     ("v1-bande-sommaire-defilante.html", 390, "unmeasured", ("min", 1), []),
     ("v1-bande-defilante-hors-sommaire.html", 390, "v1_overflow", ("min", 1), []),
+    # TF-3066 (RT-135) : une table large dans le conteneur defilant que le socle prescrit (tient dans la fenetre, focalisable, nomme)
+    # n'est pas un debordement ; sans nom, sans focus, ou un conteneur qui sort lui-meme de la fenetre, V1 l'accuse toujours.
+    ("v1-table-conteneur-defilant-nomme.html", 1024, "v1_overflow", 0, []),
+    ("v1-table-conteneur-defilant-nomme.html", 1024, "unmeasured", ("min", 1), []),
+    ("v1-table-conteneur-defilant-sans-nom.html", 1024, "v1_overflow", ("min", 1), []),
+    ("v1-table-conteneur-defilant-sans-focus.html", 1024, "v1_overflow", ("min", 1), []),
+    ("v1-table-conteneur-defilant-hors-fenetre.html", 1024, "v1_overflow", ("min", 1), []),
     # TF-1966 (RT-15) : V25, colonne large et vide face à une colonne étranglée (avertissement).
     ("v25-colonne-large-et-vide.html", 1440, "colonnes_desequilibrees", 1, []),
     ("v25-colonnes-equilibrees.html", 1440, "colonnes_desequilibrees", 0, []),
@@ -7846,6 +7853,72 @@ def run_lot_a_rendu():
         ok = (n >= attendu[1]) if isinstance(attendu, tuple) else (n == attendu)
         out.append({"fixture": etiquette, "verdict": "OK" if ok else "ECHEC", "attendu": attendu, "obtenu": n,
                     "regle": famille, "detail": "" if ok else f"{n} constat(s) {famille} à {largeur} px"})
+    shutil.rmtree(captures, ignore_errors=True)
+    return out
+
+
+def run_fa6_polices():
+    """TF-3067 (RT-136) — render_page attend document.fonts.ready avant de mesurer, le dit, et declare une police qui n'a pas charge.
+
+    LE FAIT PAYE. Avant la fusion de ses colonnes, une table mesurait 1102 px pour render_page et 1351 px pour Playwright, police
+    chargee : 249 px d'ecart, verdict de debordement incertain, cause non etablie. Une police declaree dont le fichier ne se charge
+    pas est mesuree en police de repli, et rien ne le disait. Trois cas : une page sans police declaree (bilan a zero face, aucun doute),
+    une face reelle embarquee et utilisee (chargee, aucun doute — sens vert), une face dont le fichier est absent (en erreur, ligne
+    `unmeasured` — sens rouge) ; et la sortie texte porte la ligne [polices]. Silencieux sans playwright.
+    """
+    try:
+        import importlib
+        importlib.import_module("playwright.sync_api")
+    except ImportError:
+        return None
+    import subprocess
+    import tempfile
+    captures = tempfile.mkdtemp(prefix="self-test-polices-")
+    rendu = str(Path(__file__).resolve().parent / "render_page.py")
+    out = []
+
+    def mesurer(nom):
+        r = subprocess.run([sys.executable, "-X", "utf8", rendu, str(FIXTURES / nom), "--widths", "1024",
+                            "--output", "json", "--out", captures], capture_output=True, text=True, encoding="utf-8")
+        try:
+            return json.loads(r.stdout)["breakpoints"]["1024"]
+        except Exception:  # noqa: BLE001
+            return None
+
+    def cas(nom, regle, ok, attendu, obtenu, detail=""):
+        out.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": attendu, "obtenu": obtenu,
+                    "regle": regle, "detail": "" if ok else str(detail)[:300]})
+
+    def doutes(bp):
+        return [x for x in bp["issues"]["unmeasured"] if x.get("what") == "polices"]
+
+    sans = mesurer("v1-table-conteneur-defilant-nomme.html")
+    cas("v1-table-conteneur-defilant-nomme.html · 1024 px · bilan des polices", "TF-3067 attente",
+        sans is not None and (sans.get("polices") or {}).get("attente") == "document.fonts.ready"
+        and sans["polices"].get("faces") == 0 and not doutes(sans),
+        "attente document.fonts.ready dite, 0 face, aucun doute",
+        None if sans is None else (sans.get("polices"), len(doutes(sans))), "bilan absent ou doute sur une page sans police")
+    vert = mesurer("polices-chargees.html")
+    cas("polices-chargees.html · 1024 px · une face reelle embarquee se charge", "TF-3067 vert",
+        vert is not None and (vert.get("polices") or {}).get("chargees") == 1 and not vert["polices"].get("en_erreur") and not doutes(vert),
+        "1 face chargee, 0 en erreur, aucun doute", None if vert is None else (vert.get("polices"), len(doutes(vert))),
+        "la face embarquee n'est pas chargee ou un doute est signale")
+    rouge = mesurer("polices-en-erreur.html")
+    cas("polices-en-erreur.html · 1024 px · une face absente est declaree en erreur", "TF-3067 rouge",
+        rouge is not None and (rouge.get("polices") or {}).get("en_erreur") == ["Rare Fixture"]
+        and len(doutes(rouge)) == 1 and "police de repli" in doutes(rouge)[0]["detail"],
+        "face « Rare Fixture » en erreur, 1 ligne unmeasured qui dit la police de repli",
+        None if rouge is None else (rouge.get("polices"), [d["detail"][:80] for d in doutes(rouge)]),
+        "la police en erreur n'est pas declaree")
+    cas("polices-en-erreur.html · 1024 px · le doute n'ajoute aucun bloquant", "TF-3067 sans assouplir",
+        rouge is not None and rouge["blocking"] == 0, "0 bloquant (une limite de la mesure, pas un defaut de la page)",
+        None if rouge is None else rouge["blocking"], "un doute de mesure est devenu un bloquant")
+    texte = subprocess.run([sys.executable, "-X", "utf8", rendu, str(FIXTURES / "polices-chargees.html"), "--widths", "1024", "--out", captures],
+                           capture_output=True, text=True, encoding="utf-8").stdout
+    cas("polices-chargees.html · 1024 px · la sortie texte porte la ligne [polices]", "TF-3067 sortie",
+        "[polices] document.fonts.ready attendu" in texte and "1 face(s) declaree(s), 1 chargee(s)" in texte,
+        "ligne [polices] avec le compte des faces", [l for l in texte.splitlines() if "[polices]" in l][:1] or "absente",
+        "la sortie ne dit pas que l'attente des polices a eu lieu")
     shutil.rmtree(captures, ignore_errors=True)
     return out
 
@@ -8861,6 +8934,10 @@ def main():
     lot_a_rendu = run_lot_a_rendu()
     if lot_a_rendu:
         res += lot_a_rendu
+    # TF-3067 — la mesure se prend police chargee, et la sortie le dit ; une police en erreur se declare.
+    fa6_polices = run_fa6_polices()
+    if fa6_polices:
+        res += fa6_polices
     rendu = run_rendu()
     if rendu:
         res += rendu

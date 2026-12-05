@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — Police declaree absente du disque — 20261205a</title>
+<style>
+/* La face est declaree et utilisee, mais son fichier n'existe pas : le navigateur la range en erreur et mesure en police de repli. */
+@font-face{font-family:"Rare Fixture";src:url("police-absente-rare-fixture.woff2") format("woff2");font-weight:400}
+:root{--ink:#0F172A;--line:#E6EAF2;--surface:#FFFFFF}
+body{margin:0;font-family:"Rare Fixture",system-ui,sans-serif;color:var(--ink);background:var(--surface)}
+.wrap{max-width:960px;margin:0 auto;padding:16px}
+</style></head>
+<!--
+  TF-3067 (RT-136, lot Produit-82 20261205h), sens ROUGE. Une police declaree et utilisee dont le fichier ne se charge pas est
+  mesuree en police de repli : render_page le DIT (face en erreur au bilan `polices`, et une ligne `unmeasured`), au lieu de
+  rendre des largeurs de table qui different du rendu du lecteur sans que rien ne le signale.
+-->
+<body><main class="wrap">
+<h1>Echeances par lot</h1>
+<p>Les largeurs de ce texte se mesurent dans la police de repli, parce que la police declaree ne se charge pas.</p>
+</main></body></html>
