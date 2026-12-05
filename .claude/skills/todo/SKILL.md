@@ -12,7 +12,7 @@ description: >
   sujet (→ todo/journaliser.mjs), pour la revue hebdomadaire (→ todo/revue-hebdo.mjs), ni pour une liste de
   tâches de code sans rapport avec la Factory.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # TODO — traiter les retours et le registre jusqu'à la file vide
@@ -53,7 +53,7 @@ node <skill>/scripts/etat-file.mjs --json    # tout, en une ligne JSON
 
 ## 5. S'arrêter et rendre
 
-- La boucle s'arrête sur exit 0. Elle s'arrête aussi quand deux tours de suite ne font plus baisser `reste` : chaque sujet restant porte alors son motif au bloc 5, et une suite promise porte son `attente`.
+- La boucle ne s'arrête que sur exit 0. Un sujet qui résiste à deux vagues ne l'arrête pas : il prend une attente déclarée avec son motif (décision réservée, dépendance, échéance, produit), ce qui le sort de `reste`, et il est nommé au bloc 5.
 - Une limite de contexte ou de quota n'arrête pas la boucle : l'état est au registre, le tour suivant reprend par §1.
 - Avant la synthèse : relecture d'intention, `node <pilot>/scripts/relecture-intention.mjs --preparer fin-de-tour`.
 - Synthèse « Synthese Mandat - Retours et TODOs du JJ-MM » dans `output/04-plans/`, au gabarit `gabarits/RESTITUTION.md`, jugée par `oracle-synthese`. Son « Mesuré sur » cite la sortie d'`etat-file.mjs` et l'heure relevée par `date`.
