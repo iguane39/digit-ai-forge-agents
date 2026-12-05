@@ -251,7 +251,7 @@ check("TF-2907 : la description nomme le concepteur tiers d'un livrable (≤ 102
   ok(description.length <= 1024, `description de ${description.length} caractères`);
   ok(/une demande nomme Codex, Gemini ou un autre modèle comme concepteur d'un livrable/.test(description), "le cas n'est pas nommé dans la description");
   const corps = skill.slice(fm[0].length);
-  const i = corps.indexOf("## Avant le premier fichier : compter les livrables"), j = corps.indexOf("## Les 3 gestes");
+  const i = corps.indexOf("## Avant le premier fichier : compter les livrables"), j = corps.search(/## Les \d+ gestes/);
   ok(i >= 0 && j > i, "section « Avant le premier fichier » absente ou après les 3 gestes");
   const section = corps.slice(i, j);
   ok(/types de livrable × concepteurs ×\s+variantes par concepteur = total/.test(section) && /2 tableaux de bord × 3 concepteurs × 3 maquettes chacun = 18/.test(section), "le compte des livrables n'est pas prescrit avec son exemple");
@@ -500,6 +500,58 @@ check("TF-2989 ROUGE→VERT : la voie --a-blanc refuse aussi un nom interdit (la
   const d = join(T, "dossier-noms-a-blanc"); mkdirSync(d); writeFileSync(join(d, "note.md"), `client ${NOM_FICTIF}`);
   const r = jouer("relire", "--agent", "codex", "--dossier", d, "--consigne", C);
   ok(r.code === 2 && r.j.verdict === "REFUS" && !JSON.stringify(r.j).includes(NOM_FICTIF), `exit ${r.code}`);
+});
+
+// RP-231 et RP-232 du produit digit-ai-marketing (05/12/2026) : faute de geste de transcription, 9 h 36 d'audio ont été transcrites par
+// l'API Gemini sur une clé, alors que l'abonnement du porteur suffisait (18 min 45 s en 503 s par Antigravity, 88,4 % des mots de l'API
+// retrouvés). Le geste transcrire confie l'audio à Antigravity seul et juge le transcript rendu. Un faux Antigravity écrit le transcript.
+const TOURS_OK = { tours: [{ t: "00:00", locuteur: "Locuteur 1", texte: "Bonjour à tous." }, { t: "07:30", locuteur: "Nicolas", texte: "On regarde la feuille de route." }, { t: "18:40", locuteur: "Locuteur 1", texte: "Merci, à mercredi." }] };
+const transcrireFaux = (nom, ecrit, ...plus) => {
+  const js = fauxAgy(`tr-${nom}`, `${ecrit === null ? "" : `fs.writeFileSync(path.join(process.cwd(), "transcript.json"), ${JSON.stringify(typeof ecrit === "string" ? ecrit : JSON.stringify(ecrit))});`}
+process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "Transcript écrit." })); process.exit(0);`);
+  const p = poste(`tr-${nom}`, { agy: true, env: { AGENT_TIERS_AGY_JS: js, AGENT_TIERS_MARGE_S: "5" } });
+  const d = join(T, `dossier-tr-${nom}`); mkdirSync(d); writeFileSync(join(d, "extrait.mp3"), "ID3 audio factice");
+  const r = p("transcrire", "--agent", "antigravity", "--dossier", d, "--audio", "extrait.mp3", "--delai", "40", ...plus);
+  return { ...r, consigne: existsSync(join(d, "consigne-recue.txt")) ? readFileSync(join(d, "consigne-recue.txt"), "utf8") : "" };
+};
+check("RP-232 VERT : transcrire chez Antigravity écrit dans son dossier (accept-edits, bac à sable), délai 900 s, sans drapeau de levée", () => {
+  const d = join(T, "dossier-tr-a-blanc"); mkdirSync(d); writeFileSync(join(d, "extrait.mp3"), "x");
+  const r = jouer("transcrire", "--agent", "antigravity", "--dossier", d, "--audio", "extrait.mp3");
+  ok(r.code === 0 && r.argv.includes("--mode accept-edits") && r.argv.includes("--sandbox") && r.argv.includes("--print-timeout 900s"), `exit ${r.code} ${r.j.message || ""} ${r.argv}`);
+  ok(!/dangerously|skip-permissions|bypass|danger-full-access/i.test(r.argv), r.argv);
+});
+check("RP-232 ROUGE : transcrire chez Codex, sans --audio, avec un chemin, ou sur un audio absent est refusé (code 2)", () => {
+  const d = join(T, "dossier-tr-refus"); mkdirSync(d); writeFileSync(join(d, "extrait.mp3"), "x");
+  ok(jouer("transcrire", "--agent", "codex", "--dossier", d, "--audio", "extrait.mp3").code === 2, "Codex accepté");
+  ok(jouer("transcrire", "--agent", "antigravity", "--dossier", d).code === 2, "sans --audio accepté");
+  ok(jouer("transcrire", "--agent", "antigravity", "--dossier", d, "--audio", "../extrait.mp3").code === 2, "chemin accepté");
+  ok(jouer("transcrire", "--agent", "antigravity", "--dossier", d, "--audio", "absent.mp3").code === 2, "audio absent accepté");
+  ok(jouer("transcrire", "--agent", "antigravity", "--dossier", d, "--audio", "extrait.mp3", "--nom", "t.txt").code === 2, "--nom non JSON accepté");
+});
+check("RP-232 VERT : un transcript complet rend PASS, le contrôle compte tours, mots, dernier horodatage et locuteurs ; la consigne nomme l'audio, sans règles de maquette", () => {
+  const r = transcrireFaux("ok", TOURS_OK, "--duree", "1125");
+  ok(r.j.verdict === "PASS" && r.code === 0, `verdict ${r.j.verdict}, exit ${r.code}, motif ${r.j.motif}`);
+  ok(r.j.controle && r.j.controle.tours === 3 && r.j.controle.dernier === "18:40" && r.j.controle.locuteurs.length === 2 && r.j.controle.couverture === "100 %", JSON.stringify(r.j.controle));
+  ok(/extrait\.mp3/.test(r.consigne) && /aucun programme de transcription/.test(r.consigne) && /"tours"/.test(r.consigne), r.consigne.slice(0, 500));
+  ok(!/Règles que la Factory juge|Borne de vérification|Rappel d'outil/.test(r.consigne), "règles de maquette ou borne de concevoir présentes");
+});
+check("RP-232 ROUGE : un agent qui dit ne pas entendre l'audio rend FAIL (code 1) avec son motif ; aucun fichier écrit rend FAIL", () => {
+  const a = transcrireFaux("sourd", { tours: [], erreur: "aucun outil ne lit ce fichier audio" });
+  ok(a.j.verdict === "FAIL" && a.code === 1 && /ne pas entendre.*aucun outil ne lit/.test(a.j.motif || ""), `verdict ${a.j.verdict}, motif ${a.j.motif}`);
+  const b = transcrireFaux("muet", null);
+  ok(b.j.verdict === "FAIL" && b.code === 1 && /aucun transcript/.test(b.j.motif || ""), `verdict ${b.j.verdict}, motif ${b.j.motif}`);
+  const c = transcrireFaux("prose", "Voici la transcription : bonjour à tous.");
+  ok(c.j.verdict === "FAIL" && /pas un JSON/.test(c.j.motif || ""), `verdict ${c.j.verdict}, motif ${c.j.motif}`);
+});
+check("RP-232 ROUGE→PARTIEL : un transcript tronqué (sous 85 % de --duree) ou aux horodatages en recul rend PARTIEL (code 4), jamais PASS", () => {
+  const a = transcrireFaux("tronque", { tours: TOURS_OK.tours.slice(0, 2) }, "--duree", "1125");
+  ok(a.j.verdict === "PARTIEL" && a.code === 4 && /tronqué/.test(a.j.motif || ""), `verdict ${a.j.verdict}, motif ${a.j.motif}`);
+  const b = transcrireFaux("recul", { tours: [TOURS_OK.tours[0], TOURS_OK.tours[2], TOURS_OK.tours[1]] });
+  ok(b.j.verdict === "PARTIEL" && b.code === 4 && /recul/.test(b.j.motif || ""), `verdict ${b.j.verdict}, motif ${b.j.motif}`);
+});
+check("RP-232 ROUGE→PARTIEL : des horodatages au-delà de l'audio (dernier à 21:57 pour 1 125 s, recette réelle du 05/12/2026) rendent PARTIEL", () => {
+  const r = transcrireFaux("au-dela", { tours: [...TOURS_OK.tours, { t: "21:57", locuteur: "Locuteur 2", texte: "Tu vois ?" }] }, "--duree", "1125");
+  ok(r.j.verdict === "PARTIEL" && r.code === 4 && /au-delà de l'audio/.test(r.j.motif || "") && r.j.controle.couverture === "117 %", `verdict ${r.j.verdict}, motif ${r.j.motif}`);
 });
 
 rmSync(T, { recursive: true, force: true });

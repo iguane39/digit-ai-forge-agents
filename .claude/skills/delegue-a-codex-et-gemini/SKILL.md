@@ -1,22 +1,22 @@
 ---
 name: delegue-a-codex-et-gemini
 description: >
-  Confie à Codex (GPT) et à Gemini (par Antigravity) l'un des 3 gestes que la Factory leur ouvre, sur
+  Confie à Codex (GPT) et à Gemini (par Antigravity) l'un des 4 gestes que la Factory leur ouvre, sur
   l'abonnement du porteur et sans API : relire à charge un prompt ou un document de Claude, concevoir
-  une variante de design pour en présenter 3, générer une image. Use when / déclencher dès qu'une
-  relecture aveugle d'un autre modèle est voulue (boucle L99, contre-expertise, note à relire), qu'un
+  une variante de design, générer une image, transcrire un audio. Use when / déclencher dès qu'une
+  relecture aveugle d'un autre modèle est voulue (boucle L99, contre-expertise), qu'un
   design, une maquette ou une direction artistique est demandé, qu'une demande nomme Codex, Gemini ou
   un autre modèle comme concepteur d'un livrable (« pour chaque LLM, Claude, Codex et Gemini »),
-  qu'elle nomme le Trio (Claude, Gemini et Codex ensemble), ou qu'une image est à produire, et pour la
-  procédure d'installation de Codex ou de Gemini. Agent non configuré : Claude travaille seul, sans
-  erreur. Ne pas déclencher pour du code ou des commits hors d'une relecture demandée au Trio, pour
+  qu'elle nomme le Trio (Claude, Gemini et Codex ensemble), qu'une image est à produire ou un audio à transcrire, et pour la
+  procédure d'installation de Codex ou de Gemini. Agent absent : Claude travaille seul,
+  sans erreur. Ne pas déclencher pour du code ou des commits hors d'une relecture demandée au Trio, pour
   juger un livrable par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un
   produit (→ integre-openai-gemini).
 metadata:
-  version: "1.7.0"
+  version: "1.8.0"
 ---
 
-# delegue-a-codex-et-gemini — un second modèle pour relire, concevoir et dessiner
+# delegue-a-codex-et-gemini — un second modèle pour relire, concevoir, dessiner et transcrire
 
 Claude reste le pilote. Codex et Gemini exécutent un geste borné et rendent un résultat que Claude juge
 avant tout usage. Décisions du porteur : D-240 (b) et sa réponse à D-231, le 23/11/2026.
@@ -64,6 +64,7 @@ puis Claude confronte leurs apports et juge le résultat par l'oracle du domaine
 | un document, un prompt, une analyse | l'écrit | `relire` à charge ; un défaut vu par un seul se recompte à la source |
 | une question, un choix, une étude | sa réponse, écrite avant de lire les autres | `relire` avec la question pour consigne : une réponse indépendante chacun, puis la synthèse des accords et des désaccords |
 | une image | aucune, Claude ne génère pas d'image | `image`, une chacun |
+| un enregistrement audio | le compte rendu tiré du transcript | `transcrire`, Gemini seul, une tranche d'au plus 20 min par appel |
 | du code | le code et ses commits | `relire` en lecture seule du diff copié dans le dossier jetable, jamais d'écriture dans le dépôt |
 
 Le Trio compte pour 3 concepteurs dans le compte des livrables ci-dessous. Il ne lève aucune borne de ce
@@ -86,13 +87,14 @@ l'utilisateur avant de construire ; il ne se resserre pas de lui-même. Le compt
 nomme, pas sur ce qui est installé : un agent absent selon `etat` laisse Claude faire sa part, et le dit. À la
 livraison, le compte se rejoue : autant de fichiers que de livrables comptés, ou l'écart est dit.
 
-## Les 3 gestes
+## Les 4 gestes
 
 | Geste | Quand | Lanceur | Usage du résultat par Claude |
 |---|---|---|---|
 | `relire` | une boucle L99, une contre-expertise, une note ou une étude à relire | lecture seule : Codex `-s read-only`, Antigravity `--mode plan` sans droit d'écriture | recompte chaque défaut grave à la source avant de le corriger ; un relecteur tiers ne remplace pas l'oracle |
 | `concevoir` | un design, une maquette ou une direction est demandé | Codex et Gemini produisent chacun une variante du même brief, chacun dans son dossier | présente 3 variantes côte à côte (la sienne et les 2 tierces), jugées par `critique-le-design` ou par la rubrique de `studio-de-direction` |
 | `image` | Claude a besoin d'une image, d'une illustration ou d'un visuel | génération native (ImageGen chez Codex, Gemini chez Antigravity), PNG écrit sous le nom demandé | vérifie le fichier (format, dimensions) et le regarde avant de l'employer |
+| `transcrire` | un enregistrement audio (réunion, atelier, Plaud) est à mettre en texte | Gemini seul (Antigravity) écoute le fichier du dossier et écrit `transcript.json`, des tours horodatés par locuteur | lit le `controle` (tours, couverture), relit les attributions douteuses ; jamais une clé d'API avant ce geste |
 
 Claude ne génère pas d'image : il la dessine par programme. Au 2e banc du 23/11/2026, la relecture
 aveugle a noté l'image de Claude 5, celles de Codex et de Gemini 9.
@@ -103,6 +105,7 @@ aveugle a noté l'image de Claude 5, celles de Codex et de Gemini 9.
 node {skilldir}/scripts/agent-tiers.mjs relire    --agent codex|antigravity --dossier <jetable> --consigne <f.md> --json --sortie <res.json>
 node {skilldir}/scripts/agent-tiers.mjs concevoir --agent codex|antigravity --dossier <jetable> --consigne <brief.md> --livrables <a,b> --sortie <res.json>
 node {skilldir}/scripts/agent-tiers.mjs image     --agent codex|antigravity --dossier <jetable> --prompt "<demande>" --nom <x.png> --sortie <res.json>
+node {skilldir}/scripts/agent-tiers.mjs transcrire --agent antigravity --dossier <jetable> --audio <extrait.mp3> --duree <s> --sortie <res.json>
 ```
 
 1. Crée un dossier jetable par agent et par geste, hors de tout dépôt git ; le lanceur refuse un dossier
@@ -176,19 +179,45 @@ jugé : le rendu visuel (→ `render_page.py`), et un livrable déclaré par `--
 lanceur ne refuse toujours qu'en cas d'échec de l'agent.
 
 Modèles par défaut : `gpt-6.2-sol` et `gemini-4-neon-high`, effort `high` ; `--modele` et `--effort`
-les changent. Délai : `--delai`, 600 s pour `concevoir`, 400 s sinon.
+les changent. Délai : `--delai`, 600 s pour `concevoir`, 900 s pour `transcrire`, 400 s sinon.
 
-Durées mesurées le 23/11/2026, 1 essai par case :
+Durées mesurées le 23/11/2026 et le 05/12/2026, 1 essai par case :
 
 | Geste | Codex | Gemini |
 |---|---|---|
 | `relire` une note de 100 lignes | 175 s | 261 s |
 | `concevoir` une page d'accueil | plus de 430 s, fichier complet écrit | 326 s |
 | `image` en aquarelle | 90 s, 1536 × 1024 | 162 s, 1376 × 768 |
+| `transcrire` un MP3 de 18 min 45 s (05/12/2026, 2 essais) | refusé, écoute non mesurée | 503 s puis 271 s ; 88,4 % et 88,1 % des mots de l'API retrouvés |
 
 Sur la note 20261123c, les 2 relecteurs tiers ont trouvé, chacun de son côté, les 3 mêmes défauts
 graves, qui ont résisté au recompte. Gemini a ajouté un biais qu'aucun relecteur Claude ne pouvait
 voir : un juge Claude notait seul Claude face aux 2 autres modèles.
+
+## Transcrire : l'abonnement avant toute clé d'API
+
+Le 05/12/2026, faute de ce geste, une session du produit digit-ai-marketing a transcrit 9 h 36 d'audio Plaud par
+l'API Gemini sur une clé, pour environ 2 $, sans accord. Le porteur : « Pourquoi tu utilises les APIs alors que
+j'ai mes comptes Google & Codex connectés ? » (RP-231). Mesuré ensuite (RP-232) : Antigravity, sur l'abonnement,
+transcrit un MP3 de 18 min 45 s en 503 s, et 88,4 % des mots du transcript de l'API se retrouvent dans le sien.
+
+1. Découpe l'audio en tranches d'au plus 20 minutes, coupées sur un en-tête de trame MP3, et copie chacune dans
+   son dossier jetable. Un MP3 Plaud fait 4 000 octets par seconde : 4,5 Mo pour 18 min 45 s.
+2. Lance `transcrire` par tranche avec `--duree` : le lanceur rend PASS, PARTIEL (code 4 : horodatages en recul,
+   dernier horodatage sous 85 % ou au-delà de 105 % de la durée, ou délai atteint) ou FAIL (aucun fichier, JSON
+   illisible, aucun tour, ou l'agent dit ne pas entendre l'audio, motif cité).
+
+Le texte est fiable, les horodatages le sont moins. À la recette réelle du 05/12/2026, le même extrait rejoué par le
+geste a rendu en 271 s un texte aussi fidèle (88,1 % des mots de l'API), mais un dernier horodatage à 21:57 pour
+18:45 d'audio : le lanceur rend ce cas PARTIEL. Un compte rendu qui cite un repère audio le recale sur l'audio, ou
+s'en tient au rang de la tranche.
+3. Assemble les tranches en décalant chaque horodatage du début de sa tranche ; les étiquettes « Locuteur N » ne
+   valent que dans leur tranche.
+
+Le lanceur refuse `transcrire` chez Codex (code 2) : son écoute n'est pas mesurée. La consigne interdit tout
+service en ligne, toute clé et tout programme de transcription installé. Une clé d'API ne sert qu'après un FAIL
+mesuré de ce geste et l'accord du porteur sur la dépense. Non mesuré : le quota consommé, plusieurs tranches en
+parallèle, un audio de plus de 20 minutes en un appel.
 
 ## Relire : la consigne
 
@@ -234,4 +263,4 @@ règles sans elles, et Claude rejoue les deux commandes sur chaque livrable reç
 - Antigravity, `--sandbox` : l'écriture hors du dossier est refusée par l'outil comme par le terminal,
   sauf sous `%TEMP%` ; le réseau des commandes est coupé (essai A-6, 3 appels, témoin intact).
 - Le lanceur ne construit jamais `--dangerously-*`, `danger-full-access` ni de contournement :
-  sa recette le vérifie (`node {skilldir}/scripts/self-test.mjs`, 53 cas au 05/12/2026, dont 6 sur des postes sans agent, avec un seul ou avec les deux, 7 sur un faux Codex qui dépasse son délai, plante ou rend à temps, 3 sur l'extrait des règles jugées joint à `concevoir`, 1 sur la description et le compte des livrables, 6 sur la consigne d'outil de chaque agent et le JSON vide, et 7 sur la garde des noms, avec des tables à noms inventés).
+  sa recette le vérifie (`node {skilldir}/scripts/self-test.mjs`, 59 cas au 05/12/2026, dont 6 sur le geste `transcrire`, 6 sur des postes sans agent, avec un seul ou avec les deux, 7 sur un faux Codex qui dépasse son délai, plante ou rend à temps, 3 sur l'extrait des règles jugées joint à `concevoir`, 1 sur la description et le compte des livrables, 6 sur la consigne d'outil de chaque agent et le JSON vide, et 7 sur la garde des noms, avec des tables à noms inventés).

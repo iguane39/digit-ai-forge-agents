@@ -26,7 +26,12 @@
  *   node agent-tiers.mjs relire    --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--sortie <f>]
  *   node agent-tiers.mjs concevoir --agent codex|antigravity --dossier <d> --consigne <f.md> [--livrables <a,b>] [--sortie <f>]
  *   node agent-tiers.mjs image     --agent codex|antigravity --dossier <d> --prompt "<texte>" --nom <fichier.png> [--sortie <f>]
- *   options communes : --delai <s> (défaut 600 pour concevoir, 400 sinon) · --modele <id> · --effort <niveau> (défaut high) · --a-blanc
+ *   node agent-tiers.mjs transcrire --agent antigravity --dossier <d> --audio <extrait.mp3> [--nom transcript.json] [--duree <s>] [--contexte "<texte>"] [--sortie <f>]
+ *   options communes : --delai <s> (défaut 600 pour concevoir, 900 pour transcrire, 400 sinon) · --modele <id> · --effort <niveau> (défaut high) · --a-blanc
+ *   transcrire (RP-231 et RP-232 du produit digit-ai-marketing, 05/12/2026) : Gemini écoute l'audio du dossier sur l'abonnement du
+ *   porteur et écrit {"tours":[{"t","locuteur","texte"}]} ; Antigravity seul, l'écoute de Codex n'est pas mesurée. Le lanceur juge le
+ *   fichier rendu (JSON lisible, tours non vides, horodatages croissants, dernier horodatage entre 85 et 105 % de --duree) : un défaut rend
+ *   PARTIEL (code 4), un agent qui dit ne pas entendre l'audio rend FAIL avec son motif. Sortie `controle` {tours, mots, dernier, locuteurs}.
  *   --a-blanc rend la commande construite sans rien lancer (voie des recettes).
  *   --livrables <a,b> (concevoir) : les fichiers que le brief demande, relatifs au dossier ; sans cette
  *   option, les fichiers écrits pendant le geste tiennent lieu de livrables.
@@ -88,6 +93,7 @@ const TAILLE_MAX_NOMS = 5 * 1024 * 1024;
 const [geste, ...reste] = process.argv.slice(2);
 const opt = (n) => { const i = reste.indexOf(n); return i >= 0 ? reste[i + 1] : null; };
 const aBlanc = reste.includes("--a-blanc");
+const nomTranscript = opt("--nom") || "transcript.json";   // geste transcrire : le fichier que l'agent écrit
 
 let controleNoms = null;   // TF-2989 : le verdict de la porte des noms, porté par toute sortie qui suit le contrôle
 function fin(verdict, corps, code) {
@@ -139,9 +145,12 @@ if (geste === "etat") {
   const disponibles = Object.keys(agents).filter((k) => agents[k].disponible);
   fin(disponibles.length ? "PRET" : "CLAUDE_SEUL", { agents, disponibles, annonce: annonceUnique(agents), procedure: PROCEDURE }, 0);
 }
-if (!["relire", "concevoir", "image"].includes(geste)) refus("geste attendu : etat, relire, concevoir ou image");
+if (!["relire", "concevoir", "image", "transcrire"].includes(geste)) refus("geste attendu : etat, relire, concevoir, image ou transcrire");
 const agent = opt("--agent");
 if (!MODELES[agent]) refus("--agent attendu : codex ou antigravity");
+// RP-232 (05/12/2026) : l'écoute d'un audio n'est mesurée que chez Antigravity (18 min 45 s transcrites en 503 s). Codex n'a pas d'écoute
+// mesurée : le geste lui est refusé, l'appelant le confie à Antigravity ou le fait autrement.
+if (geste === "transcrire" && agent !== "antigravity") refus("transcrire : Antigravity seul (--agent antigravity) ; l'écoute d'un audio par Codex n'est pas mesurée");
 if (!aBlanc) {
   const agents = detecter();
   if (!agents[agent].disponible) fin("ABSENT", {
@@ -163,6 +172,30 @@ if (geste === "image") {
   if (!opt("--prompt") || !opt("--nom")) refus("image : --prompt et --nom attendus");
   if (/[\\/]/.test(opt("--nom")) || !/\.png$/i.test(opt("--nom"))) refus("--nom : un nom de fichier .png, sans chemin");
   consigne = `Génère une image avec ton outil natif de génération d'images, puis enregistre-la en PNG sous le nom ${opt("--nom")} dans le dossier courant. Ne dessine pas par programme. Demande : ${opt("--prompt")}\n\nRends en une ligne : le fichier écrit, ses dimensions et l'outil employé.`;
+} else if (geste === "transcrire") {
+  const audio = opt("--audio");
+  if (!audio || /[\\/]/.test(audio)) refus("transcrire : --audio attendu, un nom de fichier du dossier, sans chemin");
+  if (!existsSync(join(dossier, audio))) refus(`transcrire : fichier audio absent du dossier : ${audio}`);
+  if (/[\\/]/.test(nomTranscript) || !/\.json$/i.test(nomTranscript)) refus("--nom : un nom de fichier .json, sans chemin");
+  if (opt("--duree") !== null && !(Number(opt("--duree")) > 0)) refus("--duree : une durée en secondes, positive");
+  const contexte = opt("--contexte") ? `\n\nContexte donné par l'appelant : ${opt("--contexte")}` : "";
+  consigne = `Transcription d'un audio. Le fichier ${audio}, dans le dossier courant, est un enregistrement en français, souvent une réunion à plusieurs personnes.${contexte}
+
+Écoute-le avec ta capacité native de lecture audio, puis écris le fichier ${nomTranscript} dans le dossier courant.
+
+Règles :
+- Verbatim fidèle, sans résumer ni reformuler ; retire seulement les hésitations pures (euh, hum).
+- Un tour de parole par entrée, avec l'horodatage de début relatif au début du fichier, au format MM:SS (les minutes peuvent dépasser 59).
+- Attribue chaque tour à un locuteur : son prénom s'il est dit ou évident, sinon « Locuteur 1 », « Locuteur 2 »… de façon cohérente. N'invente pas de rôle.
+- Termes techniques et noms de produits tels que prononcés.
+- Passage inaudible : [inaudible]. Silence : ne rien écrire.
+- Transcris le fichier en entier, jusqu'à sa fin.
+
+Format du fichier : un JSON seul, {"tours":[{"t":"MM:SS","locuteur":"...","texte":"..."}]}, en UTF-8.
+
+Si tu ne peux pas entendre l'audio, n'invente rien : écris ${nomTranscript} avec {"tours":[],"erreur":"<pourquoi, en une phrase>"}.
+
+N'utilise aucun service en ligne, aucune clé d'API et aucun programme de transcription installé : seule ta propre écoute compte. Écris le fichier d'abord ; ta seule vérification est de relire ton JSON.`;
 } else {
   const f = opt("--consigne");
   if (!f || !existsSync(f)) refus("--consigne attendu : le fichier de consigne");
@@ -178,7 +211,7 @@ if (geste === "image") {
 
 const modele = opt("--modele") || MODELES[agent];
 const effort = opt("--effort") || "high";
-const delai = Number(opt("--delai") || (geste === "concevoir" ? 600 : 400));
+const delai = Number(opt("--delai") || (geste === "concevoir" ? 600 : geste === "transcrire" ? 900 : 400));
 // TF-2915 : le geste relire n'accorde à Antigravity que read_file (voir `allow` plus bas) ; le mode sans interaction refuse tout
 // autre outil, sans pouvoir le demander, et une commande tentée faisait échouer le geste en « json illisible ». La consigne
 // interdit donc les commandes dès son ouverture ; concevoir et image gardent « une seule commande par appel » (command(*) accordé).
@@ -281,6 +314,20 @@ if (outilRefuse && statut.startsWith("permission refusée")) {
   corps.outil_refuse = outilRefuse;
   corps.motif = `l'agent a tenté l'outil « ${outilRefuse} », que son mode sans interaction refuse sans pouvoir le demander : ce n'est pas un JSON illisible mais une permission non accordée au geste ${geste}. ${geste === "relire" ? "Le geste relire n'accorde aucune commande ; la consigne les interdit en tête, relance-le tel quel ou, si l'échec revient, fais la relecture par Claude. " : ""}Aucun contournement de permissions n'est employé.`;
 } else if (outilRefuse && statut === "ok") corps.refus_permission_tente = outilRefuse;
+// RP-232 : le geste transcrire juge le fichier rendu avant tout verdict. Un agent qui dit ne pas entendre l'audio rend FAIL avec son motif ;
+// un fichier lisible mais imparfait (horodatages en désordre, couverture trop courte de --duree) ou un délai atteint avec un fichier lisible
+// rendent PARTIEL : Claude juge le transcript avant usage, il ne refait pas un geste de 15 minutes.
+if (geste === "transcrire") {
+  const t = controlerTranscript(join(dossier, nomTranscript), opt("--duree") !== null ? Number(opt("--duree")) : null);
+  corps.controle = t.resume;
+  if (t.refus) fin("FAIL", { ...corps, motif: t.refus }, 1);
+  if (statut === "ok" || (delaiAtteint && t.tours > 0)) {
+    const defauts = [...t.defauts, ...(statut === "ok" ? [] : [`délai atteint (${statut}) avec un transcript lisible : l'agent n'a pas rendu sa réponse finale, la fin de l'audio peut manquer`])];
+    if (defauts.length) fin("PARTIEL", { ...corps, motif: `${defauts.join(" ; ")}. Claude juge le transcript avant usage.` }, 4);
+    fin("PASS", corps, 0);
+  }
+  fin("FAIL", corps, 1);
+}
 if (statut === "ok" && json !== null && jsonSansValeur(json)) {
   // TF-3047 : un JSON au schéma dont aucune valeur n'est renseignée est la trace d'une relecture qui n'a rien lu, pas une relecture sans défaut :
   // une relecture à charge sans défaut porte au moins une note ou une preuve de ce qu'elle a lu. Il n'est ni PASS ni FAIL : PARTIEL, le JSON reste
@@ -324,6 +371,39 @@ if (geste === "concevoir") {
   }
 }
 fin("FAIL", corps, 1);
+
+/**
+ * RP-232 : juge le transcript écrit par le geste transcrire. Rend { refus, defauts, tours, resume } : `refus` (FAIL) quand le fichier
+ * manque, est illisible, ne porte aucun tour ou que l'agent dit ne pas entendre l'audio ; `defauts` (PARTIEL) pour un horodatage
+ * illisible ou en recul de plus de 5 s, ou un dernier horodatage sous 85 % ou au-delà de 105 % de la durée annoncée. Non jugé : la
+ * fidélité au son, et la justesse de chaque horodatage pris un à un.
+ */
+function controlerTranscript(fichier, duree) {
+  const vide = { defauts: [], tours: 0, resume: { tours: 0 } };
+  if (!existsSync(fichier)) return { ...vide, refus: `aucun transcript écrit (${fichier})` };
+  let j;
+  try { j = JSON.parse(readFileSync(fichier, "utf8").replace(/^﻿/, "")); } catch { return { ...vide, refus: "transcript illisible : le fichier n'est pas un JSON" }; }
+  const tours = Array.isArray(j && j.tours) ? j.tours : [];
+  if (!tours.length) return { ...vide, refus: j && j.erreur ? `l'agent dit ne pas entendre l'audio : ${String(j.erreur).slice(0, 300)}` : "transcript sans aucun tour de parole" };
+  const sec = (t) => { const m = /^(\d+):(\d{2})(?::(\d{2}))?$/.exec(String(t || "").trim()); return !m ? null : m[3] !== undefined ? (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) : (+m[1]) * 60 + (+m[2]); };
+  const defauts = [];
+  let precedent = 0, dernier = 0, illisibles = 0, reculs = 0, mots = 0;
+  for (const x of tours) {
+    mots += String((x && x.texte) || "").split(/\s+/).filter(Boolean).length;
+    const s = sec(x && x.t);
+    if (s === null) { illisibles++; continue; }
+    if (s < precedent - 5) reculs++;
+    precedent = s; dernier = Math.max(dernier, s);
+  }
+  if (illisibles) defauts.push(`${illisibles} horodatage(s) illisible(s) (format MM:SS attendu)`);
+  if (reculs) defauts.push(`${reculs} horodatage(s) en recul de plus de 5 s`);
+  // Recette réelle du 05/12/2026 : 18 min 45 s d'audio, texte fidèle (88,1 % des mots de l'API) mais dernier horodatage à 21:57 ; des
+  // horodatages au-delà de la durée sont faux, et un compte rendu qui renvoie à un repère audio s'y tromperait.
+  if (duree && dernier > 1.05 * duree) defauts.push(`horodatages au-delà de l'audio : dernier à ${Math.floor(dernier / 60)}:${String(dernier % 60).padStart(2, "0")} pour ${Math.round(duree)} s d'audio (plus de 105 %), repères temporels à recaler`);
+  if (duree && dernier < 0.85 * duree) defauts.push(`transcript tronqué : dernier horodatage à ${Math.floor(dernier / 60)}:${String(dernier % 60).padStart(2, "0")} pour ${Math.round(duree)} s d'audio (moins de 85 %)`);
+  const locuteurs = [...new Set(tours.map((x) => String((x && x.locuteur) || "")).filter(Boolean))];
+  return { defauts, tours: tours.length, resume: { tours: tours.length, mots, dernier: `${Math.floor(dernier / 60)}:${String(dernier % 60).padStart(2, "0")}`, locuteurs, ...(duree ? { couverture: `${Math.round((100 * dernier) / duree)} %` } : {}) } };
+}
 
 /** TF-3047 : vrai quand aucune valeur du JSON n'est renseignée (null, 0, false, chaîne ou liste vides, à toute profondeur). */
 function jsonSansValeur(v) {
