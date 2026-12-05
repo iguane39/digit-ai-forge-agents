@@ -5831,9 +5831,10 @@ else {
 // TF-2815 (lot du 14/11/2026, factory-digit-ai-fr, ledger seq 192) — L'INDICE D'UN NOM DE LIVRABLE NE S'ARRÊTE PLUS À « z ». Le 27e lot de la
 // journée n'avait plus de nom conforme : l'indice était UNE lettre (`\d{8}[a-z]`), le lot 20261114za, jugé et remis, était refusé par le hook C7.
 // Décision du porteur du 15/11/2026 : « après z, za, zb, zc ». L'oracle (et les deux profils qui portent la regex) acceptent donc
-// `z*[a-z]` : a à z, puis za à zz, puis zza à zzz… Ordre lexicographique tenu (z < za < zz < zza). Sens vert : les suites de la décision (z, za,
-// zb, zc), zz et zza ; sens rouge conservés, rien n'est assoupli : pas d'indice, indice numérique (`z1`), deux lettres sans z devant (`ab`),
-// majuscule, et l'indice collé à une autre lettre après la date. Les deux profils sont jugés (digit-ai, générique).
+// `z?[a-z]` : a à z, puis za à zz, 52 noms par jour, la même suite que `scripts/allouer-indice.mjs` et `oracles/lib-indice-nom.mjs` du pilot
+// (alignement du 05/12/2026 : un indice de trois lettres n'est pas un indice). Ordre lexicographique tenu (z < za < zz). Sens vert : les suites de
+// la décision (z, za, zb, zc) et zz ; sens rouge conservés, rien n'est assoupli : pas d'indice, indice numérique (`z1`), deux lettres sans z devant
+// (`ab`), majuscule, l'indice collé à une autre lettre après la date, et trois lettres (`zza`). Les deux profils sont jugés (digit-ai, générique).
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-2815-'));
   try {
@@ -5843,15 +5844,15 @@ else {
       try { return JSON.parse(r.stdout).verdict; } catch { return '?'; }
     };
     for (const profil of ['digit-ai', 'generique']) {
-      const verts = ['a', 'z', 'za', 'zb', 'zc', 'zy', 'zz', 'zza'].map(i => `Produit-02 - Retours - 20261114${i}.md`);
+      const verts = ['a', 'z', 'za', 'zb', 'zc', 'zy', 'zz'].map(i => `Produit-02 - Retours - 20261114${i}.md`);
       const faux = verts.map(n => [n, jouer(n, profil)]).filter(([, v]) => v !== 'PASS');
-      faux.length ? ko(`TF-2815 vert (${profil}) : ${faux.map(([n, v]) => `« ${n} » ${v}`).join(' ; ')} — les indices a, z, za, zb, zc, zy, zz, zza doivent être conformes`)
-        : ok(`TF-2815 vert (${profil}) : les indices a, z, za, zb, zc, zy, zz et zza sont conformes (suite « après z : za, zb, zc »)`);
+      faux.length ? ko(`TF-2815 vert (${profil}) : ${faux.map(([n, v]) => `« ${n} » ${v}`).join(' ; ')} — les indices a, z, za, zb, zc, zy et zz doivent être conformes`)
+        : ok(`TF-2815 vert (${profil}) : les indices a, z, za, zb, zc, zy et zz sont conformes (suite « après z : za, zb, zc »)`);
       const rouges = ['Produit-02 - Retours - 20261114.md', 'Produit-02 - Retours - 20261114z1.md', 'Produit-02 - Retours - 20261114ab.md',
-        'Produit-02 - Retours - 20261114A.md', 'Produit-02 - Retours - 20261114za1.md'];
+        'Produit-02 - Retours - 20261114A.md', 'Produit-02 - Retours - 20261114za1.md', 'Produit-02 - Retours - 20261114zza.md'];
       const acceptes = rouges.map(n => [n, jouer(n, profil)]).filter(([, v]) => v !== 'FAIL');
-      acceptes.length ? ko(`TF-2815 rouge conservée (${profil}) : ${acceptes.map(([n, v]) => `« ${n} » ${v}`).join(' ; ')} — attendu FAIL (sans indice, indice numérique, deux lettres sans z devant, majuscule, indice suivi d'un chiffre)`)
-        : ok(`TF-2815 rouge conservée (${profil}) : sans indice, « z1 », « ab », « A » et « za1 » restent refusés — l'extension ne vaut que pour la suite z*[a-z]`);
+      acceptes.length ? ko(`TF-2815 rouge conservée (${profil}) : ${acceptes.map(([n, v]) => `« ${n} » ${v}`).join(' ; ')} — attendu FAIL (sans indice, indice numérique, deux lettres sans z devant, majuscule, indice suivi d'un chiffre, trois lettres)`)
+        : ok(`TF-2815 rouge conservée (${profil}) : sans indice, « z1 », « ab », « A », « za1 » et « zza » restent refusés — l'extension ne vaut que pour la suite z?[a-z]`);
     }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
