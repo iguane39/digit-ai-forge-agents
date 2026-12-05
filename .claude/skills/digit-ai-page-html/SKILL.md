@@ -7,13 +7,15 @@ description: >
 # n'empeche jamais l'appel direct par `/digit-ai-page-html`.
 paths: "**/*.html, **/*.md"
 metadata:
-  version: "1.61.1"
+  version: "1.62.0"
 ---
 
 # Page HTML — Socle commun Digit-AI
 
 Couche de base pour toute page HTML autonome chartée. Les skills `digit-ai-fiches-html`
 et `digit-ai-schemas` n'ajoutent que leurs gabarits par-dessus ce socle.
+
+**1.62.0 (05/12/2026)** — **Lot fa6 de la campagne du 05/12/2026 : `render_page.py` n'accuse plus le conteneur défilant que le socle prescrit pour une table large (TF-3066), et il mesure police chargée en le disant (TF-3067) ; retours du lot Produit-82 20261205h, RT-135 et RT-136.** *TF-3066 :* à 1024 px, une table de 1052 px dans un conteneur de 911 px qui défile et prend le focus ne fait pas déborder la page, et V1 l'accusait (la table et ses descendants), sous le seuil où le défilement est la parade prescrite (`composants.md` §6). V1 exclut désormais un élément de `<table>` dont le premier ancêtre à défilement horizontal tient dans la fenêtre, prend le focus (`tabindex` ≥ 0) et porte un nom accessible (`aria-label`, ou `aria-labelledby` vers un texte non vide) ; l'exclusion se compte et se dit en `unmeasured`. Un conteneur sans nom, sans focus, ou qui sort lui-même de la fenêtre reste accusé. Fixtures `v1-table-conteneur-defilant-nomme.html` (1 constat V1 avant, 0 après, 1 ligne non mesurée) et les trois rouges `-sans-nom`, `-sans-focus`, `-hors-fenetre` (accusées avant et après). *TF-3067 :* une table mesurait 1102 px pour `render_page` et 1351 px pour Playwright, police chargée, sans que la cause soit établie. L'attente de `document.fonts.ready` existait mais ne laissait aucune trace : elle se fait désormais dans le navigateur (borne 10 s) et se dit (`polices` du rapport de chaque largeur et ligne `[polices]` de la sortie : faces déclarées, chargées, en erreur, en cours) ; une face en erreur ou encore en cours, ou une attente qui atteint sa borne, se range en `unmeasured` (« police de repli »), sans ajouter de bloquant. Fixtures `polices-chargees.html` (face réelle embarquée : chargée, aucun doute), `polices-en-erreur.html` (fichier absent : un doute, avant : aucun bilan). Cause de l'écart de 249 px : non établie, déclarée.
 
 **1.61.1 (05/12/2026)** — Le compte de cas de lisibilité que `references/lisibilite.md` annonce passe de 137 cas dont 78 rouges à 142 dont 80, le nombre que le banc mesure après les cas du lot fa1 (lot fa5). Aucune règle ne change.
 

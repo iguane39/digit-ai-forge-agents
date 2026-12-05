@@ -44,6 +44,8 @@
  *   un refus tenté puis repris, geste réussi : PASS avec {refus_permission_tente}
  * Exit : 0 l'agent a rendu, ou verdict ABSENT (agent non configuré, pas une erreur), ou `etat`
  *        · 1 l'agent a échoué, dépassé le délai sans livrable, ou rendu un JSON illisible avec --json
+ *          · 1 aussi (TF-3053) : avec --json, l'agent a rendu un JSON dont la clé `erreur` est renseignée et dont toutes les autres
+ *            valeurs sont vides (il dit lui-même n'avoir rien pu lire) : FAIL, sa phrase d'erreur dans le motif, jamais PASS
  *        · 2 appel refusé (argument manquant, dossier sous un dépôt)
  *        · 4 PARTIEL (TF-2856) : geste concevoir, délai atteint, livrables écrits ; l'agent n'a pas rendu
  *          sa réponse finale, souvent parce que sa vérification a dépassé le délai : Claude juge les
@@ -328,6 +330,13 @@ if (geste === "transcrire") {
   }
   fin("FAIL", corps, 1);
 }
+if (statut === "ok" && json !== null && erreurDeLAgent(json)) {
+  // TF-3053 (RP-229, récidive de TF-3047) : un agent qui n'a pas pu lire le dit parfois dans le JSON même, par une clé `erreur`, les autres
+  // valeurs nulles ou vides (`{defauts: [], verdict: null, erreur: "sans exécuter de commande"}`). Ce JSON n'est pas vide au sens de TF-3047
+  // (la phrase d'erreur est une valeur) et a été classé PASS en 32 s ; la relance avec les commandes de lecture permises a rendu 3 défauts
+  // graves et 18 majeurs. L'aveu de l'agent est un échec du geste, dit avec ses mots, et non une relecture sans défaut.
+  fin("FAIL", { ...corps, motif: `${NOMS[agent]} déclare une erreur dans son JSON, sans aucune autre valeur renseignée : « ${erreurDeLAgent(json)} ». Ce n'est pas une relecture sans défaut : rien n'a été lu. Relance le geste une fois après avoir vérifié la consigne d'outil et que le dossier contient le fichier à relire, ou fais la relecture par Claude.` }, 1);
+}
 if (statut === "ok" && json !== null && jsonSansValeur(json)) {
   // TF-3047 : un JSON au schéma dont aucune valeur n'est renseignée est la trace d'une relecture qui n'a rien lu, pas une relecture sans défaut :
   // une relecture à charge sans défaut porte au moins une note ou une preuve de ce qu'elle a lu. Il n'est ni PASS ni FAIL : PARTIEL, le JSON reste
@@ -412,6 +421,15 @@ function jsonSansValeur(v) {
   if (Array.isArray(v)) return v.every(jsonSansValeur);
   if (typeof v === "object") return Object.values(v).every(jsonSansValeur);
   return false;
+}
+
+/** TF-3053 : la phrase d'erreur d'un JSON dont la clé `erreur` (ou `error`) est renseignée et dont toutes les autres valeurs sont vides ; '' sinon. */
+function erreurDeLAgent(v) {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return "";
+  const cle = ["erreur", "error"].find((k) => typeof v[k] === "string" && v[k].trim() !== "");
+  if (!cle) return "";
+  const { [cle]: phrase, ...reste } = v;
+  return jsonSansValeur(reste) ? phrase.trim().slice(0, 300) : "";
 }
 
 /**

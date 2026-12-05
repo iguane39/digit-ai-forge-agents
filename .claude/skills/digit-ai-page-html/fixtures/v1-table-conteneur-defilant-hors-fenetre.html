@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — Table large en conteneur defilant hors fenetre — 20261205a</title>
+<style>
+:root{--ink:#0F172A;--muted:#64748B;--line:#E6EAF2;--surface:#FFFFFF;--blue:#2563EB;
+ --head:"Montserrat",system-ui,sans-serif;--sans:"Inter",system-ui,sans-serif}
+body{margin:0;font-family:var(--sans);color:var(--ink);background:var(--surface)}
+.wrap{padding:16px}
+/* Le conteneur est nomme et focalisable, mais il mesure 1200 px : lui-meme au-dela de la fenetre de 1024 px. */
+.hote{width:1200px;overflow-x:auto}
+.hote table{width:1400px;border-collapse:collapse}
+th,td{padding:8px 12px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+</style></head>
+<!--
+  TF-3066, sens ROUGE qui reste rouge. Un conteneur defilant nomme et focalisable qui sort lui-meme de la fenetre fait deborder
+  la page : V1 l'accuse toujours (attendu >= 1 a 1024 px). L'exemption exige que le conteneur tienne dans la fenetre.
+-->
+<body><main class="wrap">
+<h1>Echeances par lot</h1>
+<div class="hote" role="region" aria-label="Echeances par lot, tableau a faire defiler horizontalement" tabindex="0">
+<table>
+<caption>Echeances par lot</caption>
+<thead><tr><th scope="col">Lot</th><th scope="col">Responsable</th><th scope="col">Debut prevu</th><th scope="col">Fin prevue</th><th scope="col">Charge estimee</th><th scope="col">Dependance principale</th><th scope="col">Commentaire de suivi</th></tr></thead>
+<tbody>
+<tr><td>Lot 1</td><td>Cheffe de projet</td><td>12 janvier 2027</td><td>26 fevrier 2027</td><td>35 jours de travail</td><td>Validation du perimetre</td><td>Perimetre arrete au comite</td></tr>
+<tr><td>Lot 2</td><td>Responsable metier</td><td>1 mars 2027</td><td>30 avril 2027</td><td>48 jours de travail</td><td>Livraison du lot 1</td><td>En attente de la grille</td></tr>
+</tbody>
+</table>
+</div>
+</main></body></html>

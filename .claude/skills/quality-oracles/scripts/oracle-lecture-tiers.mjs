@@ -112,7 +112,11 @@ function instantane(html) {
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ');
   const titre = (sansCode.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [, ''])[1].trim();
-  const desc = (sansCode.match(/<meta[^>]+name=["']description["'][^>]*content=["']([^"']*)["']/i) || [, ''])[1].trim();
+  // TF-3051 (05/12/2026) — la description se lit entre ses guillemets réels, comme la glose de T2
+  // (TF-2872) : `["']([^"']*)["']` coupait « Le tableau d'études… » à l'apostrophe droite, sous 60
+  // caractères, et T1 rendait INTENTION ABSENTE sur une page qui dit ce qu'elle permet de décider.
+  const metaDesc = sansCode.match(/<meta[^>]+name=["']description["'][^>]*content\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+  const desc = (metaDesc ? (metaDesc[1] ?? metaDesc[2]) : '').trim();
   const titres = [...sansCode.matchAll(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi)].map(m => '  '.repeat(+m[1] - 1) + m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
   const entetes = [...sansCode.matchAll(/<th\b([^>]*)>([\s\S]*?)<\/th>/gi)].map(m => ({ attrs: m[1], texte: m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() }));
   const corps = sansCode.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/[ \t]+/g, ' ').replace(/\n\s*\n\s*\n+/g, '\n\n').trim();

@@ -262,6 +262,51 @@ def ensure_local_fonts() -> None:
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
 
+# TF-3067 (RT-136, lot Produit-82 20261205h, 05/12/2026) - UNE LARGEUR DE TABLE SE MESURE POLICE CHARGEE, ET L'OUTIL LE DIT.
+# LE FAIT : avant la fusion de ses colonnes, une table mesurait 1102 px pour render_page et 1351 px pour Playwright, police
+# chargee : 249 px d'ecart qui rendaient le verdict de debordement incertain. CAUSE NON ETABLIE ici : l'attente de
+# `document.fonts.ready` existait deja avant la mesure, mais elle ne laissait aucune trace, et une police qui n'a pas pu se
+# charger (fichier absent, reseau coupe) est mesuree en police de repli sans que rien ne le dise. Deux gestes : l'attente se
+# fait dans le navigateur, bornee a 10 s, et se DIT (`polices` du rapport de la largeur : attente, statut, faces declarees,
+# chargees, en erreur, en cours) ; une police en erreur ou encore en cours, ou une attente qui atteint sa borne, se range en
+# `unmeasured` : les largeurs de cette passe sont celles d'une police de repli, V1, L2 et les largeurs de colonnes peuvent
+# differer du rendu du lecteur. Rien n'est assoupli : aucun seuil ne change, le doute se declare.
+POLICES_ATTENTE_MAX_MS = 10000
+POLICES_JS = r"""async (borneMs) => {
+  if (!document.fonts || !document.fonts.ready) return { disponible: false };
+  const t0 = performance.now();
+  let borne = false;
+  await Promise.race([document.fonts.ready, new Promise((ok) => setTimeout(() => { borne = true; ok(); }, borneMs))]);
+  const faces = [...document.fonts];
+  const noms = (s) => [...new Set(faces.filter((f) => f.status === s).map((f) => String(f.family).replace(/^["']|["']$/g, '')))];
+  return { disponible: true, attente: 'document.fonts.ready', attente_ms: Math.round(performance.now() - t0), borne_atteinte: borne,
+           statut: document.fonts.status, faces: faces.length, chargees: faces.filter((f) => f.status === 'loaded').length,
+           inutilisees: faces.filter((f) => f.status === 'unloaded').length, en_erreur: noms('error'), en_cours: noms('loading') };
+}"""
+
+
+def attendre_polices(page) -> dict:
+    """Attend `document.fonts.ready` dans le navigateur (borne 10 s) et rend le bilan des faces declarees. Ne leve jamais."""
+    try:
+        return page.evaluate(POLICES_JS, POLICES_ATTENTE_MAX_MS)
+    except Exception as erreur:  # noqa: BLE001 - une sonde qui leve ne decide de rien, mais elle se dit
+        return {"disponible": False, "motif": f"l'attente des polices a leve {type(erreur).__name__}"}
+
+
+def polices_incertaines(polices: dict) -> str:
+    """Le motif d'incertitude d'un bilan de polices, ou '' : une face en erreur ou en cours, ou une attente qui a atteint sa borne."""
+    if not polices.get("disponible"):
+        return polices.get("motif", "")
+    morceaux = []
+    if polices.get("en_erreur"):
+        morceaux.append("police(s) en erreur : " + ", ".join(polices["en_erreur"]))
+    if polices.get("en_cours"):
+        morceaux.append("police(s) encore en chargement : " + ", ".join(polices["en_cours"]))
+    if polices.get("borne_atteinte"):
+        morceaux.append(f"attente de document.fonts.ready interrompue a {POLICES_ATTENTE_MAX_MS // 1000} s")
+    return " ; ".join(morceaux)
+
+
 # ---------------------------------------------------------------------------
 # TF-2176 (05/11/2026) - UNE SEULE DEFINITION DE « ROGNE PAR UN ANCETRE », DEUX MESURES.
 # V15 (MESURE_ENTETE_JS) l'a depuis TF-2170 ; la famille `entete_desaligne` (MEASURE_JS) mesurait
@@ -534,16 +579,55 @@ MEASURE_JS = r"""
     }
     return null;
   };
+  // TF-3066 (RT-135, lot Produit-82 20261205h, 05/12/2026) — LE CONTENEUR DEFILANT QUE LE SOCLE PRESCRIT POUR UNE TABLE
+  // LARGE N'EST PAS UN DEBORDEMENT. A 1024 px, une table de 1052 px dans un conteneur de 911 px qui defile et prend le focus
+  // ne fait pas deborder la page : le lecteur la parcourt au clavier et a la souris. V1 l'accusait pourtant (la table et ses
+  // 45 descendants, bord droit au-dela de la fenetre), sous le seuil ou le defilement est la parade prescrite
+  // (composants.md §6) : meme classe que TF-1992, une regle qui interdit le remede d'une autre. Un produit devait motiver ce
+  // FAIL a chaque critique.
+  // CE QUI EST EXCLU, et rien d'autre : un element d'une <table> dont le PREMIER ancetre a defilement horizontal
+  // (overflow-x auto|scroll) tient dans la fenetre, prend le focus (tabindex >= 0) ET porte un nom accessible (aria-label,
+  // ou aria-labelledby vers un texte non vide). Un conteneur defilant muet ou hors du clavier reste accuse : un lecteur au
+  // clavier ne peut pas le parcourir, et le defilement n'a pas d'etiquette. Un conteneur qui sort lui-meme de la fenetre
+  // reste accuse. Ce qui est exclu se COMPTE et se dit (`unmeasured`).
+  const nomDuConteneur = (c) => {
+    const lab = (c.getAttribute('aria-label') || '').trim();
+    if (lab) return lab;
+    return (c.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean)
+      .map((id) => ((document.getElementById(id) || {}).textContent || '').trim()).join(' ').trim();
+  };
+  const tableDansConteneurNomme = (el) => {
+    const t = el.closest('table');
+    if (!t) return null;
+    for (let p = t.parentElement; p && p !== document.body; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (cs.overflowX !== 'auto' && cs.overflowX !== 'scroll') continue;
+      const ti = (p.getAttribute('tabindex') || '').trim();
+      if (!/^\d+$/.test(ti)) return null;
+      if (p.getBoundingClientRect().right > doc.clientWidth + 1) return null;
+      return nomDuConteneur(p) ? p : null;
+    }
+    return null;
+  };
   const debordants = [];
   const bandesExclues = new Map();
+  const conteneursExclus = new Map();
   for (const el of document.body.querySelectorAll('*')) {
     if (!visible(el)) continue;
     const r = el.getBoundingClientRect();
     if (r.right > doc.clientWidth + 1 && getComputedStyle(el).position !== 'fixed') {
       const bande = bandeDeSommaire(el);
       if (bande) { bandesExclues.set(bande, (bandesExclues.get(bande) || 0) + 1); continue; }
+      const hote = tableDansConteneurNomme(el);
+      if (hote) { conteneursExclus.set(hote, (conteneursExclus.get(hote) || 0) + 1); continue; }
       debordants.push({ el, right: r.right });
     }
+  }
+  for (const [hote, n] of conteneursExclus) {
+    issues.unmeasured.push({ what: label(hote), detail:
+      `table dans un conteneur a defilement horizontal, focalisable (tabindex) et nomme (« ${nomDuConteneur(hote)} ») : ` +
+      `${n} element(s) au-dela de la fenetre de ${doc.clientWidth}px, contenus par le conteneur qui tient dans la ` +
+      `fenetre — non comptes en V1 (TF-3066), mais comptes ici` });
   }
   for (const [bande, n] of bandesExclues) {
     issues.unmeasured.push({ what: label(bande), detail:
@@ -5072,7 +5156,7 @@ def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool
                     " })(%s)" % json.dumps(SCHEMAS_PLAYWRIGHT[theme]))
             page.goto(cible.url)
             page.wait_for_load_state("networkidle")
-            page.evaluate("document.fonts && document.fonts.ready")
+            polices = attendre_polices(page)  # TF-3067 : l'attente se dit au rapport de la largeur
             page.wait_for_timeout(250)
 
             # TF-0176 (13/08) : --etats-ouverts — l'oracle ne jugeait que l'état FERMÉ ;
@@ -5329,7 +5413,15 @@ def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool
             report["breakpoints"][width] = {
                 "png": str(png) if capture["faite"] else None,
                 "capture": capture, "issues": issues, "blocking": blocking,
+                "polices": polices,
             }
+            # TF-3067 : une police en erreur ou en cours rend les largeurs mesurees incertaines ; ce n'est pas un defaut de la
+            # page jugee (aucun bloquant ajoute), c'est une limite de la mesure, rangee en `unmeasured`.
+            doute = polices_incertaines(polices)
+            if doute:
+                issues["unmeasured"].append({"what": "polices", "detail":
+                    f"{doute} : les largeurs de cette passe sont celles d'une police de repli, V1, L2 et les largeurs de "
+                    "colonnes peuvent differer du rendu du lecteur (TF-3067)"})
             if etat_ouvert is not None:  # TF-1341 — ce que --etats-ouverts a ouvert, compté
                 report["breakpoints"][width]["etats_ouverts"] = etat_ouvert
 
@@ -5728,6 +5820,14 @@ def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool
             # PASS. Ce qui n'a pas pu etre capture se DIT, et le reste du verdict se rend.
             nom_png = Path(data["png"]).name if data.get("png") else "capture NON FAITE"
             print(f"\n===== {width}px — {nom_png} =====")
+            # TF-3067 — la mesure se prend police chargee, et la sortie le dit.
+            pol = data.get("polices") or {}
+            if pol.get("disponible"):
+                print(f"  [polices] document.fonts.ready attendu ({pol['attente_ms']} ms) avant la mesure : "
+                      f"{pol['faces']} face(s) declaree(s), {pol['chargees']} chargee(s), {pol['inutilisees']} non demandee(s), "
+                      f"{len(pol['en_erreur'])} en erreur, {len(pol['en_cours'])} en cours")
+            else:
+                print(f"  [polices] attente de document.fonts.ready NON FAITE : {pol.get('motif') or 'document.fonts indisponible'}")
             cap = data.get("capture") or {}
             if cap.get("tuiles"):
                 reste = cap.get("tuiles_non_produites")
