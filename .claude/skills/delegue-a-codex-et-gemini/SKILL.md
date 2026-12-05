@@ -2,18 +2,18 @@
 name: delegue-a-codex-et-gemini
 description: >
   Confie à Codex (GPT) et à Gemini (par Antigravity) l'un des 3 gestes que la Factory leur ouvre, sur
-  l'abonnement du porteur et sans API : relire à charge un prompt ou un document généré par Claude,
-  concevoir une variante de design pour en présenter 3 à challenger, générer une image. Use when /
-  déclencher dès qu'une relecture aveugle d'un autre modèle est voulue (boucle L99, contre-expertise,
-  note ou étude à relire), qu'un design, une maquette ou une direction artistique est demandé à Claude,
-  qu'une demande nomme Codex, Gemini ou un autre modèle comme concepteur d'un livrable (« pour chaque
-  LLM, Claude, Codex et Gemini »), ou qu'une image ou un visuel est à produire, et quand l'utilisateur
-  demande la procédure pour installer ou connecter Codex ou Gemini. Agent non configuré : Claude
-  travaille seul, sans erreur. Ne pas déclencher pour du code ou des commits, pour juger un livrable
-  par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un produit
-  (→ integre-openai-gemini).
+  l'abonnement du porteur et sans API : relire à charge un prompt ou un document de Claude, concevoir
+  une variante de design pour en présenter 3, générer une image. Use when / déclencher dès qu'une
+  relecture aveugle d'un autre modèle est voulue (boucle L99, contre-expertise, note à relire), qu'un
+  design, une maquette ou une direction artistique est demandé, qu'une demande nomme Codex, Gemini ou
+  un autre modèle comme concepteur d'un livrable (« pour chaque LLM, Claude, Codex et Gemini »),
+  qu'elle nomme le Trio (Claude, Gemini et Codex ensemble), ou qu'une image est à produire, et pour la
+  procédure d'installation de Codex ou de Gemini. Agent non configuré : Claude travaille seul, sans
+  erreur. Ne pas déclencher pour du code ou des commits hors d'une relecture demandée au Trio, pour
+  juger un livrable par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un
+  produit (→ integre-openai-gemini).
 metadata:
-  version: "1.6.0"
+  version: "1.7.0"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir et dessiner
@@ -47,6 +47,28 @@ Un geste lancé vers un agent absent rend `ABSENT` en code 0, jamais un refus : 
 comme `CLAUDE_SEUL` pour cet agent. Installé veut dire que le binaire est là ; connecté, que le
 fichier posé par la connexion existe. Une connexion expirée ne se voit qu'au premier geste réel, qui
 rend alors `FAIL` : Claude fait le geste seul et le dit en une ligne.
+
+## Le Trio : Claude, Gemini et Codex sur une même demande
+
+Consigne du porteur du 05/12/2026, pour la Factory et tous ses produits : « lorsque je parle du Trio,
+j'évoque l'utilisation de Claude, Gemini & Codex pour travailler ensemble sur mes demandes ». Le mot
+s'écrit avec une majuscule ; « un trio d'options » ou « le trio de tête » n'en sont pas. Le hook
+`hook-lexique.mjs` du pilot injecte l'appel de ce skill dès que le mot paraît dans le message.
+
+Une demande qui nomme le Trio fait travailler les 3 modèles sur la même demande, chacun de son côté,
+puis Claude confronte leurs apports et juge le résultat par l'oracle du domaine.
+
+| La demande porte sur | Part de Claude | Part de Codex et de Gemini |
+|---|---|---|
+| un design, une maquette, une direction | sa variante | `concevoir`, une variante chacun, 3 présentées côte à côte |
+| un document, un prompt, une analyse | l'écrit | `relire` à charge ; un défaut vu par un seul se recompte à la source |
+| une question, un choix, une étude | sa réponse, écrite avant de lire les autres | `relire` avec la question pour consigne : une réponse indépendante chacun, puis la synthèse des accords et des désaccords |
+| une image | aucune, Claude ne génère pas d'image | `image`, une chacun |
+| du code | le code et ses commits | `relire` en lecture seule du diff copié dans le dossier jetable, jamais d'écriture dans le dépôt |
+
+Le Trio compte pour 3 concepteurs dans le compte des livrables ci-dessous. Il ne lève aucune borne de ce
+skill : seuls les agents prêts selon `etat` reçoivent un geste, un agent absent laisse Claude faire sa
+part sans erreur, et la restitution dit en une ligne qui a fait quoi.
 
 ## Avant le premier fichier : compter les livrables
 
