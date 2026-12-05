@@ -10,4 +10,34 @@ Constitué le 23/07/2026 pour la fiche `expert-conformite-rgpd-ia` (inventaire P
 6. **Droits des personnes et information** — les personnes dont les mails sont traités (clients, tiers) doivent être informées (mention dans les CGV/notice) ; prévoir la capacité d'exercer les droits (accès, opposition) sur les données indexées par le système.
 7. **Points RSSI/PSSI** — journalisation des accès, chiffrement en transit et au repos, cloisonnement des tenants, revue des habilitations sur l'espace documentaire cible ; si un cadre PSSI client impose « aucun LLM externe » (cas rencontré), l'architecture doit le traiter comme contrainte dure d'entrée.
 
+## Compléments du 05/12/2026 — constats mesurés par des produits (TF-2749, lot L-13 du plan du 21/11/2026)
+
+Huit constats du plan de mise à jour des compétences du 21/11/2026 (annexe A, C-017 à C-023 et C-102),
+relevés chez trois produits. Ce sont des constats de produits, pas des textes : ils ne disent rien du droit
+et n'ont pas été relus sur une source officielle le 05/12/2026. Ils servent d'exemples anonymes pour les
+points 4, 6 et 7. Les dates d'application de l'AI Act n'ont pas été relues ce jour-là (le texte de
+EUR-Lex lu le 05/12/2026 s'arrêtait aux considérants) : aucune n'est ajoutée ici.
+
+1. **Exemple pour le point 4 — une consigne ne retient pas un nom que le modèle a reçu.** Chez un assistant
+   documentaire, sur 99 attaques abouties, 57 réponses citaient un nom présent dans le contexte du modèle
+   (Produit-69, diagnostic du 22/09/2026, fait constaté, C-102) : une consigne de prompt ne tient pas, la
+   parade est de retirer le nom de ce que le modèle reçoit. La même campagne a compté les noms cités sans
+   les imprimer ni les enregistrer : on mesure une fuite sans la reproduire (C-019, fait constaté).
+2. **Point 4 — une liste de noms à bloquer est incomplète par construction.** Un nom absent des motifs est
+   passé par le nom d'un fichier source cité dans la réponse (C-017, Produit-69, fait constaté).
+3. **Point 7 — les journaux fuient aussi.** Un masquage des journaux limité aux secrets laisse le texte des
+   questions en clair dans les avertissements et les erreurs (C-018, Produit-69, fait constaté).
+4. **Point 4 — l'adresse d'un lien est une donnée.** Un lien construit sur un chemin ou un titre expose le
+   nom dans l'adresse ; un lien sur identifiant d'objet n'en expose aucun (C-020, Produit-69, affirmation).
+5. **Point 2 — dépôt privé, dépôt public.** Un dépôt privé peut versionner des noms réels de tiers ; la
+   pseudonymisation vise ce qui sort vers un dépôt public, lots de retours compris (C-021, Produit-12,
+   fait constaté).
+6. **Point 6 — une image aérienne identifiante.** Une image où un visage ou une plaque est identifiable ne
+   se diffuse qu'avec l'accord des personnes (C-022, Produit-85, affirmation, non relue sur un texte) ; le
+   cadre réglementaire du drone relève de `drones-photogrammetrie`.
+7. **Point 4 — l'adresse de retour d'une réservation.** Des paramètres d'URL de retour de réservation (nom,
+   courriel, téléphone, adresse) ont été transmis à un outil de mesure et à un pixel publicitaire : les
+   données personnelles quittent le système de réservation par l'adresse (C-023, Produit-02, fait constaté).
+   Le paramétrage de l'adresse de retour de Beds24 relève de `channel-manager-beds24`.
+
 Frontière du corpus : l'architecture data/plateforme → fiche `data-platform-cloud` (V2) et fiche `data` ; l'écosystème d'agents Microsoft → fiche `copilot-m365` (V2) ; la présente checklist porte la conformité des traitements.

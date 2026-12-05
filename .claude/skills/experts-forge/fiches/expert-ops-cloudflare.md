@@ -4,6 +4,12 @@ Version 1.0.0 — 28/10/2026 — Statut registre : **ok** — admise le 28/10/20
 oracle-judge session S′ `claude -p` ; dossier A/B : `fixtures/fixture-ops-cloudflare.md` ; verdict : `run-admission/verdict-ops-cloudflare.json` ;
 contre-épreuve rouge NON_MATERIEL 0/5 : `run-admission/verdict-contre-epreuve-ops-cloudflare.json`).
 
+**Corpus complété le 05/12/2026 (TF-2749, L-11)** : section « Relecture du 05/12/2026 », placée avant le point 14 des réglages, sur trois pages de `developers.cloudflare.com` datées
+(14/09, 14/08 et 27/11/2026) : cache par extension des CSS et JS, 120 minutes au bord sans `Cache-Control`, et le constat C-057 d'une
+feuille de style de la veille servie avec une page neuve ; Page Rules décrite « deprecated » mais les règles existantes continuent, et une
+règle neuve s'écrit en règle moderne. L'import DNS vide et la messagerie non proxifiée étaient déjà au point 11. Mise à jour du corpus
+source uniquement — rubrique, frontière et verdict d'admission du 28/10/2026 non rejugés.
+
 ## 0. Mérite un expert (3 conditions, renseignées à la création)
 1. Récurrence : décision humaine du 28/10/2026 (« Fais P1 & P2 & A1 & A2 », item TF-1994, ligne C1 de l'étude 20261028a) ; la cible de plan `cloudflare-workers` de forge-ops (TF-1995) et le profil d'audit `cloudflare` de forge-audit (TF-1996), en construction le même jour, partent du même vocabulaire
 2. Corpus disponible : checklist propre constituée le 28/10/2026 (`references/corpus-ops-cloudflare.md`, 14 points (le 14e, des réglages de sécurité, classé le 06/11/2026 sur le registre du pilot), 36 pages officielles lues et datées le jour même, faits mesurés au pilot marqués comme tels)

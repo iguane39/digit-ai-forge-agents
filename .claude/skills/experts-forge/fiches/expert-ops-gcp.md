@@ -3,6 +3,11 @@
 Version 1.0.0 — 11/08/2026 — Statut registre : **ok** — admise le 11/08/2026 (verdict MATERIEL 5/5,
 oracle-judge session S′ `claude -p` ; dossier A/B : `fixtures/fixture-ops-gcp.md` ; verdict : `run-admission/verdict-ops-gcp.json`).
 
+**Corpus complété le 05/12/2026 (TF-2749, L-14)** : section « Relecture du 05/12/2026 », placée avant le point 7 des réglages : jeton
+OAuth d'une application externe en mode test expiré en 7 jours (page OAuth 2.0 de Google relue ce jour-là), facturation exigée par Cloud
+Run et latence mesurée d'Apps Script (constat C-060, non relu). Points existants non relus. Mise à jour du corpus source uniquement —
+rubrique, frontière et verdict d'admission du 11/08/2026 non rejugés.
+
 ## 0. Mérite un expert (3 conditions, renseignées à la création)
 1. Récurrence : mandat humain TF-0081 (extension hyperscalers) — GCP cité au brief d'extension ; toute cible `plan gcp` de forge-ops consommera cette fiche
 2. Corpus disponible : checklist propre constituée (`references/corpus-ops-gcp.md`, sources officielles)

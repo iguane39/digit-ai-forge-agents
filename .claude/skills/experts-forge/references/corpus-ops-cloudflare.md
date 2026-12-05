@@ -212,6 +212,31 @@ digit-ai-factory, section Cloudflare, mesures du 25/08/2026 (TF-0611 à TF-0613)
     https://developers.cloudflare.com/fundamentals/api/reference/permissions/ (12/10/2026) ;
     https://developers.cloudflare.com/workers/wrangler/commands/general/ (02/09/2026) ;
     https://developers.cloudflare.com/workers/local-development/local-data/ (25/06/2026)
+## Relecture du 05/12/2026 — cache des feuilles de style et règles de zone (TF-2749, lot L-11 du plan du 21/11/2026)
+
+Sources lues le 05/12/2026 entre 16:30 et 16:34 :
+- https://developers.cloudflare.com/cache/concepts/default-cache-behavior/ (`dateModified` 2026-09-14) ;
+- https://developers.cloudflare.com/rules/page-rules/ (`dateModified` 2026-08-14) ;
+- https://developers.cloudflare.com/rules/reference/page-rules-migration/ (`dateModified` 2026-11-27).
+
+- **Une feuille de style à adresse stable survit à une mise en production** — Cloudflare met en cache
+    par extension, CSS et JS compris, et « The Cloudflare CDN does not cache HTML or JSON by default » :
+    la page neuve part, la feuille de la veille reste. Sans `Cache-Control` de l'origine, une réponse 200
+    reste 120 minutes en cache au bord. Constat d'un produit (C-057, SP-4, 19/08/2026, fait constaté) :
+    une feuille de style de la veille servie avec une page neuve, `cf-cache-status: HIT`, `max-age=14400`.
+    Une empreinte dans le nom du fichier, ou une purge jouée à chaque mise en production, l'évite. La
+    valeur de 14 400 secondes n'est pas dans la page lue : c'est la mesure du produit.
+- **Page Rules : décrite « deprecated », mais les règles existantes continuent** — la description de la
+    page porte « Page Rules (deprecated) » ; le guide de migration (27/11/2026) écrit « Your existing Page
+    Rules continue to work, and no action is required on your part », sans date de retrait, et fait
+    correspondre « Forwarding URL » aux « Redirect Rules (Single Redirects) », « Browser Cache TTL » et
+    « Cache Level » aux « Cache Rules ». Une règle neuve s'écrit donc en règle moderne, et son jeton porte
+    la permission de cette règle (point 13 : « Single Redirect Edit », pas « Page Rules: Edit »). Le plan du
+    21/11/2026 lisait « Page Rules non déprécié » : la description de la page dit désormais l'inverse, et
+    le guide ne fixe aucun retrait.
+    Rappel : l'import DNS vide et la messagerie jamais proxifiée sont au point 11 (constat C-058), le refus
+    des Single Redirects sous « Page Rules: Edit » au point 13 (constat C-059).
+
 14. **Réglages de sécurité de la plateforme** — registre du pilot lu le 06/11/2026 (copie de l'étude
    « Sécurité par défaut de bout en bout » 20261106a ; classements repris, pages des éditeurs non relues ici).
    Chaque réglage est classé **défaut** (appliqué à la création, relu à chaque livraison) ou **décision**

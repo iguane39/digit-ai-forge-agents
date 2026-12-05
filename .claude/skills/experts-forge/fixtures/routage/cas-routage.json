@@ -27,5 +27,11 @@
   {"id":"R26","demande":"Déployer le service sur ACA avec une révision en shadow","routees_attendues":["ops-azure"],"matchees_attendues":["ops-azure"]},
   {"id":"R27","demande":"Faire un audit SEO du site vitrine","routees_attendues":["seo-web"],"matchees_attendues":["seo-web"]},
   {"id":"R28","demande":"Joindre le DCE et le BPU au dossier de consultation","routees_attendues":["marches-publics-ao"],"matchees_attendues":["marches-publics-ao"]},
-  {"id":"R29","demande":"Dimensionner une installation de 9 kWc avec l'onduleur","routees_attendues":["photovoltaique-residentiel"],"matchees_attendues":["photovoltaique-residentiel"]}
+  {"id":"R29","demande":"Dimensionner une installation de 9 kWc avec l'onduleur","routees_attendues":["photovoltaique-residentiel"],"matchees_attendues":["photovoltaique-residentiel"]},
+  {"id":"R30","demande":"Régler les actions automatiques de Beds24 pour renouveler la caution des longs séjours","routees_attendues":["channel-manager-beds24"],"matchees_attendues":["channel-manager-beds24"]},
+  {"id":"R31","demande":"Prendre une empreinte bancaire de 300 euros avec capture_method manual et lire capture_before","routees_attendues":["paiements-stripe"],"matchees_attendues":["paiements-stripe"]},
+  {"id":"R32","demande":"Calculer l'empreinte SHA-256 des fichiers livrés et rédiger la clause de caution du bail","routees_attendues":[],"matchees_exclues":["paiements-stripe","channel-manager-beds24"]},
+  {"id":"R33","demande":"Comparer trois channel managers pour un gîte de quatre chambres","routees_attendues":["hebergement-touristique"],"matchees_exclues":["channel-manager-beds24"]},
+  {"id":"R34","demande":"Plan de vol d'un drone de classe C1 en centre-bourg pour une orthophoto de toitures","routees_attendues":["drones-photogrammetrie"],"matchees_attendues":["drones-photogrammetrie"]},
+  {"id":"R35","demande":"Faire le relevé photo des façades et livrer un modèle 3D de la maison","routees_attendues":[],"matchees_exclues":["drones-photogrammetrie"]}
 ]

@@ -2,6 +2,12 @@
 
 Version 1.0.0 — 24/07/2026 — Statut registre : **ok** — admise le 24/07/2026 (verdict MATERIEL, oracle-judge en session S′ ; dossier A/B : `fixtures/fixture-seo-web.md`).
 
+**Corpus relu et complété le 05/12/2026 (TF-2749, L-12)** : points 1 à 3 relus sur trois pages de Google Search Central citées par
+adresse (canonical en adresse absolue et signal fort, `noindex` explorable et `X-Robots-Tag` pour le non-HTML, API Indexing réservée
+aux offres d'emploi et aux diffusions en direct, affirmation C-113 confirmée), et dix constats de quatre produits (C-104 à C-113) passés
+au corpus avec leur nature. Points 4 à 7 non relus. Mise à jour du corpus source uniquement — rubrique, frontière et verdict
+d'admission du 24/07/2026 non rejugés. La part forge-seo-geo (référentiels datés) n'est pas touchée ici.
+
 ## 0. Mérite un expert (3 conditions, renseignées à la création)
 1. Récurrence : 3 chantiers (Produit-09 Montbrelle canonical/og en dur + indexabilité env Azure, digit-ai.fr 400 URLs / 10 indexées, landing APDLB)
 2. Corpus disponible : checklist propre constituée (canonicals, indexabilité recette, redirections, sitemap/robots, GSC, duplicate, mesure post-bascule)

@@ -2,6 +2,11 @@
 
 Version 1.0.0 — 24/07/2026 — Statut registre : **ok** — admise le 24/07/2026 (verdict MATERIEL, oracle-judge en session S′ ; dossier A/B : `fixtures/fixture-conformite-rgpd-ia.md`).
 
+**Corpus complété le 05/12/2026 (TF-2749, L-13)** : huit constats de trois produits (C-017 à C-023, C-102) passés au corpus comme
+exemples anonymes des points 2, 4, 6 et 7, dont la mesure de 57 réponses sur 99 attaques abouties qui citaient un nom reçu par le
+modèle. Aucune source officielle relue ce jour-là : la date de vérification du corpus reste celle du 23/07/2026. Mise à jour du corpus
+source uniquement — rubrique, frontière et verdict d'admission du 24/07/2026 non rejugés.
+
 ## 0. Mérite un expert (3 conditions, renseignées à la création)
 1. Récurrence : 4 chantiers (plateforme mail 7 boîtes, mission RGPD+AI Act+RSSI cadrée au CDC, chantier Mail-CRM mutualiste, champ conformité systématique des fiches prospection)
 2. Corpus disponible : checklist propre constituée (CNIL, AI Act 2024/1689, chaîne sous-traitance LLM, PSSI)

@@ -2,6 +2,13 @@
 
 Version 1.0.0 — 24/07/2026 — Statut registre : **ok** — admise le 24/07/2026 (verdict MATERIEL, oracle-judge en session S′ ; dossier A/B : `fixtures/fixture-hebergement-touristique.md`).
 
+**Corpus relu et complété le 05/12/2026 (TF-2746, L-06)** : les points 1, 2 et 5 relus sur trois sources officielles citées par
+adresse et datées (service-public F2043 vérifiée le 21/05/2026, F32744 vérifiée le 15/04/2026, BOFiP BOI-TVA-CHAMP-10-10-50-20-20250326) :
+trois services sur quatre et boîte à clés pour la TVA, plafonds du micro-BIC classé et non classé, collecte de la taxe de séjour par la
+plateforme intermédiaire de paiement (énoncé remplacé, gardé à l'« Historique »), déclaration, numéro et DPE. Beds24 et Stripe ont leurs
+experts (`channel-manager-beds24`, `paiements-stripe`). Mise à jour du corpus source uniquement — rubrique, frontière et verdict
+d'admission du 24/07/2026 non rejugés.
+
 ## 0. Mérite un expert (3 conditions, renseignées à la création)
 1. Récurrence : chantier APDLB multi-sessions (arbitrage fiscal, Beds24, purge Vieux-Viel, politique de remises, transfert Airbnb/Booking incertain)
 2. Corpus disponible : checklist propre constituée (régimes fiscaux, classement, channel managers, transfert des avis, obligations, tarification) ancrée BOFiP/service-public
@@ -13,7 +20,7 @@ Version 1.0.0 — 24/07/2026 — Statut registre : **ok** — admise le 24/07/20
 ## 2. declencheurs
 - `content_patterns` : `meublé de tourisme|gîte|chambre d'hôtes|channel manager|Airbnb|Booking|LMNP|para-hôtellerie|taxe de séjour|location saisonnière|\bOTA\b`
 - Types de demandes : choix d'outillage de distribution, cadrage d'exploitation ou de reprise de meublés, arbitrages de régime
-- Ne pas router : acquisition du bien ou du fonds (promesses, ventilation du prix → acquisition-fonds-immobilier, V3), simulateurs chiffrés (→ oracle simulateur-js), production du site de réservation (→ digit-ai-page-html).
+- Ne pas router : acquisition du bien ou du fonds (promesses, ventilation du prix → acquisition-fonds-immobilier, V3), simulateurs chiffrés (→ oracle simulateur-js), production du site de réservation (→ digit-ai-page-html). Le paramétrage de Beds24 relève de `channel-manager-beds24`, la durée d'une empreinte de carte de `paiements-stripe` (05/12/2026) ; les deux se routent en plus de la présente fiche quand la demande les nomme.
 
 ## 3. corpus
 Chemins résolus (test d'existence exécuté le 23/07/2026 par scaffold-expert) :
