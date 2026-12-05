@@ -7,13 +7,15 @@ description: >
 # n'empeche jamais l'appel direct par `/digit-ai-page-html`.
 paths: "**/*.html, **/*.md"
 metadata:
-  version: "1.61.0"
+  version: "1.61.1"
 ---
 
 # Page HTML — Socle commun Digit-AI
 
 Couche de base pour toute page HTML autonome chartée. Les skills `digit-ai-fiches-html`
 et `digit-ai-schemas` n'ajoutent que leurs gabarits par-dessus ce socle.
+
+**1.61.1 (05/12/2026)** — Le compte de cas de lisibilité que `references/lisibilite.md` annonce passe de 137 cas dont 78 rouges à 142 dont 80, le nombre que le banc mesure après les cas du lot fa1 (lot fa5). Aucune règle ne change.
 
 **1.61.0 (05/12/2026)** — **Lot fa1 de la campagne du 05/12/2026 « Traite tous les TODOs & retours » : dix sujets d'oracles qui accusaient à tort, corrigés (TF-2809, TF-2817, TF-2839, TF-2987, TF-2816, TF-2814, TF-2825, TF-2992, TF-3012, TF-3026), chacun avec sa fixture verte et la rouge du vrai positif conservée.** Version MINEURE : trois déclarations neuves (`contenu: site`, `titres-imposes`, `--ecart-feuilles-mm`), dix retraits d'accusations à tort, aucun seuil existant ne bouge, aucune règle neuve.
 *TF-2809 et TF-2817, `render_page.py` (V4, V7).* Une animation SVG figée par phase rendait 33 à 42 V4 et 2 V7 par mesure, tous sur des calques d'autres phases. Cause : `visible` ne lisait que l'opacité de l'élément ; l'opacité d'un groupe cache ses enfants, et un trait dont `stroke-dasharray` et `stroke-dashoffset` laissent tout le chemin dans un blanc n'est pas peint. L'élément est désormais hors mesure quand l'opacité effective (produit de celle des ancêtres) vaut 0, ou quand son tracé est masqué par ses tirets (`pathLength` pris en compte) ; la passe des flèches (V4, tracé) et ses formes de fond suivent la même règle. Une cible locale peut porter une requête ou un fragment (`banc.html?phase=2`, `page.html#chap3`) : `cibler` garde le fichier, un fichier qui existe tel quel reste prioritaire. Recette : `calques-phases-figees-verte.html` (`?phase=2`, 0 V4 et 0 V7 ; avant : 2 V4 et 2 V7), son témoin `?phase=1` (le calque 1 montré : 1 V4, 1 V7) et `calques-phases-figees-rouge.html` (défauts peints : 3 V4, 1 V7), `run_calques_phases_figees` (8 cas) de `scripts/self_test.py`. Chaque mécanisme (opacité effective, tirets) est nécessaire seul : retirer l'un laisse la verte à 2 V4.
