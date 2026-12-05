@@ -131,6 +131,69 @@ verif('TRAME — format de page de la trame repris', sect(pv) && sect(pv) === se
 const rel = relever(vert.buffer);
 verif('TRAME — le relevé retrouve titre, titres 1-2, puce et tableau', rel.correspondance.h1 === 'Heading1' && rel.correspondance.h2 === 'Heading2' && rel.correspondance.puce === 'ListBullet' && rel.correspondance.tableau === 'TableauMarque', JSON.stringify(rel.correspondance));
 
+// TF-3054 (RP-230) — un compte rendu Word à la marque : marges étroites, en-tête et pied (logo, texte, champs PAGE et NUMPAGES),
+// aplats de cellule et encadré. Le 05/12/2026, le plan JSON n'en portait aucun et 3 documents ont été rendus hors du skill.
+// Chaque capacité a son cas ROUGE (refus, ou oracle qui tombe sur D5) et son cas VERT lu par une bibliothèque tierce.
+const marqueF = lireMarque(path.join(F, 'marque'));
+const planCR = JSON.parse(fs.readFileSync(path.join(F, 'plan-compte-rendu.json'), 'utf8'));
+const cr = rendreSurMarque(planCR, marqueF, { base: F });
+const jcr = juger(cr.buffer, 'compte-rendu.docx', { deleguer: false });
+verif('TF-3054 VERT — le compte rendu (marges 12,7 mm, en-tête avec logo, pied paginé, aplats, encadrés) passe D1-D5', jcr.findings.length === 0, JSON.stringify(jcr.findings));
+const pcr = lireZip(cr.buffer);
+const dcr = pcr.get('word/document.xml').toString('utf8');
+verif('TF-3054 VERT — marges de 12,7 mm = 720 twips sur les quatre côtés, en-tête et pied à 6 mm (340)', /<w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="340" w:footer="340"/.test(dcr), (/<w:pgMar[^>]*>/.exec(dcr) || [''])[0]);
+verif('TF-3054 VERT — les références d\'en-tête et de pied précèdent w:pgSz', /<w:sectPr><w:headerReference [^>]*\/><w:footerReference [^>]*\/><w:pgSz/.test(dcr), (/<w:sectPr>[\s\S]*?<w:pgSz/.exec(dcr) || [''])[0]);
+const pied = (pcr.get('word/footer1.xml') || Buffer.alloc(0)).toString('utf8');
+verif('TF-3054 VERT — le pied porte les champs PAGE et NUMPAGES', /w:instr=" PAGE "/.test(pied) && /w:instr=" NUMPAGES "/.test(pied), pied.slice(0, 300));
+const entete = (pcr.get('word/header1.xml') || Buffer.alloc(0)).toString('utf8');
+verif('TF-3054 VERT — l\'en-tête embarque le logo PNG (image, relation, type de contenu) avec son texte alternatif', /<a:blip r:embed="rId1"/.test(entete) && /descr="Logo de l&apos;émetteur synthétique"|descr="Logo de l'émetteur synthétique"/.test(entete) && pcr.has('word/media/logo-entete.png') && pcr.get('word/media/logo-entete.png').equals(fs.readFileSync(path.join(F, 'logo-fixture.png'))) && /Extension="png"/.test(pcr.get('[Content_Types].xml').toString('utf8')), entete.slice(0, 200));
+verif('TF-3054 VERT — le logo garde ses proportions (160 x 48 px à 9 mm de haut = 30 mm de large)', /<wp:extent cx="1080000" cy="324000"\/>/.test(entete), (/<wp:extent[^>]*>/.exec(entete) || [''])[0]);
+verif('TF-3054 VERT — les aplats viennent des jetons de la marque de fixture (accent 1E5AA8, line CBD5E1), l\'encre sur le fond sombre est blanche', /w:fill="1E5AA8"/.test(dcr) && /w:fill="CBD5E1"/.test(dcr) && /<w:color w:val="FFFFFF"\/>/.test(dcr), (dcr.match(/w:fill="[0-9A-F]{6}"/g) || []).join(' '));
+verif('TF-3054 VERT — l\'encadré porte sa bordure sur les quatre côtés, à la couleur du filet de la marque', /<w:pBdr><w:top [^>]*w:color="CBD5E1"\/><w:left [^>]*\/><w:bottom [^>]*\/><w:right [^>]*\/><\/w:pBdr>/.test(dcr), (/<w:pBdr>[\s\S]*?<\/w:pBdr>/.exec(dcr) || [''])[0]);
+verif('TF-3054 VERT — deux rendus du compte rendu donnent les mêmes octets', rendreSurMarque(planCR, marqueF, { base: F }).buffer.equals(cr.buffer));
+verif('TF-3054 VERT — un plan sans page, sans en-tête ni pied garde les marges de 25 mm (1 417 twips) et n\'écrit aucune partie d\'en-tête', /<w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708"/.test(lireZip(vert.buffer).get('word/document.xml').toString('utf8')) && ![...lireZip(vert.buffer).keys()].some((n) => /header|footer|media/.test(n)));
+{
+  const f = path.join(tmp, 'cr.docx');
+  fs.writeFileSync(f, cr.buffer);
+  const tp = spawnSync('python', ['-c', [
+    'import sys, json, docx',
+    'd = docx.Document(sys.argv[1]); s = d.sections[0]',
+    'print(json.dumps({"gauche": round(s.left_margin.mm, 1), "haut": round(s.top_margin.mm, 1), "entete": [p.text for p in s.header.paragraphs], "pied": [p.text for p in s.footer.paragraphs], "tableaux": len(d.tables)}))',
+  ].join('\n'), f], { encoding: 'utf8', env: { ...process.env, PYTHONUTF8: '1' } });
+  let t = null;
+  try { t = JSON.parse(tp.stdout); } catch { /* bibliothèque absente */ }
+  if (!t) non_juge.push('TF-3054 : relecture tierce du compte rendu NON JOUÉE (python-docx indisponible)');
+  else verif('TF-3054 VERT — python-docx relit les marges (12,7 mm), le texte d\'en-tête, le pied et le tableau', t.gauche === 12.7 && t.haut === 12.7 && t.entete.join('').includes('Compte rendu de séance') && t.pied.join('').includes('document de fixture') && t.tableaux === 1, JSON.stringify(t));
+}
+non_juge.push('TF-3054 : la PAGINATION rendue ("Page 1 sur N") et la position du logo se constatent dans un PDF exporté par Word, que cette recette ne lance pas (Word COM : plusieurs dizaines de secondes) ; constat du 05/12/2026 sur la fixture : marges 12,7 mm, logo 30 x 9 mm à 12,7 mm du bord, « Page 1 sur 1 »');
+const refusDe = (f) => { try { f(); return null; } catch (e) { return e.message; } };
+for (const [nom, plan2, motif] of [
+  ['un aplat qui nomme un jeton absent de la marque', { sections: [{ titre: 'A', niveau: 1, blocs: [{ type: 'encadre', texte: 'x', aplat: 'surface' }] }] }, /jeton --surface absent/],
+  ['un logo qui n\'est pas un PNG', { entete: { logo: 'plan-memoire.json' }, sections: [] }, /seul le format PNG/],
+  ['un logo introuvable', { entete: { logo: 'absent.png' }, sections: [] }, /logo introuvable/],
+  ['des marges hors bornes (2 mm)', { page: { marges_mm: 2 }, sections: [] }, /entre 5 et 50/],
+  ['une clé d\'en-tête inconnue', { entete: { texte: 'x', couleur: 'rouge' }, sections: [] }, /clé inconnue couleur/],
+  ['un encadré vide', { sections: [{ titre: 'A', niveau: 1, blocs: [{ type: 'encadre' }] }] }, /encadré vide/],
+]) {
+  const m = refusDe(() => rendreSurMarque(plan2, marqueF, { base: F }));
+  verif(`TF-3054 ROUGE — ${nom} : le rendu REFUSE au lieu d'inventer`, m && motif.test(m), m || 'aucun refus');
+}
+{
+  const m = refusDe(() => rendreSurTrame({ ...planTrame, page: { marges_mm: 12.7 } }, vert.buffer));
+  verif('TF-3054 ROUGE — une trame impose sa page : un plan qui déclare page, entête ou pied est refusé', m && /TRAME, qui impose/.test(m), m || 'aucun refus');
+  const m2 = refusDe(() => rendreSurTrame({ sections: [{ titre: '1. Présentation du candidat', niveau: 1, blocs: [{ type: 'encadre', texte: 'x', aplat: 'accent' }] }] }, vert.buffer));
+  verif('TF-3054 ROUGE — sur une trame, un aplat par jeton est refusé (pas de marque) ; en #RRGGBB il passe', m2 && /pas de jetons de marque/.test(m2) && !refusDe(() => rendreSurTrame({ sections: [{ titre: '1. Présentation du candidat', niveau: 1, blocs: [{ type: 'encadre', texte: 'x', aplat: '#DDEEFF' }] }] }, vert.buffer)), m2 || 'aucun refus');
+}
+for (const [nom, transfo, motif] of [
+  ['w:headerReference après w:pgSz', (d) => d.replace(/(<w:sectPr>)(<w:headerReference [^>]*\/><w:footerReference [^>]*\/>)(<w:pgSz [^>]*\/>)/, '$1$3$2'), /w:sectPr : w:headerReference vient après w:pgSz|w:sectPr : w:footerReference vient après w:pgSz/],
+  ['w:shd avant w:tcW', (d) => d.replace(/(<w:tcPr>)(<w:tcW [^>]*\/>)(<w:shd [^>]*\/>)/, '$1$3$2'), /w:tcPr : w:tcW vient après w:shd/],
+  ['w:shd avant w:pBdr', (d) => d.replace(/(<w:pPr>)(<w:pBdr>[\s\S]*?<\/w:pBdr>)(<w:shd [^>]*\/>)/, '$1$3$2'), /w:pPr : w:pBdr vient après w:shd/],
+]) {
+  const r = juger(ecrireZip([...pcr].map(([n, donnees]) => ({ nom: n, donnees: n === 'word/document.xml' ? Buffer.from(transfo(dcr), 'utf8') : donnees }))), 'rouge-ordre.docx', { deleguer: false });
+  const msgs = r.findings.map((f) => f.msg).join(' | ');
+  verif(`TF-3054 ROUGE — ${nom} → D5`, regles(r).includes('D5') && motif.test(msgs), msgs || 'aucun constat');
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 const rates = cas.filter((c) => !c.ok);
 process.stdout.write(JSON.stringify({ self_test: 'digit-ai-docx', verdict: rates.length ? 'FAIL' : 'PASS', cas: cas.map((c) => `${c.ok ? 'OK   ' : 'ECHEC'} ${c.nom}${c.ok ? '' : ' — ' + c.detail}`), non_juge }, null, 2) + '\n');

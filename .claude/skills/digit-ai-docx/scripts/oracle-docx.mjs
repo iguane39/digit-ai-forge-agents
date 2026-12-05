@@ -120,6 +120,19 @@ function ordre(el, partie, fautes, mesure) {
       if (i > 0) faute(`D5 — ${premier} en ${i + 1}e position dans un ${parent} : les propriétés viennent en PREMIER`);
     }
   }
+  // TF-3054 : le rendu écrit désormais des références d'en-tête et de pied, des aplats de cellule et des encadrés ; leur ORDRE dans la propriété
+  // qui les porte est celui du schéma, et Word « répare » en silence un ordre inverse. Seuls les noms listés se comparent entre eux.
+  for (const [parent, groupes] of [
+    ['w:sectPr', [['w:headerReference', 'w:footerReference'], ['w:pgSz'], ['w:pgMar']]],
+    ['w:tcPr', [['w:tcW'], ['w:shd']]],
+    ['w:pPr', [['w:pStyle'], ['w:pBdr'], ['w:shd'], ['w:tabs'], ['w:spacing'], ['w:ind'], ['w:jc']]],
+  ]) {
+    if (el.nom !== parent) continue;
+    const connus = noms.filter((n) => groupes.some((g) => g.includes(n)));
+    const rang = (n) => groupes.findIndex((g) => g.includes(n));
+    const i = connus.findIndex((n, k) => k > 0 && rang(n) < rang(connus[k - 1]));
+    if (i > 0) faute(`D5 — ${parent} : ${connus[i]} vient après ${connus[i - 1]}, l'ordre du schéma est ${groupes.map((g) => g.join(' | ')).join(' → ')}`);
+  }
   if (el.nom === 'w:tbl') {
     const ip = noms.indexOf('w:tblPr'), ig = noms.indexOf('w:tblGrid'), it = noms.indexOf('w:tr');
     if (ip < 0 || ig < 0) faute('D5 — w:tbl sans w:tblPr ou sans w:tblGrid, tous deux obligatoires');

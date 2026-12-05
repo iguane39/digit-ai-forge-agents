@@ -1,0 +1,17 @@
+{
+  "titre": "Compte rendu de séance — comité de pilotage synthétique",
+  "emetteur": "Cabinet-A (émetteur synthétique de fixture)",
+  "page": { "marges_mm": 12.7, "entete_mm": 6, "pied_mm": 6 },
+  "entete": { "logo": "logo-fixture.png", "logo_hauteur_mm": 9, "logo_alt": "Logo de l'émetteur synthétique", "texte": "Compte rendu de séance" },
+  "pied": { "texte": "Cabinet-A — document de fixture", "pagination": "Page {PAGE} sur {NUMPAGES}" },
+  "sections": [
+    { "titre": "1. Le cadre", "niveau": 1, "blocs": [
+      { "type": "encadre", "titre": "Objet de la séance", "texte": "Arrêter le périmètre du lot 2 et la date de la prochaine séance.", "aplat": "line" },
+      { "type": "tableau", "aplat_entetes": "accent", "entetes": ["Rôle", "Présence"], "lignes": [["Sponsor", "présent"], ["Cheffe de projet", "présent"], [{ "texte": "Responsable métier", "gras": true }, { "texte": "excusé", "aplat": "line" }]] }
+    ] },
+    { "titre": "2. Les décisions prises", "niveau": 1, "blocs": [
+      { "type": "paragraphe", "texte": "Le périmètre du lot 2 est arrêté par le sponsor ; il est reporté à l'état de mission." },
+      { "type": "encadre", "paragraphes": ["Une décision sans décideur n'est pas une décision.", "Chaque ligne du tableau porte son rôle."] }
+    ] }
+  ]
+}
