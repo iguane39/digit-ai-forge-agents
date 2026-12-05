@@ -1560,7 +1560,7 @@ const TYPES_ATTENDUS = ["run_open", "etape_open", "invocation", "oracles_verdict
   "reponse_humain", "etape_close", "retour", "relais_arme", "run_close", "rectification_versions_forges",
   "rectification_run_open", "rectification_horodatage", "rectification_forges_mobilisees", "go_publication",
   "conflit_regles", "demande_emise", "demande_recue", "deplacement_effectue", "deplacement_en_attente",
-  "demande_humain", "qualification_enclenchement", "anteriorite_ledger", "rectification_doublon", "decision_retiree", "lot_remis", "action_externe", "constat", "secret_range", "rectification_retour"];
+  "demande_humain", "qualification_enclenchement", "anteriorite_ledger", "rectification_doublon", "decision_retiree", "lot_remis", "action_externe", "constat", "secret_range", "rectification_retour", "rectification"];
 check("ledger TF-2245 (rouge/vert) : un type hors vocabulaire est refusé à l'écriture, le message nomme le vocabulaire, rien n'est écrit", () => {
   const lf = join(out, "t2245-vocabulaire.jsonl");
   run(ledger, ["append", lf, JSON.stringify({ type: "run_open", substrat: "t2245" })]);
@@ -1573,7 +1573,7 @@ check("ledger TF-2245 (rouge/vert) : un type hors vocabulaire est refusé à l'�
   const annonce = (err.match(/attendus ([a-z_, ]+) \(/) || [])[1];
   if (!annonce || annonce !== [...TYPES_ATTENDUS].sort().join(", ")) throw new Error("le vocabulaire annoncé diverge de la liste attendue : " + annonce);
 });
-check("ledger TF-2245 : les 31 types du vocabulaire sont acceptés à l'écriture (sauf `rectification_doublon`, qui exige un doublon réel : test dédié, TF-2424)", () => {
+check("ledger TF-2245 : les 32 types du vocabulaire sont acceptés à l'écriture (sauf `rectification_doublon`, qui exige un doublon réel : test dédié, TF-2424)", () => {
   const lf = join(out, "t2245-24-types.jsonl");
   run(ledger, ["append", lf, JSON.stringify({ type: "run_open", substrat: "t2245" })]);
   const payload = {
@@ -1585,6 +1585,7 @@ check("ledger TF-2245 : les 31 types du vocabulaire sont acceptés à l'écritur
     decision_retiree: { decision: "D-12", cause: "la question ne se pose plus depuis ce lot" },
     secret_range: { nom: "X", remplace: false },
     rectification_retour: { seq_vise: 1, champ: "verdict", valeur: "PASS", cause: "x" },
+    rectification: { corrige_seq: 1, champ: "detail", valeur: "t2245 corrigé", cause: "la valeur d'origine était fausse" },
   };
   for (const t of TYPES_ATTENDUS.filter((x) => x !== "run_open" && x !== "rectification_doublon")) {
     run(ledger, ["append", lf, JSON.stringify({ type: t, detail: "t2245", ...(payload[t] || {}) })]);
@@ -1600,7 +1601,7 @@ check("ledger TF-2245 : les 31 types du vocabulaire sont acceptés à l'écritur
     const mots = (re) => { const m = py.match(re); if (!m) throw new Error(`motif ${re} introuvable dans ledger.py`); return [...m[1].matchAll(/"([a-z_]+)"/g)].map((x) => x[1]).sort().join(","); };
     const attendu = (l) => [...l].sort().join(",");
     if (mots(/^TYPES = \{([^}]*)\}/m) !== attendu(TYPES_ATTENDUS)) throw new Error("le vocabulaire des types diverge de ledger.py : " + mots(/^TYPES = \{([^}]*)\}/m));
-    if (mots(/^HORS_RUN = \{([^}]*)\}/m) !== attendu(["retour", "question_humain", "reponse_humain", "demande_humain", "rectification_retour"])) throw new Error("les types hors run divergent de ledger.py");
+    if (mots(/^HORS_RUN = \{([^}]*)\}/m) !== attendu(["retour", "question_humain", "reponse_humain", "demande_humain", "rectification_retour", "rectification"])) throw new Error("les types hors run divergent de ledger.py");
     if (mots(/^SORTS = \(([^)]*)\)/m) !== attendu(["retire", "conserve", "a_decider"])) throw new Error("les sorts de remplacement divergent de ledger.py");
   });
 }
@@ -2385,6 +2386,268 @@ check("ledger TF-2425 : `consigner` ne rappelle rien (ses verdicts viennent d'or
   const o = run(ledger, ["consigner", lf, "--rapport", rapport]);
   if (o.includes("[RAPPEL S90]")) throw new Error("consigner ne rappelle pas S90 : " + o);
 });
+
+// --- TF-3009, TF-2994, TF-2822 (05/12/2026, lot fa4) : trois changements que `gabarits/ledger.py` du pilot a reçus au commit 3d6b99a5 (lot p1b), portés ici -----------------
+// Les deux écrivains du même ledger doivent refuser et écrire les mêmes cas. Chaque changement a son témoin ROUGE (le ledger.mjs privé du changement, par chirurgie vérifiée :
+// un témoin qui ne diffère pas du fichier ne prouve rien) et son cas VERT. La parité se joue contre le gabarit du pilot, comme TF-2245.
+const SOURCE_LEDGER_FA4 = readFileSync(ledger, "utf8");
+const ENV_SANS_SESSION_FA4 = (() => { const e = { ...process.env }; delete e.FORGE_SESSION_ID; delete e.CLAUDE_CODE_SESSION_ID; return e; })();
+const ecrireFa4 = (script, lf, payload, { env = ENV_SANS_SESSION_FA4, essai = false } = {}) =>
+  spawnSync(process.execPath, [script, "append", lf, JSON.stringify(payload), ...(essai ? ["--essai"] : [])], { encoding: "utf8", env });
+const sortieFa4 = (r) => `${r.stdout || ""}${r.stderr || ""}`;
+/** Un ledger.mjs privé d'une ligne de son source : le témoin rouge. La chirurgie est VÉRIFIÉE (elle change le fichier). */
+function mutantFa4(nom, ancien, nouveau) {
+  if (!SOURCE_LEDGER_FA4.includes(ancien)) throw new Error(`le source de ledger.mjs a changé : adapter le mutant ${nom}`);
+  const dossier = mkdtempSync(join(out, `${nom}-mutant-`));
+  const mutant = join(dossier, "ledger.mjs");
+  writeFileSync(mutant, SOURCE_LEDGER_FA4.replace(ancien, nouveau), "utf8");
+  return mutant;
+}
+const ouvertureFa4 = (nom, extra = {}) => {
+  const lf = join(out, nom);
+  const r = ecrireFa4(ledger, lf, { type: "run_open", substrat: nom, ...extra });
+  if (r.status !== 0) throw new Error(`run_open refusé : ${sortieFa4(r)}`);
+  return lf;
+};
+
+// ---- TF-3009 : le type `rectification` (ledger seq 607 de Produit-82, 01/12/2026) -------------------------------------------------------------------------------------
+const VOCABULAIRE_FA4 = '"rectification_retour",\n  "rectification"];';
+check("ledger TF-3009 rouge — sans le type au vocabulaire, `rectification` est refusé comme type inconnu (le défaut du 01/12)", () => {
+  const mutant = mutantFa4("t3009-vocabulaire", VOCABULAIRE_FA4, '"rectification_retour"];');
+  const lf = ouvertureFa4("t3009-vocabulaire.jsonl");
+  ecrireFa4(ledger, lf, { type: "constat", resume: "heure fausse" });
+  const r = ecrireFa4(mutant, lf, { type: "rectification", corrige_seq: 2, champ: "heure", valeur: "10:15", cause: "heure consignée à la main, fausse" });
+  if (r.status === 0 || !/type inconnu : rectification\b/.test(r.stderr || "") || lignesDe(lf).length !== 2) throw new Error(`le témoin n'est pas refusé comme en production : exit ${r.status} ${sortieFa4(r)}`);
+});
+const RECTIF_OK_FA4 = { type: "rectification", corrige_seq: 2, champ: "heure", valeur: "10:15", cause: "heure consignée à la main, fausse" };
+const REFUS_RECTIF_FA4 = (() => {
+  const sans = (cle) => { const { [cle]: _, ...reste } = RECTIF_OK_FA4; return reste; };
+  const avec = (cle, v) => ({ ...RECTIF_OK_FA4, [cle]: v });
+  return [
+    ["corrige_seq absent", sans("corrige_seq"), /corrige_seq/],
+    ["corrige_seq non numérique", avec("corrige_seq", "deux"), /corrige_seq/],
+    ["corrige_seq écrit en texte (« 2 » ne se compare à aucun seq)", avec("corrige_seq", "2"), /corrige_seq/],
+    ["corrige_seq décimal", avec("corrige_seq", 2.5), /corrige_seq/],
+    ["corrige_seq sans entrée dans le journal", avec("corrige_seq", 99), /aucune entrée de seq 99/],
+    ["champ absent", sans("champ"), /`champ` manquant/],
+    ["champ blanc", avec("champ", " "), /`champ` manquant/],
+    ["champ seq (identité)", avec("champ", "seq"), /ne se rectifie pas/],
+    ["champ ts (identité)", avec("champ", "ts"), /ne se rectifie pas/],
+    ["champ type (identité)", avec("champ", "type"), /ne se rectifie pas/],
+    ["valeur absente", sans("valeur"), /`valeur` manquante/],
+    ["valeur vide", avec("valeur", ""), /`valeur` manquante/],
+    ["valeur nulle", avec("valeur", null), /`valeur` manquante/],
+    ["cause courte", avec("cause", "trop court"), /d'au moins 20 caractères/],
+    ["cause absente", sans("cause"), /d'au moins 20 caractères/],
+  ];
+})();
+check("ledger TF-3009 vert — `rectification` s'écrit pour une entrée d'un autre type que `retour`, `corrige_seq` en NOMBRE, la clé `champ` n'est pas refusée, `verify` PASS", () => {
+  const lf = ouvertureFa4("t3009-vert.jsonl");
+  ecrireFa4(ledger, lf, { type: "constat", resume: "heure fausse", heure: "09:00" });
+  const r = ecrireFa4(ledger, lf, RECTIF_OK_FA4);
+  if (r.status !== 0) throw new Error(`refusée : exit ${r.status} ${sortieFa4(r)}`);
+  const e = lignesDe(lf).at(-1);
+  if (e.type !== "rectification" || e.seq !== 3 || e.corrige_seq !== 2 || e.champ !== "heure" || e.valeur !== "10:15" || !/fausse/.test(e.cause)) throw new Error(JSON.stringify(e));
+  const v = run(ledger, ["verify", lf]);
+  if (!v.includes("[PASS]") || /\[DÉCLARÉ\] vocabulaire/.test(v)) throw new Error("verify : `rectification` doit être au vocabulaire — " + v);
+  // une valeur fausse en apparence (0, false) est une valeur : seule l'absence, le vide et null sont refusés, comme chez le pilot
+  for (const [i, valeur] of [0, false].entries()) {
+    const z = ecrireFa4(ledger, lf, { ...RECTIF_OK_FA4, champ: `compte${i}`, valeur });
+    if (z.status !== 0 || lignesDe(lf).at(-1).valeur !== valeur) throw new Error(`valeur ${JSON.stringify(valeur)} refusée ou altérée : ${sortieFa4(z)}`);
+  }
+});
+check("ledger TF-3009 rouge — refusée AVANT d'écrire : cible absente ou non numérique, `champ` absent ou d'identité, `valeur` absente, `cause` courte ; sans schéma comme sous schéma 1.1 ; `--essai` aussi", () => {
+  for (const [nom, extra] of [["sans-schema", {}], ["schema-1.1", { schema_ledger: "1.1", forges_mobilisees: ["conception"] }]]) {
+    const lf = ouvertureFa4(`t3009-refus-${nom}.jsonl`, extra);
+    ecrireFa4(ledger, lf, { type: "constat", resume: "heure fausse" });
+    const n = lignesDe(lf).length;
+    for (const [cas, payload, motif] of REFUS_RECTIF_FA4) {
+      for (const essai of [false, true]) {
+        const r = ecrireFa4(ledger, lf, payload, { essai });
+        if (r.status !== 1 || !motif.test(r.stderr || "") || !/rien n'est écrit/.test(r.stderr || "")) throw new Error(`${nom} / ${cas}${essai ? " (--essai)" : ""} : exit ${r.status} ${sortieFa4(r).slice(0, 300)}`);
+      }
+      if (lignesDe(lf).length !== n) throw new Error(`${nom} / ${cas} : une entrée a été écrite malgré le refus`);
+    }
+  }
+});
+check("ledger TF-3009 rouge — sans le contrôle, les mêmes cas sont ÉCRITS (le témoin ne refuse plus ni la cible absente, ni la cause courte, ni l'identité)", () => {
+  const mutant = mutantFa4("t3009-garde", "const defautRectification = problemeRectificationGenerale(obj, seqsExistants);", "const defautRectification = null;");
+  const lf = ouvertureFa4("t3009-garde.jsonl");
+  ecrireFa4(ledger, lf, { type: "constat", resume: "heure fausse" });
+  for (const cas of ["corrige_seq sans entrée dans le journal", "champ seq (identité)", "cause courte", "valeur absente"]) {
+    const [, payload] = REFUS_RECTIF_FA4.find(([nom]) => nom === cas);
+    const r = ecrireFa4(mutant, lf, payload);
+    if (r.status !== 0) throw new Error(`${cas} : le témoin devait ÉCRIRE, sinon le cas ne discrimine rien — exit ${r.status} ${sortieFa4(r).slice(0, 200)}`);
+  }
+});
+check("ledger TF-3009 vert — le remède que le refus donne est écrit tel quel (corrige_seq 1, entrée du même journal) et `verify` reste PASS", () => {
+  const lf = ouvertureFa4("t3009-remede.jsonl");
+  const refus = ecrireFa4(ledger, lf, { type: "rectification", champ: "heure" });
+  const m = (refus.stderr || "").match(/append <ledger\.jsonl> '(\{[^']*\})'/);
+  if (!m) throw new Error("le refus doit porter un exemple `append <ledger.jsonl> '{…}'` : " + (refus.stderr || "").slice(0, 300));
+  const r = spawnSync(process.execPath, [ledger, "append", lf, m[1]], { encoding: "utf8", env: ENV_SANS_SESSION_FA4 });
+  const e = lignesDe(lf);
+  if (r.status !== 0 || e.length !== 2 || e[1].type !== "rectification" || e[1].corrige_seq !== 1) throw new Error(`l'exemple du refus doit s'écrire tel quel : exit ${r.status} ${sortieFa4(r)}`);
+  if (!run(ledger, ["verify", lf]).includes("[PASS]")) throw new Error("le ledger doit rester intègre");
+});
+check("ledger TF-3009 vert — hors run, la rectification d'une entrée du journal hors run s'écrit au même journal (marquée hors_run) ; sans entrée à viser, elle y est refusée", () => {
+  const dossier = join(out, "t3009-forge");
+  mkdirSync(dossier, { recursive: true });
+  const hr = join(dossier, "hors-run.jsonl");
+  const seule = ecrireFa4(ledger, hr, RECTIF_OK_FA4);
+  if (seule.status !== 1 || !/aucune entrée de seq 2/.test(seule.stderr || "") || existsSync(hr)) throw new Error(`une rectification sans entrée à viser ne s'écrit pas : exit ${seule.status} ${sortieFa4(seule)}`);
+  const retour = ecrireFa4(ledger, hr, { type: "retour", resume: "hors run" });
+  if (retour.status !== 0) throw new Error("retour hors run refusé : " + sortieFa4(retour));
+  const r = ecrireFa4(ledger, hr, { type: "rectification", corrige_seq: 1, champ: "resume", valeur: "hors run, corrigé", cause: "résumé inexact, corrigé après relecture" });
+  const l = lignesDe(hr);
+  if (r.status !== 0 || l.length !== 2 || l[1].type !== "rectification" || l[1].corrige_seq !== 1 || l[1].hors_run !== true || existsSync(join(dossier, "ledger.jsonl"))) throw new Error(`exit ${r.status} ${sortieFa4(r)} ${JSON.stringify(l)}`);
+});
+
+// ---- TF-2994 : pas d'avertissement « remplace sans artefacts_remplaces » à tort (ledger seq 571 de Produit-82, 01/12/2026) ------------------------------------------------
+const SECRET_FA4 = { type: "secret_range", variable: "ESSAI_CLE", fichier: "secrets.local", empreinte_sha256: "ab12", date: "2026-12-01" };
+check("ledger TF-2994 rouge — l'avertissement d'avant (`remplace` présent, quelle que soit sa valeur, sans artefacts) tombe à tort sur `secret_range --remplace false` : le témoin avertit", () => {
+  const mutant = mutantFa4("t2994", 'const remplaceSansArtefacts = (e) => e.type !== "secret_range" && Boolean(e.remplace) && !e.artefacts_remplaces;', 'const remplaceSansArtefacts = (e) => "remplace" in e && !e.artefacts_remplaces;');
+  const lf = ouvertureFa4("t2994-rouge.jsonl");
+  const r = ecrireFa4(mutant, lf, { ...SECRET_FA4, remplace: false });
+  if (r.status !== 0 || !/\[À PORTER\][^\n]*remplace sans artefacts_remplaces/.test(sortieFa4(r))) throw new Error(`le témoin n'avertit pas : exit ${r.status} ${sortieFa4(r)}`);
+});
+check("ledger TF-2994 vert — `secret_range` s'écrit sans l'avertissement, `--remplace` à false comme à true", () => {
+  const lf = ouvertureFa4("t2994-vert.jsonl");
+  for (const remplace of [false, true]) {
+    const r = ecrireFa4(ledger, lf, { ...SECRET_FA4, remplace });
+    if (r.status !== 0 || /À PORTER/.test(sortieFa4(r))) throw new Error(`--remplace ${remplace} : exit ${r.status} ${sortieFa4(r)}`);
+  }
+  const e = lignesDe(lf);
+  if (e.at(-1).remplace !== true || e.at(-2).remplace !== false) throw new Error("les deux entrées ne portent pas leur booléen : " + JSON.stringify(e.slice(-2)));
+  if (/\[DÉCLARÉ\] remplacement/.test(run(ledger, ["verify", lf]))) throw new Error("verify déclare un `remplace` booléen de secret_range");
+});
+check("ledger TF-2994 vert — le vrai positif reste : une décision qui remplace D-46 sans artefacts_remplaces avertit toujours (écrite, exit 0), et la forme complète ne réclame rien", () => {
+  const lf = ouvertureFa4("t2994-positif.jsonl");
+  const r = ecrireFa4(ledger, lf, { type: "reponse_humain", decision: "D-49", remplace: "D-46" });
+  if (r.status !== 0 || !/\[À PORTER\][^\n]*remplace sans artefacts_remplaces/.test(sortieFa4(r))) throw new Error(`l'oubli doit se dire : exit ${r.status} ${sortieFa4(r)}`);
+  const complet = ecrireFa4(ledger, lf, { type: "reponse_humain", decision: "D-50", remplace: "D-46", artefacts_remplaces: [{ artefact: "onze ressources", sort: "retire" }] });
+  if (complet.status !== 0 || /À PORTER/.test(sortieFa4(complet))) throw new Error(`la forme complète ne doit rien réclamer : ${sortieFa4(complet)}`);
+});
+
+// ---- TF-2822 : la signature de session de chaque entrée (D-218 (b), item I1 ; `session_courante` de gabarits/ledger.py) ------------------------------------------------
+const envSession = (extra) => ({ ...ENV_SANS_SESSION_FA4, ...extra });
+const CAS_SESSION_FA4 = [
+  ["FORGE_SESSION_ID l'emporte sur l'héritée", { FORGE_SESSION_ID: "abcdef0123456789", CLAUDE_CODE_SESSION_ID: "99999999-aaaa" }, "abcdef01", "session_start"],
+  ["seule CLAUDE_CODE_SESSION_ID répond : héritée possible", { CLAUDE_CODE_SESSION_ID: "12345678-aaaa-bbbb" }, "12345678", "heritee_possible"],
+  ["une FORGE_SESSION_ID blanche ne compte pas", { FORGE_SESSION_ID: "   ", CLAUDE_CODE_SESSION_ID: "87654321-cccc" }, "87654321", "heritee_possible"],
+  ["aucune variable : inconnue", {}, null, "inconnue"],
+];
+check("ledger TF-2822 rouge — sans la signature, l'entrée ne porte ni `session` ni `session_source` (le défaut de D-218 : on ne sait pas qui a écrit)", () => {
+  const mutant = mutantFa4("t2822", "const signature = signatureSession(corps);", "const signature = {};");
+  const lf = join(out, "t2822-rouge.jsonl");
+  const r = ecrireFa4(mutant, lf, { type: "run_open", substrat: "t2822" }, { env: envSession({ FORGE_SESSION_ID: "abcdef0123456789" }) });
+  const e = lignesDe(lf)[0];
+  if (r.status !== 0 || "session" in e || "session_source" in e) throw new Error(`le témoin signe encore : ${JSON.stringify(e)}`);
+});
+check("ledger TF-2822 vert — chaque entrée porte `session` (8 premiers caractères) et `session_source`, dans l'ordre des sources de ledger.py", () => {
+  for (const [i, [cas, variables, session, source]] of CAS_SESSION_FA4.entries()) {
+    const lf = join(out, `t2822-vert-${i}.jsonl`);
+    const r = ecrireFa4(ledger, lf, { type: "run_open", substrat: "t2822" }, { env: envSession(variables) });
+    const e = lignesDe(lf)[0];
+    if (r.status !== 0 || e.session !== session || e.session_source !== source) throw new Error(`${cas} : attendu ${session}/${source}, écrit ${JSON.stringify(e)}`);
+  }
+});
+check("ledger TF-2822 vert — un `session` donné par le payload est gardé avec la source `argument` (ou celle qu'il donne) ; l'`--essai` montre l'entrée signée sans l'écrire", () => {
+  const lf = ouvertureFa4("t2822-argument.jsonl");
+  const env = envSession({ FORGE_SESSION_ID: "abcdef0123456789" });
+  ecrireFa4(ledger, lf, { type: "constat", resume: "signé à la main", session: "sess-x" }, { env });
+  ecrireFa4(ledger, lf, { type: "constat", resume: "signé avec sa source", session: "sess-y", session_source: "session_start" }, { env });
+  const e = lignesDe(lf);
+  if (e[1].session !== "sess-x" || e[1].session_source !== "argument") throw new Error("session donnée : " + JSON.stringify(e[1]));
+  if (e[2].session !== "sess-y" || e[2].session_source !== "session_start") throw new Error("session et source données : " + JSON.stringify(e[2]));
+  const essai = ecrireFa4(ledger, lf, { type: "constat", resume: "pour voir" }, { env, essai: true });
+  const montree = JSON.parse(essai.stdout.trim().split("\n").at(-1));
+  if (essai.status !== 0 || montree.session !== "abcdef01" || montree.session_source !== "session_start" || lignesDe(lf).length !== 3) throw new Error(`--essai : exit ${essai.status} ${sortieFa4(essai)}`);
+});
+check("ledger TF-2822 vert — la signature couvre le journal hors run et `consigner` (une entrée par oracle), et `verify` PASS sur un ledger qui mêle entrées anciennes non signées et signées", () => {
+  const env = envSession({ CLAUDE_CODE_SESSION_ID: "12345678-aaaa" });
+  const dossier = join(out, "t2822-forge");
+  mkdirSync(dossier, { recursive: true });
+  const hr = join(dossier, "hors-run.jsonl");
+  ecrireFa4(ledger, hr, { type: "retour", resume: "hors run" }, { env });
+  const h = lignesDe(hr)[0];
+  if (h.session !== "12345678" || h.session_source !== "heritee_possible" || h.hors_run !== true) throw new Error("hors run : " + JSON.stringify(h));
+  const lf = join(out, "t2822-mixte.jsonl");
+  ecrireBrut(lf, [{ seq: 1, ts: "2026-01-01T10:00:00Z", type: "run_open", substrat: "t2822 ancien" }, { seq: 2, ts: "2026-01-01T10:01:00Z", type: "constat", resume: "écrit avant la signature" }]);
+  const rapport = join(out, "t2822-rapport.json");
+  writeFileSync(rapport, JSON.stringify({ oracles: [{ oracle: "oracle-a", verdict: "PASS" }, { oracle: "oracle-b", verdict: "FAIL" }] }));
+  const c = spawnSync(process.execPath, [ledger, "consigner", lf, "--rapport", rapport], { encoding: "utf8", env });
+  const e = lignesDe(lf);
+  if (c.status !== 0 || e.length !== 4 || e.slice(0, 2).some((x) => "session" in x) || e.slice(2).some((x) => x.session !== "12345678" || x.session_source !== "heritee_possible")) throw new Error(`consigner : exit ${c.status} ${sortieFa4(c)} ${JSON.stringify(e)}`);
+  if (!run(ledger, ["verify", lf]).includes("[PASS]")) throw new Error("verify doit rendre PASS sur un ledger mêlant entrées anciennes et signées");
+});
+check("ledger TF-2822 vert — la signature ne fait pas partie de l'identité : le même payload rejoué par une AUTRE session reste refusé comme doublon (TF-2424) ; ses champs distincts passent", () => {
+  const lf = ouvertureFa4("t2822-doublon.jsonl");
+  const payload = { type: "constat", resume: "écrit deux fois" };
+  const a = ecrireFa4(ledger, lf, payload, { env: envSession({ FORGE_SESSION_ID: "aaaaaaaa11111111" }) });
+  const b = ecrireFa4(ledger, lf, payload, { env: envSession({ FORGE_SESSION_ID: "bbbbbbbb22222222" }) });
+  if (a.status !== 0 || b.status !== 1 || !/IDENTIQUE/.test(b.stderr || "") || lignesDe(lf).length !== 2) throw new Error(`un script rejoué par une autre session doit être refusé : exit ${b.status} ${sortieFa4(b)}`);
+  const c = ecrireFa4(ledger, lf, { ...payload, ts_action: "2026-12-05T10:00:00Z" }, { env: envSession({ FORGE_SESSION_ID: "bbbbbbbb22222222" }) });
+  if (c.status !== 0) throw new Error("un champ de contenu distinct doit passer : " + sortieFa4(c));
+});
+
+// ---- La parité de vocabulaire avec `gabarits/ledger.py` du pilot pour ces trois changements (le pendant de TF-2245 et TF-2686) ----------------------------------------------
+{
+  const gabarit = join(process.env.FORGE_ROOT || join(here, "..", "..", "..", "..", ".."), "digit-ai-factory", "gabarits", "ledger.py");
+  if (!existsSync(gabarit)) console.log(`  [NON JOUÉ] ledger TF-3009, TF-2822 : parité avec gabarits/ledger.py — gabarit du pilot introuvable (${gabarit})`);
+  else {
+    const py = readFileSync(gabarit, "utf8").replace(/\r\n/g, "\n");
+    const entre = (texte, re, nom) => { const m = texte.match(re); if (!m) throw new Error(`${nom} introuvable`); return [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]); };
+    check("ledger TF-3009, TF-2822 : parité avec gabarits/ledger.py du pilot — mêmes champs non rectifiables, même seuil de cause, mêmes sources de session, même exemption de la clé `champ`", () => {
+      const pyNonRectifiables = entre(py, /^CHAMPS_NON_RECTIFIABLES = \(([^)]*)\)/m, "CHAMPS_NON_RECTIFIABLES de ledger.py").join(",");
+      const mjsNonRectifiables = entre(SOURCE_LEDGER_FA4, /^const CHAMPS_NON_RECTIFIABLES = \[([^\]]*)\]/m, "CHAMPS_NON_RECTIFIABLES de ledger.mjs").join(",");
+      if (pyNonRectifiables !== mjsNonRectifiables) throw new Error(`champs non rectifiables : ledger.py « ${pyNonRectifiables} », ledger.mjs « ${mjsNonRectifiables} »`);
+      const causePy = (py.match(/^CAUSE_MIN = (\d+)/m) || [])[1], causeMjs = (SOURCE_LEDGER_FA4.match(/^const CAUSE_RECTIFICATION_MIN = (\d+)/m) || [])[1];
+      if (!causePy || causePy !== causeMjs) throw new Error(`seuil de cause : ledger.py ${causePy}, ledger.mjs ${causeMjs}`);
+      // ledger.py nomme la première variable par la constante VARIABLE_SESSION, dont la valeur se lit à côté : on la résout avant de comparer.
+      const variablePy = (py.match(/^VARIABLE_SESSION = "([^"]+)"/m) || [])[1];
+      if (!variablePy) throw new Error("VARIABLE_SESSION de ledger.py introuvable");
+      const pySources = entre(py.replace("(VARIABLE_SESSION,", `("${variablePy}",`), /^SOURCES_SESSION = \((.*)\)\s*$/m, "SOURCES_SESSION de ledger.py").join(",");
+      const mjsSources = entre(SOURCE_LEDGER_FA4, /^const SOURCES_SESSION = \[(.*)\];\s*$/m, "SOURCES_SESSION de ledger.mjs").join(",");
+      if (pySources !== mjsSources) throw new Error(`sources de session : ledger.py « ${pySources} », ledger.mjs « ${mjsSources} »`);
+      if (!/if type_ == "rectification":\s*\n\s*pass/.test(py)) throw new Error("ledger.py ne laisse plus passer la clé `champ` d'une `rectification` : les deux écrivains divergent");
+      if (!/type_ != "secret_range" and champs\.get\("remplace"\)/.test(py)) throw new Error("ledger.py n'exempte plus `secret_range` ni `remplace` à false de l'avertissement (TF-2994) : les deux écrivains divergent");
+    });
+    const PYTHON_FA4 = ["python", "python3", "py"].find((bin) => { const r = spawnSync(bin, ["--version"], { encoding: "utf8" }); return !r.error && r.status === 0; });
+    if (!PYTHON_FA4) console.log("  [NON JOUÉ] ledger TF-3009, TF-2822 : comportement croisé avec ledger.py — aucun interpréteur python sur ce poste");
+    else check("ledger TF-3009, TF-2822 : les deux écrivains font la même chose sur les mêmes cas — même refus de la `rectification`, mêmes valeurs écrites, même signature de session", () => {
+      const racine = mkdtempSync(join(out, "t3009-croise-"));
+      mkdirSync(join(racine, "forge"));
+      const script = join(racine, "forge", "ledger.py");
+      writeFileSync(script, py, "utf8");
+      const envPy = (extra = {}) => ({ ...ENV_SANS_SESSION_FA4, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8", ...extra });
+      const ecrirePy = (type, options, env = envPy()) => spawnSync(PYTHON_FA4, [script, type, ...Object.entries(options).flatMap(([k, v]) => [`--${k}`, String(v)])], { encoding: "utf8", env, cwd: racine });
+      const ouvert = ecrirePy("run_open", { run_id: "croise" });
+      if (ouvert.status !== 0) throw new Error("run_open de ledger.py refusé : " + ouvert.stderr);
+      ecrirePy("constat", { resume: "heure fausse" });
+      const lfMjs = ouvertureFa4("t3009-croise.jsonl");
+      ecrireFa4(ledger, lfMjs, { type: "constat", resume: "heure fausse" });
+      const ligneMjs = () => lignesDe(lfMjs).length;
+      const lignesPy = () => readFileSync(join(racine, "forge", "ledger.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+      // « corrige_seq en texte » et le nombre décimal ne se comparent pas : la ligne de commande de ledger.py convertit un entier écrit en chiffres, un JSON non.
+      for (const [cas, payload] of [["la forme juste", RECTIF_OK_FA4], ...REFUS_RECTIF_FA4.filter(([nom]) => !/texte|décimal/.test(nom)).map(([nom, p]) => [nom, p])]) {
+        const { type, ...options } = payload;
+        const optionsPy = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== null && v !== undefined));
+        const py1 = ecrirePy(type, optionsPy);
+        const mjs1 = ecrireFa4(ledger, lfMjs, payload);
+        if ((py1.status === 0) !== (mjs1.status === 0)) throw new Error(`${cas} : ledger.py ${py1.status === 0 ? "écrit" : "refuse"}, ledger.mjs ${mjs1.status === 0 ? "écrit" : "refuse"} — ${py1.stderr.slice(0, 160)} | ${mjs1.stderr.slice(0, 160)}`);
+      }
+      const dernierPy = lignesPy().at(-1), dernierMjs = lignesDe(lfMjs).at(-1);
+      for (const k of ["type", "corrige_seq", "champ", "valeur", "cause"]) if (dernierPy[k] !== dernierMjs[k]) throw new Error(`le champ ${k} écrit diverge : ledger.py ${JSON.stringify(dernierPy[k])}, ledger.mjs ${JSON.stringify(dernierMjs[k])}`);
+      if (ligneMjs() !== lignesPy().length) throw new Error(`le nombre d'entrées écrites diverge : ledger.py ${lignesPy().length}, ledger.mjs ${ligneMjs()}`);
+      for (const [cas, variables, session, source] of CAS_SESSION_FA4) {
+        ecrirePy("constat", { resume: `session ${cas}` }, envPy(variables));
+        const p = lignesPy().at(-1);
+        if (p.session !== session || p.session_source !== source) throw new Error(`${cas} : ledger.py écrit ${p.session}/${p.session_source}, attendu ${session}/${source} — les deux écrivains divergent`);
+      }
+    });
+  }
+}
 
 rmSync(out, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 console.log(`\nSelf-test forge-agents : ${pass} PASS, ${failCount} FAIL`);

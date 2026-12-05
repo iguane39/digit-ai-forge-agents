@@ -203,7 +203,7 @@
  * `artefacts_remplaces` sans `remplace` ou de forme fausse sont REFUSÉS, `remplace` sans `artefacts_remplaces` est écrit
  * puis signalé `[À PORTER]` et déclaré par `verify` (`secret_range`, dont `remplace` est un booléen, est hors contrôle) ;
  * (c) le journal hors run `forge/hors-run.jsonl` (TF-2223) ne s'ouvre pas par `run_open`, ne porte que `retour`,
- * `question_humain`, `reponse_humain` et `demande_humain`, marque chaque entrée `hors_run: true`, et `verify` ne lui
+ * `question_humain`, `reponse_humain`, `demande_humain`, `rectification_retour` et `rectification`, marque chaque entrée `hors_run: true`, et `verify` ne lui
  * reproche pas l'absence de `run_open`.
  *
  * RECTIFICATION DES FORGES MOBILISÉES (TF-1722, 15/10/2026). Une entrée `rectification_forges_mobilisees`
@@ -216,6 +216,18 @@
  * quel que soit le schéma, sans `seq_vise` numérique ou sans `champ` (fonction problemeRectificationRetour) ; `valeur` et `cause`
  * sont conseillées, non exigées, comme chez le pilot. La clé `champ`, que le refus de l'entrée amputée (TF-2686) écarte
  * ailleurs, est ici un vrai nom de champ.
+ *
+ * RECTIFICATION D'UNE ENTRÉE QUELCONQUE (TF-3009, 05/12/2026). Une entrée `rectification` corrige par ajout le champ faux d'une
+ * entrée de N'IMPORT QUEL type : `corrige_seq` (le seq, un NOMBRE, d'une entrée du MÊME journal, du run ou hors run), `champ`,
+ * `valeur` (présente) et `cause` (20 caractères au moins). Refusée AVANT d'écrire, quel que soit le schéma, quand la cible manque,
+ * quand `champ` est absent ou vaut `seq`, `ts`, `type` ou `rectifie`, quand `valeur` manque ou quand la cause est courte (fonction
+ * problemeRectificationGenerale) ; admise au journal hors run. Mêmes champs et mêmes refus que `gabarits/ledger.py` du pilot.
+ *
+ * SIGNATURE DE SESSION (TF-2822, D-218 (b)). Chaque entrée nouvelle, `consigner` compris, porte `session` (8 premiers caractères
+ * de l'identifiant de la session qui l'écrit) et `session_source` : `session_start` (`FORGE_SESSION_ID`, posée par le hook
+ * SessionStart), `heritee_possible` (`CLAUDE_CODE_SESSION_ID` seule, qu'une session enfant hérite de sa mère) ou `inconnue`
+ * (`session: null`). Un `session` du payload est gardé, avec `session_source: "argument"`. La signature ne fait pas partie de
+ * l'identité d'une entrée (TF-2424 : un doublon reste un doublon quelle que soit la session qui le rejoue).
  *
  * PARTIES MOBILISÉES (TF-1841 du pilot, 17/10/2026). `parties_mobilisees: { forge: [skills] }`,
  * facultatif sur `run_open` et `rectification_forges_mobilisees`, borne la promesse d'une forge-outil
@@ -554,9 +566,9 @@ function stable(v) {
   if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(",")}}`;
   return JSON.stringify(v);
 }
-/** L'identité d'une entrée à ses numéro, horodatage et marque hors run près. */
+/** L'identité d'une entrée à ses numéro, horodatage, marque hors run et signature de session (TF-2822) près : qui l'écrit ne change pas ce qu'elle dit. */
 function empreinteDEntree(e) {
-  const { seq: _seq, ts: _ts, hors_run: _horsRun, ...corps } = e;
+  const { seq: _seq, ts: _ts, hors_run: _horsRun, session: _session, session_source: _sessionSource, ...corps } = e;
   return stable(corps);
 }
 /**
@@ -596,7 +608,8 @@ const TYPES_VOCABULAIRE = ["run_open", "etape_open", "invocation", "oracles_verd
   "rectification_versions_forges", "rectification_run_open", "rectification_horodatage",
   "rectification_forges_mobilisees", "go_publication", "conflit_regles", "demande_emise", "demande_recue",
   "deplacement_effectue", "deplacement_en_attente", "demande_humain", "qualification_enclenchement",
-  "anteriorite_ledger", "rectification_doublon", "decision_retiree", "lot_remis", "action_externe", "constat", "secret_range", "rectification_retour"];
+  "anteriorite_ledger", "rectification_doublon", "decision_retiree", "lot_remis", "action_externe", "constat", "secret_range", "rectification_retour",
+  "rectification"]; // TF-3009 : rectifie le champ faux d'une entrée de n'importe quel type (parité avec gabarits/ledger.py)
 //: TF-2695 (reste soldé le 30/11/2026) — `action_externe` (geste sur une plateforme tierce) et `constat` (fait mesuré), admis par
 //: `gabarits/ledger.py` du pilot depuis le 22/11/2026 (HERITAGE 1.81.0, « RESTE : ledger.mjs n'admet pas encore les deux types ») ;
 //: la parité TF-2245 de la recette rendait FAIL tant qu'ils manquaient ici.
@@ -606,7 +619,7 @@ const TYPES_VOCABULAIRE = ["run_open", "etape_open", "invocation", "oracles_verd
 //: TF-2223 du pilot — sans ledger de run, ces types s'écrivent au journal `forge/hors-run.jsonl` (même discipline de
 //: `seq` et de `ts`, champ `hors_run: true`), pas au ledger du run, dont R-42 exige qu'il s'ouvre par `run_open`.
 //: Le journal hors run se reconnaît à son NOM : c'est le chemin de doctrine, et il ne s'ouvre pas par `run_open`.
-const TYPES_HORS_RUN = ["retour", "question_humain", "reponse_humain", "demande_humain", "rectification_retour"]; // TF-2913 : le retour rectifié peut vivre hors run (parité avec gabarits/ledger.py)
+const TYPES_HORS_RUN = ["retour", "question_humain", "reponse_humain", "demande_humain", "rectification_retour", "rectification"]; // TF-2913, TF-3009 : l'entrée rectifiée peut vivre hors run (parité avec gabarits/ledger.py)
 const NOM_JOURNAL_HORS_RUN = "hors-run.jsonl";
 const estJournalHorsRun = (f) => basename(f) === NOM_JOURNAL_HORS_RUN;
 //: TF-2206 du pilot — `remplace` nomme la ou les décisions remplacées, `artefacts_remplaces` ce qu'elles avaient créé et
@@ -674,6 +687,58 @@ function problemeRectificationRetour(obj) {
     : null;
 }
 
+//: TF-3009 (ledger seq 607 de Produit-82, 01/12/2026) — `rectification` : la rectification, par ajout, du champ faux d'une entrée de N'IMPORT QUEL type
+//: (`rectification_retour` ne vise qu'un retour). Le fait : une heure fausse et une affirmation inexacte n'ont pu se corriger que par deux `constat` que rien
+//: ne reliait à l'entrée corrigée, l'écrivain refusant ce type. Champs, comme `gabarits/ledger.py` du pilot : `corrige_seq` (le seq, un NOMBRE, d'une entrée du
+//: MÊME journal : ledger du run ou hors run), `champ` (le champ corrigé), `valeur` (la valeur juste, présente : une rectification qui ne dit pas quoi mettre ne
+//: corrige rien), `cause` (20 caractères au moins). Refusée AVANT d'écrire, quel que soit le schéma ; `seq`, `ts`, `type` et `rectifie` ne se rectifient pas :
+//: ils sont l'identité de l'entrée (ou la trace de sa rectification). La clé `champ` est ici un vrai nom de champ, comme pour `rectification_retour`.
+const TYPE_RECTIFICATION_GENERALE = "rectification";
+const CHAMPS_NON_RECTIFIABLES = ["seq", "ts", "type", "rectifie"];
+const CAUSE_RECTIFICATION_MIN = 20;
+function problemeRectificationGenerale(obj, seqsExistants) {
+  if (obj.type !== TYPE_RECTIFICATION_GENERALE) return null;
+  const forme = "`append <ledger.jsonl> '{\"type\":\"rectification\",\"corrige_seq\":1,\"champ\":\"heure\",\"valeur\":\"10:15\",\"cause\":\"heure consignée à la main, fausse\"}'` (le seq d'une entrée du même journal, le champ à corriger, sa valeur juste, la cause)";
+  const corrige = obj.corrige_seq;
+  if (typeof corrige !== "number" || !Number.isInteger(corrige)) {
+    return `\`rectification\` : \`corrige_seq\` doit être le seq NUMÉRIQUE de l'entrée corrigée (${JSON.stringify(corrige)} reçu) ; forme attendue ${forme}`;
+  }
+  const champ = typeof obj.champ === "string" ? obj.champ.trim() : "";
+  if (!champ) return `\`rectification\` : \`champ\` manquant — quel champ de l'entrée seq ${corrige} est faux ? forme attendue ${forme}`;
+  if (CHAMPS_NON_RECTIFIABLES.includes(champ)) {
+    return `\`rectification\` : le champ \`${champ}\` ne se rectifie pas (${CHAMPS_NON_RECTIFIABLES.join(", ")} sont l'identité de l'entrée)`;
+  }
+  if (!("valeur" in obj) || obj.valeur === "" || obj.valeur === null) {
+    return `\`rectification\` : \`valeur\` manquante — quelle est la valeur juste du champ \`${champ}\` ? forme attendue ${forme}`;
+  }
+  if (typeof obj.cause !== "string" || obj.cause.trim().length < CAUSE_RECTIFICATION_MIN) {
+    return `\`rectification\` doit dire pourquoi : \`cause\` d'au moins ${CAUSE_RECTIFICATION_MIN} caractères`;
+  }
+  if (!seqsExistants.has(corrige)) {
+    return `\`rectification\` : aucune entrée de seq ${corrige} dans ce journal — une rectification ne vise qu'une entrée existante, du même journal que la sienne (ledger du run ou hors run)`;
+  }
+  return null;
+}
+
+//: TF-2822 / D-218 (b), item I1 (15/11/2026) — LA SIGNATURE DE SESSION, comme `session_courante` de `gabarits/ledger.py` du pilot. Chaque entrée NOUVELLE porte
+//: `session` (les 8 premiers caractères de l'identifiant de la session qui l'écrit) et `session_source` : `session_start` quand `FORGE_SESSION_ID`, posée par le
+//: hook SessionStart de la session elle-même, répond ; `heritee_possible` quand seule `CLAUDE_CODE_SESSION_ID` répond (une session lancée depuis une autre l'hérite
+//: de sa mère : D-218 a été signée du nom de la session mère) ; `inconnue` sinon (`session: null`). Un `session` donné par l'appelant, dans le payload, est gardé tel
+//: quel avec `session_source: "argument"`. Les entrées déjà écrites ne sont jamais réécrites : un ledger ancien mêle des entrées signées et non signées.
+const SOURCES_SESSION = [["FORGE_SESSION_ID", "session_start"], ["CLAUDE_CODE_SESSION_ID", "heritee_possible"]];
+function sessionCourante() {
+  for (const [nom, source] of SOURCES_SESSION) {
+    const valeur = (process.env[nom] || "").trim();
+    if (valeur) return { session: valeur.slice(0, 8), session_source: source };
+  }
+  return { session: null, session_source: "inconnue" };
+}
+/** Les champs de signature à ajouter à une entrée (rien quand l'appelant a signé lui-même avec sa source). */
+function signatureSession(corps) {
+  if (!("session" in corps)) return sessionCourante();
+  return "session_source" in corps ? {} : { session_source: "argument" };
+}
+
 //: TF-2686 (22/11/2026) — L'ENTRÉE AMPUTÉE, refusée AVANT d'écrire, quel que soit le schéma, comme `controler_forme` de
 //: `gabarits/ledger.py` du pilot (TF-2630, 16/11/2026). Le fait : le 12/11/2026, un appel `--champ clé=valeur` répété a écrit chez un
 //: produit une entrée `oracles_verdict` au seul champ « champ », sans `oracle` ni `verdict`, code 0 (seq 976) ; un ledger ne se
@@ -684,7 +749,7 @@ function problemeRectificationRetour(obj) {
 const EXEMPLE_VERDICT = `append <ledger.jsonl> '{"type":"oracles_verdict","oracle":"oracle-conformite-projet","verdict":"PASS","cible":"forge"}'`;
 const CHAMPS_VERDICT = ["oracle", "verdict"];
 function problemeForme(obj) {
-  if (Object.prototype.hasOwnProperty.call(obj, "champ") && obj.type !== TYPE_RECTIFICATION_RETOUR) {
+  if (Object.prototype.hasOwnProperty.call(obj, "champ") && obj.type !== TYPE_RECTIFICATION_RETOUR && obj.type !== TYPE_RECTIFICATION_GENERALE) { // TF-3009 : `champ` est un nom de champ par contrat pour les deux rectifications
     return `\`champ\` n'est pas un nom de champ : le nom du champ est la clé même du JSON (\`"oracle": "oracle-x"\`, une clé par champ), jamais \`{"champ": "clé=valeur"}\` ; exemple : \`${EXEMPLE_VERDICT}\``;
   }
   if (obj.type !== "oracles_verdict") return null;
@@ -752,6 +817,7 @@ function ecrireSousVerrou(file, objs, essai = false) {
   let seq = 1;
   let schemaActif = null;
   const seqs = [];
+  const seqsExistants = new Set(); // TF-3009 : les seq du MÊME journal, que `rectification` peut viser
   try {
     let tsMax = "", tsMaxMs = -Infinity;
     // TF-2424 : l'identité des entrées DU RUN COURANT (identité -> seq de la première), et celle de toutes (seq -> identités).
@@ -776,7 +842,7 @@ function ecrireSousVerrou(file, objs, essai = false) {
           const ms = instant(t);
           if (ms > tsMaxMs) { tsMaxMs = ms; tsMax = t; }
           if (parsed.type === "run_open") identitesDuRun = new Map(); // TF-2424 : un run_open ouvre un run neuf
-          if (Number.isInteger(parsed.seq)) noterIdentite(parsed, parsed.seq);
+          if (Number.isInteger(parsed.seq)) { noterIdentite(parsed, parsed.seq); seqsExistants.add(parsed.seq); }
           // Schéma ACTIF pour juger CETTE entrée (TF-1366 c) : celui du DERNIER run_open qui en
           // déclare un dans le fichier — même lecture que verify (schemaDeclare), au sens d'un
           // seul journal (un run de version ne change pas ce choix, pour rester simple).
@@ -813,6 +879,8 @@ function ecrireSousVerrou(file, objs, essai = false) {
       if (defautRetrait) throw new Error(`entrée refusée (type \`${obj.type}\`, quel que soit le schéma, TF-2527) — ${defautRetrait} — rien n'est écrit`);
       const defautRetour = problemeRectificationRetour(obj);
       if (defautRetour) throw new Error(`entrée refusée (type \`${obj.type}\`, quel que soit le schéma, TF-2913) — ${defautRetour} — rien n'est écrit`);
+      const defautRectification = problemeRectificationGenerale(obj, seqsExistants);
+      if (defautRectification) throw new Error(`entrée refusée (type \`${obj.type}\`, quel que soit le schéma, TF-3009) — ${defautRectification} — rien n'est écrit`);
       // L'entrée elle-même, si c'est un run_open qui déclare (ou redéclare) un schéma, DEVIENT le
       // schéma actif — pour SE juger elle-même (cas du tout premier run_open d'un ledger neuf).
       if (obj.type === "run_open" && typeof obj.schema_ledger === "string" && obj.schema_ledger.trim()) {
@@ -872,9 +940,10 @@ function ecrireSousVerrou(file, objs, essai = false) {
           `(\`entrees: [{seq, doublon_de, cause}]\`), jamais en réécrivant le ledger — rien n'est écrit`);
       }
       const tsEntree = tsFourni || maintenant;
+      const signature = signatureSession(corps);   // TF-2822 : la session qui écrit l'entrée, et la source de cette identité (après l'identité : elle n'en fait pas partie)
       lignes.push(JSON.stringify(horsRun
-        ? { seq, ts: tsEntree, type: corps.type, ...corps, hors_run: true }   // TF-2245 : la marque du journal hors run (ledger.py)
-        : { seq, ts: tsEntree, ...corps }));
+        ? { seq, ts: tsEntree, type: corps.type, ...corps, hors_run: true, ...signature }   // TF-2245 : la marque du journal hors run (ledger.py)
+        : { seq, ts: tsEntree, ...corps, ...signature }));
       noterIdentite(corps, seq);
       seqs.push(seq);
       seq++;
