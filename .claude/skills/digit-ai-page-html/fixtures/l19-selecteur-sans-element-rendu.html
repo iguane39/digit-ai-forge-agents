@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L19 sélecteur sans élément rendu — 20261205a</title>
+<style>
+:root{--ink:#0F172A;--faint:#64748B;--head:"Roboto",system-ui,sans-serif;--sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+/* Feuille commune d'un portail : ces sélecteurs n'habillent AUCUN élément de cette maquette (ni li, ni td, ni dd). */
+li, td, dd{overflow-wrap:anywhere}
+.cellule-portail{word-break:break-all}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  TF-2987, VERTE. La feuille commune d'un portail porte `overflow-wrap: anywhere` sur des sélecteurs (`li, td, dd`, `.cellule-portail`) qu'aucun
+  élément de cette maquette ne porte : rien n'est coupé au rendu. Avant correctif, L19 refusait la maquette sur ces règles ; la maquette est
+  la même que l19-coupure-en-prose.html, dont le paragraphe porte, lui, la règle. Attendu : aucune règle.
+-->
+<body><main class="wrap">
+<h1>L19 — des règles de portail que la maquette ne porte pas</h1>
+<div>Un mot de prose reste entier : aucune règle de coupure n'habille ce bloc.</div>
+</main></body></html>

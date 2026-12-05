@@ -252,9 +252,19 @@ def juger(texte: str) -> tuple[list[str], list[str]]:
     # donnée, pas une vérité : 12 lignes est la limite au-delà de laquelle un tableau ne se lit
     # plus d'un coup d'œil.
     SEUIL_TABLE = 12
+    # TF-2814 (factory-digit-ai-fr, 14/11/2026) — UN TEXTE DE SITE N'A PAS DE MODE D'EMPLOI A DONNER. Dans un texte destiné aux visiteurs, M10
+    # faisait écrire « Le tableau suivant range chaque service… » sous chaque tableau long, une phrase de méta que le créateur a jugée inutile.
+    # Le texte se DÉCLARE contenu de site, en en-tête : `contenu: site`, ou des titres imposés par un gabarit de page (`titres_imposes:` ET
+    # `titres_imposes_par:`, TF-1974). Il n'est pas jugé en M10, et le dit en avertissement ; un document sans cette déclaration reste jugé.
+    contenu_de_site = (fm.get("contenu", "").strip().lower() == "site"
+                       or bool(fm.get("titres_imposes", "").strip() and fm.get("titres_imposes_par", "").strip()))
+    exemptes = 0
     for i, titre, corps in chaps:
         n = sum(1 for j in corps if lignes[j].lstrip().startswith("|") and j not in dans_code)
         if n <= SEUIL_TABLE:
+            continue
+        if contenu_de_site:
+            exemptes += 1
             continue
         prose = " ".join(texte_de_prose(lignes[j]) for j in corps if est_prose(lignes[j]))
         marqueurs = re.search(r"(comment lire|se lit|trié|trie|classé|classe|colonne|exclu|"
@@ -265,6 +275,10 @@ def juger(texte: str) -> tuple[list[str], list[str]]:
                 f"porte {n} lignes de tableau et aucune phrase ne dit COMMENT le lire — ce que "
                 "vaut une colonne, ce qui est trié, ce qui est exclu. Un tableau de plus de "
                 f"{SEUIL_TABLE} lignes ne se lit pas d'un coup d'œil.")
+    if exemptes:
+        warns.append(
+            f"M10 non jugée (contenu de site déclaré en en-tête, TF-2814) : {exemptes} chapitre(s) de plus de {SEUIL_TABLE} "
+            "lignes de tableau, sans mode d'emploi exigé.")
 
     # ---- M14 : la plomberie ne s'affiche pas ----------------------------------------------
     plomberie: list[tuple[str, int]] = []

@@ -146,6 +146,9 @@ CAS = {
     # selecteur ecrit sous `@media` etait juge comme s il s appliquait partout.
     "l19-repli-cartes-legitime.html": set(),
     "l19-coupure-reservee-au-technique.html": set(),
+    # TF-2987 (Produit-82, RT-91) — un selecteur que le document ne porte nulle part n'est pas une coupure au rendu : 18 maquettes d'un
+    # portail refusees sur la feuille commune. Le sens rouge reste `l19-coupure-en-prose.html` (le p existe, la regle le coupe).
+    "l19-selecteur-sans-element-rendu.html": set(),
     # TF-1627 (RA-7) — le message de L19 promettait l'exemption data-coupure-ok, que la règle
     # ne lisait pas. Déclarée sur tous les éléments habillés : vert ; sur une partie : rouge.
     "l19-coupure-declaree-sur-element.html": set(),
@@ -175,11 +178,18 @@ CAS = {
     "l2-conteneur-renomme.html": {"L2"},
     "l3-tooltip-vide.html": {"L3"},
     "l3-bareme-absent.html": {"L3"},
+    # TF-2825 — un marqueur decoratif (aria-hidden, sans texte) n'est pas une valeur : « pastille » reste reserve, mais le decor ne se legende pas.
+    # Les deux rouges : la couleur seule non declaree decorative, et la pastille qui montre un chiffre.
+    "l3-pastille-decorative.html": set(),
+    "l3-pastille-sans-legende.html": {"L3"},
+    "l3-pastille-texte-sans-legende.html": {"L3"},
     "l4-table-sans-filtre.html": {"L4"},
     "l5-surlignage-casse-mot.html": {"L5"},
     "l5-collision-de-classe.html": {"L5"},
     # Même page, classes disjointes (convention `find-hit` du socle) : L5 doit se taire.
     "l5-classes-separees.html": set(),
+    # TF-2987 — `.brand-mark` (logo de portail en boite flexible) n'est pas un surlignage ; `mark.find` reste juge (rouges ci-dessus).
+    "l5-marque-de-logo-flex.html": set(),
     "l6-ancre-morte.html": {"L6"},
     "l6-entree-sans-annonce.html": {"L6"},
     "l7-chapitre-sans-chapeau.html": {"L7"},
@@ -428,6 +438,9 @@ CAS_AUTONOMIE = {
     # qui embarque ses polices reste verte ; la même police suivie de prose diluée reste rouge.
     "a5-polices-embarquees.html": set(),
     "a5-polices-et-feuille-ecrasee.html": {"A5"},
+    # TF-2816 — une feuille de jetons documentee : 37 Ko dont l'essentiel en commentaire, 17 regles (0,46 pour 1 000 caracteres commentaires compris, sous le
+    # plancher). La taille se compte sans les commentaires ; la rouge `a5-feuille-ecrasee.html` (du texte, pas du commentaire) reste refusee.
+    "a5-feuille-jetons-commentee.html": set(),
 }
 RE_CODE_A = re.compile(r"^(A\d+(?:-bis)?)\b")
 
@@ -710,10 +723,14 @@ CAS_RENDU = {
     "v30-champ-bouton-en-ligne.html": [("champ_bouton_desaligne", 1), ("controles_desalignes", 0)],
     "v30-champ-bouton-alignes.html": [("champ_bouton_desaligne", 0), ("controles_desalignes", 0)],
     "v30-champ-bouton-dispense.html": [("champ_bouton_desaligne", 0)],
+    # TF-2992 (Produit-82, RT-96) : deux controles de PANNEAUX d'une grille de page ne sont pas une rangee. 1 constat avant, 0 apres ; les deux rouges ci-dessus gardent leur 1.
+    "v30-champ-bouton-grille-de-page.html": [("champ_bouton_desaligne", 0)],
     "donnees-tableau-rogne.html": ("rognage_donnees", 1),
     "donnees-tableau-entier.html": ("rognage_donnees", 0),
     "donnees-prose-etroite.html": ("prose_etroite", 1),
     "donnees-prose-pleine.html": ("prose_etroite", 0),
+    # TF-2825 — une colonne etroite voulue se declare UNE fois : data-colonne-ok suffit, la rouge ci-dessus reste refusee.
+    "donnees-prose-colonne-declaree.html": ("prose_etroite", 0),
     # TF-1623 (RA-4, 13/10/2026) — l'en-tete aligne sur sa colonne. Rouge : valeurs a droite,
     # <th> a gauche ; verte : la MEME page avec le composant de filtres, qui pose th.tf-num.
     "entete-desaligne.html": ("entete_desaligne", 1),
@@ -2083,7 +2100,11 @@ def run_markdown():
     # faux positifs avant correction, PASS apres, et la rouge mord toujours sur les deux — sans
     # la rouge, neutraliser l'emphase aurait pu eteindre la regle en silence.
     attendus = {'m-lisibilite-rouge.md': {'M7', 'M14', 'M18'}, 'm-lisibilite-vert.md': set(),
-                'm18-emphase-rouge.md': {'M18'}, 'm18-emphase-vert.md': set()}
+                'm18-emphase-rouge.md': {'M18'}, 'm18-emphase-vert.md': set(),
+                # TF-2814 — un texte de site (contenu: site, ou titres imposes par un gabarit de page AVEC leur contrat) n'a pas de mode
+                # d'emploi de tableau a ecrire ; le meme tableau sans declaration, ou avec des titres imposes sans contrat, reste refuse.
+                'm10-tableau-long-rouge.md': {'M10'}, 'm10-contenu-de-site-vert.md': set(),
+                'm10-titres-imposes-vert.md': set(), 'm10-titres-imposes-sans-contrat-rouge.md': {'M10'}}
     for nom, attendu in attendus.items():
         cible = fx / nom
         if not cible.exists():
@@ -3396,6 +3417,22 @@ def run_format_a4():
     code, d = jouer(FIXTURES / "format-a4-introuvable.html")
     cas("fichier introuvable · SKIP motivé (exit 2), jamais PASS", code == 2 and d is not None and d["verdict"] == "SKIP",
         "exit 2, SKIP", f"exit {code}, {None if d is None else d['verdict']}")
+    # TF-2839 (RT-143, Produit-02) — la borne d'écran suit --pages : N feuilles plus l'espace entre elles, jamais une seule feuille.
+    code, d = jouer(FIXTURES / "format-a4-trois-feuilles.html", "--pages", "3")
+    cas("format-a4-trois-feuilles --pages 3 · vert : 933 mm à l'écran pour 951 mm admis, 3 pages sur 3 imprimées (TF-2839)",
+        code == 0 and d is not None and d["verdict"] == "PASS" and not d["echecs"]
+        and all(m["limite_mm"] == 951.0 for m in d["mesures"]["ecran"]), "exit 0, PASS, borne d'écran 951 mm",
+        f"exit {code}, {None if d is None else d['verdict']}, {None if d is None else d.get('echecs')}")
+    code, d = jouer(FIXTURES / "format-a4-trois-feuilles.html", "--pages", "1")
+    cas("format-a4-trois-feuilles --pages 1 · rouge : la même page demandée sur UNE page reste refusée (borne 297 mm, pas d'écart ajouté)",
+        code == 1 and d is not None and sum(e.startswith("écran") for e in d["echecs"]) == 4
+        and all(m["limite_mm"] == 297.0 for m in d["mesures"]["ecran"]), "exit 1, 4 largeurs d'écran à 297 mm",
+        f"exit {code}, {None if d is None else d.get('echecs')}")
+    code, d = jouer(FIXTURES / "format-a4-trois-feuilles-ecran-haut.html", "--pages", "3")
+    echecs = [] if d is None else d["echecs"]
+    cas("format-a4-trois-feuilles-ecran-haut --pages 3 · rouge : un bandeau d'écran de 300 mm dépasse la borne, l'impression tient",
+        code == 1 and len(echecs) == 4 and all(e.startswith("écran") for e in echecs),
+        "exit 1, 4 largeurs d'écran seulement", f"exit {code}, {echecs}")
     # Le mesurage qui avait menti : à marges nulles, la fixture rouge tient sur une page.
     from playwright.sync_api import sync_playwright
     import pymupdf
@@ -7327,6 +7364,10 @@ CAS_EQUILIBRE = {
     # a 1 280 px, ou le texte n'occupe pas la piste).
     "equilibre-aside-collant.html": {1280: 0, 1920: 0},
     "equilibre-aside-non-collant.html": {1280: 1},
+    # TF-3012 (Produit-82, RT-116) : un rail de navigation a gauche et une colonne etroite DECLAREE (data-colonne-ok) : le remede que le message nomme
+    # doit lever V28 comme V23 (1 constat avant, 0 apres) ; la meme page sans declaration reste a 1.
+    "equilibre-rail-colonne-declaree.html": {1280: 0, 1920: 0},
+    "equilibre-rail-colonne-non-declaree.html": {1280: 1},
 }
 # Les familles qui, sur la rouge, ne doivent RIEN dire : le defaut leur echappe.
 FAMILLES_MUETTES_SUR_EQUILIBRE = ("v1_overflow", "v2_contrast", "v4_overlap", "l2_width", "l2_conteneur",
@@ -7478,6 +7519,89 @@ def run_animations_au_repos():
                             "obtenu": f"{d['verdict']} {obtenus} non juge {'oui' if any(marque and marque in n for n in notes) else 'non'}",
                             "regle": "TF-2707 / TF-2700 / TF-2706 animations",
                             "detail": "" if ok else "la mesure doit se faire page reposee, ranger en non juge ce qu'une boucle infinie fait varier, et garder ce que rien n'anime"})
+    finally:
+        shutil.rmtree(captures, ignore_errors=True)
+    return out
+
+
+def run_titres_imposes_html():
+    """TF-2816 — un titre impose par un contrat se declare dans la page (`titres-imposes` et `titres-imposes-par`) : EC-8 ne le refuse plus ;
+    sans la declaration, la meme page reste refusee. NON JOUE et dit si l'oracle d'ecriture du pilot est absent."""
+    from check_html import juger_style_html
+    out = []
+
+    def lire(nom):
+        return juger_style_html((FIXTURES / nom).read_text(encoding="utf-8"))
+    verte, rouge = lire("ec8-titre-impose-par-contrat.html"), lire("ec8-titre-annonce-sans-contrat.html")
+    if any("NON JOUÉ" in x for x in verte + rouge):
+        return [{"fixture": "ec8-titre-impose-par-contrat.html", "verdict": "OK", "attendu": "non joué (oracle d'écriture absent)",
+                 "obtenu": "non joué", "regle": "TF-2816 titres imposes", "detail": ""}]
+    ok = not [x for x in verte if "EC-8" in x]
+    out.append({"fixture": "ec8-titre-impose-par-contrat.html · titres déclarés par la page", "verdict": "OK" if ok else "ECHEC",
+                "attendu": "aucun constat EC-8", "obtenu": f"{len([x for x in verte if 'EC-8' in x])} constat(s) EC-8",
+                "regle": "TF-2816 titres imposes", "detail": "" if ok else " | ".join(verte)[:300]})
+    ok = any("EC-8" in x for x in rouge)
+    out.append({"fixture": "ec8-titre-annonce-sans-contrat.html · mêmes titres sans déclaration (rouge conservée)",
+                "verdict": "OK" if ok else "ECHEC", "attendu": "au moins un constat EC-8",
+                "obtenu": f"{len([x for x in rouge if 'EC-8' in x])} constat(s) EC-8", "regle": "TF-2816 titres imposes",
+                "detail": "" if ok else "le titre d'annonce sans contrat doit rester refusé"})
+    return out
+
+
+# TF-2809 et TF-2817 (factory-digit-ai-fr, 14/11/2026) — CE QUE L'OPACITE D'UN GROUPE OU LE TRACE D'UN TRAIT CACHE N'EST PAS PEINT. Une
+# animation SVG figee par phase rendait 33 a 42 V4 et 2 V7 par mesure, tous sur des calques d'autres phases. Trois cas, aux deux
+# largeurs : (verte) la phase 2 montree, les phases 1 et 3 cachees par l'opacite de leur groupe (dont un groupe imbrique) et un trait
+# dont les tirets laissent tout le chemin dans un blanc → PASS, 0 V4, 0 V7 ; (temoin) la meme page avec `?phase=1` montre le calque 1 :
+# ses defauts redeviennent des constats, donc le parametre d'adresse d'un fichier local arrive a la page et l'opacite se lit par
+# calque ; (rouge) la phase montree porte de vrais defauts peints (libelles superposes, trait plein qui traverse deux cadres, rangee
+# irreguliere) → FAIL. Fixture (avec sa requete) -> (verdict, constats attendus par famille).
+CAS_CALQUES_FIGES = {
+    "calques-phases-figees-verte.html?phase=2": ("PASS", {"v4_overlap": 0, "v7_spacing": 0}),
+    "calques-phases-figees-verte.html?phase=1": ("FAIL", {"v4_overlap": 1, "v7_spacing": 1}),
+    "calques-phases-figees-rouge.html?phase=2": ("FAIL", {"v4_overlap": 3, "v7_spacing": 1}),
+}
+
+
+def run_calques_phases_figees():
+    """TF-2809 / TF-2817 — l'opacite effective des ancetres et le trace masque par ses tirets sortent un element de V4 et de V7 ; ce qui
+    est peint reste juge ; une cible `fichier?requete` s'ouvre. Silencieux si playwright est absent (voir run_rendu_large)."""
+    try:
+        import importlib
+        importlib.import_module("playwright.sync_api")
+    except ImportError:
+        return None
+    import tempfile
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import render_page
+    out = []
+    # cibler : un fichier local avec requete ou fragment garde le fichier et la suite ; un fichier qui existe tel quel est inchange.
+    c = render_page.cibler(str(FIXTURES / "calques-phases-figees-verte.html?phase=2#haut"))
+    ok = (c.chemin is not None and c.chemin.name == "calques-phases-figees-verte.html" and c.url.endswith(".html?phase=2#haut")
+          and c.url.startswith("file:") and not c.servie)
+    out.append({"fixture": "cibler(fichier?requete#fragment)", "verdict": "OK" if ok else "ECHEC",
+                "attendu": "fichier garde, requete et fragment dans l'adresse", "obtenu": f"{c.chemin} {c.url}",
+                "regle": "TF-2809 cible file:// avec parametres", "detail": "" if ok else "la requete d'une cible locale n'arrive pas a la page"})
+    c = render_page.cibler(str(FIXTURES / "calques-phases-figees-verte.html"))
+    ok = c.chemin is not None and "?" not in c.url and "#" not in c.url
+    out.append({"fixture": "cibler(fichier nu)", "verdict": "OK" if ok else "ECHEC", "attendu": "adresse sans requete",
+                "obtenu": c.url, "regle": "TF-2809 cible file:// avec parametres", "detail": "" if ok else "une cible nue change"})
+    captures = tempfile.mkdtemp(prefix="self-test-calques-figes-")
+    largeurs = (1280, 1920)
+    try:
+        for nom, (verdict, familles) in CAS_CALQUES_FIGES.items():
+            d = _rendre_json(nom, list(largeurs), captures)
+            for largeur in largeurs:
+                etiquette = f"{nom} · {largeur} px"
+                if d is None:
+                    out.append({"fixture": etiquette, "verdict": "ECHEC", "attendu": verdict, "obtenu": "illisible",
+                                "regle": "TF-2809 / TF-2817 calques figes", "detail": "render_page illisible"})
+                    continue
+                issues = d["breakpoints"][str(largeur)]["issues"]
+                obtenus = {f: len(issues.get(f, [])) for f in familles}
+                ok = d["verdict"] == verdict and obtenus == familles
+                out.append({"fixture": etiquette, "verdict": "OK" if ok else "ECHEC", "attendu": f"{verdict} {familles}",
+                            "obtenu": f"{d['verdict']} {obtenus}", "regle": "TF-2809 / TF-2817 calques figes",
+                            "detail": "" if ok else "un calque cache par l'opacite d'un ancetre ou par ses tirets ne se juge pas, ce qui est peint se juge"})
     finally:
         shutil.rmtree(captures, ignore_errors=True)
     return out
@@ -8791,6 +8915,11 @@ def main():
     animations = run_animations_au_repos()
     if animations:
         res += animations
+    # TF-2809, TF-2817 — l'opacite effective des ancetres et le trace masque par ses tirets : un calque d'une autre phase ne se juge pas.
+    res += run_titres_imposes_html()
+    calques_figes = run_calques_phases_figees()
+    if calques_figes:
+        res += calques_figes
     # TF-2300 — le lecteur d'animation a scenes du socle (scene-player) : comportement, mouvement reduit, impression, manifeste faux.
     lecteur_scenes = run_scene_player()
     if lecteur_scenes:

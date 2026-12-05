@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L3 — pastille décorative — 20261205a</title>
+<style>
+:root{--ink:#0F172A;--head:"Roboto",system-ui,sans-serif;
+ --sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+.pastille{display:inline-block;width:10px;height:10px;border-radius:50%;background:#16A34A;margin-right:6px}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  TF-2825, VERTE. La pastille de couleur est un marqueur décoratif : déclarée `aria-hidden="true"` et sans aucun texte, elle accompagne le mot
+  « Disponible » qui dit le statut. Avant correctif, L3 réservait le mot « pastille » et refusait « valeur sans légende ». Les rouges
+  `l3-pastille-sans-legende.html` (une couleur seule, non déclarée décorative) et `l3-pastille-texte-sans-legende.html` (une pastille qui montre
+  un texte) restent refusées.
+-->
+<body><main class="wrap">
+<h1>L3 — la pastille décorative</h1>
+<p><span class="pastille" aria-hidden="true"></span>Disponible</p>
+</main></body></html>

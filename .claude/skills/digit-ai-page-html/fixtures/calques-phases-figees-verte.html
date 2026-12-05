@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — Animation figée par phase — calques d'autres phases masqués (TF-2809, TF-2817)</title>
+<style>
+:root{--ink:#0F172A;--paper:#F8FAFC;--line:#E6EAF2;--head:"Roboto",system-ui,sans-serif;--sans:"DM Sans",system-ui,sans-serif}
+body{margin:0;font-family:var(--sans);color:var(--ink);background:var(--paper);line-height:1.5}
+h1{font-family:var(--head)}
+.wrap{padding:24px}
+svg{display:block;width:100%;max-width:640px;height:auto}
+.phase{opacity:0}
+.phase.on{opacity:1}
+.cadre{fill:#E0E7F1;stroke:#64748B;stroke-width:1}
+.mot{fill:var(--ink);font:600 16px var(--sans)}
+.lien{fill:none;stroke:#0F172A;stroke-width:2}
+.trace-cache{stroke-dasharray:400;stroke-dashoffset:400}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  TF-2809 et TF-2817, sens VERT. Une animation SVG figée par phase : trois calques empilés au même endroit, un seul montré (`?phase=N`,
+  par une classe `on`), les autres cachés par l'OPACITÉ DE LEUR GROUPE (les enfants gardent opacity 1 : leur opacité propre ne les cache
+  pas, celle de l'ancêtre oui). Le calque 1 porte une rangée de quatre cadres aux espaces irréguliers (V7) et deux libellés l'un sur
+  l'autre (V4) ; le calque 3 les porte dans un groupe imbriqué ; le calque 2, montré, a une rangée régulière et un trait de liaison
+  dont le motif de tirets laisse tout le chemin dans un blanc (stroke-dasharray = stroke-dashoffset = longueur) : il traverse deux
+  cadres s'il était peint, il ne l'est pas. Attendu, rendu avec `?phase=2` : PASS, 0 v4_overlap, 0 v7_spacing.
+  La même page rendue avec `?phase=1` montre le calque 1 : ses défauts redeviennent des constats (le paramètre d'adresse d'un fichier
+  local arrive bien à la page, et l'opacité effective se lit par calque).
+-->
+<body><main class="wrap">
+<h1>Trois phases, une montrée</h1>
+<svg role="img" aria-label="Trois phases empilées, la deuxième montrée" viewBox="0 0 640 240">
+<g class="phase p1">
+<rect class="cadre" x="10" y="20" width="100" height="60"/><rect class="cadre" x="120" y="20" width="100" height="60"/><rect class="cadre" x="230" y="20" width="100" height="60"/><rect class="cadre" x="360" y="20" width="100" height="60"/>
+<text class="mot" x="10" y="130">Phase une : lire</text><text class="mot" x="10" y="132">lecture seule</text>
+</g>
+<g class="phase p2">
+<rect class="cadre" x="10" y="20" width="100" height="60"/><rect class="cadre" x="130" y="20" width="100" height="60"/><rect class="cadre" x="250" y="20" width="100" height="60"/><rect class="cadre" x="370" y="20" width="100" height="60"/>
+<path class="lien trace-cache" d="M 110 50 L 370 50"/>
+<text class="mot" x="10" y="130">Phase deux : juger</text>
+</g>
+<g class="phase p3"><g>
+<rect class="cadre" x="10" y="20" width="100" height="60"/><rect class="cadre" x="120" y="20" width="100" height="60"/><rect class="cadre" x="230" y="20" width="100" height="60"/><rect class="cadre" x="360" y="20" width="100" height="60"/>
+<text class="mot" x="10" y="130">Phase trois : livrer</text><text class="mot" x="10" y="132">livraison scellée</text>
+</g></g>
+</svg>
+<p>Le dessin montre une phase à la fois ; la deuxième est affichée.</p>
+<script>
+(function () {
+  var m = /phase=(\d)/.exec(location.search);
+  var el = document.querySelector('.p' + (m ? m[1] : '1'));
+  if (el) el.classList.add('on');
+})();
+</script>
+</main></body></html>

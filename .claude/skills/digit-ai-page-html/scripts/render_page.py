@@ -318,9 +318,62 @@ MEASURE_JS = r"""
                    panneau_deplie: [], filtres_masques_repli: [], unmeasured: [] };
   const doc = document.documentElement;
 
+  // TF-2809 / TF-2817 (factory-digit-ai-fr, 14/11/2026) — CE QUE L'OPACITE D'UN GROUPE OU LE TRACE D'UN TRAIT CACHE
+  // N'EST PAS PEINT. Une animation SVG + CSS figee par phase rendait 33 a 42 bloquants V4 et 2 V7 par mesure, tous sur
+  // des calques d'AUTRES phases : `visible` ne lisait que l'opacite de l'element, or l'opacite d'un groupe cache ses
+  // enfants (opacite effective = produit de celles des ancetres), et un trait dont `stroke-dasharray` et
+  // `stroke-dashoffset` laissent hors du tracé tout le chemin n'est pas peint non plus. Les deux sortent de la mesure ;
+  // un element reellement peint reste juge comme avant.
+  const SVG_NS_VISIBLE = 'http://www.w3.org/2000/svg';
+  const opaciteCache = new Map();
+  const opaciteEffective = (el) => {
+    if (!el || el.nodeType !== 1) return 1;
+    if (opaciteCache.has(el)) return opaciteCache.get(el);
+    const propre = parseFloat(getComputedStyle(el).opacity);
+    const o = (isNaN(propre) ? 1 : propre) * opaciteEffective(el.parentElement);
+    opaciteCache.set(el, o);
+    return o;
+  };
+  // Vrai quand le motif de tirets du trait laisse TOUT le chemin dans un blanc (aucun tiret ne recouvre [0, longueur]).
+  const traitMasque = (el) => {
+    if (el.namespaceURI !== SVG_NS_VISIBLE || typeof el.getTotalLength !== 'function') return false;
+    const cs = getComputedStyle(el);
+    const da = (cs.strokeDasharray || '').trim();
+    if (!da || da === 'none' || cs.stroke === 'none' || cs.fill !== 'none') return false;
+    let total = 0;
+    try { total = el.getTotalLength(); } catch (e) { return false; }
+    if (!(total > 0)) return false;
+    let motif = da.split(/[\s,]+/).filter(Boolean);
+    if (motif.some((v) => v.includes('%'))) return false;
+    motif = motif.map(parseFloat);
+    if (motif.some((v) => !(v >= 0))) return false;
+    if (motif.length % 2) motif = motif.concat(motif);
+    const pl = parseFloat(el.getAttribute('pathLength'));
+    const k = pl > 0 ? total / pl : 1;
+    motif = motif.map((v) => v * k);
+    const periode = motif.reduce((t, v) => t + v, 0);
+    if (!(periode > 0)) return false;
+    const decalage = (parseFloat(cs.strokeDashoffset) || 0) * k;
+    const point = cs.strokeLinecap !== 'butt';
+    const n0 = Math.floor(decalage / periode) - 1, n1 = Math.ceil((total + decalage) / periode) + 1;
+    if (n1 - n0 > 5000) return false;
+    for (let n = n0; n <= n1; n++) {
+      let pos = 0;
+      for (let i = 0; i < motif.length; i++) {
+        const a = pos + n * periode - decalage, b = a + motif[i];
+        pos += motif[i];
+        if (i % 2) continue;
+        if (b > 0 && a < total && b > a) return false;
+        if (b === a && point && a >= 0 && a <= total) return false;
+      }
+    }
+    return true;
+  };
+  const peint = (el) => opaciteEffective(el) > 0 && !traitMasque(el);
   const visible = (el) => {
     const s = getComputedStyle(el);
     if (s.display === 'none' || s.visibility === 'hidden' || parseFloat(s.opacity) === 0) return false;
+    if (!peint(el)) return false;
     const r = el.getBoundingClientRect();
     return r.width > 1 && r.height > 1;
   };
@@ -1156,12 +1209,12 @@ MEASURE_JS = r"""
       || (pc !== null && po !== null && pc.some((x) => po.includes(x)));
   };
   const connecteurs = [...document.querySelectorAll('svg line, svg polyline, svg path')]
-    .filter((el) => estConnecteurV4(el) && !horsJugement(el))
+    .filter((el) => estConnecteurV4(el) && !horsJugement(el) && peint(el))
     .map((el) => ({ el, pts: tracer(el) })).filter((c) => c.pts && c.pts.length >= 2);
   if (connecteurs.length) {
     const formes = [...document.querySelectorAll('svg rect, svg circle, svg ellipse, svg polygon')]
       .filter((el) => {
-        if (horsJugement(el)) return false;
+        if (horsJugement(el) || !peint(el)) return false;
         const cs = getComputedStyle(el);
         if (cs.display === 'none' || cs.visibility === 'hidden' || cs.fill === 'none') return false;
         const f = parseColor(cs.fill);
@@ -1912,6 +1965,12 @@ MEASURE_JS = r"""
         if (!conteneur) continue;
         if (ch.closest('[data-alignement-ok]') || bt.closest('[data-alignement-ok]')) continue;
         const rb = bt.getBoundingClientRect();
+        // TF-2992 (Produit-82, RT-96, 01/12/2026) — UNE GRILLE DE PAGE N'EST PAS UNE RANGEE. V30 signalait 17,5 px d'ecart entre la liste des
+        // modeles et le bouton de piece jointe, deux controles de PANNEAUX differents d'une grille de page, a 1440 px. Un conteneur de rangee
+        // tient les controles dans sa hauteur : au plus quatre fois la plus haute des deux boites (un champ, son etiquette et son aide).
+        // Une grille de panneaux qui les contient est bien plus haute, et ne les range pas sur une meme ligne.
+        const rcont = conteneur.getBoundingClientRect();
+        if (rcont.height > 4 * Math.max(rc.height, rb.height)) continue;
         const recouvreV = Math.min(rc.bottom, rb.bottom) - Math.max(rc.top, rb.top);
         const recouvreH = Math.min(rc.right, rb.right) - Math.max(rc.left, rb.left);
         if (recouvreV <= 4 || recouvreH > 2) continue;
@@ -1983,6 +2042,9 @@ MEASURE_JS = r"""
     for (const el of document.body.querySelectorAll('*')) {
       if (!visible(el)) continue;
       if (el.closest('table, nav, .tf-panel, [data-mesure-lecture]')) continue;
+      // TF-2825 (15/11/2026) : UNE MESURE ETROITE VOULUE SE DECLARE UNE FOIS. Une colonne etroite declaree (`data-colonne-ok` valide, la meme
+      // dispense que L2 et V23) etait refusee ici faute de `data-mesure-lecture` : deux declarations pour un meme choix de l'auteur.
+      if (dispenseDe(el)) continue;
       if (dansDetailsFerme(el)) continue;           // TF-2220
       const cs = getComputedStyle(el);
       if (cs.display === 'inline' || cs.display === 'none') continue;
@@ -2005,7 +2067,7 @@ MEASURE_JS = r"""
         `(${Math.round(ratio * 100)} %, plancher ${Math.round(__DONNEES_PROSE_MIN__ * 100)} %) — ` +
         `sur une page de donnees, un bloc de prose prend la largeur de son conteneur, ou deux ` +
         `lignes. La colonne de lecture reste legitime pour un passage de prose ASSUME : le ` +
-        `declarer par data-mesure-lecture` });
+        `declarer par data-mesure-lecture, ou par data-colonne-ok sur son conteneur (une seule des deux suffit)` });
     }
   }
 
@@ -4293,6 +4355,14 @@ def mesurer_equilibre(page, png: Path, largeur: int, hauteur_css: float, issues:
     droite: list[float | None] = []
     for b in range(nb):
         h0, h1 = b * EQ_BANDE_PX, min((b + 1) * EQ_BANDE_PX, hauteur_css)
+        # TF-3012 (Produit-82, RT-116, 02/12/2026) — UNE COLONNE DECLAREE SORT DU CALCUL, comme de celui de V23. La tranche qui croise une
+        # colonne etroite DECLAREE (data-colonne-ok) n'est pas jugee : la regle retirait la colonne de l'encre et gardait le rail de
+        # navigation seul, 83 % du cadre « vide » a droite d'un ecran dont l'auteur a voulu la colonne etroite. Le remede que le message
+        # nomme (data-colonne-ok) levait V23 et pas V28 ; il doit lever les deux. Une page sans declaration est jugee comme avant.
+        if any(r["bottom"] > h0 and r["top"] < h1 for r in sonde["dispenses"]):
+            gauche.append(None)
+            droite.append(None)
+            continue
         r0, r1 = int(h0 * sy), max(int(h1 * sy), int(h0 * sy) + 1)
         bande = np.asarray(im.crop((0, r0, im.width, r1)), dtype=np.int32)
         empaquete = (bande[:, :, 0] << 16) | (bande[:, :, 1] << 8) | bande[:, :, 2]
@@ -5846,6 +5916,14 @@ def cibler(entree, origine_distante: bool = False) -> Cible:
         stem = "".join(c if (c.isalnum() or c in "._-") else "_" for c in brute) or "instance"
         return Cible(brut, stem, True, None, f"{decoupe.scheme}://{decoupe.netloc}")
     chemin = Path(brut)
+    # TF-2809 (14/11/2026) — UN FICHIER LOCAL PEUT PORTER UNE REQUETE OU UN FRAGMENT (`banc.html?phase=2`, `page.html#chap3`) :
+    # une page figee par un parametre d'adresse ne se rendait qu'en la servant. `?` n'est pas un caractere de nom de fichier
+    # sous Windows ; `#` l'est, donc un fichier qui existe tel quel garde la priorite.
+    if not chemin.exists() and ("?" in brut or "#" in brut):
+        coupe = min(i for i in (brut.find("?"), brut.find("#")) if i >= 0)
+        fichier, suite = Path(brut[:coupe]), brut[coupe:]
+        if fichier.is_file():
+            return Cible(fichier.resolve().as_uri() + suite, fichier.stem, False, fichier, "file://")
     return Cible(chemin.resolve().as_uri(), chemin.stem, False, chemin, "file://")
 
 

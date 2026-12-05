@@ -11,7 +11,8 @@ que ni l'écran ni une impression ordinaire ne reproduisent. Aucun oracle du soc
 
 CE QUE CE SCRIPT FAIT. Il COMPTE les pages, dans les conditions du lecteur, avec Chromium en média `print` :
   · à l'écran, aux largeurs de bureau (3840, 1920, 1440 et 1024 px) : la page ne dépasse pas la hauteur de la
-    feuille (297 mm pour A4) — `--sans-ecran` pour une demande qui ne vise que l'impression ;
+    feuille (297 mm pour A4) — ou, pour `--pages N` avec N > 1, N feuilles plus l'espace d'écran entre elles
+    (N x 20 mm, `--ecart-feuilles-mm`, TF-2839) — `--sans-ecran` pour une demande qui ne vise que l'impression ;
   · à l'impression, une génération de PDF par condition de lecteur, comptée page par page :
       — marges définies par la page (`@page`), le format A4 servant de repli ;
       — marges de 10 mm avec les en-têtes et pieds du navigateur ;
@@ -23,7 +24,7 @@ marges 0,4 pouce, est mesuré et signalé en AVERTISSEMENT : un lecteur américa
 reste A4.
 
 Usage :
-  python check_format_a4.py <page.html> [--pages 1] [--sans-ecran] [--output json]
+  python check_format_a4.py <page.html> [--pages 1] [--ecart-feuilles-mm 20] [--sans-ecran] [--output json]
 Exit : 0 PASS · 1 FAIL · 2 SKIP (Chromium ou compteur de pages absent, fichier illisible) — jamais un PASS muet.
 """
 from __future__ import annotations
@@ -45,6 +46,12 @@ PX_PAR_MM = 96 / 25.4
 HAUTEUR_FEUILLE_MM = 297.0
 LARGEURS_ECRAN = (3840, 1920, 1440, 1024)
 TOLERANCE_PX = 1.0  # un pixel : l'arrondi du moteur, pas un défaut
+# TF-2839 (RT-143, Produit-02, 02/11/2026) : la borne d'écran vaut `--pages` feuilles, pas une. Un document de plusieurs feuilles
+# s'affiche feuille sous feuille, avec de l'espace entre elles : N feuilles de 297 mm mesuraient 1565,5 mm à l'écran (borne
+# 297 mm, 4 largeurs en FAIL) alors que les cinq conditions d'impression comptaient 5 pages sur 5. Pour N >= 2, la borne est
+# N x 297 mm plus N x ECART_FEUILLES_MM (l'espace d'écran qui sépare une feuille de la suivante, et marge de la page) ; pour
+# N = 1 elle reste 297 mm, sans aucun écart ajouté (la demande « une page » ne s'assouplit pas : TF-1882).
+ECART_FEUILLES_MM = 20.0
 
 # Les conditions d'impression d'un LECTEUR. Une DONNÉE : une condition de plus se déclare ici, sans toucher au
 # code de mesure. `bloquant` faux = avertissement.
@@ -92,7 +99,12 @@ def compteur_de_pages():
         return None
 
 
-def mesurer(page: Path, pages_max: int, ecran: bool) -> dict:
+def limite_ecran_mm(pages_max: int, ecart_mm: float = ECART_FEUILLES_MM) -> float:
+    """Hauteur d'écran admise pour `pages_max` feuilles : une feuille pile pour une page, l'espace entre feuilles en plus au-delà."""
+    return pages_max * HAUTEUR_FEUILLE_MM + (pages_max * ecart_mm if pages_max > 1 else 0.0)
+
+
+def mesurer(page: Path, pages_max: int, ecran: bool, ecart_mm: float = ECART_FEUILLES_MM) -> dict:
     try:
         from playwright.sync_api import sync_playwright
     except Exception as e:  # noqa: BLE001
@@ -114,9 +126,10 @@ def mesurer(page: Path, pages_max: int, ecran: bool) -> dict:
                     pg.wait_for_timeout(800)
                     haut = pg.evaluate("Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)")
                     pg.close()
+                    limite = limite_ecran_mm(pages_max, ecart_mm)
                     mesures["ecran"].append({
                         "nom": f"écran {largeur} px", "hauteur_mm": round(haut / PX_PAR_MM, 1),
-                        "limite_mm": HAUTEUR_FEUILLE_MM, "ok": haut <= HAUTEUR_FEUILLE_MM * PX_PAR_MM + TOLERANCE_PX,
+                        "limite_mm": limite, "ok": haut <= limite * PX_PAR_MM + TOLERANCE_PX,
                         "bloquant": True})
             pg = nav.new_page(viewport={"width": 1280, "height": 1080})
             pg.goto(page.resolve().as_uri())
@@ -144,12 +157,14 @@ def main() -> int:
     ap.add_argument("--pages", type=int, default=1, help="nombre de pages demandé (défaut : 1)")
     ap.add_argument("--sans-ecran", action="store_true", dest="sans_ecran",
                     help="ne pas mesurer la hauteur à l'écran (demande qui ne vise que l'impression)")
+    ap.add_argument("--ecart-feuilles-mm", type=float, default=ECART_FEUILLES_MM, dest="ecart_mm",
+                    help="espace d'écran admis par feuille quand --pages dépasse 1 (défaut : %(default)s mm)")
     ap.add_argument("--output", choices=["text", "json"], default="text")
     a = ap.parse_args()
     if a.pages < 1:
         print("Erreur : --pages doit valoir 1 au moins.", file=sys.stderr)
         return 2
-    r = mesurer(a.page, a.pages, not a.sans_ecran)
+    r = mesurer(a.page, a.pages, not a.sans_ecran, a.ecart_mm)
     r["page"] = str(a.page)
     r["pages_demandees"] = a.pages
     # Contrat d'entrée des oracles CLI de quality-oracles : oracle, domaine, artefact, verdict, findings[], non_juge[].

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L3 — pastille sans légende — 20261205a</title>
+<style>
+:root{--ink:#0F172A;--head:"Roboto",system-ui,sans-serif;
+ --sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+.pastille{display:inline-block;width:10px;height:10px;border-radius:50%;background:#16A34A;margin-right:6px}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  TF-2825, ROUGE conservée. Une pastille de couleur SEULE, non déclarée décorative : le statut ne se lit qu'à la couleur, c'est une valeur
+  sans légende. L3 la refuse comme avant. Attendu : L3.
+-->
+<body><main class="wrap">
+<h1>L3 — la pastille qui porte le statut seule</h1>
+<p>Serveur principal : <span class="pastille"></span></p>
+</main></body></html>
