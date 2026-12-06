@@ -58,7 +58,7 @@ Sources lues le 06/12/2026 entre 18:11 et 18:13 (aucune date de mise à jour aff
 - https://docs.cloud.google.com/run/docs/rollouts-rollbacks-traffic-migration ;
 - https://docs.cloud.google.com/run/docs/configuring/healthchecks ;
 - https://docs.cloud.google.com/run/docs/reference/iam/roles ;
-- https://cloud.google.com/run/pricing (arrivée tronquée, titre seul : point 6 non relu).
+- https://cloud.google.com/run/pricing (arrivée tronquée deux fois, à 18:13 en anglais et à 18:36 en français, titre seul : point 6 non relu).
 
 - **Points 2 et 4 confirmés, avec une nuance.** `gcloud run deploy myservice --image IMAGE_URL --no-traffic
     --tag TAG_NAME` ; l'URL d'étiquette a la forme `https://green---myservice-abcdef.a.run.app` (« The URL
