@@ -9,6 +9,13 @@ le rôle « Container Apps Contributor » du point 6 lit les secrets en clair (r
 30 jours de journaux par défaut, profil `az` d'un autre abonnement, réveil à froid de 153,7 s (constats C-052 à C-056). Points 1 à 5 non
 relus. Mise à jour du corpus source uniquement — rubrique, frontière et verdict d'admission du 11/08/2026 non rejugés.
 
+**Corpus relu le 06/12/2026 (TF-2749, reprise au lot h4)** : section « Relecture du 06/12/2026 », placée avant le point 8
+des réglages, sur trois pages de Microsoft Learn datées (révisions, 26/02/2026 ; sondes, 25/03/2026 ; répartition du trafic, 16/06/2025)
+et la page des prix : trois modes de révision dont « Deployment labels » en préversion, ancienne révision gardée en single tant que la
+nouvelle n'est pas prête (énoncé du point 2 remplacé, gardé à l'« Historique »), sondes par défaut promises par le seul portail,
+100 révisions inactives au plus, réplica minimal au tarif réduit d'inactivité (point 7 précisé). Point 1 non relu (choix de service).
+Mise à jour du corpus source uniquement — rubrique, frontière et verdict d'admission du 11/08/2026 non rejugés.
+
 ## 0. Mérite un expert (3 conditions, renseignées à la création)
 1. Récurrence : mandat humain TF-0081 — Azure cité au brief d'extension (continuité avec l'écosystème M365 des missions) ; toute cible `plan azure` de forge-ops consommera cette fiche
 2. Corpus disponible : checklist propre constituée (`references/corpus-ops-azure.md`, sources officielles)

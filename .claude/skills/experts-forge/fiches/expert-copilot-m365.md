@@ -8,6 +8,12 @@ tiers d'Anthropic et d'OpenAI activables par l'administrateur, ceux d'Anthropic 
 remplacé, gardé à l'« Historique »), permissions de SharePoint comme périmètre de fuite. Points 2, 3 et 6 non relus. Mise à jour du corpus
 source uniquement — rubrique, frontière et verdict d'admission du 24/07/2026 non rejugés.
 
+**Corpus relu le 06/12/2026 (TF-2749, reprise au lot h4)** : la capacité du point 1 et les points 2 et 3 relus sur deux pages
+de Microsoft Learn (licences et stratégies de données, mises à jour le 17/11/2026) : Copilot Credits à la place des messages depuis
+le 01/09/2025, crédits non reportés, licence d'essai qui ne publie pas, canaux de publication fermables un par un, stratégie de
+données appliquée à tous les tenants depuis début 2025, sans exemption. Point 6 non relu (jugement de méthode). Mise à jour du corpus
+source uniquement — rubrique, frontière et verdict d'admission du 24/07/2026 non rejugés.
+
 ## 0. Mérite un expert (3 conditions, renseignées à la création)
 1. Récurrence : 3 chantiers (un pilote 330 E3 / ~50 Copilot sous cadre « aucun LLM externe », un agent Teams retail, une plateforme M365)
 2. Corpus disponible : checklist propre constituée (licences, Copilot Studio, environnements/DLP, frontière PSSI, permissions sources)

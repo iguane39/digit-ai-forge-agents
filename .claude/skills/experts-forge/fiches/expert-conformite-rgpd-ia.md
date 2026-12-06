@@ -7,6 +7,12 @@ exemples anonymes des points 2, 4, 6 et 7, dont la mesure de 57 réponses sur 99
 modèle. Aucune source officielle relue ce jour-là : la date de vérification du corpus reste celle du 23/07/2026. Mise à jour du corpus
 source uniquement — rubrique, frontière et verdict d'admission du 24/07/2026 non rejugés.
 
+**Corpus relu le 06/12/2026 (TF-2749, reprise au lot h4)** : les points 1, 2, 3 et 5 relus sur quatre sources officielles
+(page de l'AI Act de la Commission, mise à jour le 27/11/2026 ; texte du RGPD publié par la CNIL ; décisions d'adéquation ; bases
+légales de la CNIL) : AI Omnibus en vigueur le 27/07/2026, haut risque de l'annexe III au 02/12/2027, maîtrise de l'IA due depuis le
+02/02/2025, article 28 confirmé, DPF adéquat depuis le 10/07/2023. Points 4, 6 et 7 non relus. Mise à jour du corpus source
+uniquement — rubrique, frontière et verdict d'admission du 24/07/2026 non rejugés.
+
 ## 0. Mérite un expert (3 conditions, renseignées à la création)
 1. Récurrence : 4 chantiers (plateforme mail 7 boîtes, mission RGPD+AI Act+RSSI cadrée au CDC, chantier Mail-CRM mutualiste, champ conformité systématique des fiches prospection)
 2. Corpus disponible : checklist propre constituée (CNIL, AI Act 2024/1689, chaîne sous-traitance LLM, PSSI)

@@ -72,6 +72,53 @@ Sources lues le 05/12/2026 entre 16:35 et 16:37 :
     point 7 vaut pour une application légère ; un service qui charge des modèles garde `minReplicas` à 1 ou
     prévient l'utilisateur du premier appel.
 
+## Relecture du 06/12/2026 — points 2 à 5 et 7 (TF-2749, reprise au lot h4)
+
+Les points 2 à 5 et 7, laissés non relus le 05/12/2026, sont relus le 06/12/2026 sur trois pages de Microsoft
+Learn et la page des prix. Le point 1 est un choix de service, qu'aucune page ne tranche : il garde sa date.
+
+Sources lues le 06/12/2026 entre 18:10 et 18:13 :
+- https://learn.microsoft.com/en-us/azure/container-apps/revisions (`ms.date` 2025-10-27, `updated_at` 2026-02-26) ;
+- https://learn.microsoft.com/en-us/azure/container-apps/health-probes (`ms.date` 2025-11-06, `updated_at` 2026-03-25) ;
+- https://learn.microsoft.com/en-us/azure/container-apps/traffic-splitting (`ms.date` et `updated_at` 2025-06-16) ;
+- https://azure.microsoft.com/en-us/pricing/details/container-apps/ (aucune date affichée ; les prix par région ne sont pas lisibles dans la page servie).
+
+- **Révision du point 2 — trois modes de révision, et le mode single ne bascule pas à l'aveugle.** La page
+    liste « Single » (défaut), « Deployment labels (preview) » et « Multiple ». En single, le trafic passe à
+    la nouvelle révision une fois ses réplicas prêts ; « If an update fails, traffic remains pointed to the
+    old revision. Old revisions are automatically deprovisioned. » Une révision désactivée reste
+    réactivable : « you have access to 100 inactive revisions », « You can activate a revision at any
+    time ». Le mode `multiple` reste celui du staging à bascule contrôlée (poids, URL de label) ; en single,
+    le retour passe par la réactivation d'une révision inactive, qui se reprovisionne.
+- **Point 3 — la bascule par poids exige le mode multiple.** « When you enable multiple revision mode in
+    your container app, you can split incoming traffic between active revisions. » La commande
+    `az containerapp ingress traffic set --revision-weight <REVISION_1>=50 <REVISION_2>=50` est confirmée,
+    et `--label-weight` vise des labels ; « A label provides a unique URL » pour le smoke test. Le piège du
+    `targetPort` n'est pas relu : les exemples de la page portent `targetPort: 80`, sans règle.
+- **Complément au point 4 — les sondes par défaut, la page ne les promet que du portail.** « If you enable
+    ingress, the portal automatically adds the following default probes to the main app container if you
+    don't define each type, except for GPU workload profiles » : TCP sur le port cible, 240 échecs admis au
+    démarrage, 48 en readiness. Une application créée par la CLI ou par modèle déclare donc ses trois sondes.
+    « In single revision mode, traffic shifts automatically once the readiness probe returns a successful
+    state » ; en multiple, la bascule attend le succès de readiness. Une sonde de chaque type par conteneur,
+    ni `exec` ni gRPC.
+- **Point 5 confirmé, avec sa borne.** Le retour par `--revision-weight <precedente>=100` est la même
+    commande que la bascule. Les révisions inactives au-delà de 100 sont purgées, les plus anciennes
+    d'abord (« the oldest ones being purged once you exceed a count of 100 ») : la révision de repli doit
+    rester parmi elles.
+- **Révision du point 7 — un réplica minimal se paie au tarif réduit.** « The first 180,000 vCPU-seconds,
+    360,000 GiB-seconds, and 2 million requests per subscription per month are free » ; « usage is charged
+    at a reduced idle rate when a replica is inactive » ; un nombre minimal de réplicas tourne « always
+    running in idle mode ». `minReplicas > 0` reste un coût fixe, au tarif d'inactivité tant que le réplica
+    ne traite rien.
+
+### Historique
+
+- Point 2, énoncé remplacé le 06/12/2026 : « `single` (défaut) REMPLACE la révision à chaque update : pas
+  de retour instantané possible ». Remplacé par la révision du point 2 ci-dessus.
+- Point 7, énoncé précisé le 06/12/2026 : « piège : `minReplicas > 0` = coût fixe ». Précisé : coût fixe au
+  tarif réduit d'inactivité.
+
 8. **Réglages de sécurité de la plateforme** — registre du pilot lu le 06/11/2026 (copie de l'étude
    « Sécurité par défaut de bout en bout » 20261106a) : `references/REGLAGES-SURS-PAR-DEFAUT.json` du pilot
    n'inscrit aucun réglage pour Azure. Un réglage inscrit plus tard se classe ici, **défaut** (appliqué à la

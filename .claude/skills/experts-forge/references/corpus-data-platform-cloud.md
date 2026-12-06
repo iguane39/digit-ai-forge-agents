@@ -35,4 +35,34 @@ Sources lues le 05/12/2026 entre 16:27 et 16:30 :
    doesn't support alerts or notifications ». Un audit de capacité qui commence plus de 14 jours après un
    incident ne le retrouvera pas dans l'application : l'export se fait au cadrage.
 
+## Relecture du 06/12/2026 — points 3 et 6 (TF-2749, reprise au lot h4)
+
+Les points 3 et 6 portent des faits d'éditeur ; ils sont relus le 06/12/2026 sur deux pages de Snowflake et
+une de Microsoft Learn. Les points 1, 4, 5 et 7 sont de la méthode d'audit, sans page d'éditeur à relire : ils
+gardent leur date du 23/07/2026.
+
+Sources lues le 06/12/2026 entre 18:14 et 18:18 :
+- https://docs.snowflake.com/en/user-guide/warehouses-considerations (aucune date affichée) ;
+- https://docs.snowflake.com/en/user-guide/data-time-travel (aucune date affichée) ;
+- https://learn.microsoft.com/en-us/fabric/enterprise/throttling (`updated_at` 2026-11-20).
+
+1. **Complément au point 3 — chaque reprise d'un entrepôt coûte une minute.** « The minimum billing charge
+   for provisioning compute resources is 1 minute (i.e. 60 seconds) », puis facturation à la seconde ; un
+   arrêt suivi d'une reprise fait payer « 121 seconds (60 + 1 + 60) ». La page recommande un auto-suspend
+   bas, « for example, 5 or 10 minutes or less », et prévient que des cycles fréquents repaient ce minimum.
+   L'audit lit la fréquence des reprises dans les vues système avant de recommander un auto-suspend plus
+   court.
+2. **Complément au point 6 — Fabric : une capacité saturée rejette, et toute la capacité en pâtit.** Lissage
+   des opérations interactives sur 5 à 64 minutes, des opérations de fond sur 24 heures. Paliers : 10 minutes
+   de capacité future consommées sans effet, puis 20 secondes de délai aux opérations interactives, rejet
+   des interactives au-delà d'une heure, rejet de tout au-delà de 24 heures (`CapacityLimitExceeded`).
+   « Fabric applies throttling at the capacity level » : les espaces de travail d'une même capacité
+   subissent ensemble la saturation d'une charge, ce que le point 6 disait. La facturation du dépassement
+   « costs three times the normal capacity rate ».
+3. **Complément au point 6 — Snowflake : la profondeur de Time Travel dépend de l'édition.** « The standard
+   retention period is 1 day (24 hours) » ; 1 jour au plus en Standard ; en Enterprise, « any value from 0
+   up to 90 days » pour les objets permanents ; ensuite, 7 jours de Fail-safe que seul Snowflake restaure.
+   Le levier des environnements par clonage du point 6 (`CLONE` avec `AT | BEFORE`) se borne à cette
+   profondeur.
+
 Frontière du corpus : les flux et échanges de données → fiche `data` ; le profilage d'un dataset → skill `data-quality-auditor` ; le dessin d'architecture → `digit-ai-schemas` ; la conformité des traitements → fiche `conformite-rgpd-ia`.
