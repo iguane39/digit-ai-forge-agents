@@ -21,7 +21,7 @@ forge-ops sur le service canonique **Cloud Run (service, conteneur managé)**.
    déplacement de trafic entre révisions conservées. Piège : ne jamais supprimer les
    révisions saines antérieures (c'est l'équivalent du O-4 de forge-ops : histoire purgée =
    rollback impossible).
-5. **IAM minimal** — identité de déploiement : `roles/run.admin` +
+5. **IAM minimal** — identité de déploiement : `roles/run.developer` (sur le service) +
    `roles/iam.serviceAccountUser` (sur le SA runtime) + `roles/artifactregistry.reader` ;
    le SA runtime du service reste distinct et minimal (jamais le SA par défaut de l'éditeur).
    Source : https://cloud.google.com/run/docs/reference/iam/roles
