@@ -63,4 +63,40 @@ Sources lues le 05/12/2026 entre 16:40 et 16:42 :
 - Aucun énoncé du 23/07/2026 n'est remplacé ; la révision 3 ci-dessus porte sur une affirmation de
   produit, pas sur le corpus.
 
+## Relecture du 06/12/2026 — points 3 à 6 (TF-2749, reprise au lot h4)
+
+Les points 3 à 6, laissés non relus le 05/12/2026, sont relus le 06/12/2026 sur quatre pages de Google
+Search Central et une page d'aide de la Search Console. Aucun énoncé du 23/07/2026 n'est remplacé ; le
+point 7 est une méthode de mesure, sans page à relire.
+
+Sources lues le 06/12/2026 entre 18:15 et 18:36 (aucune date de mise à jour affichée) :
+- https://support.google.com/webmasters/answer/7440203 (« Page indexing report ») ;
+- https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes ;
+- https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap ;
+- https://developers.google.com/search/docs/crawling-indexing/robots/intro ;
+- https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls.
+
+1. **Point 3 confirmé et daté — redirections.** « We recommend server side permanent redirects from the old
+   URLs to the new URLs as you indicated in your mapping » (301 ou 308) ; « Don't redirect many old URLs to
+   one irrelevant single URL destination, such as the home page of the new site », traité comme une soft
+   404 ; « Keep the redirects for as long as possible, generally at least 1 year ». La carte des URL sert
+   aussi à mettre à jour les liens internes et à construire le nouveau sitemap.
+2. **Complément au point 4 — sitemap et robots.txt.** « All supported formats limit a single sitemap to
+   50MB (uncompressed) or 50,000 URLs » ; URL absolues ; `lastmod` est utilisé s'il est exact de façon
+   vérifiable, `priority` et `changefreq` sont ignorés ; déclaration par la Search Console, son API ou une
+   ligne `Sitemap:` du robots.txt. robots.txt « is not a mechanism for keeping a web page out of Google » :
+   une recette se ferme par `noindex` ou par mot de passe (point 2), jamais par robots.txt seul. Bloquer des
+   CSS ou des JS nécessaires au rendu nuit à l'analyse de la page.
+3. **Point 6 confirmé — signaux de canonique.** Redirections et `rel="canonical"` sont des signaux forts,
+   l'inscription au sitemap un signal faible, et ils se cumulent ; « Google prefers HTTPS pages over
+   equivalent HTTP pages as canonical ». Entre www et sans www, la page ne tranche pas : en choisir un et
+   rediriger l'autre. Sans indication, Google choisit lui-même la version canonique.
+4. **Complément au point 5 — ce que le rapport d'indexation montre, et ce qu'il tait.** Le rapport « shows
+   how many URLs on your site have been crawled and indexed by Google » et range les pages non indexées
+   par motif. « Crawled - currently not indexed » « is a common message for many sites » : un grand nombre
+   de pages explorées et non indexées appelle une analyse, il ne prouve pas seul un défaut structurel. Les
+   listes d'exemples sont « limited to 1,000 items », sans garantie de montrer toutes les URL d'un statut ;
+   le test en direct de l'inspection d'URL ne couvre pas tout, et « duplicate or canonical conditions are
+   not tested in the live test » : un défaut de canonique se lit dans le rapport, pas dans le test en direct.
+
 Frontière du corpus : la parité mécanique route par route → oracle `parite-migration` ; le rendu et la charte → `digit-ai-page-html` ; le contenu éditorial → hors périmètre.

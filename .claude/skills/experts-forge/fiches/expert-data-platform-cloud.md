@@ -7,6 +7,12 @@ sans date affichée ; application de mesure des capacités Fabric, mise à jour 
 édition exigée pour l'historique d'accès, 14 jours de calcul et aucune alerte côté Fabric. Autres points non relus. Mise à jour du corpus
 source uniquement — rubrique, frontière et verdict d'admission du 24/07/2026 non rejugés.
 
+**Corpus relu le 06/12/2026 (TF-2749, reprise au lot h4)** : les points 3 et 6 relus sur deux pages de Snowflake et une de
+Microsoft Learn (saturation des capacités, mise à jour le 20/11/2026) : une minute facturée à chaque reprise d'un entrepôt,
+auto-suspend de 5 à 10 minutes, paliers de saturation de Fabric à 10 minutes, 1 heure et 24 heures, dépassement facturé trois fois,
+Time Travel d'un jour en Standard et de 90 jours au plus en Enterprise. Points 1, 4, 5 et 7 de méthode, non relus. Mise à jour du
+corpus source uniquement — rubrique, frontière et verdict d'admission du 24/07/2026 non rejugés.
+
 ## 0. Mérite un expert (3 conditions, renseignées à la création)
 1. Récurrence : 4 clients plateformes data (Databricks, Fabric, Fabric Medallion, Snowflake)
 2. Corpus disponible : checklist propre constituée (couches, vues système, FinOps, RBAC, catalogage, Fabric vs Snowflake)

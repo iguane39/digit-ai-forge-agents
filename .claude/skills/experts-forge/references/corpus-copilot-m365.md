@@ -46,4 +46,35 @@ Sources lues le 05/12/2026 entre 16:27 et 16:30 :
   vs API tierces ». Remplacé par le complément 2 : des modèles tiers peuvent servir Copilot sur décision de
   l'administrateur, et ceux d'Anthropic sortent de la frontière de données de l'UE (page lue le 05/12/2026).
 
+## Relecture du 06/12/2026 — points 1 (capacité), 2 et 3 (TF-2749, reprise au lot h4)
+
+Les points 2 et 3, laissés non relus le 05/12/2026, et la capacité des agents du point 1 sont relus le
+06/12/2026 sur deux pages de Microsoft Learn. Le point 6 est un jugement de méthode qu'aucune page ne
+tranche : il garde sa date.
+
+Sources lues le 06/12/2026 entre 18:14 et 18:16 :
+- https://learn.microsoft.com/en-us/microsoft-copilot-studio/billing-licensing (`ms.date` 2026-11-04, `updated_at` 2026-11-17) ;
+- https://learn.microsoft.com/en-us/microsoft-copilot-studio/admin-data-loss-prevention (`ms.date` 2026-10-01, `updated_at` 2026-11-17).
+
+1. **Complément au point 1 — la capacité se compte en Copilot Credits.** « Starting on September 1, 2025,
+   the common currency for agents changed from messages to Copilot Credits. There's no change in the
+   quantity per prepaid pack or to the pay-as-you-go rate. » Trois voies : packs prépayés, paiement à
+   l'usage par un abonnement Azure relié à l'environnement, prépaiement d'un an. La capacité se contrôle
+   chaque mois, les crédits non consommés sont perdus, et un dépassement « can result in service denial ».
+   Un porteur de licence Microsoft 365 Copilot n'est pas facturé pour des réponses classiques ou génératives
+   ou un ancrage sur Graph quand l'agent tourne sous son identité dans Copilot Chat, Teams ou SharePoint. La
+   licence d'essai ne publie pas (« you can't publish the agent »).
+2. **Complément au point 2 — chaque canal de publication est un connecteur que l'administrateur peut
+   fermer.** Teams et Microsoft 365, Direct Line (site de démonstration, sites, application mobile),
+   Facebook, Omnichannel, SharePoint et WhatsApp ont chacun leur connecteur de stratégie. Un agent neuf
+   s'authentifie par Microsoft Entra (« Authenticate with Microsoft », actif par défaut), mais un créateur
+   peut choisir « No authentication » ; la stratégie qui bloque « Chat without Microsoft Entra ID
+   authentication in Copilot Studio » l'interdit.
+3. **Complément au point 3 — la stratégie de données s'applique déjà à tous les tenants.** « Since early
+   2025, data policy enforcement is in effect for all tenants » (avis MC973179) ; « Agent data policy
+   enforcement exemption is no longer supported ». Les connecteurs apparus après 2019 tombent
+   probablement dans le groupe « Non-business », souvent bloqué d'office, et une stratégie de portée tenant
+   « automatically applies to any new environment created in the tenant ». Le pilote lit donc d'abord la
+   stratégie du tenant, qui peut déjà fermer le canal ou l'outil prévu, avant d'écrire la sienne.
+
 Frontière du corpus : les canaux d'échange inter-systèmes → fiche `interop-archi` ; la conformité RGPD/AI Act des traitements → fiche `conformite-rgpd-ia` ; la plateforme data sous-jacente → fiche `data-platform-cloud`.

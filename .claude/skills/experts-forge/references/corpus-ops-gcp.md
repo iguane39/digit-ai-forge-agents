@@ -47,6 +47,48 @@ Source lue le 05/12/2026 entre 16:35 et 16:37 :
     cache et jusqu'à 9,8 s par moments. Le choix d'Apps Script se fait sur cette latence mesurée, pas sur
     la gratuité seule.
 
+## Relecture du 06/12/2026 — points 1 à 6 (TF-2749, reprise au lot h4)
+
+Les points 1 à 5 sont relus le 06/12/2026 sur quatre pages de la documentation de Cloud Run ; le point 6 ne
+l'est pas, la page des prix étant arrivée tronquée.
+Les adresses `https://cloud.google.com/run/docs/…` citées aux points 1 à 5 répondent 301 vers
+`https://docs.cloud.google.com/run/docs/…` (mesuré le 06/12/2026) ; la page des prix fait le chemin inverse.
+
+Sources lues le 06/12/2026 entre 18:11 et 18:44 (aucune date de mise à jour affichée) :
+- https://docs.cloud.google.com/run/docs/deploying ;
+- https://docs.cloud.google.com/run/docs/rollouts-rollbacks-traffic-migration ;
+- https://docs.cloud.google.com/run/docs/configuring/healthchecks ;
+- https://docs.cloud.google.com/run/docs/reference/iam/roles ;
+- https://cloud.google.com/run/pricing (arrivée tronquée deux fois, à 18:13 en anglais et à 18:36 en français, titre seul : point 6 non relu).
+
+- **Point 1 confirmé.** La page de déploiement ne traite que des services, et la région se pose à chaque
+    déploiement qui sort de la région par défaut : `gcloud run deploy SERVICE --region REGION`.
+- **Points 2 et 4 confirmés, avec une nuance.** `gcloud run deploy myservice --image IMAGE_URL --no-traffic
+    --tag TAG_NAME` ; l'URL d'étiquette a la forme `https://green---myservice-abcdef.a.run.app` (« The URL
+    starts with the tag name you provided ») ; bascule par `gcloud run services update-traffic SERVICE
+    --to-latest`, retour par `--to-revisions REVISION=100`. La plateforme ne protège pas l'histoire : « You
+    can delete a revision that is not serving traffic (0% allocation), even if it has an assigned tag ». La
+    conservation des révisions saines du point 4 est une règle d'exploitation à tenir, pas une garde.
+- **Complément au point 3 — trois sondes, et une sonde de démarrage posée d'office.** La page décrit
+    startup, liveness et readiness (« Readiness probes determine when an instance in your Cloud Run service
+    should serve traffic »). Sans sonde de démarrage, « Cloud Run automatically configures a TCP startup
+    probe » (`timeoutSeconds: 240`, `periodSeconds: 240`, `failureThreshold: 1`) : une application lente
+    n'est tuée qu'au-delà de 240 s sans écoute. Une liveness en échec arrête le conteneur par `SIGKILL`, et
+    les requêtes en cours reçoivent 503.
+- **Révision du point 5 — `roles/run.developer` suffit à déployer.** La page liste pour le compte de
+    déploiement « Cloud Run Developer » (`roles/run.developer`) sur le service, « Artifact Registry Reader »
+    (`roles/artifactregistry.reader`) sur le dépôt d'images et « Service Account User »
+    (`roles/iam.serviceAccountUser`) sur l'identité du service ; elle ne nomme pas `roles/run.admin`.
+    « By default, the service identity is the Compute Engine default service account. However, Google
+    recommends using a user-managed service account with the most minimal set of permissions » confirme la
+    seconde moitié du point.
+
+### Historique
+
+- Point 5, énoncé remplacé le 06/12/2026 : « identité de déploiement : `roles/run.admin` +
+  `roles/iam.serviceAccountUser` (sur le SA runtime) + `roles/artifactregistry.reader` ». Remplacé par
+  `roles/run.developer` à la place de `roles/run.admin` (page des rôles lue le 06/12/2026).
+
 7. **Réglages de sécurité de la plateforme** — registre du pilot lu le 06/11/2026 (copie de l'étude
    « Sécurité par défaut de bout en bout » 20261106a) : `references/REGLAGES-SURS-PAR-DEFAUT.json` du pilot
    n'inscrit aucun réglage pour GCP. Un réglage inscrit plus tard se classe ici, **défaut** (appliqué à la
