@@ -2772,6 +2772,38 @@ def run_l2_remedes_nommes():
     return out
 
 
+def run_l2_message_statique_trois_sorties():
+    """TF-3102 (digit-ai-marketing, RETOURS 20261206a, RP-238) — DEUX RÈGLES QUI PRESCRIVENT DES REMÈDES CONTRAIRES.
+
+    `check_html` (L2 statique) conseillait de « borner la prose en ch » ; `render_page.py` refuse la prose
+    bornée, puis le conteneur borné, et ne laisse passer que trois sorties (colonne centrée, page de données
+    déclarée, `data-colonne-ok` sur le conteneur brideur) — dont la dernière n'était pas citée par `check_html` :
+    trois allers-retours entre les deux oracles sur deux pages. Le message statique nomme désormais les trois
+    sorties de `render_page.py` et ne prescrit plus la prose bornée. Rouge avant le correctif (le message ne
+    nommait ni `data-page="donnees"` ni `data-colonne-ok`), vert après. Contre-épreuve : le message de rendu
+    de `render_page.py` nomme les mêmes trois sorties (il se lit dans la source, sans navigateur).
+    """
+    out = []
+    sorties = ('data-page="donnees"', "data-colonne-ok", "centr")
+    for nom in ("l2-largeur-bridee.html", "l2-conteneur-renomme.html"):
+        fails, _ = check((FIXTURES / nom).read_text(encoding="utf-8"), regles="L")
+        messages = [m for m in fails if m.startswith("L2 largeur de lecture bridée")]
+        manques = [s for s in sorties if not messages or not all(s in m for m in messages)]
+        conseille_la_prose = [m for m in messages if "borner la prose en ch" in m]
+        ok = bool(messages) and not manques and not conseille_la_prose and all("render_page.py" in m for m in messages)
+        out.append({"fixture": f"{nom} · message L2 statique", "verdict": "OK" if ok else "ECHEC",
+                    "attendu": "TF-3102 le message nomme les 3 sorties de render_page.py et ne conseille pas la prose bornée",
+                    "obtenu": f"{len(messages)} message(s), manque : {', '.join(manques) or 'rien'}"
+                              f"{', conseille la prose bornée' if conseille_la_prose else ''}",
+                    "regle": "TF-3102 trois sorties", "detail": "" if ok else " | ".join(messages)[:400]})
+    source_rendu = (Path(__file__).resolve().parent / "render_page.py").read_text(encoding="utf-8")
+    absents = [s for s in sorties if s not in source_rendu]
+    out.append({"fixture": "render_page.py · les trois sorties du message de rendu", "verdict": "OK" if not absents else "ECHEC",
+                "attendu": "TF-3102 les mêmes trois sorties côté rendu", "obtenu": f"absent : {', '.join(absents) or 'rien'}",
+                "regle": "TF-3102 trois sorties", "detail": ""})
+    return out
+
+
 ANNONCES_PLAGE_L = (
     re.compile(r"règles de lisibilité L1[–-]L(\d+)", re.I),
     re.compile(r"--regles L\s+#\s*L1[–-]L(\d+)"),
@@ -8962,6 +8994,8 @@ def main():
     remedes_l2 = run_l2_remedes_nommes()
     if remedes_l2:
         res += remedes_l2
+    # TF-3102 — le message statique de check_html nomme les trois sorties que render_page.py accepte.
+    res += run_l2_message_statique_trois_sorties()
     # TF-1858 — le composant barres empilees a 12 categories, rouge avant, vert apres.
     barres12 = run_barres_12_categories()
     if barres12:
