@@ -59,6 +59,36 @@ TF-1972 : la règle existait au Ch8, mais aucun relecteur ne la lisait.
 **Borne** : cette règle ne change ni la sévérité d'un défaut présent, ni la règle des ajouts (`demandé` ou `déduit`,
 TF-2830) ; elle dit seulement ce que le relecteur fait d'une absence que le prompt déclare décidée ailleurs.
 
+## Une phrase écrite par la correction se confronte au texte resté en place (TF-2242, TF-2581, en essai, 06/12/2026)
+
+**Cette section est lue par le correcteur et par le vérificateur de clôture** de la boucle quand l'arbitre déclare
+`verification_diff` : `"confrontation"` ou `registre_affirmations` : `"portee"` (`references/boucle.md`). Ils la reçoivent
+en texte, avec le prompt avant et après correction : la règle ne se joue pas de mémoire.
+
+**Le fait mesuré.** Au banc du 03/12/2026 (décision D-267), la correction de test a créé 2 défauts majeurs que ni son
+registre ni la vérification sur le diff n'ont vus. Ses 26 affirmations ont toutes été confirmées au rejeu ; le vérificateur
+a classé 14 phrases `verifiee` et 1 `sans_premisse`, et n'en a retiré aucune. Chaque phrase fautive était vraie seule.
+« registre (sauf la réservation de FIN) » contredisait l'étape restée en place « La fin de tour est relue », dont le script
+consigne une ligne dans un autre registre. « jamais le fichier » rendait impossible l'instruction restée en place « Écris
+les motifs dans un fichier », puisque la commande prescrite ne rend jamais une valeur de la table. Le défaut naissait entre
+la phrase ajoutée et un texte que la correction n'avait pas touché.
+
+**Règle.**
+
+1. **Chaque phrase ajoutée ou modifiée a un objet** : le fichier, la commande, le registre, la table, l'étape du prompt ou le
+   compte qu'elle touche. Une phrase qui prescrit sans rien affirmer a aussi un objet, et elle n'est pas exemptée.
+2. **L'objet se cherche dans le prompt corrigé entier**, par ses termes (nom du fichier, de la commande, de l'étape), et
+   chaque passage trouvé hors du diff se lit. La recherche, termes cherchés et lignes trouvées, est la preuve : elle se rejoue.
+3. **Une restriction se confronte aux étapes qu'elle gouverne** : « seul », « jamais », « aucun », « uniquement », « sauf »,
+   tout interdit. Chaque étape restée en place qui touche le même objet doit rester exécutable sous la restriction, y compris
+   par l'effet des commandes qu'elle fait jouer : ce qu'un script écrit, lit ou crée se lit dans son code.
+4. **Le verdict est `compatible` ou `contradiction`.** Une contradiction cite la phrase ajoutée et le passage resté en place,
+   et se résout avant la relecture aveugle : on corrige l'un ou l'autre, ou on retire l'ajout. Les deux ne restent jamais
+   en l'état.
+
+**Borne** : la confrontation juge le lien entre l'ajout et le texte en place. La vérité d'un fait pris seul reste jugée par
+le classement de la vérification sur le diff (`verifiee`, `sans_premisse`, `non_verifiable`) et par le rejeu du registre.
+
 
 ## Forme de la sortie L99 — non négociable (TF-0770, 02/09/2026)
 
