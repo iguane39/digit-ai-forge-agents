@@ -3814,6 +3814,77 @@ def run_matrice_lignes_detail():
     return out
 
 
+def run_etats_ouverts_champ_replie():
+    """TF-3019 (moitie socle, 06/12/2026) — `--etats-ouverts` NE PLANTE PLUS SUR UN CHAMP REPLIE.
+
+    LE FAIT MESURE. `render_page.py <page> --etats-ouverts` sur une page dont le champ
+    `input[type=search]` vit dans un panneau `hidden` (bouton `aria-expanded="false"`) levait
+    `playwright TimeoutError : ElementHandle.fill: Timeout 30000ms exceeded (element is not visible)`
+    apres 30 s, sans verdict ni rapport JSON.
+
+    DOUBLE SENS, sur deux fixtures :
+      - ROUGE (`etats-ouverts-champ-replie.html`) : le champ est replie. L'outil rend un rapport
+        (exit 0), declare au non_juge « champ(s) de recherche replie(s) ... non rempli(s) » et ne
+        compte pas le champ comme rempli (avant : plantage) ;
+      - VERT (`etats-ouverts-champ-visible.html`) : un champ visible se remplit, le motif le dit
+        et rien n'est declare non rempli.
+    """
+    try:
+        import importlib
+        importlib.import_module("playwright.sync_api")
+    except ImportError:
+        return None
+    import tempfile
+    rendu = str(Path(__file__).resolve().parent / "render_page.py")
+    rouge, vert = "etats-ouverts-champ-replie.html", "etats-ouverts-champ-visible.html"
+    out = []
+    absentes = [n for n in (rouge, vert) if not (FIXTURES / n).exists()]
+    for n in absentes:
+        out.append({"fixture": n, "verdict": "ABSENTE", "attendu": "fixture présente",
+                    "obtenu": "absente", "regle": "TF-3019 --etats-ouverts", "detail": ""})
+    if absentes:
+        return out
+    captures = tempfile.mkdtemp(prefix="self-test-champ-replie-")
+
+    def juger(nom):
+        r = subprocess.run([sys.executable, "-X", "utf8", rendu, str(FIXTURES / nom), "--widths",
+                            "1280", "--etats-ouverts", "--output", "json", "--out", captures],
+                           capture_output=True, text=True, encoding="utf-8", timeout=120)
+        try:
+            return json.loads(r.stdout), ""
+        except Exception:
+            return None, (r.stderr or r.stdout or "")[-300:]
+
+    def cas(fixture, tenu, attendu, obtenu, detail):
+        out.append({"fixture": fixture, "verdict": "OK" if tenu else "ECHEC", "attendu": attendu,
+                    "obtenu": obtenu, "regle": "TF-3019", "detail": "" if tenu else detail})
+
+    j, err = juger(rouge)
+    if j is None:
+        cas(f"{rouge} · --etats-ouverts", False, "rapport JSON rendu", "plantage", err)
+    else:
+        eo = j["breakpoints"]["1280"].get("etats_ouverts") or {}
+        declare = any("champ(s) de recherche replie(s)" in x and "non rempli(s)" in x
+                      for x in j.get("non_juge", []))
+        cas(f"{rouge} · champ replie declare non rempli",
+            declare and "champ de recherche rempli" not in (eo.get("motif") or ""),
+            "rapport rendu, champ declare non rempli au non_juge", f"declare={declare} motif={eo.get('motif', '')[:80]}",
+            "le champ replie n'est ni rempli ni declare : l'etat se dit joue sur un champ jamais touche")
+    j, err = juger(vert)
+    if j is None:
+        cas(f"{vert} · --etats-ouverts", False, "rapport JSON rendu", "illisible", err)
+    else:
+        eo = j["breakpoints"]["1280"].get("etats_ouverts") or {}
+        replie = any("replie(s)" in x for x in j.get("non_juge", []))
+        cas(f"{vert} · champ visible rempli",
+            bool(eo.get("applique")) and "premier champ de recherche rempli" in (eo.get("motif") or "")
+            and not replie,
+            "champ rempli, rien de replie declare", f"applique={eo.get('applique')} replie={replie}",
+            "un champ de recherche visible n'est plus rempli, ou a tort declare replie")
+    shutil.rmtree(captures, ignore_errors=True)
+    return out
+
+
 def run_recherche_composants():
     """TF-1340 (23/09/2026) et TF-1353 (24/09/2026) — LA RECHERCHE ET SES VOISINS, JOUES DANS UN
     NAVIGATEUR.
@@ -7926,13 +7997,16 @@ def run_fa6_polices():
     rendu = str(Path(__file__).resolve().parent / "render_page.py")
     out = []
 
-    def mesurer(nom):
-        r = subprocess.run([sys.executable, "-X", "utf8", rendu, str(FIXTURES / nom), "--widths", "1024",
+    def mesurer_a(nom, largeur):
+        r = subprocess.run([sys.executable, "-X", "utf8", rendu, str(FIXTURES / nom), "--widths", str(largeur),
                             "--output", "json", "--out", captures], capture_output=True, text=True, encoding="utf-8")
         try:
-            return json.loads(r.stdout)["breakpoints"]["1024"]
+            return json.loads(r.stdout)["breakpoints"][str(largeur)]
         except Exception:  # noqa: BLE001
             return None
+
+    def mesurer(nom):
+        return mesurer_a(nom, 1024)
 
     def cas(nom, regle, ok, attendu, obtenu, detail=""):
         out.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": attendu, "obtenu": obtenu,
@@ -7968,8 +8042,41 @@ def run_fa6_polices():
         "[polices] document.fonts.ready attendu" in texte and "1 face(s) declaree(s), 1 chargee(s)" in texte,
         "ligne [polices] avec le compte des faces", [l for l in texte.splitlines() if "[polices]" in l][:1] or "absente",
         "la sortie ne dit pas que l'attente des polices a eu lieu")
+    # TF-3067, suite du 06/12/2026 (lot h2) — LA CAUSE DE L'ECART 1102/1351 N'EST PAS DANS LA MESURE DE TABLE DE render_page. Meme page,
+    # meme viewport, police embarquee chargee : la largeur de table que render_page dit (« N px de contenu pour M px disponibles »)
+    # est celle que Playwright nu mesure (table et conteneur). Le seul ecart de ce genre vient de ce qu'on lit : « disponibles » est
+    # la largeur du CONTENEUR, « de contenu » celle de la table.
+    nom = "largeur-table-police-chargee.html"
+    bp = mesurer_a(nom, 1280)
+    nu = largeur_table_nue(FIXTURES / nom, 1280)
+    dit = re.search(r"(\d+)px de contenu pour (\d+)px disponibles", " ".join(x["detail"] for x in (bp or {}).get("issues", {}).get("rognage_donnees", [])))
+    cas(f"{nom} · 1280 px · render_page et Playwright nu mesurent la meme table", "TF-3067 concordance",
+        bool(dit) and nu is not None and abs(int(dit.group(1)) - nu["table"]) <= 1 and abs(int(dit.group(2)) - nu["conteneur"]) <= 1,
+        "table et conteneur identiques a 1 px pres (render_page = Playwright nu, police chargee)",
+        None if not dit or nu is None else {"render_page": [int(dit.group(1)), int(dit.group(2))], "playwright_nu": [nu["table"], nu["conteneur"]]},
+        "render_page ne mesure plus la table comme le navigateur nu : la cause de l'ecart TF-3067 est ici")
     shutil.rmtree(captures, ignore_errors=True)
     return out
+
+
+def largeur_table_nue(chemin, largeur):
+    """TF-3067 — la table et son conteneur mesures par Playwright NU (aucune option de render_page), police chargee. None si indisponible."""
+    from playwright.sync_api import sync_playwright
+    try:
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            try:
+                pg = b.new_page(viewport={"width": largeur, "height": 900})
+                pg.goto(Path(chemin).resolve().as_uri())
+                pg.wait_for_load_state("networkidle")
+                pg.evaluate("document.fonts && document.fonts.ready")
+                pg.wait_for_timeout(250)
+                return pg.evaluate("() => { const t = document.querySelector('table'); "
+                                   "return { table: Math.round(t.getBoundingClientRect().width), conteneur: t.parentElement.clientWidth }; }")
+            finally:
+                b.close()
+    except Exception:  # noqa: BLE001 - un navigateur absent se declare par un cas en echec, pas par un plantage du banc
+        return None
 
 
 def run_lot_a_composants():
@@ -9080,6 +9187,10 @@ def main():
     lignes_detail = run_matrice_lignes_detail()
     if lignes_detail:
         res += lignes_detail
+    # TF-3019 — --etats-ouverts ne plante plus sur un champ de recherche replie : il le declare non rempli.
+    champ_replie = run_etats_ouverts_champ_replie()
+    if champ_replie:
+        res += champ_replie
     # TF-1340 / TF-1353 — la recherche dans la page ne reecrit plus son conteneur (les autres
     # composants gardent leurs ecouteurs) et surligne un texte SVG par un tspan (le mot reste peint).
     recherche = run_recherche_composants()

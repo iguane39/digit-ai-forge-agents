@@ -5233,11 +5233,27 @@ def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool
                 except Exception as erreur:  # noqa: BLE001
                     etat_ouvert = {"applique": False,
                                    "motif": f"le declencheur a leve {type(erreur).__name__}"}
-                champ = page.query_selector("input[type='search'], .tf-search")
+                # TF-3019 (moitie socle) — UN CHAMP DE RECHERCHE REPLIE FAISAIT PLANTER L'OUTIL. `fill` attend
+                # que le champ soit visible ; replie dans un panneau que TOUT_DEPLIER_JS n'ouvre pas
+                # (`hidden`, `display: none`, bouton `aria-expanded="false"` hors composant), il levait un
+                # TimeoutError apres 30 s et le rendu entier tombait sans verdict. Le premier champ VISIBLE
+                # se remplit, avec un delai court ; un champ qui reste replie ou refuse la saisie se
+                # DECLARE au non_juge, la page continue d'etre mesuree dans l'etat deja ouvert.
+                champs = page.query_selector_all("input[type='search'], .tf-search")
+                champ = next((c for c in champs if c.is_visible()), None)
                 if champ:
-                    champ.fill("a")
-                    etat_ouvert["applique"] = True
-                    etat_ouvert["motif"] = etat_ouvert.get("motif", "") + ", premier champ de recherche rempli"
+                    try:
+                        champ.fill("a", timeout=3000)
+                        etat_ouvert["applique"] = True
+                        etat_ouvert["motif"] = etat_ouvert.get("motif", "") + ", premier champ de recherche rempli"
+                    except Exception as erreur:  # noqa: BLE001 — un champ qui refuse la saisie se declare
+                        report["non_juge"].append(
+                            f"etats ouverts a {width} px : champ de recherche visible non rempli "
+                            f"({type(erreur).__name__})")
+                elif champs:
+                    report["non_juge"].append(
+                        f"etats ouverts a {width} px : {len(champs)} champ(s) de recherche replie(s) "
+                        "(panneau ferme que --etats-ouverts n'ouvre pas), non rempli(s) — leur etat rempli n'est pas juge")
                 if not etat_ouvert.get("applique"):
                     report["non_juge"].append(
                         f"etats ouverts NON JOUES a {width} px : {etat_ouvert.get('motif', '')}")

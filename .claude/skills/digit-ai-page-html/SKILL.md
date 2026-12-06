@@ -7,13 +7,15 @@ description: >
 # n'empeche jamais l'appel direct par `/digit-ai-page-html`.
 paths: "**/*.html, **/*.md"
 metadata:
-  version: "1.63.1"
+  version: "1.63.2"
 ---
 
 # Page HTML — Socle commun Digit-AI
 
 Couche de base pour toute page HTML autonome chartée. Les skills `digit-ai-fiches-html`
 et `digit-ai-schemas` n'ajoutent que leurs gabarits par-dessus ce socle.
+
+**1.63.2 (06/12/2026)** — `render_page.py --etats-ouverts` ne plante plus sur un champ de recherche replié (TF-3019, moitié socle), et la cause de l'écart de largeur de table de TF-3067 est mesurée (lot h2 de la campagne du 06/12/2026). *TF-3019 :* le champ `input[type=search]` d'un panneau fermé (`hidden`, bouton `aria-expanded="false"`) faisait lever un `TimeoutError` de 30 s à `fill`, sans rapport JSON. Le premier champ visible se remplit (délai de 3 s) ; un champ replié, ou qui refuse la saisie, se déclare au `non_juge` (« champ(s) de recherche replié(s) … non rempli(s) »). Fixtures `etats-ouverts-champ-replie.html` (plantage avant, rapport et déclaration après) et `etats-ouverts-champ-visible.html` (champ rempli, rien de déclaré). *TF-3067 :* sur une même page, au même viewport, police embarquée chargée, `render_page` et Playwright nu mesurent la même table à 1 px près (2293 px de table, 1232 px de conteneur à 1280 px) ; la police absente ou `font-display: optional` donne le même repli aux deux (2337 px). L'écart de 1102 contre 1351 px n'est donc pas une mesure de table de `render_page` : dans son message de rognage, « disponibles » est la largeur du conteneur et « de contenu » celle de la table. Fixture `largeur-table-police-chargee.html` et un cas de concordance au banc (`run_fa6_polices`). La page du produit n'étant pas dans le socle, sa cause propre reste non établie.
 
 **1.63.1 (06/12/2026)** — Le message de L2 de `check_html.py` cite les trois sorties que `render_page.py` accepte (TF-3102, RETOURS 20261206a de digit-ai-marketing, RP-238) : la colonne centrée (`.chap.lire`, `margin-inline:auto`) ou un voisin utile à sa droite, la page de données (`data-page="donnees"`, bride retirée), la colonne étroite déclarée (`data-colonne-ok` sur le conteneur brideur). Il conseillait de « borner la prose en ch », ce que le rendu refuse ensuite, puis il refusait le conteneur borné : trois allers-retours entre les deux oracles sur deux pages. Il dit maintenant de ne borner ni la prose ni le conteneur. Aucune règle ne change, seul le texte du constat : `l2-largeur-bridee.html` et `l2-conteneur-renomme.html` gardent leur constat L2 unique, et le banc porte 3 cas de plus sur le message.
 
