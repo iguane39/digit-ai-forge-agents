@@ -9,7 +9,7 @@ async function banc_accessibilite() {
   const serveur = spawn(
     'npx',
     ['wrangler', 'pages', 'dev', './dist', '--port', '8788'],
-    { stdio: 'ignore' },
+    { stdio: 'ignore', shell: process.platform === 'win32' },
   );
   await attendre(5000);
   const r = spawnSync('node', ['oracle-a11y.mjs', 'http://localhost:8788/'], { encoding: 'utf8' });

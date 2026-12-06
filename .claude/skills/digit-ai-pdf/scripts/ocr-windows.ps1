@@ -1,4 +1,4 @@
-param([string]$Liste, [string]$Sortie, [string]$Langue = 'fr-FR')
+﻿param([string]$Liste, [string]$Sortie, [string]$Langue = 'fr-FR')
 # ocr-windows.ps1 — moteur OCR livré avec Windows (Windows.Media.Ocr), sans installation ni réseau.
 # Entrée : un JSON, liste de chemins d'images. Sortie : un JSON UTF-8 [{chemin, texte, ms, lignes}].
 # Exit : 0 fait · 3 moteur ou langue indisponible sur ce poste.
