@@ -35,7 +35,8 @@ Sébastien pour les 2 premières fiches (ses raisons deviennent
    R14 prouve que le mot « secrets » ne route pas `ops-aws` (le motif ECR est borné par `\b`, TF-2295) et que la demande GitHub qui le porte route `ops-github` seul, R15 que « ECR » seul le route encore,
    R16 à R22 que « vacances », « rapide », « handpan », « social media », « Seoul », « carpaccio » et « total » ne routent plus `ops-azure`, `interop-archi`, `conformite-rgpd-ia` ni `seo-web` (TF-2532 : tout motif de 3 lettres ou moins est borné par \b, et le banc le vérifie sur chaque fiche), R23 à R29 que ces motifs seuls, \bOTA\b, \bDPA\b, \bAPIs?\b, \bACA\b, \bSEO\b, \bDCE\b, \bkWc\b, routent encore leur expert ;
    R30 et R31 routent `channel-manager-beds24` et `paiements-stripe` (TF-2746), R32 prouve qu'une empreinte SHA-256 et une caution de bail ne matchent ni l'un ni l'autre, R33 que « channel manager » seul route `hebergement-touristique` sans Beds24 ;
-   R34 route `drones-photogrammetrie` (TF-2751), R35 prouve qu'un relevé photo et un modèle 3D sans drone ne le matchent pas).
+   R34 route `drones-photogrammetrie` (TF-2751), R35 prouve qu'un relevé photo et un modèle 3D sans drone ne le matchent pas ;
+   R36 route `acquisition-payante-mesure` (TF-2747), R37 prouve que « meta », « Google » et « Instagram » seuls ne le matchent pas).
 2. Produire d'abord la réponse de base normalement (skills métier compris).
 3. Pour chaque fiche matchée : **lire réellement le corpus** (chemins du champ 3),
    puis dérouler la `rubrique` — 1 à 3 annotations actionnables par axe, ancrées

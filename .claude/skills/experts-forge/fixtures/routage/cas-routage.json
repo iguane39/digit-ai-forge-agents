@@ -33,5 +33,7 @@
   {"id":"R32","demande":"Calculer l'empreinte SHA-256 des fichiers livrés et rédiger la clause de caution du bail","routees_attendues":[],"matchees_exclues":["paiements-stripe","channel-manager-beds24"]},
   {"id":"R33","demande":"Comparer trois channel managers pour un gîte de quatre chambres","routees_attendues":["hebergement-touristique"],"matchees_exclues":["channel-manager-beds24"]},
   {"id":"R34","demande":"Plan de vol d'un drone de classe C1 en centre-bourg pour une orthophoto de toitures","routees_attendues":["drones-photogrammetrie"],"matchees_attendues":["drones-photogrammetrie"]},
-  {"id":"R35","demande":"Faire le relevé photo des façades et livrer un modèle 3D de la maison","routees_attendues":[],"matchees_exclues":["drones-photogrammetrie"]}
+  {"id":"R35","demande":"Faire le relevé photo des façades et livrer un modèle 3D de la maison","routees_attendues":[],"matchees_exclues":["drones-photogrammetrie"]},
+  {"id":"R36","demande":"Lancer une campagne Google Ads à 15 euros par jour et compter les réservations mesurées dans GA4","routees_attendues":["acquisition-payante-mesure"],"matchees_attendues":["acquisition-payante-mesure"]},
+  {"id":"R37","demande":"Rédiger la balise meta description, lire les métadonnées des photos de la galerie Google et ajouter le lien Instagram au pied de page","routees_attendues":[],"matchees_exclues":["acquisition-payante-mesure"]}
 ]
