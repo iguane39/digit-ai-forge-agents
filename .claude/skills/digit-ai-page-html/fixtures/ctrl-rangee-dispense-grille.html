@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — rangee decalee dont la grille porte l'ecart voulu — 20261206a</title>
+<style>
+:root{--ink:#0F172A;--muted:#475569;--line:#E6EAF2;--surface:#FFFFFF;--bg:#FAFBFF;--blue:#2563EB;
+ --head:"Roboto",system-ui,sans-serif;--sans:"DM Sans",system-ui,sans-serif}
+body{margin:0;font-family:var(--sans);font-size:15px;color:var(--ink);background:var(--bg)}
+h1{font-family:var(--head);font-size:1.6rem;margin:0 0 12px}
+.wrap{max-width:1200px;margin:0 auto;padding:24px}
+.rangee{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;align-items:start}
+.champ label{display:block;color:var(--muted);font-size:.85rem;margin-bottom:6px}
+.champ input{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--line);border-radius:8px;
+ background:var(--surface);color:var(--ink);font:inherit}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  Fixture VERTE de la famille `controles_desalignes` (TF-3091, lot Produit-82 20261206b, RT-151).
+
+  La rangee de `ctrl-rangee-desalignee.html`, avec l'ecart declare sur la grille elle-meme :
+  `data-alignement-ok` sur l'element qui porte les enfants dispense ces enfants, comme avant. Ses jumelles
+  rouges, `ctrl-rangee-dispense-ancetre.html` et `ctrl-volets-dispense-rangee-imbriquee.html`, posent
+  l'exemption plus haut : elle ne couvre plus ce qui est imbrique.
+
+  Attendu a 1440 px : 0 constat `controles_desalignes`.
+-->
+<body><main class="wrap"><h1>Hypotheses de la simulation</h1><div class="rangee" data-alignement-ok="statuts volontairement sous les champs">
+  <div class="champ"><label for="a">Volume annuel (hypothese a confirmer par le comite du 15/09)</label><input id="a" type="text" value="1 000"></div>
+  <div class="champ"><label for="b">Part de marche</label><input id="b" type="text" value="12 %"></div>
+  <div class="champ"><label for="c">Valeur moyenne (valeur provisoire, source a verifier)</label><input id="c" type="text" value="84 EUR"></div>
+  <div class="champ"><label for="d">Duree</label><input id="d" type="text" value="3,4 nuits"></div>
+</div></main></body></html>

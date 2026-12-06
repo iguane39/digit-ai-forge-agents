@@ -7,13 +7,15 @@ description: >
 # n'empeche jamais l'appel direct par `/digit-ai-page-html`.
 paths: "**/*.html, **/*.md"
 metadata:
-  version: "1.62.1"
+  version: "1.63.0"
 ---
 
 # Page HTML — Socle commun Digit-AI
 
 Couche de base pour toute page HTML autonome chartée. Les skills `digit-ai-fiches-html`
 et `digit-ai-schemas` n'ajoutent que leurs gabarits par-dessus ce socle.
+
+**1.63.0 (06/12/2026)** — V11 de `render_page.py` reconnaît une grille de volets par la géométrie, et son exemption `data-alignement-ok` ne couvre plus que les enfants directs de l'élément qui la porte (TF-3090, RT-150, et TF-3091, RT-151, de Produit-82, lot e2 de la campagne du 06/12/2026). *TF-3090 :* un volet de mise en page devenu `section` pour lever NS1 faisait comparer ses boutons à ceux du volet voisin (10 px d'écart, bloquant de 1440 à 3840 px, un rejeu de 25 minutes pour le comprendre). Un enfant de la grille qui porte son propre cadre (une bordure, d'un côté au moins) et dont la hauteur dépasse quatre fois celle de son premier contrôle (la mesure de V30 pour une grille de panneaux) n'entre plus dans la rangée ; une cellule de champ encadrée mais basse reste comptée. *TF-3091 :* V11 cherchait l'exemption par `closest`, et posée sur la grille des volets elle faisait taire toute rangée de champs imbriquée. Elle dispense désormais la rangée dont la grille ou la boîte flexible la porte, ou dont un enfant la porte ; posée sur un ancêtre, elle ne couvre plus ce qui est imbriqué, et le message de V11 nomme l'élément qui doit la porter. V30 garde sa dispense par ancêtre. Fixtures : `ctrl-grille-de-volets.html` (verte : 1 constat avant, 0 après), `ctrl-rangee-dispense-grille.html` et `ctrl-rangee-dispense-cellule.html` (vertes), `ctrl-cellules-bordees-desalignees.html`, `ctrl-rangee-dispense-ancetre.html` et `ctrl-volets-dispense-rangee-imbriquee.html` (rouges : les deux dernières rendaient 0 constat avant, 1 après). **Rupture de lecture :** une page qui posait `data-alignement-ok` sur un ancêtre de sa rangée (le `main`, un `form`) voit sa rangée jugée de nouveau ; la pose se déplace sur la grille de la rangée.
 
 **1.62.1 (05/12/2026)** — L2-filet de `render_page.py` ne juge plus une réponse mise en forme comme une colonne étroite (TF-3075, RT-139 de Produit-82). Un bloc qui contient un titre, une puce ou une cellule compte ses mots et ses lignes sur son seul texte courant ; à 3840 px, une réponse large de 18 % rendait 33 lignes pour 8 mots, et l'élargir faisait sonner L2-largeur. Un bloc sans titre, sans liste ni tableau garde la mesure d'avant. Fixtures `l2f-reponse-mise-en-forme.html` (1 constat avant, 0 après) et `l2f-colonne-prose-ecrasee.html` (vrai positif, 1 avant et après). Correctif écrit par l'agent du lot fd3 et appliqué par la session pilote.
 

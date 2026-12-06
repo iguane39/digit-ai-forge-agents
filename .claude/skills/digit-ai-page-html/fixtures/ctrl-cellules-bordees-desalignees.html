@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — cellules de champ bordees sur deux hauteurs — 20261206a</title>
+<style>
+:root{--ink:#0F172A;--muted:#475569;--line:#CBD5E1;--surface:#FFFFFF;--bg:#FAFBFF;--blue:#2563EB;
+ --head:"Roboto",system-ui,sans-serif;--sans:"DM Sans",system-ui,sans-serif}
+body{margin:0;font-family:var(--sans);font-size:15px;color:var(--ink);background:var(--bg)}
+h1{font-family:var(--head);font-size:1.6rem;margin:0 0 12px}
+.wrap{max-width:1200px;margin:0 auto;padding:24px}
+.rangee{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;align-items:start}
+.champ{border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:12px}
+.champ label{display:block;color:var(--muted);font-size:.85rem;margin-bottom:6px}
+.champ input{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--line);border-radius:8px;
+ background:var(--surface);color:var(--ink);font:inherit}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  Fixture ROUGE de la famille `controles_desalignes` (TF-3090, lot Produit-82 20261206a, RT-150).
+
+  La contre-epreuve de `ctrl-grille-de-volets.html` : quatre champs d'une meme rangee, et chaque cellule porte
+  son propre cadre (une bordure). Deux etiquettes portent leur statut dans leur libelle, passent sur deux
+  lignes et poussent leur champ vers le bas, comme `ctrl-rangee-desalignee.html`. Un cadre ne fait pas un
+  volet : la cellule reste basse, moins de quatre fois la hauteur de son champ. La reconnaissance d'une grille
+  de volets ne doit pas faire taire une rangee de champs encadres.
+
+  Attendu a 1440 px : au moins 1 constat `controles_desalignes`.
+-->
+<body><main class="wrap"><h1>Hypotheses de la simulation</h1><div class="rangee">
+  <div class="champ"><label for="a">Volume annuel (hypothese a confirmer par le comite du 15/09)</label><input id="a" type="text" value="1 000"></div>
+  <div class="champ"><label for="b">Part de marche</label><input id="b" type="text" value="12 %"></div>
+  <div class="champ"><label for="c">Valeur moyenne (valeur provisoire, source a verifier)</label><input id="c" type="text" value="84 EUR"></div>
+  <div class="champ"><label for="d">Duree</label><input id="d" type="text" value="3,4 nuits"></div>
+</div></main></body></html>

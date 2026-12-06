@@ -1984,6 +1984,25 @@ MEASURE_JS = r"""
   // `[popover]`, ou la cible `aria-controls` d'un bouton `aria-expanded="true"`. Les CHAMPS de
   // saisie du meme panneau restent juges (ctrl-champs-dans-panneau-deplie.html) ; un menu qui ne
   // porte aucun de ces marqueurs n'est pas reconnu, `data-alignement-ok` reste le geste.
+  //
+  // TF-3090 (lot Produit-82 20261206a, RT-150) — UNE GRILLE DE VOLETS N'EST PAS UNE RANGEE. La page
+  // de conversation d'un produit range trois volets de mise en page dans une grille : le volet
+  // « Vos conversations » etait un `nav` sans lien, NS1 l'a refuse, il est devenu une `section`, et V11
+  // a compare son bouton « Nouvelle conversation » au premier bouton radio du volet voisin : 10 px
+  // d'ecart, bloquant de 1440 a 3840 px, 25 minutes de rejeu pour le comprendre. La garde « nav »
+  // de TF-1663 ne reconnaissait que la navigation. Un VOLET se reconnait par la geometrie : un enfant
+  // qui porte son PROPRE CADRE (un trait de bordure, d'un cote au moins) et dont la hauteur depasse
+  // quatre fois celle de son premier controle (la mesure de V30 pour une grille de panneaux, TF-2992) :
+  // un cadre haut est une region de page, pas la cellule d'un champ. Un volet ne compte pas dans la
+  // rangee. Une cellule de champ encadree mais basse (une etiquette, un champ) reste comptee
+  // (ctrl-cellules-bordees-desalignees.html), et une rangee de champs DANS un volet reste jugee.
+  //
+  // TF-3091 (lot Produit-82 20261206b, RT-151) — L'EXEMPTION NE COUVRE QUE LES ENFANTS DIRECTS DE
+  // L'ELEMENT QUI LA PORTE. V11 la cherchait par `closest` : posee sur la grille des trois volets pour
+  // lever un faux positif, elle faisait aussi taire toute rangee de champs imbriquee dans ces volets.
+  // Elle dispense desormais la rangee dont la grille (ou la boite flexible) la porte, ou dont l'un des
+  // enfants la porte ; une rangee plus bas dans le sous-arbre est jugee. (V30 garde sa dispense par
+  // ancetre, documentee : un champ et son bouton se declarent sur l'un d'eux ou un ancetre.)
   {
     const premierControle = (el) => el.matches('input, select, textarea, button')
       ? el : el.querySelector('input, select, textarea, button');
@@ -1994,6 +2013,15 @@ MEASURE_JS = r"""
     const dansPanneauDeplie = (el) => !!el.closest('details, [role="menu"], [role="listbox"], [role="dialog"], [popover]')
       || cibles.some((p) => p.contains(el));
     const estCase = (c) => { const x = premierControle(c); return !!x && x.matches('input[type="checkbox"], input[type="radio"]'); };
+    const TRANSPARENT = 'rgba(0, 0, 0, 0)';
+    const estVolet = (c) => {
+      const cs = getComputedStyle(c);
+      const encadre = ['Top', 'Right', 'Bottom', 'Left'].some((cote) =>
+        parseFloat(cs['border' + cote + 'Width']) > 0
+        && cs['border' + cote + 'Style'] !== 'none' && cs['border' + cote + 'Style'] !== 'hidden'
+        && cs['border' + cote + 'Color'] !== TRANSPARENT && cs['border' + cote + 'Color'] !== 'transparent');
+      return encadre && c.getBoundingClientRect().height > 4 * premierControle(c).getBoundingClientRect().height;
+    };
     for (const boite of document.body.querySelectorAll('*')) {
       const cs = getComputedStyle(boite);
       if (cs.display !== 'grid' && cs.display !== 'flex') continue;
@@ -2002,7 +2030,8 @@ MEASURE_JS = r"""
         .filter((c) => visible(c) && premierControle(c) && visible(premierControle(c)))
         .filter((c) => !premierControle(c).closest('nav')
                        && c.getBoundingClientRect().height <= hauteurFenetre)
-        .filter((c) => !(estCase(c) && dansPanneauDeplie(c)));
+        .filter((c) => !(estCase(c) && dansPanneauDeplie(c)))
+        .filter((c) => !estVolet(c));
       if (enfants.length < 2) continue;
       const boites = enfants.map((c) => ({ c, r: c.getBoundingClientRect(),
                                            ctrl: premierControle(c).getBoundingClientRect() }));
@@ -2014,7 +2043,7 @@ MEASURE_JS = r"""
       }
       for (const rang of rangees) {
         if (rang.length < 2) continue;
-        if (rang.some((x) => x.c.closest('[data-alignement-ok]'))) continue;
+        if (boite.hasAttribute('data-alignement-ok') || rang.some((x) => x.c.hasAttribute('data-alignement-ok'))) continue;
         const hauts = rang.map((x) => x.ctrl.top);
         const ecart = Math.max(...hauts) - Math.min(...hauts);
         if (ecart <= __ALIGN_TOL__) continue;
@@ -2024,7 +2053,10 @@ MEASURE_JS = r"""
           `hauteurs — ecart de ${Math.round(ecart)}px (tolerance __ALIGN_TOL__px), le plus bas ` +
           `etant ${label(bas.c)}. Cause la plus frequente : une etiquette qui passe sur deux ` +
           `lignes parce qu'elle porte son statut dans son libelle — l'etiquette de statut se ` +
-          `pose SOUS le champ. Ecart voulu : data-alignement-ok` });
+          `pose SOUS le champ. Ecart voulu : data-alignement-ok, pose sur ${label(boite)} (la grille ou la ` +
+          `boite flexible qui porte la rangee) ou sur l'un de ses enfants directs ; il ne couvre pas ce qui ` +
+          `est imbrique plus bas. Des cadres hauts qui se font face sont des volets, pas une rangee : un ` +
+          `volet porte sa propre bordure et depasse quatre fois la hauteur de son premier controle` });
       }
     }
   }
@@ -2047,8 +2079,8 @@ MEASURE_JS = r"""
   // un bouton incruste dans le champ (recouvrement horizontal : l'effacement d'une recherche), un bouton empile sous le
   // champ (aucun recouvrement vertical), une case ou un bouton radio (ce n'est pas un champ de saisie), un `select`
   // a liste ouverte (`multiple`, `size`), un controle en `position: absolute|fixed`.
-  // L'ecart voulu se DECLARE par `data-alignement-ok` sur le champ, le bouton ou un de leurs ancetres (la meme
-  // dispense que V11, avec sa raison). Tolerance de 1 px : la demande du 27/11/2026 ; V11 reste a 2 px.
+  // L'ecart voulu se DECLARE par `data-alignement-ok` sur le champ, le bouton ou un de leurs ancetres (V11 ne la
+  // lit plus que sur la grille de sa rangee ou ses enfants directs, TF-3091 ; V30 garde l'ancetre), avec sa raison. Tolerance de 1 px : la demande du 27/11/2026 ; V11 reste a 2 px.
   {
     const SANS_SAISIE = ['hidden', 'checkbox', 'radio', 'submit', 'button', 'reset', 'image', 'file', 'range', 'color'];
     const estChamp = (el) => {
