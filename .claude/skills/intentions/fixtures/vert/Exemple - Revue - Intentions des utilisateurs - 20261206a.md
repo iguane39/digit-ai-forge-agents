@@ -70,7 +70,7 @@ Exemple de lecture : le rôle « Administrateur » a reçu 6 de Claude, 5 de Cod
 
 Ce chapitre liste les défauts graves restés après recompte ; chacun est lié aux sujets qui le corrigent.
 
-1. **D-01** Révoquer une personne laisse sa seconde clé active pendant la bascule. Preuve : `app/routes.py:120-124` « for cle in cles[:1]: ». Corrigé par : IU-61, IU-62. Vu par : Codex, Gemini.
+1. **D-01** Révoquer une personne laisse sa seconde clé active pendant la bascule. Preuve : `app/routes.py:120-124` « `for cle in cles[:1]:` ». Corrigé par : IU-61, IU-62. Vu par : Codex, Gemini.
 
 ## 4. Sujets à sélectionner
 
@@ -116,7 +116,7 @@ Notes : Claude 6 (7 avant recompte), Codex 5, Gemini 6. Noté par : Claude, Code
 
 Bons points :
 
-- B-01 Invitation par lien à usage unique. Preuve : `app/routes.py:40` « def inviter(personne): » (Claude, Codex)
+- B-01 Invitation par lien à usage unique. Preuve : `app/routes.py:40` « `def inviter(personne):` » (Claude, Codex)
 
 Mauvais points :
 
@@ -124,7 +124,7 @@ Les mauvais points se lisent de grave à mineur ; la colonne « Corrigé par » 
 
 | Id | Gravité | Constat | Preuve | Corrigé par | Vu par |
 |---|---|---|---|---|---|
-| D-01 | grave | Révoquer une personne laisse sa seconde clé active pendant la bascule. | `app/routes.py:120-124` « for cle in cles[:1]: » | IU-61, IU-62 | Codex, Gemini |
+| D-01 | grave | Révoquer une personne laisse sa seconde clé active pendant la bascule. | `app/routes.py:120-124` « `for cle in cles[:1]:` » | IU-61, IU-62 | Codex, Gemini |
 | D-02 | majeur | La révocation ne journalise pas son auteur. | absence cherchée : « journaliser_revocation » dans app/routes.py, app/droits.py, rejouée par `git grep -n journaliser_revocation a1b2c3d -- app/routes.py app/droits.py` : aucune ligne | IU-61 | Claude |
 
 À implémenter :
@@ -154,7 +154,7 @@ Notes : Claude 7, Codex —, Gemini 6. Noté par : Claude, Gemini.
 
 Bons points :
 
-- B-02 Réponse en flux avec arrêt. Preuve : `app/routes.py:88` « async def repondre(flux): » (les 3)
+- B-02 Réponse en flux avec arrêt. Preuve : `app/routes.py:88` « `async def repondre(flux):` » (les 3)
 
 Mauvais points :
 
@@ -162,7 +162,7 @@ Les mauvais points se lisent de grave à mineur ; la colonne « Corrigé par » 
 
 | Id | Gravité | Constat | Preuve | Corrigé par | Vu par |
 |---|---|---|---|---|---|
-| D-03 | mineur | Le libellé « Exporter » ouvre un menu vide. | `app/vues.py:15` « bouton("Exporter") » | IU-63 | Gemini |
+| D-03 | mineur | Le libellé « Exporter » ouvre un menu vide. | `app/vues.py:15` « `bouton("Exporter")` » | IU-63 | Gemini |
 
 À implémenter :
 
@@ -197,7 +197,7 @@ Les mauvais points se lisent de grave à mineur ; la colonne « Corrigé par » 
 
 | Id | Gravité | Constat | Preuve | Corrigé par | Vu par |
 |---|---|---|---|---|---|
-| D-04 | majeur | Aucun rôle ne lit les accès sans pouvoir les modifier. | `app/droits.py:7` « ROLES = ("admin", "utilisateur") » | IU-64 | Gemini |
+| D-04 | majeur | Aucun rôle ne lit les accès sans pouvoir les modifier. | `app/droits.py:7` « `ROLES = ("admin", "utilisateur")` » | IU-64 | Gemini |
 
 À implémenter :
 
@@ -210,6 +210,8 @@ Les sujets se lisent par priorité puis par identifiant ; « Pourquoi » dit l'e
 ## 6. Recompte à la source
 
 Chaque défaut grave et chaque défaut vu par un seul modèle se vérifie au commit figé, commande et résultat à l'appui.
+
+Exemple de lecture : le défaut D-01 s'est vérifié par « git show a1b2c3d:app/routes.py » ; verdict : confirmé.
 
 | Défaut | Commande | Résultat | Verdict |
 |---|---|---|---|

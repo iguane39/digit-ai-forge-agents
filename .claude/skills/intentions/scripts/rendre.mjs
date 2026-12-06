@@ -38,6 +38,14 @@ const LEGENDES = {
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
 const mdCellule = (s) => String(s).replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
+// Un extrait de code se lit en code dans le Markdown comme dans la page : en clair, ses accolades et ses balises passent pour de
+// la plomberie (M14 de check_markdown.py). La clôture prend un accent grave de plus que la plus longue suite de l'extrait.
+const codeMd = (s) => {
+  const t = mdCellule(s);
+  const f = '`'.repeat(Math.max(0, ...[...t.matchAll(/`+/g)].map((m) => m[0].length)) + 1);
+  const marge = /^`|`$/.test(t) ? ' ' : '';
+  return `${f}${marge}${t}${marge}${f}`;
+};
 const liste = (a) => a.join(', ');
 const vuPar = (m) => (m.length === 3 ? 'les 3' : liste(m));
 const ancreSujet = (id) => `sujet-${id}`;
@@ -46,7 +54,9 @@ export function exemplesLecture(revue) {
   const r = revue.roles.find((x) => x.notes.length) || revue.roles[0];
   const s = [...revue.sujets].sort(parPrioriteEtId)[0];
   const d = revue.defauts.find((x) => x.sujets.length);
+  const rc = revue.recomptes[0];
   return {
+    recompte: rc ? `Exemple de lecture : le défaut ${rc.defaut} s'est vérifié par « ${rc.commande} » ; verdict : ${rc.verdict}.` : '',
     notes: `Exemple de lecture : le rôle « ${r.nom} » a reçu ${r.notes.map((n) => `${noteFr(n.note)} de ${n.modele}`).join(', ') || 'aucune note'} ; sa note retenue est ${noteFr(r.note_retenue)}.`,
     sujets: s ? `Exemple de lecture : ${s.id}, priorité ${s.priorite} et effort ${s.effort}, sert ${s.roles.length} rôle(s) ; sa recommandation est « ${s.recommandation} ».` : 'Exemple de lecture : aucun sujet.',
     roles: d ? `Exemple de lecture : cocher le défaut ${d.id} coche aussi le sujet ${d.sujets.join(', ')}, dans chaque tableau où il apparaît.` : 'Exemple de lecture : aucun défaut lié.',
@@ -61,7 +71,7 @@ export function famillesPresentes(revue) {
 
 function preuveMd(p) {
   if (p.type === 'absence') return `absence cherchée : « ${mdCellule(p.motif)} » dans ${mdCellule(liste(p.perimetre))}, rejouée par \`${mdCellule(p.commande)}\` : ${mdCellule(p.resultat)}`;
-  return `\`${p.fichier}:${p.ligne}\` « ${mdCellule(p.extrait)} »`;
+  return `\`${p.fichier}:${p.ligne}\` « ${codeMd(p.extrait)} »`;
 }
 const notesDe = (role, modele) => {
   const n = role.notes.find((x) => x.modele === modele);
@@ -161,6 +171,7 @@ export function rendreMarkdown(revue) {
   L.push('## 6. Recompte à la source', '', 'Chaque défaut grave et chaque défaut vu par un seul modèle se vérifie au commit figé, commande et résultat à l\'appui.', '');
   if (!revue.recomptes.length) L.push('Aucun recompte n\'a été dû.', '');
   else {
+    L.push(exemplesLecture(revue).recompte, '');
     L.push('| Défaut | Commande | Résultat | Verdict |', '|---|---|---|---|');
     for (const r of revue.recomptes) L.push(`| ${r.defaut} | \`${mdCellule(r.commande)}\` | ${mdCellule(r.resultat)} | ${r.verdict} |`);
     L.push('');
@@ -372,6 +383,7 @@ export function rendreContenuHtml(revue) {
   H.push('<section id="recompte"><h2>6. Recompte à la source</h2><p class="ch-apprend contenu">Chaque défaut grave et chaque défaut vu par un seul modèle se vérifie au commit figé, commande et résultat à l\'appui.</p>');
   if (!revue.recomptes.length) H.push('<p>Aucun recompte n\'a été dû.</p>');
   else {
+    H.push(`<p class="exemple-lecture">${enLigne(exemplesLecture(revue).recompte)}</p>`);
     const exemption = revue.recomptes.length >= SEUIL_FILTRES ? ' data-filterable="off" data-filterable-reason="journal de vérification lu en entier, jamais filtré"' : '';
     H.push(`<div class="table-hote"><table class="repli-cartes"${exemption}><caption>Recompte des défauts</caption><thead><tr>`
       + th('Défaut', 'le défaut recompté') + th('Commande', 'la commande rejouée au commit figé') + th('Résultat', 'ce que la commande a rendu') + th('Verdict', 'confirmé, démenti, ou confirmé à une autre gravité')

@@ -81,7 +81,7 @@
       .table-hote { overflow-x: auto; }
       table.repli-cartes thead { display: none; }
       table.repli-cartes tr { display: block; border: 1px solid var(--line); border-radius: 8px; margin: 0 0 12px; padding: 8px 12px; break-inside: avoid; }
-      table.repli-cartes td { display: grid; grid-template-columns: minmax(9ch, 38%) 1fr; gap: 8px; border: 0; padding: 4px 0; text-align: left; }
+      table.repli-cartes td { display: grid; grid-template-columns: minmax(9ch, 38%) minmax(0, 1fr); gap: 8px; border: 0; padding: 4px 0; text-align: left; overflow-wrap: anywhere; }
       table.repli-cartes td::before { content: attr(data-label); font-weight: 700; color: var(--muted); }
       table.repli-cartes td:not([data-label])::before { content: none; }
       table.repli-cartes td.case { width: auto; }
@@ -167,6 +167,11 @@
     @media screen and (max-width: 640px) {
       .wrap, .wrap[data-page="donnees"] { padding: 24px 16px 48px; }
       h1 { font-size: 1.6rem; }
+      /* Une revue réelle (39 défauts, 32 sujets) dépassait 50 000 px à 390 px : les cartes se resserrent sous 640 px. */
+      table.repli-cartes { font-size: .875rem; }
+      table.repli-cartes tr { padding: 4px 8px; }
+      table.repli-cartes td { grid-template-columns: minmax(8ch, 28%) minmax(0, 1fr); padding: 0; }
+      table.repli-cartes td + td { margin-top: 4px; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }

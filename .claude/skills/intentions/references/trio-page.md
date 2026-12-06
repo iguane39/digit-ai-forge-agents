@@ -62,3 +62,13 @@ la séquence joue IU-34, dont 2 cases sur 4 dorment dans un onglet fermé. À l'
 Ce que les oracles ne voient pas : `render_page.py` et `run-oracles-design.mjs` jugent l'onglet ouvert au
 chargement, le plus long ; les 8 autres panneaux, de même gabarit, ne se rendent que par
 `render_page.py --sections "[role=tabpanel]"`.
+
+## La revue réelle de Produit-82, le même jour
+
+Sur 39 défauts et 32 sujets, la page de base mesurait encore 55 814 px à 390 px, et 2 cartes débordaient
+de 66 et 74 px : une commande longue élargissait la colonne de valeur. Cette colonne devient rétractable, et
+les cartes se resserrent sous 640 px (corps à 14 px, étiquette sur 28 % de la carte). La page mesure alors
+47 835 px à 390 px, et l'exemple 31 793 px. La marge reste mince : une revue plus longue peut repasser le
+seuil à 390 px, et le remède sera de découper les chapitres 4 et 5 en vues. Le chapitre « Recompte » a reçu
+son exemple de lecture, que `check_html.py` exige dès 8 lignes (L10) et que l'exemple, sans recompte, ne
+montrait pas.

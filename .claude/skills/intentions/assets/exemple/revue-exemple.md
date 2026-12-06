@@ -84,10 +84,10 @@ Exemple de lecture : le rôle « Opérateur Digit-AI » a reçu 6 de Claude, 5 d
 
 Ce chapitre liste les défauts graves restés après recompte ; chacun est lié aux sujets qui le corrigent.
 
-1. **D-01** Remplacer une clé remet sa dépense à zéro. Preuve : `Produit-82/portail/serveur.py:5031` « cle, v["keyHash"] = nouvelle_cle(v["metadata"].get("name", equipe)) » ; `Produit-82/portail/serveur.py:662-666` « h = (valeur.get("keyHash") or "").removeprefix("sha256:") ». Corrigé par : IU-33. Vu par : Codex.
-2. **D-02** Le second facteur, inactif, se retirera sans code une fois activé. Preuve : `Produit-82/scripts/comptes.py:1446` « conn.execute("""UPDATE portail_identites SET double_facteur_sel = %(s)s, double_facteur_le = NULL, double_facteur_pas = NULL » ; `Produit-82/portail/serveur.py:5216-5218` « if action == "commencer": ». Corrigé par : IU-34. Vu par : Codex.
-3. **D-25** Aucun second facteur actif ni authentification unique ; le second facteur construit se retirera sans code. Preuve : `Produit-82/portail/double_facteur.py:34` « return (os.environ.get("DOUBLE_FACTEUR_ACTIF") or "0").strip() == "1" » ; `Produit-82/portail/vues.py:3588` « INFOBULLE_DOUBLE_FACTEUR = "En cours d'implémentation" ». Corrigé par : IU-34. Vu par : les 3.
-4. **D-41** Aucun rôle ne sert cette intention : le relevé est derrière le contrôle Opérateur (`serveur.py:4161`), qui ouvre toute l'exploitation. Preuve : `Produit-82/portail/serveur.py:4161` « if not self._operateur(conn, s): ». Corrigé par : IU-59. Vu par : Codex.
+1. **D-01** Remplacer une clé remet sa dépense à zéro. Preuve : `Produit-82/portail/serveur.py:5031` « `cle, v["keyHash"] = nouvelle_cle(v["metadata"].get("name", equipe))` » ; `Produit-82/portail/serveur.py:662-666` « `h = (valeur.get("keyHash") or "").removeprefix("sha256:")` ». Corrigé par : IU-33. Vu par : Codex.
+2. **D-02** Le second facteur, inactif, se retirera sans code une fois activé. Preuve : `Produit-82/scripts/comptes.py:1446` « `conn.execute("""UPDATE portail_identites SET double_facteur_sel = %(s)s, double_facteur_le = NULL, double_facteur_pas = NULL` » ; `Produit-82/portail/serveur.py:5216-5218` « `if action == "commencer":` ». Corrigé par : IU-34. Vu par : Codex.
+3. **D-25** Aucun second facteur actif ni authentification unique ; le second facteur construit se retirera sans code. Preuve : `Produit-82/portail/double_facteur.py:34` « `return (os.environ.get("DOUBLE_FACTEUR_ACTIF") or "0").strip() == "1"` » ; `Produit-82/portail/vues.py:3588` « `INFOBULLE_DOUBLE_FACTEUR = "En cours d'implémentation"` ». Corrigé par : IU-34. Vu par : les 3.
+4. **D-41** Aucun rôle ne sert cette intention : le relevé est derrière le contrôle Opérateur (`serveur.py:4161`), qui ouvre toute l'exploitation. Preuve : `Produit-82/portail/serveur.py:4161` « `if not self._operateur(conn, s):` ». Corrigé par : IU-59. Vu par : Codex.
 
 ## 4. Sujets à sélectionner
 
@@ -162,10 +162,10 @@ Notes : Claude 6 (7 avant recompte), Codex 5, Gemini 6. Noté par : Claude, Code
 
 Bons points :
 
-- B-01 Clé d'un fournisseur sondée à la pose, et remise de la précédente si le sondage échoue. Preuve : `Produit-82/portail/serveur.py:4578-4600` « precedente = fournisseurs[nom] if cle_fournisseur_posee(nom, fournisseurs[nom]) else None » (les 3)
-- B-02 Retrait d'un modèle propagé aux clés d'équipe, aux clés personnelles et aux sélections de conversation, avec un bilan des échecs. Preuve : `Produit-82/portail/serveur.py:2022-2065` « if m.get(META_TYPE) == "organisation": » (les 3)
-- B-03 Journal de l'instance filtré, exporté et imputé à l'Opérateur qui l'exporte. Preuve : `Produit-82/portail/serveur.py:4196-4207` « if total > EXPORT_JOURNAL_MAX: » (les 3)
-- B-04 Relevé mensuel par organisation, organisations supprimées comprises. Preuve : `Produit-82/portail/serveur.py:3365` « groupes = sorted({o["groupe"] for o in comptes.organisations(conn)} \| set(sommes), key=lambda g: (vues.nom_org(g).lower(), g)) » (les 3)
+- B-01 Clé d'un fournisseur sondée à la pose, et remise de la précédente si le sondage échoue. Preuve : `Produit-82/portail/serveur.py:4578-4600` « `precedente = fournisseurs[nom] if cle_fournisseur_posee(nom, fournisseurs[nom]) else None` » (les 3)
+- B-02 Retrait d'un modèle propagé aux clés d'équipe, aux clés personnelles et aux sélections de conversation, avec un bilan des échecs. Preuve : `Produit-82/portail/serveur.py:2022-2065` « `if m.get(META_TYPE) == "organisation":` » (les 3)
+- B-03 Journal de l'instance filtré, exporté et imputé à l'Opérateur qui l'exporte. Preuve : `Produit-82/portail/serveur.py:4196-4207` « `if total > EXPORT_JOURNAL_MAX:` » (les 3)
+- B-04 Relevé mensuel par organisation, organisations supprimées comprises. Preuve : `Produit-82/portail/serveur.py:3365` « `groupes = sorted({o["groupe"] for o in comptes.organisations(conn)} \| set(sommes), key=lambda g: (vues.nom_org(g).lower(), g))` » (les 3)
 
 Mauvais points :
 
@@ -173,16 +173,16 @@ Les mauvais points se lisent de grave à mineur ; la colonne « Corrigé par » 
 
 | Id | Gravité | Constat | Preuve | Corrigé par | Vu par |
 |---|---|---|---|---|---|
-| D-01 | grave | Remplacer une clé remet sa dépense à zéro. | `Produit-82/portail/serveur.py:5031` « cle, v["keyHash"] = nouvelle_cle(v["metadata"].get("name", equipe)) » ; `Produit-82/portail/serveur.py:662-666` « h = (valeur.get("keyHash") or "").removeprefix("sha256:") » | IU-33 | Codex |
-| D-02 | grave | Le second facteur, inactif, se retirera sans code une fois activé. | `Produit-82/scripts/comptes.py:1446` « conn.execute("""UPDATE portail_identites SET double_facteur_sel = %(s)s, double_facteur_le = NULL, double_facteur_pas = NULL » ; `Produit-82/portail/serveur.py:5216-5218` « if action == "commencer": » | IU-34 | Codex |
-| D-03 | majeur | Le journal HTTP du portail écrit la ligne de requête entière : le jeton d'un lien d'inscription ouvert y figure en clair. | `Produit-82/portail/serveur.py:3608` « print(f"{self.command} {self.path.split('?')[0]} " + (fmt % args), flush=True) » ; `Produit-82/portail/serveur.py:4282` « lien = f"{base}/inscription?jeton={jeton}" » | IU-35 | Codex |
-| D-04 | majeur | La suspension modifie les clés avant d'écrire l'état « suspendue » : une clé créée pendant le parcours lui échappe ; la fermeture de l'accès API, elle, écrit l'état d'abord. | `Produit-82/portail/serveur.py:4501-4523` « cles = [r for r in c.lister("llm.apiKey") if meta_de(r).get("group") == groupe] » ; `Produit-82/portail/serveur.py:4534` « if not ouvert: » | IU-37 | Codex, Gemini |
-| D-05 | majeur | Un renouvellement de clé personnelle recopie le budget plein sans le comparer au plafond en vigueur. | `Produit-82/portail/serveur.py:5265-5270` « plein, consomme, _ = budget_natif(ancienne, compteurs_de_budget(conn)) » | IU-39 | Codex, Gemini |
-| D-06 | majeur | Un administrateur client modifie la sélection de modèles d'un Opérateur affecté à son organisation, et peut révoquer sa clé personnelle ; la garde ne couvre que `/espace/comptes/*`. | `Produit-82/portail/serveur.py:4111` « if chemin.startswith("/espace/comptes/") and chemin != "/espace/comptes/invitation" and est_operateur(conn, val("login").lower()): » | IU-44 | Gemini |
-| D-07 | majeur | Accorder le rôle Opérateur depuis la page Identités part sans confirmation, alors que son retrait en demande une. | `Produit-82/portail/vues.py:2918-2919` « elif i["role"] in ROLES_CLIENT_LIGNE and i["organisation"]: » | IU-43 | Gemini |
-| D-08 | majeur | Une baisse de plafond laisse aux clés déjà émises leur budget, jusqu'à une correction clé par clé (EF-141). | `Produit-82/portail/serveur.py:4255` « info += (f" Au-dessus du nouveau plafond : {' ; '.join(morceaux)}. Elles gardent leur budget jusqu'à ce que " » | IU-56 | Codex |
-| D-09 | majeur | Aucun retrait du second facteur par l'Opérateur pour une identité qui a perdu son téléphone. | `Produit-82/portail/serveur.py:4607-4641` « def _action_identite(self, conn, s, login: str, action: str): » | IU-34 | Gemini |
-| D-10 | mineur | Les fournisseurs Gemini et xAI s'affichent en minuscules brutes. | `Produit-82/portail/vues.py:156` « NOMS_FOURNISSEURS = {"anthropic": "Anthropic", "openai": "OpenAI", "mistral": "Mistral", "scaleway": "Scaleway", » | IU-57 | Gemini |
+| D-01 | grave | Remplacer une clé remet sa dépense à zéro. | `Produit-82/portail/serveur.py:5031` « `cle, v["keyHash"] = nouvelle_cle(v["metadata"].get("name", equipe))` » ; `Produit-82/portail/serveur.py:662-666` « `h = (valeur.get("keyHash") or "").removeprefix("sha256:")` » | IU-33 | Codex |
+| D-02 | grave | Le second facteur, inactif, se retirera sans code une fois activé. | `Produit-82/scripts/comptes.py:1446` « `conn.execute("""UPDATE portail_identites SET double_facteur_sel = %(s)s, double_facteur_le = NULL, double_facteur_pas = NULL` » ; `Produit-82/portail/serveur.py:5216-5218` « `if action == "commencer":` » | IU-34 | Codex |
+| D-03 | majeur | Le journal HTTP du portail écrit la ligne de requête entière : le jeton d'un lien d'inscription ouvert y figure en clair. | `Produit-82/portail/serveur.py:3608` « `print(f"{self.command} {self.path.split('?')[0]} " + (fmt % args), flush=True)` » ; `Produit-82/portail/serveur.py:4282` « `lien = f"{base}/inscription?jeton={jeton}"` » | IU-35 | Codex |
+| D-04 | majeur | La suspension modifie les clés avant d'écrire l'état « suspendue » : une clé créée pendant le parcours lui échappe ; la fermeture de l'accès API, elle, écrit l'état d'abord. | `Produit-82/portail/serveur.py:4501-4523` « `cles = [r for r in c.lister("llm.apiKey") if meta_de(r).get("group") == groupe]` » ; `Produit-82/portail/serveur.py:4534` « `if not ouvert:` » | IU-37 | Codex, Gemini |
+| D-05 | majeur | Un renouvellement de clé personnelle recopie le budget plein sans le comparer au plafond en vigueur. | `Produit-82/portail/serveur.py:5265-5270` « `plein, consomme, _ = budget_natif(ancienne, compteurs_de_budget(conn))` » | IU-39 | Codex, Gemini |
+| D-06 | majeur | Un administrateur client modifie la sélection de modèles d'un Opérateur affecté à son organisation, et peut révoquer sa clé personnelle ; la garde ne couvre que `/espace/comptes/*`. | `Produit-82/portail/serveur.py:4111` « `if chemin.startswith("/espace/comptes/") and chemin != "/espace/comptes/invitation" and est_operateur(conn, val("login").lower()):` » | IU-44 | Gemini |
+| D-07 | majeur | Accorder le rôle Opérateur depuis la page Identités part sans confirmation, alors que son retrait en demande une. | `Produit-82/portail/vues.py:2918-2919` « `elif i["role"] in ROLES_CLIENT_LIGNE and i["organisation"]:` » | IU-43 | Gemini |
+| D-08 | majeur | Une baisse de plafond laisse aux clés déjà émises leur budget, jusqu'à une correction clé par clé (EF-141). | `Produit-82/portail/serveur.py:4255` « `info += (f" Au-dessus du nouveau plafond : {' ; '.join(morceaux)}. Elles gardent leur budget jusqu'à ce que "` » | IU-56 | Codex |
+| D-09 | majeur | Aucun retrait du second facteur par l'Opérateur pour une identité qui a perdu son téléphone. | `Produit-82/portail/serveur.py:4607-4641` « `def _action_identite(self, conn, s, login: str, action: str):` » | IU-34 | Gemini |
+| D-10 | mineur | Les fournisseurs Gemini et xAI s'affichent en minuscules brutes. | `Produit-82/portail/vues.py:156` « `NOMS_FOURNISSEURS = {"anthropic": "Anthropic", "openai": "OpenAI", "mistral": "Mistral", "scaleway": "Scaleway",` » | IU-57 | Gemini |
 
 À implémenter :
 
@@ -221,10 +221,10 @@ Notes : Claude 6 (7 avant recompte), Codex 5,5, Gemini 6. Noté par : Claude, Co
 
 Bons points :
 
-- B-05 Réactivation unitaire et groupée sous un contrôle commun de la suspension, de l'accès API et de l'enveloppe. Preuve : `Produit-82/portail/serveur.py:5021` « rendus, cause = controle_reactivation(comptes.client(conn, s["groupe"]), » (les 3)
-- B-06 Clé d'équipe modifiée en place, valeur gardée, suspension maintenue. Preuve : `Produit-82/portail/serveur.py:974-987` « def appliquer_composition(valeur: dict, modeles: list[str], budget: int, fenetre: str) -> dict: » (les 3)
-- B-07 Inscription par lien à usage unique, avec renvoi et annulation, sans mot de passe provisoire. Preuve : `Produit-82/portail/serveur.py:4788-4821` « if comptes.inviter(conn, login, s["groupe"], role, par=s["login"]) == "deja-affectee": » (les 3)
-- B-08 Budget mensuel cible réservé à l'administrateur, même quand un autre rôle lit le tableau. Preuve : `Produit-82/portail/serveur.py:4078` « if s["role_org"] != "administrateur": » (les 3)
+- B-05 Réactivation unitaire et groupée sous un contrôle commun de la suspension, de l'accès API et de l'enveloppe. Preuve : `Produit-82/portail/serveur.py:5021` « `rendus, cause = controle_reactivation(comptes.client(conn, s["groupe"]),` » (les 3)
+- B-06 Clé d'équipe modifiée en place, valeur gardée, suspension maintenue. Preuve : `Produit-82/portail/serveur.py:974-987` « `def appliquer_composition(valeur: dict, modeles: list[str], budget: int, fenetre: str) -> dict:` » (les 3)
+- B-07 Inscription par lien à usage unique, avec renvoi et annulation, sans mot de passe provisoire. Preuve : `Produit-82/portail/serveur.py:4788-4821` « `if comptes.inviter(conn, login, s["groupe"], role, par=s["login"]) == "deja-affectee":` » (les 3)
+- B-08 Budget mensuel cible réservé à l'administrateur, même quand un autre rôle lit le tableau. Preuve : `Produit-82/portail/serveur.py:4078` « `if s["role_org"] != "administrateur":` » (les 3)
 
 Mauvais points :
 
@@ -232,15 +232,15 @@ Les mauvais points se lisent de grave à mineur ; la colonne « Corrigé par » 
 
 | Id | Gravité | Constat | Preuve | Corrigé par | Vu par |
 |---|---|---|---|---|---|
-| D-01 | grave | Remplacer une clé remet sa dépense à zéro. | `Produit-82/portail/serveur.py:5031` « cle, v["keyHash"] = nouvelle_cle(v["metadata"].get("name", equipe)) » ; `Produit-82/portail/serveur.py:662-666` « h = (valeur.get("keyHash") or "").removeprefix("sha256:") » | IU-33 | Codex |
-| D-11 | majeur | Pendant les 24 heures d'un renouvellement, révoquer la clé personnelle d'une personne n'en supprime qu'une : l'autre reste acceptée. | `Produit-82/portail/serveur.py:5182-5191` « def _revoquer_cle_personnelle(self, conn, s, ident: str): » | IU-40 | Gemini |
-| D-12 | majeur | L'alerte de budget se calcule sur la somme des plafonds des clés, jamais sur le budget cible enregistré, que la page dit pourtant utilisé par les alertes. | `Produit-82/portail/serveur.py:3500-3503` « budgets = budgets_par_organisation(conn) » | IU-42 | les 3 |
-| D-13 | majeur | Une révocation que la passerelle n'a pas confirmée rend `False`, et chaque appelant l'ignore : le retrait d'une affectation s'affiche réussi. | `Produit-82/portail/serveur.py:1166-1169` « except (httpx.HTTPError, RuntimeError) as err: » ; `Produit-82/portail/serveur.py:4915` « revoquer_cles_personnelles(conn, login, s["groupe"], cause=CAUSES_ROLE.get(comptes.normaliser_role(role), "rôle changé"), » ; `Produit-82/portail/serveur.py:4927` « revoquer_cles_personnelles(conn, login, s["groupe"], cause="affectation retirée", par=s["login"], ou=s["groupe"]) » | IU-47 | Codex |
-| D-14 | majeur | Modifier une clé d'équipe sous suspension rend 200 et « s'applique dès la requête suivante », alors que la clé reste refusée. | `Produit-82/portail/serveur.py:960-971` « def refus_de_composition(env: dict \| None, modeles: list[str], budget: int, fenetre: str, suite: str = "") -> str: » | IU-50 | Gemini |
-| D-15 | majeur | Retirer le Design System et supprimer un skill partent au premier clic, sans dialogue. | `Produit-82/portail/vues.py:2648` « <form class="geste" method="post" action="/espace/design-system/retirer">{jeton(session)}<button type="submit" class="bouton bouton-ligne" data-fonctionnalite="retirer-design-syste » ; `Produit-82/portail/vues.py:2705` « <form class="geste" method="post" action="/espace/skills/action">{jeton(session)}<input type="hidden" name="nom" value="{e(k['nom'])}"><input type="hidden" name="action" value="sup » | IU-43 | Gemini |
-| D-16 | majeur | Remplacer une clé d'équipe la refuse aussitôt (401), sans chevauchement ni échéance facultative. | `Produit-82/portail/serveur.py:5030-5032` « elif action == "rotation": » | IU-52 | Gemini |
-| D-17 | mineur | L'export des Comptes omet l'équipe et les inscriptions en attente que montre la page. | `Produit-82/portail/serveur.py:5764` « entetes = ["Identifiant", "Rôle", "État", "Part de conversation (euros par 30 jours)", "Part fixée ou par défaut", » | IU-57 | Codex |
-| D-18 | mineur | L'équipe d'une personne est une saisie libre, sans lien avec les équipes des clés. | `Produit-82/portail/serveur.py:4137` « if chemin == "/espace/comptes/equipe": » | IU-57 | Gemini |
+| D-01 | grave | Remplacer une clé remet sa dépense à zéro. | `Produit-82/portail/serveur.py:5031` « `cle, v["keyHash"] = nouvelle_cle(v["metadata"].get("name", equipe))` » ; `Produit-82/portail/serveur.py:662-666` « `h = (valeur.get("keyHash") or "").removeprefix("sha256:")` » | IU-33 | Codex |
+| D-11 | majeur | Pendant les 24 heures d'un renouvellement, révoquer la clé personnelle d'une personne n'en supprime qu'une : l'autre reste acceptée. | `Produit-82/portail/serveur.py:5182-5191` « `def _revoquer_cle_personnelle(self, conn, s, ident: str):` » | IU-40 | Gemini |
+| D-12 | majeur | L'alerte de budget se calcule sur la somme des plafonds des clés, jamais sur le budget cible enregistré, que la page dit pourtant utilisé par les alertes. | `Produit-82/portail/serveur.py:3500-3503` « `budgets = budgets_par_organisation(conn)` » | IU-42 | les 3 |
+| D-13 | majeur | Une révocation que la passerelle n'a pas confirmée rend `False`, et chaque appelant l'ignore : le retrait d'une affectation s'affiche réussi. | `Produit-82/portail/serveur.py:1166-1169` « `except (httpx.HTTPError, RuntimeError) as err:` » ; `Produit-82/portail/serveur.py:4915` « `revoquer_cles_personnelles(conn, login, s["groupe"], cause=CAUSES_ROLE.get(comptes.normaliser_role(role), "rôle changé"),` » ; `Produit-82/portail/serveur.py:4927` « `revoquer_cles_personnelles(conn, login, s["groupe"], cause="affectation retirée", par=s["login"], ou=s["groupe"])` » | IU-47 | Codex |
+| D-14 | majeur | Modifier une clé d'équipe sous suspension rend 200 et « s'applique dès la requête suivante », alors que la clé reste refusée. | `Produit-82/portail/serveur.py:960-971` « `def refus_de_composition(env: dict \| None, modeles: list[str], budget: int, fenetre: str, suite: str = "") -> str:` » | IU-50 | Gemini |
+| D-15 | majeur | Retirer le Design System et supprimer un skill partent au premier clic, sans dialogue. | `Produit-82/portail/vues.py:2648` « `<form class="geste" method="post" action="/espace/design-system/retirer">{jeton(session)}<button type="submit" class="bouton bouton-ligne" data-fonctionnalite="retirer-design-syste` » ; `Produit-82/portail/vues.py:2705` « `<form class="geste" method="post" action="/espace/skills/action">{jeton(session)}<input type="hidden" name="nom" value="{e(k['nom'])}"><input type="hidden" name="action" value="sup` » | IU-43 | Gemini |
+| D-16 | majeur | Remplacer une clé d'équipe la refuse aussitôt (401), sans chevauchement ni échéance facultative. | `Produit-82/portail/serveur.py:5030-5032` « `elif action == "rotation":` » | IU-52 | Gemini |
+| D-17 | mineur | L'export des Comptes omet l'équipe et les inscriptions en attente que montre la page. | `Produit-82/portail/serveur.py:5764` « `entetes = ["Identifiant", "Rôle", "État", "Part de conversation (euros par 30 jours)", "Part fixée ou par défaut",` » | IU-57 | Codex |
+| D-18 | mineur | L'équipe d'une personne est une saisie libre, sans lien avec les équipes des clés. | `Produit-82/portail/serveur.py:4137` « `if chemin == "/espace/comptes/equipe":` » | IU-57 | Gemini |
 
 À implémenter :
 
@@ -278,10 +278,10 @@ Notes : Claude 6,5 (7,5 avant recompte), Codex 6, Gemini 6. Noté par : Claude, 
 
 Bons points :
 
-- B-09 Clé personnelle émise après contrôle de l'enveloppe, du budget et de l'échéance. Preuve : `Produit-82/portail/serveur.py:5140` « console().creer("llm.apiKey", valeur_cle(nom, s["groupe"], s["login"], modeles, empreinte, None, fenetre, » (les 3)
-- B-10 Renouvellement qui partage le reste du budget pendant le chevauchement. Preuve : `Produit-82/portail/serveur.py:5265-5270` « plein, consomme, _ = budget_natif(ancienne, compteurs_de_budget(conn)) » (les 3)
-- B-11 « Mes appels » borné par la requête SQL à l'organisation active. Preuve : `Produit-82/portail/serveur.py:3216` « return ["agentgateway_group = %(g)s"] + ([MES_APPELS] if portee["genre"] == "mes-appels" else []) » (les 3)
-- B-12 Documentation avec prix par million de tokens, cadence et code 422. Preuve : `Produit-82/portail/vues.py:4235-4255` « curl = exemple_curl(api_url, exemple) » (les 3)
+- B-09 Clé personnelle émise après contrôle de l'enveloppe, du budget et de l'échéance. Preuve : `Produit-82/portail/serveur.py:5140` « `console().creer("llm.apiKey", valeur_cle(nom, s["groupe"], s["login"], modeles, empreinte, None, fenetre,` » (les 3)
+- B-10 Renouvellement qui partage le reste du budget pendant le chevauchement. Preuve : `Produit-82/portail/serveur.py:5265-5270` « `plein, consomme, _ = budget_natif(ancienne, compteurs_de_budget(conn))` » (les 3)
+- B-11 « Mes appels » borné par la requête SQL à l'organisation active. Preuve : `Produit-82/portail/serveur.py:3216` « `return ["agentgateway_group = %(g)s"] + ([MES_APPELS] if portee["genre"] == "mes-appels" else [])` » (les 3)
+- B-12 Documentation avec prix par million de tokens, cadence et code 422. Preuve : `Produit-82/portail/vues.py:4235-4255` « `curl = exemple_curl(api_url, exemple)` » (les 3)
 
 Mauvais points :
 
@@ -289,12 +289,12 @@ Les mauvais points se lisent de grave à mineur ; la colonne « Corrigé par » 
 
 | Id | Gravité | Constat | Preuve | Corrigé par | Vu par |
 |---|---|---|---|---|---|
-| D-19 | majeur | Une clé personnelle « sans modèle » reste refusée après « Modifier » : les modèles vont dans la liste gardée, et seule la réactivation d'une clé d'équipe retire la marque. | `Produit-82/portail/serveur.py:979-980` « if v.get("allowedModels") == []: » ; `Produit-82/portail/serveur.py:5026` « for k in (MODELES_SUSPENDUS, META_SUSPENDUE_ORG, META_SUSPENDUE_API, META_SANS_MODELE): » | IU-38 | Gemini |
-| D-20 | majeur | « Renouveler » une clé « sans modèle » crée une clé neuve sans aucun modèle, valable 90 jours. | `Produit-82/portail/serveur.py:5261` « neuve = {"keyHash": empreinte, "allowedModels": list(ancienne.get("allowedModels") or []), » | IU-38 | Gemini |
-| D-21 | majeur | Une conversation de plus de 400 messages est refusée comme « incomplète », avec le conseil de la renvoyer telle quelle. | `Produit-82/portail/serveur.py:1802` « if not isinstance(brut, list) or not brut or len(brut) > 400: » | IU-55 | Codex |
-| D-22 | majeur | Le filtre par fournisseur de « Mes appels » rattache un modèle à bascule à ses seuls modèles directs : un appel servi après bascule sort du filtre. | `Produit-82/portail/serveur.py:3251` « p["alias"] = sorted(nom for nom, m in inst["modeles"].items() if m["fournisseur"] == filtres["fournisseur"]) » | IU-48 | Codex |
-| D-23 | mineur | « Mes appels » mêle sa clé et les clés d'équipe sans colonne qui les distingue, et n'a pas d'export. | `Produit-82/portail/vues_exploitation.py:281` « <td data-label="Personne ou équipe" data-tf-valeur="{e(r['user'] or '—')}">{e(r['user'] or '—')}</td> » | IU-58 | Gemini |
-| D-24 | mineur | Une seule clé personnelle par organisation. | `Produit-82/portail/serveur.py:5130` « elif cle_personnelle_de(s["login"], s["groupe"]): » | IU-58 | Gemini |
+| D-19 | majeur | Une clé personnelle « sans modèle » reste refusée après « Modifier » : les modèles vont dans la liste gardée, et seule la réactivation d'une clé d'équipe retire la marque. | `Produit-82/portail/serveur.py:979-980` « `if v.get("allowedModels") == []:` » ; `Produit-82/portail/serveur.py:5026` « `for k in (MODELES_SUSPENDUS, META_SUSPENDUE_ORG, META_SUSPENDUE_API, META_SANS_MODELE):` » | IU-38 | Gemini |
+| D-20 | majeur | « Renouveler » une clé « sans modèle » crée une clé neuve sans aucun modèle, valable 90 jours. | `Produit-82/portail/serveur.py:5261` « `neuve = {"keyHash": empreinte, "allowedModels": list(ancienne.get("allowedModels") or []),` » | IU-38 | Gemini |
+| D-21 | majeur | Une conversation de plus de 400 messages est refusée comme « incomplète », avec le conseil de la renvoyer telle quelle. | `Produit-82/portail/serveur.py:1802` « `if not isinstance(brut, list) or not brut or len(brut) > 400:` » | IU-55 | Codex |
+| D-22 | majeur | Le filtre par fournisseur de « Mes appels » rattache un modèle à bascule à ses seuls modèles directs : un appel servi après bascule sort du filtre. | `Produit-82/portail/serveur.py:3251` « `p["alias"] = sorted(nom for nom, m in inst["modeles"].items() if m["fournisseur"] == filtres["fournisseur"])` » | IU-48 | Codex |
+| D-23 | mineur | « Mes appels » mêle sa clé et les clés d'équipe sans colonne qui les distingue, et n'a pas d'export. | `Produit-82/portail/vues_exploitation.py:281` « `<td data-label="Personne ou équipe" data-tf-valeur="{e(r['user'] or '—')}">{e(r['user'] or '—')}</td>` » | IU-58 | Gemini |
+| D-24 | mineur | Une seule clé personnelle par organisation. | `Produit-82/portail/serveur.py:5130` « `elif cle_personnelle_de(s["login"], s["groupe"]):` » | IU-58 | Gemini |
 
 À implémenter :
 
@@ -331,9 +331,9 @@ Notes : Claude 5,5 (6,5 avant recompte), Codex 5,5, Gemini 5. Noté par : Claude
 
 Bons points :
 
-- B-13 Journal, Comptes et clés personnelles en lecture, gestes réservés à l'administrateur. Preuve : `Produit-82/portail/serveur.py:494-495` « "journal": ("administrateur", "dpo"), "comptes_lecture": ("administrateur", "dpo"), » (les 3)
-- B-14 Fiche de Transparence exportée en Markdown daté, export journalisé. Preuve : `Produit-82/portail/serveur.py:5725-5735` « def _exporter_transparence(self, conn, s): » (les 3)
-- B-15 Conversation et clé personnelle refusées au rôle, refus journalisé. Preuve : `Produit-82/portail/serveur.py:496-499` « # D-22 (a), EF-52 : la clé personnelle, au Développeur et à l'Administrateur client ; jamais au DPO / RSSI. » (les 3)
+- B-13 Journal, Comptes et clés personnelles en lecture, gestes réservés à l'administrateur. Preuve : `Produit-82/portail/serveur.py:494-495` « `"journal": ("administrateur", "dpo"), "comptes_lecture": ("administrateur", "dpo"),` » (les 3)
+- B-14 Fiche de Transparence exportée en Markdown daté, export journalisé. Preuve : `Produit-82/portail/serveur.py:5725-5735` « `def _exporter_transparence(self, conn, s):` » (les 3)
+- B-15 Conversation et clé personnelle refusées au rôle, refus journalisé. Preuve : `Produit-82/portail/serveur.py:496-499` « `# D-22 (a), EF-52 : la clé personnelle, au Développeur et à l'Administrateur client ; jamais au DPO / RSSI.` » (les 3)
 
 Mauvais points :
 
@@ -341,12 +341,12 @@ Les mauvais points se lisent de grave à mineur ; la colonne « Corrigé par » 
 
 | Id | Gravité | Constat | Preuve | Corrigé par | Vu par |
 |---|---|---|---|---|---|
-| D-25 | grave | Aucun second facteur actif ni authentification unique ; le second facteur construit se retirera sans code. | `Produit-82/portail/double_facteur.py:34` « return (os.environ.get("DOUBLE_FACTEUR_ACTIF") or "0").strip() == "1" » ; `Produit-82/portail/vues.py:3588` « INFOBULLE_DOUBLE_FACTEUR = "En cours d'implémentation" » | IU-34 | les 3 |
-| D-26 | majeur | « Essayer une génération » s'ouvre au DPO / RSSI par le droit `cles`, alors que le rôle n'appelle aucun modèle (EF-52, EF-60). | `Produit-82/portail/serveur.py:3858` « "/espace/cles/essayer": "cles", "/espace/cle-personnelle/essayer": "cle_personnelle", » ; `Produit-82/portail/serveur.py:487` « CONSULTATION = ("administrateur", "developpeur", "dpo") » | IU-36 | Codex, Gemini |
-| D-27 | majeur | Le compteur de l'organisation ne voit que les cartes et IBAN masqués par la Conversation ; les détections du filtre de la passerelle (NIR, téléphone, courriel, appels API) restent comptées à l'instance. | `Produit-82/portail/vues.py:3920` « "message envoyé et chaque réponse entière, mais il ne reçoit pas l'organisation de la requête : ses détections sont comptées " » | IU-46 | Codex, Gemini |
-| D-28 | majeur | Les journaux d'usage et d'actions se gardent sans limite tant que les réglages de purge ne sont pas posés. | `docs/projet/PARAMETRAGE.md:90` « - CONSERVATION_JOURNAL_USAGE_JOURS » | IU-45 | Gemini |
-| D-29 | majeur | La page Requêtes, le Design System et les skills injectés dans les conversations lui sont fermés. | `Produit-82/portail/serveur.py:505` « "requetes": ("administrateur", "developpeur"), » | IU-53 | Gemini |
-| D-30 | mineur | La Transparence dit encore que seul l'administrateur lit le Journal. | `Produit-82/portail/vues.py:3902` « f"dans la même base, cloisonnée par organisation ; l'administrateur de l'organisation le lit à la page Journal. Durée de " » | IU-57 | Gemini |
+| D-25 | grave | Aucun second facteur actif ni authentification unique ; le second facteur construit se retirera sans code. | `Produit-82/portail/double_facteur.py:34` « `return (os.environ.get("DOUBLE_FACTEUR_ACTIF") or "0").strip() == "1"` » ; `Produit-82/portail/vues.py:3588` « `INFOBULLE_DOUBLE_FACTEUR = "En cours d'implémentation"` » | IU-34 | les 3 |
+| D-26 | majeur | « Essayer une génération » s'ouvre au DPO / RSSI par le droit `cles`, alors que le rôle n'appelle aucun modèle (EF-52, EF-60). | `Produit-82/portail/serveur.py:3858` « `"/espace/cles/essayer": "cles", "/espace/cle-personnelle/essayer": "cle_personnelle",` » ; `Produit-82/portail/serveur.py:487` « `CONSULTATION = ("administrateur", "developpeur", "dpo")` » | IU-36 | Codex, Gemini |
+| D-27 | majeur | Le compteur de l'organisation ne voit que les cartes et IBAN masqués par la Conversation ; les détections du filtre de la passerelle (NIR, téléphone, courriel, appels API) restent comptées à l'instance. | `Produit-82/portail/vues.py:3920` « `"message envoyé et chaque réponse entière, mais il ne reçoit pas l'organisation de la requête : ses détections sont comptées "` » | IU-46 | Codex, Gemini |
+| D-28 | majeur | Les journaux d'usage et d'actions se gardent sans limite tant que les réglages de purge ne sont pas posés. | `docs/projet/PARAMETRAGE.md:90` « `- CONSERVATION_JOURNAL_USAGE_JOURS` » | IU-45 | Gemini |
+| D-29 | majeur | La page Requêtes, le Design System et les skills injectés dans les conversations lui sont fermés. | `Produit-82/portail/serveur.py:505` « `"requetes": ("administrateur", "developpeur"),` » | IU-53 | Gemini |
+| D-30 | mineur | La Transparence dit encore que seul l'administrateur lit le Journal. | `Produit-82/portail/vues.py:3902` « `f"dans la même base, cloisonnée par organisation ; l'administrateur de l'organisation le lit à la page Journal. Durée de "` » | IU-57 | Gemini |
 
 À implémenter :
 
@@ -382,10 +382,10 @@ Notes : Claude 6,5 (7 avant recompte), Codex 6, Gemini 6,5. Noté par : Claude, 
 
 Bons points :
 
-- B-16 Réponse en flux, « Arrêter » qui ferme le relais du portail, réponse interrompue gardée. Preuve : `Produit-82/portail/actifs/conversation.js:876` « // IU-06 : pendant le flux, « Arrêter » coupe l'envoi (AbortController) ; le navigateur ferme la connexion, et le portail ferme alors » ; `Produit-82/portail/actifs/conversation.js:1001` « garderConversation(idConversation, suite, o.titre); » (les 3)
-- B-17 Copie avec repli quand le presse-papier refuse. Preuve : `Produit-82/portail/actifs/conversation.js:536` « if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(texte).then(reussie, repli); } else { repli(); } » (les 3)
-- B-18 `.pdf` et `.docx` lus par le portail sans rien en garder. Preuve : `Produit-82/portail/serveur.py:5666-5723` « def _extraire_document(self, conn, de_l_instance: bool = False): » (les 3)
-- B-19 Cartes et IBAN masqués dans les réponses en flux. Preuve : `Produit-82/portail/serveur.py:5557` « masque = MasqueFlux()  # EF-10, D-31 (a) : aucun numéro de carte ni IBAN ne part au navigateur » (les 3)
+- B-16 Réponse en flux, « Arrêter » qui ferme le relais du portail, réponse interrompue gardée. Preuve : `Produit-82/portail/actifs/conversation.js:876` « `// IU-06 : pendant le flux, « Arrêter » coupe l'envoi (AbortController) ; le navigateur ferme la connexion, et le portail ferme alors` » ; `Produit-82/portail/actifs/conversation.js:1001` « `garderConversation(idConversation, suite, o.titre);` » (les 3)
+- B-17 Copie avec repli quand le presse-papier refuse. Preuve : `Produit-82/portail/actifs/conversation.js:536` « `if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(texte).then(reussie, repli); } else { repli(); }` » (les 3)
+- B-18 `.pdf` et `.docx` lus par le portail sans rien en garder. Preuve : `Produit-82/portail/serveur.py:5666-5723` « `def _extraire_document(self, conn, de_l_instance: bool = False):` » (les 3)
+- B-19 Cartes et IBAN masqués dans les réponses en flux. Preuve : `Produit-82/portail/serveur.py:5557` « `masque = MasqueFlux()  # EF-10, D-31 (a) : aucun numéro de carte ni IBAN ne part au navigateur` » (les 3)
 
 Mauvais points :
 
@@ -393,12 +393,12 @@ Les mauvais points se lisent de grave à mineur ; la colonne « Corrigé par » 
 
 | Id | Gravité | Constat | Preuve | Corrigé par | Vu par |
 |---|---|---|---|---|---|
-| D-21 | majeur | Une conversation de plus de 400 messages est refusée comme « incomplète », avec le conseil de la renvoyer telle quelle. | `Produit-82/portail/serveur.py:1802` « if not isinstance(brut, list) or not brut or len(brut) > 400: » | IU-55 | Codex |
-| D-31 | majeur | Tout collaborateur invité arrive sur « Digit-AI vous a désigné premier administrateur de… » : la page ne reçoit pas le rôle de l'invitation. | `Produit-82/portail/vues.py:1147` « chapeau = (f"Digit-AI vous a désigné premier administrateur de {e(organisation)}. Choisissez votre mot de passe : votre compte " » ; `Produit-82/portail/serveur.py:4710` « return self._send(statut, vues.inscription(ins["courriel"], vues.nom_org(ins["organisation"]), jeton, csrf, ins["expire_le"], erreur), » | IU-41 | Gemini |
-| D-32 | majeur | Stockage plein : les plus anciennes conversations sont retirées pour écrire la nouvelle, et l'annonce vient après. | `Produit-82/portail/actifs/conversation.js:60-67` « for (;;) { » | IU-49 | Codex |
-| D-33 | majeur | Un PDF scanné est refusé, ni tableur ni image ne passent. | `Produit-82/portail/serveur.py:5717` « return refus(422, "scan" if genre == "pdf" else "vide") » | IU-54 | Codex, Gemini |
-| D-34 | mineur | Un ancien fil d'avant la version par identité se rattache à l'organisation, sans contrôle de la personne d'origine. | `Produit-82/portail/actifs/conversation.js:17` « var ANCIEN_FIL = 'Produit-82-conversation:' + organisation; » | IU-57 | Codex |
-| D-35 | mineur | La session expire après 8 heures sans prévenir, et le brouillon se perd. | `forge/etapes/conception/EXIGENCES.md:510` « **La session du portail n'a pas d'exigence de cycle de vie.** Elle dure 8 h sans renouvellement, puis renvoie vers `/connexion` sans restaurer la page en cours. Le formulaire en co » | IU-57 | Gemini |
+| D-21 | majeur | Une conversation de plus de 400 messages est refusée comme « incomplète », avec le conseil de la renvoyer telle quelle. | `Produit-82/portail/serveur.py:1802` « `if not isinstance(brut, list) or not brut or len(brut) > 400:` » | IU-55 | Codex |
+| D-31 | majeur | Tout collaborateur invité arrive sur « Digit-AI vous a désigné premier administrateur de… » : la page ne reçoit pas le rôle de l'invitation. | `Produit-82/portail/vues.py:1147` « `chapeau = (f"Digit-AI vous a désigné premier administrateur de {e(organisation)}. Choisissez votre mot de passe : votre compte "` » ; `Produit-82/portail/serveur.py:4710` « `return self._send(statut, vues.inscription(ins["courriel"], vues.nom_org(ins["organisation"]), jeton, csrf, ins["expire_le"], erreur),` » | IU-41 | Gemini |
+| D-32 | majeur | Stockage plein : les plus anciennes conversations sont retirées pour écrire la nouvelle, et l'annonce vient après. | `Produit-82/portail/actifs/conversation.js:60-67` « `for (;;) {` » | IU-49 | Codex |
+| D-33 | majeur | Un PDF scanné est refusé, ni tableur ni image ne passent. | `Produit-82/portail/serveur.py:5717` « `return refus(422, "scan" if genre == "pdf" else "vide")` » | IU-54 | Codex, Gemini |
+| D-34 | mineur | Un ancien fil d'avant la version par identité se rattache à l'organisation, sans contrôle de la personne d'origine. | `Produit-82/portail/actifs/conversation.js:17` « `var ANCIEN_FIL = 'Produit-82-conversation:' + organisation;` » | IU-57 | Codex |
+| D-35 | mineur | La session expire après 8 heures sans prévenir, et le brouillon se perd. | `forge/etapes/conception/EXIGENCES.md:510` « ``**La session du portail n'a pas d'exigence de cycle de vie.** Elle dure 8 h sans renouvellement, puis renvoie vers `/connexion` sans restaurer la page en cours. Le formulaire en co`` » | IU-57 | Gemini |
 
 À implémenter :
 
@@ -431,8 +431,8 @@ Notes : Claude 6 (6,5 avant recompte), Codex 6, Gemini 5,5. Noté par : Claude, 
 
 Bons points :
 
-- B-20 Droits strictement cloisonnés, refus 403 sur les clés, les comptes, le journal et la conversation. Preuve : `Produit-82/portail/serveur.py:490-506` « "consommation": (*CONSULTATION, "couts"), "cles": CONSULTATION, "transparence": comptes.ROLES_CLIENT, » (les 3)
-- B-21 Tableaux jusqu'à 12 mois, filtres croisés, projection de fin de mois, export de la vue filtrée journalisé. Preuve : `Produit-82/portail/serveur.py:4054-4062` « if chemin in self.EXPORTS_TABLEAUX:  # IU-32 : l'export CSV de la vue filtrée, sous la composition Tenon, au droit des tableaux » ; `Produit-82/portail/serveur.py:4882` « comptes.journaliser(conn, groupe or comptes.INSTANCE, s["login"], "export_csv", vue=vue, lignes=len(lignes), » (les 3)
+- B-20 Droits strictement cloisonnés, refus 403 sur les clés, les comptes, le journal et la conversation. Preuve : `Produit-82/portail/serveur.py:490-506` « `"consommation": (*CONSULTATION, "couts"), "cles": CONSULTATION, "transparence": comptes.ROLES_CLIENT,` » (les 3)
+- B-21 Tableaux jusqu'à 12 mois, filtres croisés, projection de fin de mois, export de la vue filtrée journalisé. Preuve : `Produit-82/portail/serveur.py:4054-4062` « `if chemin in self.EXPORTS_TABLEAUX:  # IU-32 : l'export CSV de la vue filtrée, sous la composition Tenon, au droit des tableaux` » ; `Produit-82/portail/serveur.py:4882` « `comptes.journaliser(conn, groupe or comptes.INSTANCE, s["login"], "export_csv", vue=vue, lignes=len(lignes),` » (les 3)
 
 Mauvais points :
 
@@ -440,11 +440,11 @@ Les mauvais points se lisent de grave à mineur ; la colonne « Corrigé par » 
 
 | Id | Gravité | Constat | Preuve | Corrigé par | Vu par |
 |---|---|---|---|---|---|
-| D-36 | majeur | L'alerte de budget part aux Opérateurs et aux administrateurs, jamais au rôle `couts`. | `Produit-82/portail/serveur.py:3512` « compter(envoyer_alerte(conn, ident, "budget", g, operateurs + adresses_administrateurs(conn, g), » | IU-42 | les 3 |
-| D-37 | majeur | L'export Empreinte calcule avec les hypothèses par défaut, pas celles ajustées à l'écran. | `Produit-82/portail/serveur.py:2802` « r, h = d["R"], HYP_DEFAUT_TABLEAUX » | IU-51 | Gemini |
-| D-38 | majeur | Un modèle à bascule est imputé au premier fournisseur de la liste triée, pas à celui qui a servi. | `Produit-82/portail/serveur.py:2696` « fournisseur = {a: next(iter(sorted(carte.get(a) or [])), "") for a in modeles} » | IU-48 | Codex |
-| D-39 | mineur | Il ne peut pas enregistrer le budget cible, seulement l'essayer à l'écran. | `Produit-82/portail/serveur.py:4078` « if s["role_org"] != "administrateur": » | IU-57 | Gemini |
-| D-40 | mineur | Son refus sur l'extraction d'un document porte le message du DPO / RSSI. | `Produit-82/portail/serveur.py:5704` « return self._refus_conversation(403, "role") » | IU-57 | Gemini |
+| D-36 | majeur | L'alerte de budget part aux Opérateurs et aux administrateurs, jamais au rôle `couts`. | `Produit-82/portail/serveur.py:3512` « `compter(envoyer_alerte(conn, ident, "budget", g, operateurs + adresses_administrateurs(conn, g),` » | IU-42 | les 3 |
+| D-37 | majeur | L'export Empreinte calcule avec les hypothèses par défaut, pas celles ajustées à l'écran. | `Produit-82/portail/serveur.py:2802` « `r, h = d["R"], HYP_DEFAUT_TABLEAUX` » | IU-51 | Gemini |
+| D-38 | majeur | Un modèle à bascule est imputé au premier fournisseur de la liste triée, pas à celui qui a servi. | `Produit-82/portail/serveur.py:2696` « `fournisseur = {a: next(iter(sorted(carte.get(a) or [])), "") for a in modeles}` » | IU-48 | Codex |
+| D-39 | mineur | Il ne peut pas enregistrer le budget cible, seulement l'essayer à l'écran. | `Produit-82/portail/serveur.py:4078` « `if s["role_org"] != "administrateur":` » | IU-57 | Gemini |
+| D-40 | mineur | Son refus sur l'extraction d'un document porte le message du DPO / RSSI. | `Produit-82/portail/serveur.py:5704` « `return self._refus_conversation(403, "role")` » | IU-57 | Gemini |
 
 À implémenter :
 
@@ -482,7 +482,7 @@ Les mauvais points se lisent de grave à mineur ; la colonne « Corrigé par » 
 
 | Id | Gravité | Constat | Preuve | Corrigé par | Vu par |
 |---|---|---|---|---|---|
-| D-41 | grave | Aucun rôle ne sert cette intention : le relevé est derrière le contrôle Opérateur (`serveur.py:4161`), qui ouvre toute l'exploitation. | `Produit-82/portail/serveur.py:4161` « if not self._operateur(conn, s): » | IU-59 | Codex |
+| D-41 | grave | Aucun rôle ne sert cette intention : le relevé est derrière le contrôle Opérateur (`serveur.py:4161`), qui ouvre toute l'exploitation. | `Produit-82/portail/serveur.py:4161` « `if not self._operateur(conn, s):` » | IU-59 | Codex |
 
 À implémenter :
 
@@ -516,7 +516,7 @@ Les mauvais points se lisent de grave à mineur ; la colonne « Corrigé par » 
 
 | Id | Gravité | Constat | Preuve | Corrigé par | Vu par |
 |---|---|---|---|---|---|
-| D-42 | majeur | Aucun rôle ne sert cette intention : tous les rôles client portent sur l'organisation entière (`comptes.py:70`). | `Produit-82/scripts/comptes.py:70` « ROLES_CLIENT = ("administrateur", "developpeur", "dpo", "utilisateur", "couts") » | IU-60 | Gemini |
+| D-42 | majeur | Aucun rôle ne sert cette intention : tous les rôles client portent sur l'organisation entière (`comptes.py:70`). | `Produit-82/scripts/comptes.py:70` « `ROLES_CLIENT = ("administrateur", "developpeur", "dpo", "utilisateur", "couts")` » | IU-60 | Gemini |
 
 À implémenter :
 
@@ -550,7 +550,7 @@ Les mauvais points se lisent de grave à mineur ; la colonne « Corrigé par » 
 
 | Id | Gravité | Constat | Preuve | Corrigé par | Vu par |
 |---|---|---|---|---|---|
-| D-43 | majeur | Aucun rôle ne sert cette intention : les 2 pages sont sous le droit `comptes` de l'administrateur (`serveur.py:3842`). | `Produit-82/portail/serveur.py:3842` « "/espace/design-system": "comptes", "/espace/skills": "comptes"} » | IU-60 | Gemini |
+| D-43 | majeur | Aucun rôle ne sert cette intention : les 2 pages sont sous le droit `comptes` de l'administrateur (`serveur.py:3842`). | `Produit-82/portail/serveur.py:3842` « `"/espace/design-system": "comptes", "/espace/skills": "comptes"}` » | IU-60 | Gemini |
 
 À implémenter :
 
