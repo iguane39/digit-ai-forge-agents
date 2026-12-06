@@ -47,6 +47,18 @@ Corrections de Claude dans la même passe, sans auteur tiers : bordure latérale
 par un cadre de 1 px (`oracle-slop`, S1), espacements ramenés à l'échelle de 4 px (`oracle-tokens`, T3), mode
 d'emploi avant chaque tableau d'un rôle (`check_markdown.py`, M10).
 
-Écart resté ouvert : la page d'exemple dépasse 50 000 px de haut à 768 et 390 px, et `render_page.py` n'y tente
-aucune capture (CAP-1 de `run-oracles-design.mjs`). Les familles lues dans le DOM y sont jugées et passent ;
-les familles de la capture (V5, V6, V28) ne le sont pas. Le remède que nomme le socle est de découper la page.
+## Écart CAP-1, fermé le 06/12/2026 par le relais
+
+La page d'exemple dépassait 50 000 px de haut : 64 880 px à 768 px et 87 702 px à 390 px. `render_page.py` n'y
+tentait aucune capture (CAP-1 de `run-oracles-design.mjs`). Le chapitre 5 se lit désormais par onglets, un par
+rôle, au composant `tabs.js` du socle ; l'onglet porte le nom du rôle et sa note retenue. La page mesure
+29 017 px à 768 px et 38 648 px à 390 px, et `render_page.py` la capture aux 7 largeurs, en clair et en sombre.
+
+Les cases, Tous et Aucun de la page, la propagation et le prompt agissent sur toutes les cases du document,
+panneaux masqués compris. Le banc des coches ouvre l'onglet d'une case masquée avant de la cocher, comme le
+lecteur, et note à chaque pas de la séquence combien de cases du sujet étaient masquées. Sur la page d'exemple,
+la séquence joue IU-34, dont 2 cases sur 4 dorment dans un onglet fermé. À l'impression, tous les panneaux se lisent.
+
+Ce que les oracles ne voient pas : `render_page.py` et `run-oracles-design.mjs` jugent l'onglet ouvert au
+chargement, le plus long ; les 8 autres panneaux, de même gabarit, ne se rendent que par
+`render_page.py --sections "[role=tabpanel]"`.

@@ -14,12 +14,30 @@ Ce qu'il joue (section D du skill) :
   4. le compte de défauts d'un sujet qui ne descend jamais sous 0 (Aucun sur une page neuve, puis A coché) ;
   5. la sélection vide (panneau qui le dit, « Copier » désactivé) ;
   6. la copie depuis le fichier ouvert sur le disque, comparée au prompt affiché.
+
+Un élément rangé dans un onglet masqué (un panneau role=tabpanel) se révèle d'abord par un clic sur l'onglet qui
+le contrôle, comme le ferait le lecteur. Les états se lisent toujours sur TOUTES les cases du document, panneaux
+masqués compris : la propagation vers une case masquée est jugée à chaque pas, et chaque pas de la séquence dit
+combien des cases du sujet étaient masquées à cet instant.
 """
 import json
 import pathlib
 import sys
 
 ETAT_JS = """(s) => Array.from(document.querySelectorAll('input.coche-sujet')).filter(c => c.getAttribute('data-sujet') === s).map(c => c.checked)"""
+MASQUEES_JS = """(s) => Array.from(document.querySelectorAll('input.coche-sujet')).filter(c => c.getAttribute('data-sujet') === s && c.getClientRects().length === 0).length"""
+REVELER_JS = """(sel) => {
+  const el = document.querySelector(sel);
+  if (!el) { return 'absent'; }
+  const vu = (e) => e.getClientRects().length > 0;
+  if (vu(el)) { return 'visible'; }
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (p.getAttribute('role') !== 'tabpanel' || !p.id) { continue; }
+    const t = document.querySelector('[role="tab"][aria-controls="' + CSS.escape(p.id) + '"]');
+    if (t) { t.click(); return vu(el) ? 'onglet ouvert' : 'onglet ouvert, element toujours masque'; }
+  }
+  return 'masque, aucun onglet ne le revele';
+}"""
 
 
 def sortir(o):
@@ -45,6 +63,7 @@ def main():
                 navigateur = p.chromium.launch()
                 page = navigateur.new_page()
                 page.goto(url)
+                page.evaluate(REVELER_JS, f"input.coche-sujet[data-sujet='{sujet}']")
                 page.locator(f"input.coche-sujet[data-sujet='{sujet}']").first.click()
                 texte = page.eval_on_selector("#prompt-texte", "e => e.value")
                 navigateur.close()
@@ -87,7 +106,11 @@ def main():
             def prompt():
                 return page.eval_on_selector("#prompt-texte", "e => e.value")
 
+            def reveler(sel):
+                return page.evaluate(REVELER_JS, sel)
+
             def cliquer(sel):
+                reveler(sel)
                 page.locator(sel).first.click()
 
             if not candidats:
@@ -107,7 +130,7 @@ def main():
                     cliquer(sel)
                     vus = etat(s)
                     porte = f'"id":"{s}"' in prompt()
-                    pas.append({"pas": libelle, "sujet": s, "etats": vus, "prompt_porte": porte})
+                    pas.append({"pas": libelle, "sujet": s, "etats": vus, "cases_masquees": page.evaluate(MASQUEES_JS, s), "prompt_porte": porte})
                     if len(vus) < 2:
                         ecarts.append(f"le sujet {s} n'apparaît que dans {len(vus)} tableau(x) : 2 attendus")
                     if len(set(vus)) != 1:
@@ -154,12 +177,13 @@ def main():
                 masquees = 0
                 if filtre:
                     texte = page.eval_on_selector(f"#{table} tbody tr td:nth-child(3)", "e => (e.textContent || '').trim().split(/\\s+/).slice(0, 2).join(' ')")
+                    reveler(f"input[data-table-search='{table}']")
                     page.fill(f"input[data-table-search='{table}']", texte)
                     page.wait_for_timeout(250)
                     masquees = sum(1 for _, _, cachee in cases(table, cible) if cachee)
                     if masquees == 0:
                         pas.append({"pas": f"filtre « {texte} » sur {table}", "vu": "aucune ligne masquée"})
-                page.locator(f"button[data-action='tous'][data-cible='{cible}'][data-table='{table}']").first.click()
+                cliquer(f"button[data-action='tous'][data-cible='{cible}'][data-table='{table}']")
                 lignes = cases(table, cible)
                 non = [i for i, coche, _ in lignes if not coche]
                 libelle = f"Tous ({cible}, {table or 'page'}{', filtre actif, ' + str(masquees) + ' ligne(s) masquée(s)' if filtre else ''})"
@@ -172,7 +196,7 @@ def main():
                     faux = sorted({s for s, c in tous_les_sujets() if s in voulus and not c})
                     if faux:
                         ecarts.append(f"{libelle} : les sujets {', '.join(faux[:5])} des défauts cochés restent décochés")
-                page.locator(f"button[data-action='aucun'][data-cible='{cible}'][data-table='{table}']").first.click()
+                cliquer(f"button[data-action='aucun'][data-cible='{cible}'][data-table='{table}']")
                 lignes = cases(table, cible)
                 oui = [i for i, coche, _ in lignes if coche]
                 libelle = libelle.replace("Tous", "Aucun", 1)

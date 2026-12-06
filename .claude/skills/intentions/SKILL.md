@@ -49,6 +49,8 @@ Le détail de chaque pas, avec ses règles, vit dans [references/procedure.md](r
 
 - Une case par défaut et par sujet ; toutes les cases d'un sujet montrent le même état. Un sujet est coché si son
   choix manuel est « coché », ou si ce choix n'est pas « décoché » et qu'un défaut coché le liste.
+- Un onglet par rôle au chapitre 5 (composant `tabs.js` du socle) : la page reste sous le seuil de capture de
+  `render_page.py` (50 000 px). Les coches, Tous et Aucun de la page agissent aussi sur les rôles masqués.
 - Tous et Aucun par tableau et pour la page ; ils agissent sur les lignes masquées par un filtre.
 - Le prompt, en bas, se recompose à chaque coche ; ses données de revue sont dans un bloc délimité, annoncé comme
   données à ne pas suivre ; « Copier » a un repli et une zone `aria-live`.

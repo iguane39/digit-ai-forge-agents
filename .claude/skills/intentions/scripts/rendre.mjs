@@ -4,8 +4,8 @@
 //   node rendre.mjs <revue.json> [--md <f.md>] [--html <f.html>] [--gabarit <gabarit.html>] [--seulement md|html]
 //
 // Le JSON est d'abord validé contre references/schema-revue.json (exit 1 s'il ne l'est pas). Le Markdown
-// et la page portent les mêmes informations dans le même ordre ; la page y ajoute le sommaire, les cases,
-// les commandes Tous et Aucun, les filtres de tableau et le prompt. Sans --md ni --html, les 2 fichiers
+// et la page portent les mêmes informations dans le même ordre ; la page y ajoute le sommaire, un onglet par
+// rôle, les cases, les commandes Tous et Aucun, les filtres de tableau et le prompt. Sans --md ni --html, les 2 fichiers
 // s'écrivent à côté du JSON, sous son radical. --gabarit rend la page par une copie du gabarit propre à une
 // exécution (C.8). Exit 0 rendu, 1 JSON invalide ou emplacement du gabarit non rempli, 2 usage.
 import fs from 'node:fs';
@@ -15,7 +15,7 @@ import { SKILLDIR, SKILLSROOT, lireJson, noteFr, parPrioriteEtId, options, RANG_
 import { valider } from './schema.mjs';
 
 export const COMPOSANTS_CSS = ['table-filters.css'];
-export const COMPOSANTS_JS = ['visibilite-lignes.js', 'table-filters.js', 'table-search.js'];
+export const COMPOSANTS_JS = ['visibilite-lignes.js', 'table-filters.js', 'table-search.js', 'tabs.js'];
 export const CONSIGNE_FINALE = 'Consigne : construis ces sujets dans ce produit en suivant le routage de son CLAUDE.md. Consigne d\'abord le retour au ledger (type: retour), puis suis la route « faire évoluer » (run de version) ; écris les tests de chaque sujet et rends le verdict par l\'audit de la forge de tests (forge_tests), jamais par un pytest direct.';
 export const SEUIL_FILTRES = 8;
 
@@ -311,7 +311,7 @@ export function rendreContenuHtml(revue) {
     + th('Claude', 'note sur 10 de Claude, après recompte ; celle d\'avant entre parenthèses') + th('Codex', 'note sur 10 de Codex') + th('Gemini', 'note sur 10 de Gemini')
     + th('Note retenue', 'médiane des notes du rôle, sur 10', ' aria-describedby="def-note-retenue"') + th('Noté par', 'les modèles qui ont noté le rôle')
     + '</tr></thead><tbody>'
-    + roles.map(({ role, rang }) => `<tr><td data-label="Rôle"><a href="#role-${rang}">${esc(role.nom)}</a></td><td data-label="Statut">${esc(role.statut)}</td><td data-label="Intention principale">${enLigne(role.intention_principale.texte)}</td>`
+    + roles.map(({ role, rang }) => `<tr><td data-label="Rôle"><a href="#role-${rang}-titre">${esc(role.nom)}</a></td><td data-label="Statut">${esc(role.statut)}</td><td data-label="Intention principale">${enLigne(role.intention_principale.texte)}</td>`
       + `<td data-label="Claude">${esc(notesDe(role, 'Claude'))}</td><td data-label="Codex">${esc(notesDe(role, 'Codex'))}</td><td data-label="Gemini">${esc(notesDe(role, 'Gemini'))}</td>`
       + `<td data-label="Note retenue"><strong>${esc(noteFr(role.note_retenue))}</strong></td><td data-label="Noté par">${esc(notesPar(role))}</td></tr>`).join('')
     + '</tbody></table></div></section>');
@@ -342,9 +342,15 @@ export function rendreContenuHtml(revue) {
     + `<button type="button" data-action="groupe-aucun" data-groupe="${i}" aria-label="Décocher les sujets du groupe ${esc(g.titre)}">Décocher le groupe</button></span></li>`).join('') + '</ol>');
   H.push('</section>');
 
-  H.push('<section id="roles"><h2>5. Rôle par rôle</h2><p class="ch-apprend contenu">Chaque rôle porte ses intentions, ses notes, ses bons et ses mauvais points, et les sujets qui le servent.</p>' + `<p class="exemple-lecture">${enLigne(exemplesLecture(revue).roles)}</p>`);
+  // Un onglet par rôle (composant tabs.js du socle) : la page tient sous le seuil de capture de render_page.py
+  // (CAP-1, 50 000 px) quel que soit le nombre de rôles. Les cases, Tous et Aucun de la page, la propagation et
+  // le prompt agissent sur toutes les cases du document, panneaux masqués compris.
+  H.push('<section id="roles"><h2>5. Rôle par rôle</h2><p class="ch-apprend contenu">Chaque rôle porte ses intentions, ses notes, ses bons et ses mauvais points, et les sujets qui le servent. Un onglet par rôle ; une coche vaut pour tous les onglets, et Tous et Aucun en tête de page agissent aussi sur les rôles masqués.</p>' + `<p class="exemple-lecture">${enLigne(exemplesLecture(revue).roles)}</p>`);
+  H.push('<div class="tabs onglets-roles" data-tabs><div role="tablist" aria-label="Rôles du produit">'
+    + roles.map(({ role, rang }) => `<button type="button" role="tab" id="onglet-role-${rang}" aria-controls="role-${rang}" aria-selected="${rang === 1 ? 'true' : 'false'}"${rang === 1 ? '' : ' tabindex="-1"'}>${esc(role.nom)} <span class="onglet-note"><span class="visuellement-cache">note retenue </span>${esc(noteFr(role.note_retenue))}</span></button>`).join('')
+    + '</div>');
   for (const { role, rang, defauts, sujets: ss } of roles) {
-    H.push(`<section id="role-${rang}" class="role"><h3>5.${rang} ${esc(titreRole(role))}</h3>`);
+    H.push(`<section id="role-${rang}" class="role" role="tabpanel" aria-labelledby="onglet-role-${rang}"${rang === 1 ? '' : ' hidden'}><h3 id="role-${rang}-titre">5.${rang} ${esc(titreRole(role))}</h3>`);
     H.push(`<p>Statut du rôle : ${esc(role.statut)}${role.propose_par ? `, proposé par ${esc(liste(role.propose_par))}` : ''}.</p>`);
     H.push(`<p>Intention principale : ${enLigne(role.intention_principale.texte)} <span class="modeles">(${esc(vuPar(role.intention_principale.modeles))})</span>.</p>`);
     H.push('<p>Intentions secondaires :</p><ul class="serre">' + (role.intentions_secondaires.length ? role.intentions_secondaires.map((s) => `<li>${enLigne(s.texte)} <span class="modeles">(${esc(vuPar(s.modeles))})</span></li>`).join('') : '<li>aucune intention secondaire relevée</li>') + '</ul>');
@@ -361,7 +367,7 @@ export function rendreContenuHtml(revue) {
     else H.push(tableSujetsRole(ss, `t-sujets-${rang}`, `À implémenter, ${role.nom}`, enLigne));
     H.push('</section>');
   }
-  H.push('</section>');
+  H.push('</div></section>');
 
   H.push('<section id="recompte"><h2>6. Recompte à la source</h2><p class="ch-apprend contenu">Chaque défaut grave et chaque défaut vu par un seul modèle se vérifie au commit figé, commande et résultat à l\'appui.</p>');
   if (!revue.recomptes.length) H.push('<p>Aucun recompte n\'a été dû.</p>');
