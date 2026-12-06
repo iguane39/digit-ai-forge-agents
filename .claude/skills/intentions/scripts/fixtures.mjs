@@ -113,7 +113,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const derives = [];
     for (const [nom] of CAS) for (const ext of ['json', 'md', 'html']) {
       const a = path.join(depot, nom, `${RADICAL}.${ext}`); const b = path.join(tmp, nom, `${RADICAL}.${ext}`);
-      if (!fs.existsSync(a) || fs.readFileSync(a, 'utf8') !== fs.readFileSync(b, 'utf8')) derives.push(`${nom}/${ext}`);
+      // Les fins de ligne se replient : sous core.autocrlf, git rend les .json en CRLF à l'extraction (ils ne sont pas
+      // dans .gitattributes), alors que le générateur écrit LF. Seul le contenu compte.
+      const lf = (f) => fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+      if (!fs.existsSync(a) || lf(a) !== lf(b)) derives.push(`${nom}/${ext}`);
     }
     fs.rmSync(tmp, { recursive: true, force: true });
     console.log(JSON.stringify({ derives }));

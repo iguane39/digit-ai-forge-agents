@@ -1,0 +1,2509 @@
+{
+  "schema": "intentions-revue/1",
+  "produit": "Produit-82",
+  "commit": "b343e56",
+  "date": "2026-12-06",
+  "radical": "Produit-82 - Revue - Intentions des utilisateurs - 20261206a",
+  "fichiers": {
+    "markdown": "output/Produit-82 - Revue - Intentions des utilisateurs - 20261206a.md",
+    "html": "output/Produit-82 - Revue - Intentions des utilisateurs - 20261206a.html",
+    "json": "output/Produit-82 - Revue - Intentions des utilisateurs - 20261206a.json"
+  },
+  "lecteur": "le porteur du produit Produit-82 chez Digit-AI, qui choisit quoi construire au prochain run.",
+  "chapeau": "Données d'exemple du skill intentions : la revue du 06/12/2026 convertie au schéma et pseudonymisée. Les liens entre défauts et sujets n'existaient pas dans la revue source ; ils sont inférés des tableaux « À implémenter » du même rôle et marqués comme tels dans le JSON.",
+  "statut_remise": "complète",
+  "fonctions_cassees": [],
+  "page_livree": {
+    "page": "base",
+    "raison": "Page d'exemple du gabarit, rendue par le gabarit du skill ; aucune exécution réelle ne l'a comparée à une variante."
+  },
+  "methode": {
+    "dossier_lecture": [
+      "Produit-82/portail/serveur.py",
+      "Produit-82/portail/vues.py",
+      "Produit-82/portail/vues_tenon.py",
+      "Produit-82/portail/vues_exploitation.py",
+      "Produit-82/portail/double_facteur.py",
+      "Produit-82/portail/actifs/conversation.js",
+      "Produit-82/scripts/comptes.py",
+      "docs/projet/FONCTIONNEL.md",
+      "forge/etapes/conception/EXIGENCES.md"
+    ],
+    "agents": [
+      {
+        "modele": "Claude",
+        "sortie": "notes écrites avant lecture des tiers",
+        "duree_s": null
+      },
+      {
+        "modele": "Codex",
+        "sortie": "sortie valide, lecture seule",
+        "duree_s": 417
+      },
+      {
+        "modele": "Gemini",
+        "sortie": "sortie valide, lecture seule",
+        "duree_s": 504
+      }
+    ],
+    "notes": [
+      "Les extraits de preuve sont tirés du code au commit figé, à la ligne que cite la revue source.",
+      "Les notes et les constats sont ceux de la revue source ; aucun recompte n'a été rejoué pour ces données d'exemple."
+    ]
+  },
+  "echelle": [
+    {
+      "notes": "0 à 2",
+      "sens": "l'intention principale ne peut pas être accomplie dans l'application"
+    },
+    {
+      "notes": "3 à 4",
+      "sens": "accomplie en partie, avec un contournement hors de l'application"
+    },
+    {
+      "notes": "5 à 6",
+      "sens": "accomplie, avec des frictions majeures visibles en usage réel"
+    },
+    {
+      "notes": "7 à 8",
+      "sens": "accomplie, frictions mineures seulement"
+    },
+    {
+      "notes": "9 à 10",
+      "sens": "accomplie sans friction, avec les garde-fous d'un produit du marché du même type"
+    }
+  ],
+  "roles": [
+    {
+      "nom": "Opérateur Digit-AI",
+      "statut": "existant",
+      "intention_principale": {
+        "texte": "mettre chaque organisation cliente en service et faire respecter, jusque dans ses clés, le périmètre d'accès et de dépense convenu.",
+        "modeles": [
+          "Claude",
+          "Codex",
+          "Gemini"
+        ]
+      },
+      "intentions_secondaires": [
+        {
+          "texte": "Passer la main au premier administrateur dès l'ouverture.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Rétablir un fournisseur défaillant sans couper les autres usages.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Voir qu'une décision (retrait de modèle, suspension, plafond) prend effet partout.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Diagnostiquer un incident par le journal et les requêtes.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Produire le relevé mensuel de refacturation.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        }
+      ],
+      "notes": [
+        {
+          "modele": "Claude",
+          "note": 6,
+          "avant_recompte": 7
+        },
+        {
+          "modele": "Codex",
+          "note": 5
+        },
+        {
+          "modele": "Gemini",
+          "note": 6
+        }
+      ],
+      "note_retenue": 6,
+      "pourquoi_note": "il exploite l'instance sans terminal. Une baisse de plafond et un budget de clé peuvent encore être dépassés, et son compte n'a toujours qu'un mot de passe.",
+      "bons_points": [
+        {
+          "id": "B-01",
+          "texte": "Clé d'un fournisseur sondée à la pose, et remise de la précédente si le sondage échoue.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "4578-4600",
+              "extrait": "precedente = fournisseurs[nom] if cle_fournisseur_posee(nom, fournisseurs[nom]) else None"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "id": "B-02",
+          "texte": "Retrait d'un modèle propagé aux clés d'équipe, aux clés personnelles et aux sélections de conversation, avec un bilan des échecs.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "2022-2065",
+              "extrait": "if m.get(META_TYPE) == \"organisation\":"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "id": "B-03",
+          "texte": "Journal de l'instance filtré, exporté et imputé à l'Opérateur qui l'exporte.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "4196-4207",
+              "extrait": "if total > EXPORT_JOURNAL_MAX:"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "id": "B-04",
+          "texte": "Relevé mensuel par organisation, organisations supprimées comprises.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "3365",
+              "extrait": "groupes = sorted({o[\"groupe\"] for o in comptes.organisations(conn)} | set(sommes), key=lambda g: (vues.nom_org(g).lower(), g))"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        }
+      ],
+      "sans_defaut": false
+    },
+    {
+      "nom": "Administrateur client",
+      "statut": "existant",
+      "intention_principale": {
+        "texte": "donner aux bonnes personnes et aux bonnes applications un accès à l'IA adapté à leur travail, en gardant la maîtrise des droits et de la dépense de son organisation.",
+        "modeles": [
+          "Claude",
+          "Codex",
+          "Gemini"
+        ]
+      },
+      "intentions_secondaires": [
+        {
+          "texte": "Accueillir un collaborateur par courriel, faire évoluer ses droits, retirer vite un accès.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Ajuster une clé d'équipe sans casser son application.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Choisir les modèles, la part, le Design System et les skills de la conversation.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Anticiper l'épuisement du budget du mois.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Justifier ses décisions d'accès lors d'une revue interne.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        }
+      ],
+      "notes": [
+        {
+          "modele": "Claude",
+          "note": 6,
+          "avant_recompte": 7
+        },
+        {
+          "modele": "Codex",
+          "note": 5.5
+        },
+        {
+          "modele": "Gemini",
+          "note": 6
+        }
+      ],
+      "note_retenue": 6,
+      "pourquoi_note": "il administre tout depuis le portail. Un remplacement de clé efface la dépense, une révocation pendant une bascule en laisse une active, et l'alerte de budget ignore le budget cible qu'il a saisi.",
+      "bons_points": [
+        {
+          "id": "B-05",
+          "texte": "Réactivation unitaire et groupée sous un contrôle commun de la suspension, de l'accès API et de l'enveloppe.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "5021",
+              "extrait": "rendus, cause = controle_reactivation(comptes.client(conn, s[\"groupe\"]),"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "id": "B-06",
+          "texte": "Clé d'équipe modifiée en place, valeur gardée, suspension maintenue.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "974-987",
+              "extrait": "def appliquer_composition(valeur: dict, modeles: list[str], budget: int, fenetre: str) -> dict:"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "id": "B-07",
+          "texte": "Inscription par lien à usage unique, avec renvoi et annulation, sans mot de passe provisoire.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "4788-4821",
+              "extrait": "if comptes.inviter(conn, login, s[\"groupe\"], role, par=s[\"login\"]) == \"deja-affectee\":"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "id": "B-08",
+          "texte": "Budget mensuel cible réservé à l'administrateur, même quand un autre rôle lit le tableau.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "4078",
+              "extrait": "if s[\"role_org\"] != \"administrateur\":"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        }
+      ],
+      "sans_defaut": false
+    },
+    {
+      "nom": "Développeur client",
+      "statut": "existant",
+      "intention_principale": {
+        "texte": "brancher son application sur un modèle autorisé et la garder en marche quand une clé, un modèle ou une limite change.",
+        "modeles": [
+          "Claude",
+          "Codex",
+          "Gemini"
+        ]
+      },
+      "intentions_secondaires": [
+        {
+          "texte": "Obtenir seul une clé personnelle bornée à son besoin.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Vérifier qu'une génération passe avant de coder.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Diagnostiquer un refus, une lenteur ou une bascule de fournisseur.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Connaître le prix et la cadence de chaque modèle.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Renouveler sa clé sans coupure.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        }
+      ],
+      "notes": [
+        {
+          "modele": "Claude",
+          "note": 6.5,
+          "avant_recompte": 7.5
+        },
+        {
+          "modele": "Codex",
+          "note": 6
+        },
+        {
+          "modele": "Gemini",
+          "note": 6
+        }
+      ],
+      "note_retenue": 6,
+      "pourquoi_note": "il intègre et diagnostique seul. Quand Digit-AI retire un modèle de sa clé, ni la modification ni le renouvellement ne la remettent en marche, et le portail affiche pourtant un succès.",
+      "bons_points": [
+        {
+          "id": "B-09",
+          "texte": "Clé personnelle émise après contrôle de l'enveloppe, du budget et de l'échéance.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "5140",
+              "extrait": "console().creer(\"llm.apiKey\", valeur_cle(nom, s[\"groupe\"], s[\"login\"], modeles, empreinte, None, fenetre,"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "id": "B-10",
+          "texte": "Renouvellement qui partage le reste du budget pendant le chevauchement.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "5265-5270",
+              "extrait": "plein, consomme, _ = budget_natif(ancienne, compteurs_de_budget(conn))"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "id": "B-11",
+          "texte": "« Mes appels » borné par la requête SQL à l'organisation active.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "3216",
+              "extrait": "return [\"agentgateway_group = %(g)s\"] + ([MES_APPELS] if portee[\"genre\"] == \"mes-appels\" else [])"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "id": "B-12",
+          "texte": "Documentation avec prix par million de tokens, cadence et code 422.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/vues.py",
+              "ligne": "4235-4255",
+              "extrait": "curl = exemple_curl(api_url, exemple)"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        }
+      ],
+      "sans_defaut": false
+    },
+    {
+      "nom": "DPO / RSSI client",
+      "statut": "existant",
+      "intention_principale": {
+        "texte": "décider si l'usage de l'IA dans son organisation peut être autorisé, et produire les preuves qui justifient cette décision.",
+        "modeles": [
+          "Claude",
+          "Codex",
+          "Gemini"
+        ]
+      },
+      "intentions_secondaires": [
+        {
+          "texte": "Connaître les destinataires des données et leurs lieux de traitement.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Savoir ce qui est conservé, combien de temps et par qui c'est lisible.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Vérifier que les filtres de données personnelles agissent vraiment.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Revoir seul qui a accès à quoi, et ce qui a changé.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Remettre une preuve datée à un audit sans droit d'exploitation.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        }
+      ],
+      "notes": [
+        {
+          "modele": "Claude",
+          "note": 5.5,
+          "avant_recompte": 6.5
+        },
+        {
+          "modele": "Codex",
+          "note": 5.5
+        },
+        {
+          "modele": "Gemini",
+          "note": 5
+        }
+      ],
+      "note_retenue": 5.5,
+      "pourquoi_note": "il revoit les accès et remet une preuve datée sans dépendre de l'administrateur. Il ne prouve pas que le filtre de la passerelle agit pour son organisation, les journaux se gardent sans limite par défaut, et son rôle de lecture peut lancer une génération.",
+      "bons_points": [
+        {
+          "id": "B-13",
+          "texte": "Journal, Comptes et clés personnelles en lecture, gestes réservés à l'administrateur.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "494-495",
+              "extrait": "\"journal\": (\"administrateur\", \"dpo\"), \"comptes_lecture\": (\"administrateur\", \"dpo\"),"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "id": "B-14",
+          "texte": "Fiche de Transparence exportée en Markdown daté, export journalisé.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "5725-5735",
+              "extrait": "def _exporter_transparence(self, conn, s):"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "id": "B-15",
+          "texte": "Conversation et clé personnelle refusées au rôle, refus journalisé.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "496-499",
+              "extrait": "# D-22 (a), EF-52 : la clé personnelle, au Développeur et à l'Administrateur client ; jamais au DPO / RSSI."
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        }
+      ],
+      "sans_defaut": false
+    },
+    {
+      "nom": "Utilisateur client",
+      "statut": "existant",
+      "intention_principale": {
+        "texte": "obtenir une réponse ou un texte qu'il peut utiliser dans son travail, même s'il débute avec l'IA, avec le seul accès que lui donne son organisation.",
+        "modeles": [
+          "Claude",
+          "Codex",
+          "Gemini"
+        ]
+      },
+      "intentions_secondaires": [
+        {
+          "texte": "Trouver l'aide qui convient à sa tâche sans connaître les modèles.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Faire travailler l'IA sur ses documents, puis affiner la réponse.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Reprendre le résultat dans son document ou son outil.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Savoir où part son message.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Ne pas perdre son travail quand un envoi échoue ou que la place manque.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        }
+      ],
+      "notes": [
+        {
+          "modele": "Claude",
+          "note": 6.5,
+          "avant_recompte": 7
+        },
+        {
+          "modele": "Codex",
+          "note": 6
+        },
+        {
+          "modele": "Gemini",
+          "note": 6.5
+        }
+      ],
+      "note_retenue": 6.5,
+      "pourquoi_note": "un usage de bureau courant se fait de bout en bout. L'arrivée par le lien d'inscription l'appelle « premier administrateur », un PDF scanné reste refusé, et un stockage plein efface d'anciennes conversations avant de le dire.",
+      "bons_points": [
+        {
+          "id": "B-16",
+          "texte": "Réponse en flux, « Arrêter » qui ferme le relais du portail, réponse interrompue gardée.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/actifs/conversation.js",
+              "ligne": "876",
+              "extrait": "// IU-06 : pendant le flux, « Arrêter » coupe l'envoi (AbortController) ; le navigateur ferme la connexion, et le portail ferme alors"
+            },
+            {
+              "fichier": "Produit-82/portail/actifs/conversation.js",
+              "ligne": "1001",
+              "extrait": "garderConversation(idConversation, suite, o.titre);"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "id": "B-17",
+          "texte": "Copie avec repli quand le presse-papier refuse.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/actifs/conversation.js",
+              "ligne": "536",
+              "extrait": "if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(texte).then(reussie, repli); } else { repli(); }"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "id": "B-18",
+          "texte": "`.pdf` et `.docx` lus par le portail sans rien en garder.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "5666-5723",
+              "extrait": "def _extraire_document(self, conn, de_l_instance: bool = False):"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "id": "B-19",
+          "texte": "Cartes et IBAN masqués dans les réponses en flux.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "5557",
+              "extrait": "masque = MasqueFlux()  # EF-10, D-31 (a) : aucun numéro de carte ni IBAN ne part au navigateur"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        }
+      ],
+      "sans_defaut": false
+    },
+    {
+      "nom": "Responsable des coûts client",
+      "statut": "existant",
+      "intention_principale": {
+        "texte": "clore et expliquer la dépense d'IA de son organisation, coûts et empreinte, sans gérer ni compte ni clé.",
+        "modeles": [
+          "Claude",
+          "Codex",
+          "Gemini"
+        ]
+      },
+      "intentions_secondaires": [
+        {
+          "texte": "Comparer la dépense par équipe, modèle et fournisseur jusqu'à 12 mois.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Estimer la fin de mois face à la cible.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Être alerté avant un dépassement.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Exporter la vue filtrée pour le contrôle de gestion et le reporting environnemental.",
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        }
+      ],
+      "notes": [
+        {
+          "modele": "Claude",
+          "note": 6,
+          "avant_recompte": 6.5
+        },
+        {
+          "modele": "Codex",
+          "note": 6
+        },
+        {
+          "modele": "Gemini",
+          "note": 5.5
+        }
+      ],
+      "note_retenue": 6,
+      "pourquoi_note": "il suit et exporte la dépense sans droit d'administration. Il ne reçoit pas l'alerte de budget, l'export Empreinte ne reprend pas ses hypothèses, et la ventilation par fournisseur se trompe après une bascule.",
+      "bons_points": [
+        {
+          "id": "B-20",
+          "texte": "Droits strictement cloisonnés, refus 403 sur les clés, les comptes, le journal et la conversation.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "490-506",
+              "extrait": "\"consommation\": (*CONSULTATION, \"couts\"), \"cles\": CONSULTATION, \"transparence\": comptes.ROLES_CLIENT,"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        },
+        {
+          "id": "B-21",
+          "texte": "Tableaux jusqu'à 12 mois, filtres croisés, projection de fin de mois, export de la vue filtrée journalisé.",
+          "preuves": [
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "4054-4062",
+              "extrait": "if chemin in self.EXPORTS_TABLEAUX:  # IU-32 : l'export CSV de la vue filtrée, sous la composition Tenon, au droit des tableaux"
+            },
+            {
+              "fichier": "Produit-82/portail/serveur.py",
+              "ligne": "4882",
+              "extrait": "comptes.journaliser(conn, groupe or comptes.INSTANCE, s[\"login\"], \"export_csv\", vue=vue, lignes=len(lignes),"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        }
+      ],
+      "sans_defaut": false
+    },
+    {
+      "nom": "Responsable de la refacturation, chez Digit-AI",
+      "statut": "à créer",
+      "propose_par": [
+        "Codex"
+      ],
+      "intention_principale": {
+        "texte": "Rapprocher les consommations du mois et justifier la refacturation par organisation.",
+        "modeles": [
+          "Codex"
+        ]
+      },
+      "intentions_secondaires": [],
+      "notes": [
+        {
+          "modele": "Codex",
+          "note": 3
+        }
+      ],
+      "note_retenue": 3,
+      "pourquoi_note": "Ce qui manque aujourd'hui : le relevé est derrière le contrôle Opérateur (`serveur.py:4161`), qui ouvre toute l'exploitation.",
+      "bons_points": [],
+      "sans_defaut": false
+    },
+    {
+      "nom": "Manager d'équipe, chez le client",
+      "statut": "à créer",
+      "propose_par": [
+        "Gemini"
+      ],
+      "intention_principale": {
+        "texte": "Suivre la dépense et régler les parts de sa seule équipe.",
+        "modeles": [
+          "Gemini"
+        ]
+      },
+      "intentions_secondaires": [],
+      "notes": [
+        {
+          "modele": "Gemini",
+          "note": 1.5
+        }
+      ],
+      "note_retenue": 1.5,
+      "pourquoi_note": "Ce qui manque aujourd'hui : tous les rôles client portent sur l'organisation entière (`comptes.py:70`).",
+      "bons_points": [],
+      "sans_defaut": false
+    },
+    {
+      "nom": "Référent IA, chez le client",
+      "statut": "à créer",
+      "propose_par": [
+        "Gemini"
+      ],
+      "intention_principale": {
+        "texte": "Faire vivre le Design System et les skills sans administrer comptes et clés.",
+        "modeles": [
+          "Gemini"
+        ]
+      },
+      "intentions_secondaires": [],
+      "notes": [
+        {
+          "modele": "Gemini",
+          "note": 1.5
+        }
+      ],
+      "note_retenue": 1.5,
+      "pourquoi_note": "Ce qui manque aujourd'hui : les 2 pages sont sous le droit `comptes` de l'administrateur (`serveur.py:3842`).",
+      "bons_points": [],
+      "sans_defaut": false
+    }
+  ],
+  "defauts": [
+    {
+      "id": "D-01",
+      "roles": [
+        "Opérateur Digit-AI",
+        "Administrateur client"
+      ],
+      "gravite": "grave",
+      "texte": "Remplacer une clé remet sa dépense à zéro.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "5031",
+          "extrait": "cle, v[\"keyHash\"] = nouvelle_cle(v[\"metadata\"].get(\"name\", equipe))"
+        },
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "662-666",
+          "extrait": "h = (valeur.get(\"keyHash\") or \"\").removeprefix(\"sha256:\")"
+        }
+      ],
+      "modeles": [
+        "Codex"
+      ],
+      "sujets": [
+        "IU-33"
+      ],
+      "lien_infere": "lien inféré, revu à la main : le même écart, vu sous l'Opérateur et l'Administrateur ; IU-33 garde le consommé au remplacement (tableaux « À implémenter » des 2 rôles)."
+    },
+    {
+      "id": "D-02",
+      "roles": [
+        "Opérateur Digit-AI"
+      ],
+      "gravite": "grave",
+      "texte": "Le second facteur, inactif, se retirera sans code une fois activé.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/scripts/comptes.py",
+          "ligne": "1446",
+          "extrait": "conn.execute(\"\"\"UPDATE portail_identites SET double_facteur_sel = %(s)s, double_facteur_le = NULL, double_facteur_pas = NULL"
+        },
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "5216-5218",
+          "extrait": "if action == \"commencer\":"
+        }
+      ],
+      "modeles": [
+        "Codex"
+      ],
+      "sujets": [
+        "IU-34"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Opérateur Digit-AI) dans son tableau « À implémenter », mots communs : second, facteur, active."
+    },
+    {
+      "id": "D-03",
+      "roles": [
+        "Opérateur Digit-AI"
+      ],
+      "gravite": "majeur",
+      "texte": "Le journal HTTP du portail écrit la ligne de requête entière : le jeton d'un lien d'inscription ouvert y figure en clair.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "3608",
+          "extrait": "print(f\"{self.command} {self.path.split('?')[0]} \" + (fmt % args), flush=True)"
+        },
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "4282",
+          "extrait": "lien = f\"{base}/inscription?jeton={jeton}\""
+        }
+      ],
+      "modeles": [
+        "Codex"
+      ],
+      "sujets": [
+        "IU-35"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Opérateur Digit-AI) dans son tableau « À implémenter », mots communs : journal, portail, ecrit, requete."
+    },
+    {
+      "id": "D-04",
+      "roles": [
+        "Opérateur Digit-AI"
+      ],
+      "gravite": "majeur",
+      "texte": "La suspension modifie les clés avant d'écrire l'état « suspendue » : une clé créée pendant le parcours lui échappe ; la fermeture de l'accès API, elle, écrit l'état d'abord.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "4501-4523",
+          "extrait": "cles = [r for r in c.lister(\"llm.apiKey\") if meta_de(r).get(\"group\") == groupe]"
+        },
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "4534",
+          "extrait": "if not ouvert:"
+        }
+      ],
+      "modeles": [
+        "Codex",
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-37"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Opérateur Digit-AI) dans son tableau « À implémenter », mots communs : suspens, avant, ecrire, suspend."
+    },
+    {
+      "id": "D-05",
+      "roles": [
+        "Opérateur Digit-AI"
+      ],
+      "gravite": "majeur",
+      "texte": "Un renouvellement de clé personnelle recopie le budget plein sans le comparer au plafond en vigueur.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "5265-5270",
+          "extrait": "plein, consomme, _ = budget_natif(ancienne, compteurs_de_budget(conn))"
+        }
+      ],
+      "modeles": [
+        "Codex",
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-39"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Opérateur Digit-AI) dans son tableau « À implémenter », mots communs : renouve, budget, plein, plafond."
+    },
+    {
+      "id": "D-06",
+      "roles": [
+        "Opérateur Digit-AI"
+      ],
+      "gravite": "majeur",
+      "texte": "Un administrateur client modifie la sélection de modèles d'un Opérateur affecté à son organisation, et peut révoquer sa clé personnelle ; la garde ne couvre que `/espace/comptes/*`.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "4111",
+          "extrait": "if chemin.startswith(\"/espace/comptes/\") and chemin != \"/espace/comptes/invitation\" and est_operateur(conn, val(\"login\").lower()):"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-44"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Opérateur Digit-AI) dans son tableau « À implémenter », mots communs : adminis, client, selecti, modeles."
+    },
+    {
+      "id": "D-07",
+      "roles": [
+        "Opérateur Digit-AI"
+      ],
+      "gravite": "majeur",
+      "texte": "Accorder le rôle Opérateur depuis la page Identités part sans confirmation, alors que son retrait en demande une.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/vues.py",
+          "ligne": "2918-2919",
+          "extrait": "elif i[\"role\"] in ROLES_CLIENT_LIGNE and i[\"organisation\"]:"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-43"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Opérateur Digit-AI) dans son tableau « À implémenter », mots communs : operate, confirm, retrait."
+    },
+    {
+      "id": "D-08",
+      "roles": [
+        "Opérateur Digit-AI"
+      ],
+      "gravite": "majeur",
+      "texte": "Une baisse de plafond laisse aux clés déjà émises leur budget, jusqu'à une correction clé par clé (EF-141).",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "4255",
+          "extrait": "info += (f\" Au-dessus du nouveau plafond : {' ; '.join(morceaux)}. Elles gardent leur budget jusqu'à ce que \""
+        }
+      ],
+      "modeles": [
+        "Codex"
+      ],
+      "sujets": [
+        "IU-56"
+      ],
+      "lien_infere": "lien inféré, revu à la main : IU-56 applique une baisse de plafond aux clés déjà émises, exactement l'écart décrit (tableau « À implémenter » du même rôle)."
+    },
+    {
+      "id": "D-09",
+      "roles": [
+        "Opérateur Digit-AI"
+      ],
+      "gravite": "majeur",
+      "texte": "Aucun retrait du second facteur par l'Opérateur pour une identité qui a perdu son téléphone.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "4607-4641",
+          "extrait": "def _action_identite(self, conn, s, login: str, action: str):"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-34"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Opérateur Digit-AI) dans son tableau « À implémenter », mots communs : retrait, second, facteur, operate."
+    },
+    {
+      "id": "D-10",
+      "roles": [
+        "Opérateur Digit-AI"
+      ],
+      "gravite": "mineur",
+      "texte": "Les fournisseurs Gemini et xAI s'affichent en minuscules brutes.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/vues.py",
+          "ligne": "156",
+          "extrait": "NOMS_FOURNISSEURS = {\"anthropic\": \"Anthropic\", \"openai\": \"OpenAI\", \"mistral\": \"Mistral\", \"scaleway\": \"Scaleway\","
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-57"
+      ],
+      "lien_infere": "lien inféré : la revue source range l'écart `vues.py:156` parmi les écarts mineurs groupés sous IU-57 (chapitre 5.8)."
+    },
+    {
+      "id": "D-11",
+      "roles": [
+        "Administrateur client"
+      ],
+      "gravite": "majeur",
+      "texte": "Pendant les 24 heures d'un renouvellement, révoquer la clé personnelle d'une personne n'en supprime qu'une : l'autre reste acceptée.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "5182-5191",
+          "extrait": "def _revoquer_cle_personnelle(self, conn, s, ident: str):"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-40"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Administrateur client) dans son tableau « À implémenter », mots communs : pendant, renouve, revoque, personn."
+    },
+    {
+      "id": "D-12",
+      "roles": [
+        "Administrateur client"
+      ],
+      "gravite": "majeur",
+      "texte": "L'alerte de budget se calcule sur la somme des plafonds des clés, jamais sur le budget cible enregistré, que la page dit pourtant utilisé par les alertes.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "3500-3503",
+          "extrait": "budgets = budgets_par_organisation(conn)"
+        }
+      ],
+      "modeles": [
+        "Claude",
+        "Codex",
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-42"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Administrateur client) dans son tableau « À implémenter », mots communs : alerte, budget, plafond, cible."
+    },
+    {
+      "id": "D-13",
+      "roles": [
+        "Administrateur client"
+      ],
+      "gravite": "majeur",
+      "texte": "Une révocation que la passerelle n'a pas confirmée rend `False`, et chaque appelant l'ignore : le retrait d'une affectation s'affiche réussi.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "1166-1169",
+          "extrait": "except (httpx.HTTPError, RuntimeError) as err:"
+        },
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "4915",
+          "extrait": "revoquer_cles_personnelles(conn, login, s[\"groupe\"], cause=CAUSES_ROLE.get(comptes.normaliser_role(role), \"rôle changé\"),"
+        },
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "4927",
+          "extrait": "revoquer_cles_personnelles(conn, login, s[\"groupe\"], cause=\"affectation retirée\", par=s[\"login\"], ou=s[\"groupe\"])"
+        }
+      ],
+      "modeles": [
+        "Codex"
+      ],
+      "sujets": [
+        "IU-47"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Administrateur client) dans son tableau « À implémenter », mots communs : revocat, passere, confirm, affiche."
+    },
+    {
+      "id": "D-14",
+      "roles": [
+        "Administrateur client"
+      ],
+      "gravite": "majeur",
+      "texte": "Modifier une clé d'équipe sous suspension rend 200 et « s'applique dès la requête suivante », alors que la clé reste refusée.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "960-971",
+          "extrait": "def refus_de_composition(env: dict | None, modeles: list[str], budget: int, fenetre: str, suite: str = \"\") -> str:"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-50"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Administrateur client) dans son tableau « À implémenter », mots communs : modifie, equipe, suspens, appliqu."
+    },
+    {
+      "id": "D-15",
+      "roles": [
+        "Administrateur client"
+      ],
+      "gravite": "majeur",
+      "texte": "Retirer le Design System et supprimer un skill partent au premier clic, sans dialogue.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/vues.py",
+          "ligne": "2648",
+          "extrait": "<form class=\"geste\" method=\"post\" action=\"/espace/design-system/retirer\">{jeton(session)}<button type=\"submit\" class=\"bouton bouton-ligne\" data-fonctionnalite=\"retirer-design-syste"
+        },
+        {
+          "fichier": "Produit-82/portail/vues.py",
+          "ligne": "2705",
+          "extrait": "<form class=\"geste\" method=\"post\" action=\"/espace/skills/action\">{jeton(session)}<input type=\"hidden\" name=\"nom\" value=\"{e(k['nom'])}\"><input type=\"hidden\" name=\"action\" value=\"sup"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-43"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Administrateur client) dans son tableau « À implémenter », mots communs : design, system, skill, dialogu."
+    },
+    {
+      "id": "D-16",
+      "roles": [
+        "Administrateur client"
+      ],
+      "gravite": "majeur",
+      "texte": "Remplacer une clé d'équipe la refuse aussitôt (401), sans chevauchement ni échéance facultative.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "5030-5032",
+          "extrait": "elif action == \"rotation\":"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-52"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Administrateur client) dans son tableau « À implémenter », mots communs : remplac, equipe, chevauc, echeanc."
+    },
+    {
+      "id": "D-17",
+      "roles": [
+        "Administrateur client"
+      ],
+      "gravite": "mineur",
+      "texte": "L'export des Comptes omet l'équipe et les inscriptions en attente que montre la page.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "5764",
+          "extrait": "entetes = [\"Identifiant\", \"Rôle\", \"État\", \"Part de conversation (euros par 30 jours)\", \"Part fixée ou par défaut\","
+        }
+      ],
+      "modeles": [
+        "Codex"
+      ],
+      "sujets": [
+        "IU-57"
+      ],
+      "lien_infere": "lien inféré : la revue source range l'écart `serveur.py:5764` parmi les écarts mineurs groupés sous IU-57 (chapitre 5.8)."
+    },
+    {
+      "id": "D-18",
+      "roles": [
+        "Administrateur client"
+      ],
+      "gravite": "mineur",
+      "texte": "L'équipe d'une personne est une saisie libre, sans lien avec les équipes des clés.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "4137",
+          "extrait": "if chemin == \"/espace/comptes/equipe\":"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-57"
+      ],
+      "lien_infere": "lien inféré : la revue source range l'écart `serveur.py:4137` parmi les écarts mineurs groupés sous IU-57 (chapitre 5.8)."
+    },
+    {
+      "id": "D-19",
+      "roles": [
+        "Développeur client"
+      ],
+      "gravite": "majeur",
+      "texte": "Une clé personnelle « sans modèle » reste refusée après « Modifier » : les modèles vont dans la liste gardée, et seule la réactivation d'une clé d'équipe retire la marque.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "979-980",
+          "extrait": "if v.get(\"allowedModels\") == []:"
+        },
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "5026",
+          "extrait": "for k in (MODELES_SUSPENDUS, META_SUSPENDUE_ORG, META_SUSPENDUE_API, META_SANS_MODELE):"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-38"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Développeur client) dans son tableau « À implémenter », mots communs : personn, modele."
+    },
+    {
+      "id": "D-20",
+      "roles": [
+        "Développeur client"
+      ],
+      "gravite": "majeur",
+      "texte": "« Renouveler » une clé « sans modèle » crée une clé neuve sans aucun modèle, valable 90 jours.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "5261",
+          "extrait": "neuve = {\"keyHash\": empreinte, \"allowedModels\": list(ancienne.get(\"allowedModels\") or []),"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-38"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Développeur client) dans son tableau « À implémenter », mots communs : renouve, modele."
+    },
+    {
+      "id": "D-21",
+      "roles": [
+        "Développeur client",
+        "Utilisateur client"
+      ],
+      "gravite": "majeur",
+      "texte": "Une conversation de plus de 400 messages est refusée comme « incomplète », avec le conseil de la renvoyer telle quelle.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "1802",
+          "extrait": "if not isinstance(brut, list) or not brut or len(brut) > 400:"
+        }
+      ],
+      "modeles": [
+        "Codex"
+      ],
+      "sujets": [
+        "IU-55"
+      ],
+      "lien_infere": "lien inféré, revu à la main : le même écart, vu sous le Développeur et l'Utilisateur ; IU-55 reprend une conversation trop longue dans un fil neuf (tableau « À implémenter » de l'Utilisateur)."
+    },
+    {
+      "id": "D-22",
+      "roles": [
+        "Développeur client"
+      ],
+      "gravite": "majeur",
+      "texte": "Le filtre par fournisseur de « Mes appels » rattache un modèle à bascule à ses seuls modèles directs : un appel servi après bascule sort du filtre.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "3251",
+          "extrait": "p[\"alias\"] = sorted(nom for nom, m in inst[\"modeles\"].items() if m[\"fournisseur\"] == filtres[\"fournisseur\"])"
+        }
+      ],
+      "modeles": [
+        "Codex"
+      ],
+      "sujets": [
+        "IU-48"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Développeur client) dans son tableau « À implémenter », mots communs : fournis, modele, bascule, servi."
+    },
+    {
+      "id": "D-23",
+      "roles": [
+        "Développeur client"
+      ],
+      "gravite": "mineur",
+      "texte": "« Mes appels » mêle sa clé et les clés d'équipe sans colonne qui les distingue, et n'a pas d'export.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/vues_exploitation.py",
+          "ligne": "281",
+          "extrait": "<td data-label=\"Personne ou équipe\" data-tf-valeur=\"{e(r['user'] or '—')}\">{e(r['user'] or '—')}</td>"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-58"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Développeur client) dans son tableau « À implémenter », mots communs : appels, colonne, export."
+    },
+    {
+      "id": "D-24",
+      "roles": [
+        "Développeur client"
+      ],
+      "gravite": "mineur",
+      "texte": "Une seule clé personnelle par organisation.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "5130",
+          "extrait": "elif cle_personnelle_de(s[\"login\"], s[\"groupe\"]):"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-58"
+      ],
+      "lien_infere": "lien inféré, revu à la main : IU-58 ouvre plusieurs clés personnelles par développeur (tableau « À implémenter » du même rôle)."
+    },
+    {
+      "id": "D-25",
+      "roles": [
+        "DPO / RSSI client"
+      ],
+      "gravite": "grave",
+      "texte": "Aucun second facteur actif ni authentification unique ; le second facteur construit se retirera sans code.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/double_facteur.py",
+          "ligne": "34",
+          "extrait": "return (os.environ.get(\"DOUBLE_FACTEUR_ACTIF\") or \"0\").strip() == \"1\""
+        },
+        {
+          "fichier": "Produit-82/portail/vues.py",
+          "ligne": "3588",
+          "extrait": "INFOBULLE_DOUBLE_FACTEUR = \"En cours d'implémentation\""
+        }
+      ],
+      "modeles": [
+        "Claude",
+        "Codex",
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-34"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (DPO / RSSI client) dans son tableau « À implémenter », mots communs : second, facteur."
+    },
+    {
+      "id": "D-26",
+      "roles": [
+        "DPO / RSSI client"
+      ],
+      "gravite": "majeur",
+      "texte": "« Essayer une génération » s'ouvre au DPO / RSSI par le droit `cles`, alors que le rôle n'appelle aucun modèle (EF-52, EF-60).",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "3858",
+          "extrait": "\"/espace/cles/essayer\": \"cles\", \"/espace/cle-personnelle/essayer\": \"cle_personnelle\","
+        },
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "487",
+          "extrait": "CONSULTATION = (\"administrateur\", \"developpeur\", \"dpo\")"
+        }
+      ],
+      "modeles": [
+        "Codex",
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-36"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (DPO / RSSI client) dans son tableau « À implémenter », mots communs : essayer, appelle."
+    },
+    {
+      "id": "D-27",
+      "roles": [
+        "DPO / RSSI client"
+      ],
+      "gravite": "majeur",
+      "texte": "Le compteur de l'organisation ne voit que les cartes et IBAN masqués par la Conversation ; les détections du filtre de la passerelle (NIR, téléphone, courriel, appels API) restent comptées à l'instance.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/vues.py",
+          "ligne": "3920",
+          "extrait": "\"message envoyé et chaque réponse entière, mais il ne reçoit pas l'organisation de la requête : ses détections sont comptées \""
+        }
+      ],
+      "modeles": [
+        "Codex",
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-46"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (DPO / RSSI client) dans son tableau « À implémenter », mots communs : organis, detecti, filtre, passere."
+    },
+    {
+      "id": "D-28",
+      "roles": [
+        "DPO / RSSI client"
+      ],
+      "gravite": "majeur",
+      "texte": "Les journaux d'usage et d'actions se gardent sans limite tant que les réglages de purge ne sont pas posés.",
+      "preuves": [
+        {
+          "fichier": "docs/projet/PARAMETRAGE.md",
+          "ligne": "90",
+          "extrait": "- CONSERVATION_JOURNAL_USAGE_JOURS"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-45"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (DPO / RSSI client) dans son tableau « À implémenter », mots communs : journau, reglage, conserv, defaut."
+    },
+    {
+      "id": "D-29",
+      "roles": [
+        "DPO / RSSI client"
+      ],
+      "gravite": "majeur",
+      "texte": "La page Requêtes, le Design System et les skills injectés dans les conversations lui sont fermés.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "505",
+          "extrait": "\"requetes\": (\"administrateur\", \"developpeur\"),"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-53"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (DPO / RSSI client) dans son tableau « À implémenter », mots communs : requete, design, system, skills."
+    },
+    {
+      "id": "D-30",
+      "roles": [
+        "DPO / RSSI client"
+      ],
+      "gravite": "mineur",
+      "texte": "La Transparence dit encore que seul l'administrateur lit le Journal.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/vues.py",
+          "ligne": "3902",
+          "extrait": "f\"dans la même base, cloisonnée par organisation ; l'administrateur de l'organisation le lit à la page Journal. Durée de \""
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-57"
+      ],
+      "lien_infere": "lien inféré : la revue source range l'écart `vues.py:3902` parmi les écarts mineurs groupés sous IU-57 (chapitre 5.8)."
+    },
+    {
+      "id": "D-31",
+      "roles": [
+        "Utilisateur client"
+      ],
+      "gravite": "majeur",
+      "texte": "Tout collaborateur invité arrive sur « Digit-AI vous a désigné premier administrateur de… » : la page ne reçoit pas le rôle de l'invitation.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/vues.py",
+          "ligne": "1147",
+          "extrait": "chapeau = (f\"Digit-AI vous a désigné premier administrateur de {e(organisation)}. Choisissez votre mot de passe : votre compte \""
+        },
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "4710",
+          "extrait": "return self._send(statut, vues.inscription(ins[\"courriel\"], vues.nom_org(ins[\"organisation\"]), jeton, csrf, ins[\"expire_le\"], erreur),"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-41"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Utilisateur client) dans son tableau « À implémenter », mots communs : invite, premier, adminis."
+    },
+    {
+      "id": "D-32",
+      "roles": [
+        "Utilisateur client"
+      ],
+      "gravite": "majeur",
+      "texte": "Stockage plein : les plus anciennes conversations sont retirées pour écrire la nouvelle, et l'annonce vient après.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/actifs/conversation.js",
+          "ligne": "60-67",
+          "extrait": "for (;;) {"
+        }
+      ],
+      "modeles": [
+        "Codex"
+      ],
+      "sujets": [
+        "IU-49"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Utilisateur client) dans son tableau « À implémenter », mots communs : stockag, plein."
+    },
+    {
+      "id": "D-33",
+      "roles": [
+        "Utilisateur client"
+      ],
+      "gravite": "majeur",
+      "texte": "Un PDF scanné est refusé, ni tableur ni image ne passent.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "5717",
+          "extrait": "return refus(422, \"scan\" if genre == \"pdf\" else \"vide\")"
+        }
+      ],
+      "modeles": [
+        "Codex",
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-54"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Utilisateur client) dans son tableau « À implémenter », mots communs : scanne, tableur, image."
+    },
+    {
+      "id": "D-34",
+      "roles": [
+        "Utilisateur client"
+      ],
+      "gravite": "mineur",
+      "texte": "Un ancien fil d'avant la version par identité se rattache à l'organisation, sans contrôle de la personne d'origine.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/actifs/conversation.js",
+          "ligne": "17",
+          "extrait": "var ANCIEN_FIL = 'Produit-82-conversation:' + organisation;"
+        }
+      ],
+      "modeles": [
+        "Codex"
+      ],
+      "sujets": [
+        "IU-57"
+      ],
+      "lien_infere": "lien inféré, revu à la main : aucun sujet du tableau « À implémenter » de ce rôle ne traite l'écart ; il rejoint les écarts mineurs groupés sous IU-57."
+    },
+    {
+      "id": "D-35",
+      "roles": [
+        "Utilisateur client"
+      ],
+      "gravite": "mineur",
+      "texte": "La session expire après 8 heures sans prévenir, et le brouillon se perd.",
+      "preuves": [
+        {
+          "fichier": "forge/etapes/conception/EXIGENCES.md",
+          "ligne": "510",
+          "extrait": "**La session du portail n'a pas d'exigence de cycle de vie.** Elle dure 8 h sans renouvellement, puis renvoie vers `/connexion` sans restaurer la page en cours. Le formulaire en co"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-57"
+      ],
+      "lien_infere": "lien inféré : aucun sujet du tableau « À implémenter » de ce rôle ne traite l'écart ; il rejoint les écarts groupés sous IU-57."
+    },
+    {
+      "id": "D-36",
+      "roles": [
+        "Responsable des coûts client"
+      ],
+      "gravite": "majeur",
+      "texte": "L'alerte de budget part aux Opérateurs et aux administrateurs, jamais au rôle `couts`.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "3512",
+          "extrait": "compter(envoyer_alerte(conn, ident, \"budget\", g, operateurs + adresses_administrateurs(conn, g),"
+        }
+      ],
+      "modeles": [
+        "Claude",
+        "Codex",
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-42"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Responsable des coûts client) dans son tableau « À implémenter », mots communs : alerte, budget, couts."
+    },
+    {
+      "id": "D-37",
+      "roles": [
+        "Responsable des coûts client"
+      ],
+      "gravite": "majeur",
+      "texte": "L'export Empreinte calcule avec les hypothèses par défaut, pas celles ajustées à l'écran.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "2802",
+          "extrait": "r, h = d[\"R\"], HYP_DEFAUT_TABLEAUX"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-51"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Responsable des coûts client) dans son tableau « À implémenter », mots communs : export, emprein, calcule, hypothe."
+    },
+    {
+      "id": "D-38",
+      "roles": [
+        "Responsable des coûts client"
+      ],
+      "gravite": "majeur",
+      "texte": "Un modèle à bascule est imputé au premier fournisseur de la liste triée, pas à celui qui a servi.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "2696",
+          "extrait": "fournisseur = {a: next(iter(sorted(carte.get(a) or [])), \"\") for a in modeles}"
+        }
+      ],
+      "modeles": [
+        "Codex"
+      ],
+      "sujets": [
+        "IU-48"
+      ],
+      "lien_infere": "lien inféré : sujet du même rôle (Responsable des coûts client) dans son tableau « À implémenter », mots communs : modele, bascule, fournis, servi."
+    },
+    {
+      "id": "D-39",
+      "roles": [
+        "Responsable des coûts client"
+      ],
+      "gravite": "mineur",
+      "texte": "Il ne peut pas enregistrer le budget cible, seulement l'essayer à l'écran.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "4078",
+          "extrait": "if s[\"role_org\"] != \"administrateur\":"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-57"
+      ],
+      "lien_infere": "lien inféré, revu à la main : IU-42 porte les alertes, pas l'enregistrement du budget cible ; l'écart rejoint les écarts mineurs groupés sous IU-57."
+    },
+    {
+      "id": "D-40",
+      "roles": [
+        "Responsable des coûts client"
+      ],
+      "gravite": "mineur",
+      "texte": "Son refus sur l'extraction d'un document porte le message du DPO / RSSI.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "5704",
+          "extrait": "return self._refus_conversation(403, \"role\")"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-57"
+      ],
+      "lien_infere": "lien inféré : la revue source range l'écart `serveur.py:5704` parmi les écarts mineurs groupés sous IU-57 (chapitre 5.8)."
+    },
+    {
+      "id": "D-41",
+      "roles": [
+        "Responsable de la refacturation, chez Digit-AI"
+      ],
+      "gravite": "grave",
+      "texte": "Aucun rôle ne sert cette intention : le relevé est derrière le contrôle Opérateur (`serveur.py:4161`), qui ouvre toute l'exploitation.",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "4161",
+          "extrait": "if not self._operateur(conn, s):"
+        }
+      ],
+      "modeles": [
+        "Codex"
+      ],
+      "sujets": [
+        "IU-59"
+      ],
+      "lien_infere": "lien inféré : le rôle proposé n'a pas de tableau « À implémenter » ; IU-59 est le sujet que la revue source attribue à ce rôle (chapitre 5.7)."
+    },
+    {
+      "id": "D-42",
+      "roles": [
+        "Manager d'équipe, chez le client"
+      ],
+      "gravite": "majeur",
+      "texte": "Aucun rôle ne sert cette intention : tous les rôles client portent sur l'organisation entière (`comptes.py:70`).",
+      "preuves": [
+        {
+          "fichier": "Produit-82/scripts/comptes.py",
+          "ligne": "70",
+          "extrait": "ROLES_CLIENT = (\"administrateur\", \"developpeur\", \"dpo\", \"utilisateur\", \"couts\")"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-60"
+      ],
+      "lien_infere": "lien inféré : le rôle proposé n'a pas de tableau « À implémenter » ; IU-60 est le sujet que la revue source attribue à ce rôle (chapitre 5.7)."
+    },
+    {
+      "id": "D-43",
+      "roles": [
+        "Référent IA, chez le client"
+      ],
+      "gravite": "majeur",
+      "texte": "Aucun rôle ne sert cette intention : les 2 pages sont sous le droit `comptes` de l'administrateur (`serveur.py:3842`).",
+      "preuves": [
+        {
+          "fichier": "Produit-82/portail/serveur.py",
+          "ligne": "3842",
+          "extrait": "\"/espace/design-system\": \"comptes\", \"/espace/skills\": \"comptes\"}"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-60"
+      ],
+      "lien_infere": "lien inféré : le rôle proposé n'a pas de tableau « À implémenter » ; IU-60 est le sujet que la revue source attribue à ce rôle (chapitre 5.7)."
+    }
+  ],
+  "sujets": [
+    {
+      "id": "IU-33",
+      "titre": "Garder le consommé de la période quand une clé est remplacée",
+      "roles": [
+        "Administrateur client",
+        "Développeur client",
+        "Opérateur Digit-AI"
+      ],
+      "priorite": "P1",
+      "effort": "M",
+      "recommandation": "retenir",
+      "pourquoi": "Un budget n'est une limite que s'il ne se remet pas à zéro d'un clic.",
+      "comment": "À la rotation, reporter le consommé de la période sur la clé neuve, comme le fait le renouvellement (`montant_de_budget`).",
+      "modeles": [
+        "Codex"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-34",
+      "titre": "Second facteur : réauthentification avant tout remplacement, retrait par l'Opérateur, codes de secours, puis activation",
+      "roles": [
+        "Opérateur Digit-AI",
+        "DPO / RSSI client",
+        "Administrateur client"
+      ],
+      "priorite": "P1",
+      "effort": "M",
+      "recommandation": "décision du porteur : date d'activation du second facteur",
+      "pourquoi": "Un mot de passe volé ouvre toute l'instance.",
+      "comment": "Réauthentification avant « commencer », ancien facteur gardé jusqu'à la confirmation du nouveau, retrait par l'Opérateur journalisé, codes de secours ; activation ensuite.",
+      "modeles": [
+        "Claude",
+        "Codex",
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-35",
+      "titre": "Retirer les jetons d'inscription des journaux HTTP du portail",
+      "roles": [
+        "Opérateur Digit-AI"
+      ],
+      "priorite": "P1",
+      "effort": "S",
+      "recommandation": "retenir",
+      "pourquoi": "Un lien d'inscription lu dans un journal ouvre le compte.",
+      "comment": "`log_message` n'écrit que la méthode, le chemin sans requête et le statut.",
+      "modeles": [
+        "Codex"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-36",
+      "titre": "Réserver « Essayer » aux rôles qui appellent les modèles et aux clés de l'organisation active",
+      "roles": [
+        "DPO / RSSI client",
+        "Développeur client"
+      ],
+      "priorite": "P1",
+      "effort": "S",
+      "recommandation": "retenir",
+      "pourquoi": "Un essai n'agit que sur ses propres clés.",
+      "comment": "Comparer l'empreinte de la clé collée aux clés de l'organisation active, journaliser l'essai sans la valeur.",
+      "modeles": [
+        "Codex",
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-37",
+      "titre": "Écrire l'état « suspendue » avant de parcourir les clés de l'organisation",
+      "roles": [
+        "Opérateur Digit-AI"
+      ],
+      "priorite": "P1",
+      "effort": "S",
+      "recommandation": "retenir",
+      "pourquoi": "Une suspension ne laisse aucune clé active.",
+      "comment": "`comptes.suspendre_organisation` avant la boucle, comme `_acces_api`.",
+      "modeles": [
+        "Codex",
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-38",
+      "titre": "Rétablir une clé personnelle « sans modèle » par sa modification, refuser son renouvellement",
+      "roles": [
+        "Développeur client"
+      ],
+      "priorite": "P1",
+      "effort": "S",
+      "recommandation": "retenir",
+      "pourquoi": "Sortir de l'impasse sans supprimer sa clé.",
+      "comment": "Dans `appliquer_composition`, une clé marquée sans modèle et non suspendue reprend `allowedModels` ; renouvellement refusé tant qu'elle est sans modèle.",
+      "modeles": [
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-39",
+      "titre": "Borner le budget d'une clé renouvelée par le plafond en vigueur",
+      "roles": [
+        "Opérateur Digit-AI",
+        "Développeur client"
+      ],
+      "priorite": "P1",
+      "effort": "S",
+      "recommandation": "retenir",
+      "pourquoi": "Une baisse de plafond ne se contourne pas par un renouvellement.",
+      "comment": "`plein` borné par `budget_max`, ou refus qui invite à modifier la clé.",
+      "modeles": [
+        "Codex",
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-40",
+      "titre": "Révoquer les 2 clés d'une personne pendant la bascule d'un renouvellement",
+      "roles": [
+        "Administrateur client"
+      ],
+      "priorite": "P1",
+      "effort": "S",
+      "recommandation": "retenir",
+      "pourquoi": "Couper une personne d'un seul geste.",
+      "comment": "Révoquer toutes les clés personnelles du titulaire dans l'organisation et clore la bascule (`fin_de_bascule`).",
+      "modeles": [
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-41",
+      "titre": "Page d'inscription écrite pour le rôle de l'invité",
+      "roles": [
+        "Utilisateur client",
+        "Développeur client",
+        "DPO / RSSI client",
+        "Responsable des coûts client"
+      ],
+      "priorite": "P1",
+      "effort": "S",
+      "recommandation": "retenir",
+      "pourquoi": "Un accueil juste dès la première minute.",
+      "comment": "Passer `ins[\"role\"]` à `vues.inscription`, chapeau par rôle qui nomme l'administrateur de l'organisation.",
+      "modeles": [
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-42",
+      "titre": "Alertes de budget sur le budget cible, envoyées aussi au Responsable des coûts",
+      "roles": [
+        "Administrateur client",
+        "Responsable des coûts client"
+      ],
+      "priorite": "P1",
+      "effort": "S",
+      "recommandation": "retenir",
+      "pourquoi": "Des alertes justes, reçues par qui suit la dépense.",
+      "comment": "Même résolution que l'accueil (`budgets_mensuels`, repli sur les plafonds) ; destinataires du rôle `couts`.",
+      "modeles": [
+        "Claude",
+        "Codex",
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-43",
+      "titre": "Dialogue de confirmation : retrait du Design System, suppression d'un skill, octroi du rôle Opérateur",
+      "roles": [
+        "Administrateur client",
+        "Opérateur Digit-AI"
+      ],
+      "priorite": "P1",
+      "effort": "S",
+      "recommandation": "retenir",
+      "pourquoi": "Une erreur de sélection ouvre toute l'instance.",
+      "comment": "Dialogue dédié quand le sélecteur passe à `operateur`.",
+      "modeles": [
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-44",
+      "titre": "Protéger l'identité d'un Opérateur sur la sélection de modèles et la révocation de clé personnelle",
+      "roles": [
+        "Opérateur Digit-AI"
+      ],
+      "priorite": "P1",
+      "effort": "S",
+      "recommandation": "retenir",
+      "pourquoi": "Règle du porteur du 27/11/2026 : un Opérateur n'est ni vu ni géré par un administrateur client.",
+      "comment": "`est_operateur` dans `_fixer_selection` et `_revoquer_cle_personnelle`, filtre dans la liste des clés personnelles.",
+      "modeles": [
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-45",
+      "titre": "Durée de conservation des journaux bornée par défaut",
+      "roles": [
+        "DPO / RSSI client"
+      ],
+      "priorite": "P2",
+      "effort": "S",
+      "recommandation": "décision du porteur : durées par défaut",
+      "pourquoi": "Une durée de conservation bornée, sans réglage oublié.",
+      "comment": "Valeurs par défaut documentées pour les 2 journaux ; décision du porteur sur les durées.",
+      "modeles": [
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-46",
+      "titre": "Compter par organisation les détections du filtre de la passerelle",
+      "roles": [
+        "DPO / RSSI client"
+      ],
+      "priorite": "P2",
+      "effort": "M",
+      "recommandation": "retenir",
+      "pourquoi": "Prouver que le filtre agit pour son organisation.",
+      "comment": "Transmettre au filtre l'organisation issue de l'authentification de la clé, ventiler `portail_donnees_personnelles`.",
+      "modeles": [
+        "Codex",
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-47",
+      "titre": "Afficher et suivre une révocation de clé que la passerelle n'a pas confirmée",
+      "roles": [
+        "Administrateur client",
+        "Opérateur Digit-AI"
+      ],
+      "priorite": "P2",
+      "effort": "M",
+      "recommandation": "retenir",
+      "pourquoi": "Ne jamais afficher « retiré » quand la clé répond encore.",
+      "comment": "État « révocation en attente » dans la page Clés, journalisé à sa reprise par le balayage.",
+      "modeles": [
+        "Codex"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-48",
+      "titre": "Ventiler les coûts par fournisseur réellement servi derrière un modèle à bascule",
+      "roles": [
+        "Responsable des coûts client",
+        "Développeur client"
+      ],
+      "priorite": "P2",
+      "effort": "M",
+      "recommandation": "retenir",
+      "pourquoi": "Diagnostiquer une bascule et chiffrer juste.",
+      "comment": "Lire le fournisseur effectif de chaque requête, garder le modèle demandé comme dimension distincte.",
+      "modeles": [
+        "Codex"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-49",
+      "titre": "Garder le fil quand le stockage du navigateur est plein, et proposer l'export avant toute suppression",
+      "roles": [
+        "Utilisateur client"
+      ],
+      "priorite": "P2",
+      "effort": "M",
+      "recommandation": "retenir",
+      "pourquoi": "Ne rien perdre de son travail.",
+      "comment": "Garder le fil en mémoire quand l'écriture échoue, proposer l'export ou un nettoyage choisi avant toute suppression.",
+      "modeles": [
+        "Codex"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-50",
+      "titre": "Refuser, ou dire juste, la modification d'une clé d'équipe sous suspension",
+      "roles": [
+        "Administrateur client"
+      ],
+      "priorite": "P2",
+      "effort": "S",
+      "recommandation": "retenir",
+      "pourquoi": "Un succès affiché doit avoir son effet.",
+      "comment": "Refus dans `refus_de_composition`, ou message « s'appliquera à la réactivation ».",
+      "modeles": [
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-51",
+      "titre": "Export Empreinte calculé avec les hypothèses ajustées à l'écran",
+      "roles": [
+        "Responsable des coûts client"
+      ],
+      "priorite": "P2",
+      "effort": "S",
+      "recommandation": "retenir",
+      "pourquoi": "Le fichier dit ce que montre la page.",
+      "comment": "Hypothèses bornées passées au formulaire d'export, rappelées en tête du CSV.",
+      "modeles": [
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-52",
+      "titre": "Remplacement d'une clé d'équipe avec chevauchement, échéance facultative",
+      "roles": [
+        "Administrateur client"
+      ],
+      "priorite": "P2",
+      "effort": "M",
+      "recommandation": "retenir après IU-33",
+      "pourquoi": "Changer la clé dans ses outils sans coupure.",
+      "comment": "Reprendre la bascule d'IU-27 pour les clés d'équipe, échéance facultative à la création.",
+      "modeles": [
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-53",
+      "titre": "Requêtes, Design System et skills en lecture pour le DPO / RSSI",
+      "roles": [
+        "DPO / RSSI client"
+      ],
+      "priorite": "P2",
+      "effort": "S",
+      "recommandation": "retenir",
+      "pourquoi": "Enquêter sur un refus 422 et lire ce qui part dans les prompts.",
+      "comment": "`dpo` au droit `requetes` en métadonnées ; droit de lecture sans formulaire sur les 2 pages.",
+      "modeles": [
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-54",
+      "titre": "PDF scanné, tableur et image en pièce jointe",
+      "roles": [
+        "Utilisateur client"
+      ],
+      "priorite": "P2",
+      "effort": "M",
+      "recommandation": "décision du porteur : reconnaissance de texte et modèles à vision",
+      "pourquoi": "Travailler sur ses documents de tous les jours.",
+      "comment": "Reconnaissance de texte bornée en pages et en temps, extracteur `.xlsx`, images vers les modèles à vision ; décision du porteur.",
+      "modeles": [
+        "Codex",
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-55",
+      "titre": "Reprendre une conversation trop longue dans un fil neuf",
+      "roles": [
+        "Utilisateur client"
+      ],
+      "priorite": "P2",
+      "effort": "M",
+      "recommandation": "retenir",
+      "pourquoi": "Continuer un travail long.",
+      "comment": "Cause dédiée, puis fil neuf ouvert avec un résumé validé ou une sélection des échanges.",
+      "modeles": [
+        "Codex"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-56",
+      "titre": "Appliquer une baisse de plafond aux clés déjà émises",
+      "roles": [
+        "Opérateur Digit-AI"
+      ],
+      "priorite": "P2",
+      "effort": "M",
+      "recommandation": "décision du porteur : EF-141 garde aujourd'hui l'ancien budget",
+      "pourquoi": "Un plafond décidé s'applique sans attendre.",
+      "comment": "Aperçu des clés touchées, application qui garde le consommé ; décision du porteur sur EF-141.",
+      "modeles": [
+        "Codex"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-57",
+      "titre": "Écarts mineurs groupés (libellés, exports, textes, messages)",
+      "roles": [
+        "Opérateur Digit-AI",
+        "Administrateur client",
+        "Développeur client",
+        "DPO / RSSI client",
+        "Utilisateur client",
+        "Responsable des coûts client"
+      ],
+      "priorite": "P3",
+      "effort": "S",
+      "recommandation": "retenir quand le run touche ces écrans",
+      "pourquoi": "Défaut levé : mineur.",
+      "comment": "Corriger chaque écart listé au chapitre 5.8 de la revue source quand le run touche son écran.",
+      "modeles": [
+        "Codex",
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-58",
+      "titre": "Plusieurs clés personnelles par développeur ; clé et export dans « Mes appels »",
+      "roles": [
+        "Développeur client"
+      ],
+      "priorite": "P3",
+      "effort": "M",
+      "recommandation": "différer",
+      "pourquoi": "Isoler un poste, un script, une intégration.",
+      "comment": "Libellé d'usage par clé, plafond du nombre de clés par personne ; colonne de la clé et export.",
+      "modeles": [
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-59",
+      "titre": "Rôle « Responsable de la refacturation » chez Digit-AI",
+      "roles": [
+        "Responsable de la refacturation, chez Digit-AI"
+      ],
+      "priorite": "P2",
+      "effort": "M",
+      "recommandation": "décision du porteur : un rôle d'instance nouveau",
+      "pourquoi": "Défaut levé : grave selon Codex.",
+      "comment": "Voir la revue source.",
+      "modeles": [
+        "Codex"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-60",
+      "titre": "Rôles client « Manager d'équipe » et « Référent IA »",
+      "roles": [
+        "Manager d'équipe, chez le client",
+        "Référent IA, chez le client"
+      ],
+      "priorite": "P3",
+      "effort": "L",
+      "recommandation": "décision du porteur : 2 rôles nouveaux changent le référentiel des droits",
+      "pourquoi": "Défaut levé : majeur.",
+      "comment": "Voir la revue source.",
+      "modeles": [
+        "Gemini"
+      ],
+      "arbitrages": []
+    }
+  ],
+  "groupes": [
+    {
+      "titre": "Lot 1, sécurité et dépense, au prochain run",
+      "sujets": [
+        "IU-33",
+        "IU-35",
+        "IU-36",
+        "IU-37",
+        "IU-39",
+        "IU-44"
+      ],
+      "raison": "Ce sont les failles du code qui part en qualif ; chacune est simple, sauf IU-33."
+    },
+    {
+      "titre": "Lot 2, usage quotidien à faible effort, dans le même run",
+      "sujets": [
+        "IU-38",
+        "IU-40",
+        "IU-41",
+        "IU-42",
+        "IU-43"
+      ],
+      "raison": "Chacun corrige un geste livré le 05/12 qui rend un succès sans effet, ou un message faux."
+    },
+    {
+      "titre": "Lot 3, pilotage et preuves, au run suivant",
+      "sujets": [
+        "IU-46",
+        "IU-47",
+        "IU-48",
+        "IU-49",
+        "IU-50",
+        "IU-51",
+        "IU-52",
+        "IU-53",
+        "IU-55"
+      ],
+      "raison": "Ordre recommandé par la revue source."
+    },
+    {
+      "titre": "À décider avant de construire",
+      "sujets": [
+        "IU-34",
+        "IU-45",
+        "IU-54",
+        "IU-56",
+        "IU-59",
+        "IU-60"
+      ],
+      "raison": "Ordre recommandé par la revue source."
+    },
+    {
+      "titre": "Confort, quand un run touche l'écran concerné",
+      "sujets": [
+        "IU-57",
+        "IU-58"
+      ],
+      "raison": "Ordre recommandé par la revue source."
+    }
+  ],
+  "recomptes": [],
+  "desaccords": [
+    "Rotation qui efface la dépense : Codex la classe grave, aucun autre modèle ne l'a vue. Je la garde grave après lecture du compteur (`serveur.py:662-666`) : la dépense se dépasse sans limite.",
+    "Faille de l'essai inter-organisations (Codex et Gemini, graves). Je la classe majeure : l'essai exige la valeur entière d'une clé, et qui la détient peut déjà appeler la passerelle sans le portail. La faute réelle est la séparation des rôles, pour le DPO / RSSI.",
+    "Jetons dans le journal HTTP (Codex, grave). Je le classe majeur : seuls les lecteurs des journaux de l'hébergement les voient, et un lien sert une fois.",
+    "Clé « sans modèle » bloquée (Gemini, grave). Je la classe majeure : supprimer puis recréer la clé est un contournement dans le portail.",
+    "Stockage plein (Codex, grave). Je le classe majeur : la perte est réelle mais annoncée, et l'export d'une conversation existe depuis IU-11.",
+    "Clés de recette déclarées dans le fichier de configuration, hors du cycle du portail (Codex, grave). Écarté : la configuration lue est celle de la recette, et je n'ai pas lu celle de la production.",
+    "Commande de terminal `clients.py` qui réactive sans relire la suspension (Codex, grave). Retenu comme mineur, hors d'IU : outil de l'Opérateur, hors du portail.",
+    "« Mes appels » qui verrait les appels personnels d'un collègue (Codex, grave). Écarté comme grave : la requête exclut nommément la clé personnelle et la clé de conversation de chaque personne (`serveur.py:3207-3209`). Seule une métadonnée de clé absente ouvrirait la fuite ; non observé.",
+    "Pilotage des coûts et Empreinte en 404 hors de la composition Tenon (Codex et Gemini). Écarté : la production sert la direction Digit-AI, rattachée à Tenon (`vues.py:70`)."
+  ],
+  "hors_jugement": [
+    "Aucun parcours n'a été rejoué sur une pile ni en qualif : les notes portent sur le code et la documentation lus.",
+    "Les scripts des tableaux de bord dans le navigateur, la purge, le sondage et le filtre `garde_fous_fr` n'étaient pas dans le dossier des tiers.",
+    "Les fenêtres de concurrence (suspension, révocation) sont lues dans l'ordre du code, non mesurées.",
+    "Les efforts S, M et L sont des ordres de grandeur, sans chiffrage (règle D9 du brief)."
+  ],
+  "provenance": [
+    "Revue source : la revue des intentions du 06/12/2026, indice a, et ses tableaux par rôle.",
+    "Conversion au schéma et pseudonymisation par l'anonymiseur du pilot, à la création du skill."
+  ]
+}
