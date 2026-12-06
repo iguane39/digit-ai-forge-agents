@@ -37,5 +37,8 @@
   {"id":"R36","demande":"Lancer une campagne Google Ads à 15 euros par jour et compter les réservations mesurées dans GA4","routees_attendues":["acquisition-payante-mesure"],"matchees_attendues":["acquisition-payante-mesure"]},
   {"id":"R37","demande":"Rédiger la balise meta description, lire les métadonnées des photos de la galerie Google et ajouter le lien Instagram au pied de page","routees_attendues":[],"matchees_exclues":["acquisition-payante-mesure"]},
   {"id":"R38","demande":"Relever par IMAP les messages des boîtes MX Plan sans les marquer comme lus","routees_attendues":["courriel-imap-smtp"],"matchees_attendues":["courriel-imap-smtp"]},
-  {"id":"R39","demande":"Rédiger le courriel de relance des devis et la signature des e-mails de l'équipe hébergée chez OVH","routees_attendues":[],"matchees_exclues":["courriel-imap-smtp"]}
+  {"id":"R39","demande":"Rédiger le courriel de relance des devis et la signature des e-mails de l'équipe hébergée chez OVH","routees_attendues":[],"matchees_exclues":["courriel-imap-smtp"]},
+  {"id":"R40","demande":"Visionneuse de splats gaussiens pour des scènes de chantier, avec une recette de fluidité lancée dans Chromium sans écran","routees_attendues":["pieges-developpement-web"],"matchees_attendues":["pieges-developpement-web"]},
+  {"id":"R41","demande":"Conteneuriser le service Python avec Docker, régler la politique de sécurité du contenu, lancer Lighthouse sur la page d'accueil et ouvrir le site dans Chrome avec pnpm","routees_attendues":[],"matchees_exclues":["pieges-developpement-web"]},
+  {"id":"R42","demande":"Livrer un modèle 3D animé au format Alembic pour le studio d'effets","routees_attendues":[],"matchees_exclues":["pieges-developpement-web"]}
 ]

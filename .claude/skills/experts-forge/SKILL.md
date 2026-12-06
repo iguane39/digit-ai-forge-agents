@@ -37,7 +37,8 @@ Sébastien pour les 2 premières fiches (ses raisons deviennent
    R30 et R31 routent `channel-manager-beds24` et `paiements-stripe` (TF-2746), R32 prouve qu'une empreinte SHA-256 et une caution de bail ne matchent ni l'un ni l'autre, R33 que « channel manager » seul route `hebergement-touristique` sans Beds24 ;
    R34 route `drones-photogrammetrie` (TF-2751), R35 prouve qu'un relevé photo et un modèle 3D sans drone ne le matchent pas ;
    R36 route `acquisition-payante-mesure` (TF-2747), R37 prouve que « meta », « Google » et « Instagram » seuls ne le matchent pas ;
-   R38 route `courriel-imap-smtp` (TF-2748), R39 prouve que « courriel », « e-mails » et « OVH » seuls ne le matchent pas).
+   R38 route `courriel-imap-smtp` (TF-2748), R39 prouve que « courriel », « e-mails » et « OVH » seuls ne le matchent pas ;
+   R40 route `pieges-developpement-web` (TF-2748), R41 prouve que « Docker », « Python », « Lighthouse », « Chrome » et « pnpm » seuls ne le matchent pas, R42 qu'Alembic au sens du format 3D ne le matche pas).
 2. Produire d'abord la réponse de base normalement (skills métier compris).
 3. Pour chaque fiche matchée : **lire réellement le corpus** (chemins du champ 3),
    puis dérouler la `rubrique` — 1 à 3 annotations actionnables par axe, ancrées
