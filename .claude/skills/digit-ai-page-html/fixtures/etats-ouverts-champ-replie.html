@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fixture TF-3019 — champ de recherche replié, --etats-ouverts</title>
+<style>
+  :root { --fond: #ffffff; --texte: #1a1a1a; }
+  body { margin: 0; padding: 24px; background: var(--fond); color: var(--texte); font-family: sans-serif; }
+  main { max-width: 640px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Filtres repliés</h1>
+  <button type="button" aria-expanded="false" aria-controls="panneau-recherche">Afficher la recherche</button>
+  <div id="panneau-recherche" hidden>
+    <input type="search" aria-label="Rechercher dans la liste">
+  </div>
+  <p>Le champ de recherche vit dans un panneau fermé que --etats-ouverts n'ouvre pas : l'outil doit rendre un verdict et déclarer le champ non rempli, jamais tomber sur un délai de 30 secondes.</p>
+</main>
+</body>
+</html>

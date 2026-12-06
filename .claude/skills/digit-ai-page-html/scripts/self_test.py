@@ -378,6 +378,18 @@ CAS = {
     # « retranche » finissent par un jeton court sans le porter comme mot. Deux badges dont la
     # cible ne se déclare pas décision : L24 doit mordre. Sans la frontière de gauche, rendu vert.
     "l24-trace-mot-voisin.html": {"L24"},
+    # TF-2813 (06/12/2026) — L40 : le budget de mots par section, déclaré par la page ou son gabarit. Quatre rouges
+    # (au-delà du budget déclaré, au-delà du défaut du socle, exemption sans motif, budget total), quatre vertes qui ne
+    # diffèrent de leur rouge que par ce que la règle lit (dans le budget, aucune déclaration, exemption motivée, mots d'un
+    # tableau non comptés). Les comptes de mots exacts et les messages se jouent à part, dans run_l40_budget_de_mots.
+    "l40-section-depasse.html": {"L40"},
+    "l40-section-dans-le-budget.html": set(),
+    "l40-budget-defaut.html": {"L40"},
+    "l40-sans-declaration.html": set(),
+    "l40-exemption-motivee.html": set(),
+    "l40-exemption-muette.html": {"L40"},
+    "l40-total-depasse.html": {"L40"},
+    "l40-tableau-hors-compte.html": set(),
 }
 
 # TF-0435 : L15 est un AVERTISSEMENT — jugé à part, sur les warns. La verte emploie un chevron
@@ -2585,6 +2597,57 @@ def run_l39_graphique_maison():
     return out
 
 
+def run_l40_budget_de_mots():
+    """TF-2813 (14/11/2026, repris le 06/12/2026 au lot h2) : L40, le budget de mots par section, mesuré sur la page produite.
+
+    LE FAIT. Une page publiée faisait lire 1 910 mots à son visiteur ; aucun gabarit ne bornait le texte par section.
+    Le compte de chaque fixture est calculé par le générateur, sur le HTML écrit, par une lecture indépendante de
+    check_html (balises retirées par motif, mots séparés par les espaces) et consigné en commentaire (`L40-attendu: id=mots`) :
+    le banc vérifie que le message de L40 cite CE compte, le budget et sa source. Quatre vérifications :
+      · le compte cité est le compte indépendant (185 mots pour « mapping », pas 120, pas 250) ;
+      · le défaut du socle (250) est nommé avec sa source quand la page déclare `data-budget-mots` sans valeur ;
+      · la section dans le budget n'est pas accusée alors que sa voisine l'est (une seule accusation) ;
+      · le remède que le message prescrit (relever le budget de la section avec motif) se joue : la même page, motivée, passe.
+    Contre-épreuve de périmètre : un tableau de 360 mots dans une section de 95 ne la fait pas accuser."""
+    out = []
+
+    def cas(nom, ok, attendu, obtenu, detail=""):
+        out.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": attendu, "obtenu": obtenu,
+                    "regle": "L40", "detail": "" if ok else str(detail)[:300]})
+
+    def l40(nom):
+        texte = (FIXTURES / nom).read_text(encoding="utf-8")
+        fails, _ = check(texte, regles="L")
+        attendu = dict(re.findall(r"(\w+)=(\d+)", re.search(r"L40-attendu: (.*)", texte).group(1)))
+        return [f for f in fails if f.startswith("L40 ")], attendu
+
+    f, att = l40("l40-section-depasse.html")
+    cas("l40-section-depasse.html · le compte cité est le compte indépendant",
+        len(f) == 1 and f"#mapping de {att['mapping']} mots pour un budget de 120" in f[0],
+        f"1 accusation « #mapping de {att['mapping']} mots pour un budget de 120 »", f[:1] or "aucune", " | ".join(f))
+    f, att = l40("l40-budget-defaut.html")
+    cas("l40-budget-defaut.html · le défaut du socle est nommé avec sa source",
+        len(f) == 1 and f"de {att['mapping']} mots pour un budget de 250 (défaut du socle" in f[0]
+        and "gabarits de documents du pilot" in f[0],
+        "budget de 250, source nommée", f[:1] or "aucune", " | ".join(f))
+    f, att = l40("l40-exemption-muette.html")
+    cas("l40-exemption-muette.html · l'exemption sans motif demande le motif",
+        len(f) == 1 and "data-budget-mots-motif" in f[0] and "de 120 à 200 mots" in f[0],
+        "relèvement de 120 à 200 refusé, motif demandé", f[:1] or "aucune", " | ".join(f))
+    f, att = l40("l40-total-depasse.html")
+    cas("l40-total-depasse.html · le total est cité, aucune section n'est accusée",
+        len(f) == 1 and "budget total de 150" in f[0] and "section #" not in f[0],
+        "1 accusation de total, 0 de section", f[:1] or "aucune", " | ".join(f))
+    f, att = l40("l40-exemption-motivee.html")
+    cas("l40-exemption-motivee.html · le remède prescrit (budget relevé avec motif) passe",
+        not f and int(att["mapping"]) > 120, "0 accusation pour une section de plus de 120 mots",
+        f"{len(f)} accusation(s), section de {att['mapping']} mots", " | ".join(f))
+    f, att = l40("l40-tableau-hors-compte.html")
+    cas("l40-tableau-hors-compte.html · les mots d'un tableau ne comptent pas",
+        not f, "0 accusation (95 mots de prose, 360 mots de tableau)", f"{len(f)} accusation(s)", " | ".join(f))
+    return out
+
+
 def run_barres_12_categories():
     """TF-1858 (RA-13, lot Produit-79 20261017c) : le composant barres empilées à 12 catégories, jugé par
     render_page.py — ROUGE AVANT, VERT APRÈS.
@@ -3810,6 +3873,77 @@ def run_matrice_lignes_detail():
         cas(f"{rouge} · --etats-ouverts NON JOUÉ", not eo.get("applique") and declare,
             "NON JOUÉ au non_juge", f"{eo.get('applique')} déclaré={declare}",
             "--etats-ouverts mesure la page fermée sans dire qu'il n'a rien ouvert")
+    shutil.rmtree(captures, ignore_errors=True)
+    return out
+
+
+def run_etats_ouverts_champ_replie():
+    """TF-3019 (moitie socle, 06/12/2026) — `--etats-ouverts` NE PLANTE PLUS SUR UN CHAMP REPLIE.
+
+    LE FAIT MESURE. `render_page.py <page> --etats-ouverts` sur une page dont le champ
+    `input[type=search]` vit dans un panneau `hidden` (bouton `aria-expanded="false"`) levait
+    `playwright TimeoutError : ElementHandle.fill: Timeout 30000ms exceeded (element is not visible)`
+    apres 30 s, sans verdict ni rapport JSON.
+
+    DOUBLE SENS, sur deux fixtures :
+      - ROUGE (`etats-ouverts-champ-replie.html`) : le champ est replie. L'outil rend un rapport
+        (exit 0), declare au non_juge « champ(s) de recherche replie(s) ... non rempli(s) » et ne
+        compte pas le champ comme rempli (avant : plantage) ;
+      - VERT (`etats-ouverts-champ-visible.html`) : un champ visible se remplit, le motif le dit
+        et rien n'est declare non rempli.
+    """
+    try:
+        import importlib
+        importlib.import_module("playwright.sync_api")
+    except ImportError:
+        return None
+    import tempfile
+    rendu = str(Path(__file__).resolve().parent / "render_page.py")
+    rouge, vert = "etats-ouverts-champ-replie.html", "etats-ouverts-champ-visible.html"
+    out = []
+    absentes = [n for n in (rouge, vert) if not (FIXTURES / n).exists()]
+    for n in absentes:
+        out.append({"fixture": n, "verdict": "ABSENTE", "attendu": "fixture présente",
+                    "obtenu": "absente", "regle": "TF-3019 --etats-ouverts", "detail": ""})
+    if absentes:
+        return out
+    captures = tempfile.mkdtemp(prefix="self-test-champ-replie-")
+
+    def juger(nom):
+        r = subprocess.run([sys.executable, "-X", "utf8", rendu, str(FIXTURES / nom), "--widths",
+                            "1280", "--etats-ouverts", "--output", "json", "--out", captures],
+                           capture_output=True, text=True, encoding="utf-8", timeout=120)
+        try:
+            return json.loads(r.stdout), ""
+        except Exception:
+            return None, (r.stderr or r.stdout or "")[-300:]
+
+    def cas(fixture, tenu, attendu, obtenu, detail):
+        out.append({"fixture": fixture, "verdict": "OK" if tenu else "ECHEC", "attendu": attendu,
+                    "obtenu": obtenu, "regle": "TF-3019", "detail": "" if tenu else detail})
+
+    j, err = juger(rouge)
+    if j is None:
+        cas(f"{rouge} · --etats-ouverts", False, "rapport JSON rendu", "plantage", err)
+    else:
+        eo = j["breakpoints"]["1280"].get("etats_ouverts") or {}
+        declare = any("champ(s) de recherche replie(s)" in x and "non rempli(s)" in x
+                      for x in j.get("non_juge", []))
+        cas(f"{rouge} · champ replie declare non rempli",
+            declare and "champ de recherche rempli" not in (eo.get("motif") or ""),
+            "rapport rendu, champ declare non rempli au non_juge", f"declare={declare} motif={eo.get('motif', '')[:80]}",
+            "le champ replie n'est ni rempli ni declare : l'etat se dit joue sur un champ jamais touche")
+    j, err = juger(vert)
+    if j is None:
+        cas(f"{vert} · --etats-ouverts", False, "rapport JSON rendu", "illisible", err)
+    else:
+        eo = j["breakpoints"]["1280"].get("etats_ouverts") or {}
+        replie = any("replie(s)" in x for x in j.get("non_juge", []))
+        cas(f"{vert} · champ visible rempli",
+            bool(eo.get("applique")) and "premier champ de recherche rempli" in (eo.get("motif") or "")
+            and not replie,
+            "champ rempli, rien de replie declare", f"applique={eo.get('applique')} replie={replie}",
+            "un champ de recherche visible n'est plus rempli, ou a tort declare replie")
     shutil.rmtree(captures, ignore_errors=True)
     return out
 
@@ -7926,13 +8060,16 @@ def run_fa6_polices():
     rendu = str(Path(__file__).resolve().parent / "render_page.py")
     out = []
 
-    def mesurer(nom):
-        r = subprocess.run([sys.executable, "-X", "utf8", rendu, str(FIXTURES / nom), "--widths", "1024",
+    def mesurer_a(nom, largeur):
+        r = subprocess.run([sys.executable, "-X", "utf8", rendu, str(FIXTURES / nom), "--widths", str(largeur),
                             "--output", "json", "--out", captures], capture_output=True, text=True, encoding="utf-8")
         try:
-            return json.loads(r.stdout)["breakpoints"]["1024"]
+            return json.loads(r.stdout)["breakpoints"][str(largeur)]
         except Exception:  # noqa: BLE001
             return None
+
+    def mesurer(nom):
+        return mesurer_a(nom, 1024)
 
     def cas(nom, regle, ok, attendu, obtenu, detail=""):
         out.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": attendu, "obtenu": obtenu,
@@ -7968,8 +8105,41 @@ def run_fa6_polices():
         "[polices] document.fonts.ready attendu" in texte and "1 face(s) declaree(s), 1 chargee(s)" in texte,
         "ligne [polices] avec le compte des faces", [l for l in texte.splitlines() if "[polices]" in l][:1] or "absente",
         "la sortie ne dit pas que l'attente des polices a eu lieu")
+    # TF-3067, suite du 06/12/2026 (lot h2) — LA CAUSE DE L'ECART 1102/1351 N'EST PAS DANS LA MESURE DE TABLE DE render_page. Meme page,
+    # meme viewport, police embarquee chargee : la largeur de table que render_page dit (« N px de contenu pour M px disponibles »)
+    # est celle que Playwright nu mesure (table et conteneur). Le seul ecart de ce genre vient de ce qu'on lit : « disponibles » est
+    # la largeur du CONTENEUR, « de contenu » celle de la table.
+    nom = "largeur-table-police-chargee.html"
+    bp = mesurer_a(nom, 1280)
+    nu = largeur_table_nue(FIXTURES / nom, 1280)
+    dit = re.search(r"(\d+)px de contenu pour (\d+)px disponibles", " ".join(x["detail"] for x in (bp or {}).get("issues", {}).get("rognage_donnees", [])))
+    cas(f"{nom} · 1280 px · render_page et Playwright nu mesurent la meme table", "TF-3067 concordance",
+        bool(dit) and nu is not None and abs(int(dit.group(1)) - nu["table"]) <= 1 and abs(int(dit.group(2)) - nu["conteneur"]) <= 1,
+        "table et conteneur identiques a 1 px pres (render_page = Playwright nu, police chargee)",
+        None if not dit or nu is None else {"render_page": [int(dit.group(1)), int(dit.group(2))], "playwright_nu": [nu["table"], nu["conteneur"]]},
+        "render_page ne mesure plus la table comme le navigateur nu : la cause de l'ecart TF-3067 est ici")
     shutil.rmtree(captures, ignore_errors=True)
     return out
+
+
+def largeur_table_nue(chemin, largeur):
+    """TF-3067 — la table et son conteneur mesures par Playwright NU (aucune option de render_page), police chargee. None si indisponible."""
+    from playwright.sync_api import sync_playwright
+    try:
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            try:
+                pg = b.new_page(viewport={"width": largeur, "height": 900})
+                pg.goto(Path(chemin).resolve().as_uri())
+                pg.wait_for_load_state("networkidle")
+                pg.evaluate("document.fonts && document.fonts.ready")
+                pg.wait_for_timeout(250)
+                return pg.evaluate("() => { const t = document.querySelector('table'); "
+                                   "return { table: Math.round(t.getBoundingClientRect().width), conteneur: t.parentElement.clientWidth }; }")
+            finally:
+                b.close()
+    except Exception:  # noqa: BLE001 - un navigateur absent se declare par un cas en echec, pas par un plantage du banc
+        return None
 
 
 def run_lot_a_composants():
@@ -8960,7 +9130,7 @@ def main():
     ap.add_argument("--output", choices=["text", "json"], default="text")
     args = ap.parse_args()
 
-    res = (run() + run_exemptions() + run_h1_ecrans() + run_structure() + run_couverture() + run_l29_ter()
+    res = (run() + run_l40_budget_de_mots() + run_exemptions() + run_h1_ecrans() + run_structure() + run_couverture() + run_l29_ter()
            + run_glyphes_du_socle() + run_completude() + run_structure_completude()
            + run_markdown() + run_syne()
            + run_assets_inlinables() + run_assets_echelle_4pt() + run_fins_de_ligne_declarees()
@@ -9080,6 +9250,10 @@ def main():
     lignes_detail = run_matrice_lignes_detail()
     if lignes_detail:
         res += lignes_detail
+    # TF-3019 — --etats-ouverts ne plante plus sur un champ de recherche replie : il le declare non rempli.
+    champ_replie = run_etats_ouverts_champ_replie()
+    if champ_replie:
+        res += champ_replie
     # TF-1340 / TF-1353 — la recherche dans la page ne reecrit plus son conteneur (les autres
     # composants gardent leurs ecouteurs) et surligne un texte SVG par un tspan (le mot reste peint).
     recherche = run_recherche_composants()
