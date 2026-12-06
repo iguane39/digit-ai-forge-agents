@@ -72,17 +72,22 @@ Sources lues le 05/12/2026 entre 16:35 et 16:37 :
     point 7 vaut pour une application légère ; un service qui charge des modèles garde `minReplicas` à 1 ou
     prévient l'utilisateur du premier appel.
 
-## Relecture du 06/12/2026 — points 2 à 5 et 7 (TF-2749, reprise au lot h4)
+## Relecture du 06/12/2026 — points 1 à 5 et 7 (TF-2749, reprise au lot h4)
 
-Les points 2 à 5 et 7, laissés non relus le 05/12/2026, sont relus le 06/12/2026 sur trois pages de Microsoft
-Learn et la page des prix. Le point 1 est un choix de service, qu'aucune page ne tranche : il garde sa date.
+Les points 1 à 5 et 7, laissés non relus le 05/12/2026, sont relus le 06/12/2026 sur quatre pages de
+Microsoft Learn et la page des prix. Le choix d'ACA plutôt qu'AKS ou App Service reste un choix de méthode :
+la vue d'ensemble ne compare pas les services.
 
-Sources lues le 06/12/2026 entre 18:10 et 18:13 :
+Sources lues le 06/12/2026 entre 18:10 et 18:44 :
+- https://learn.microsoft.com/en-us/azure/container-apps/overview (`ms.date` et `updated_at` 2026-07-07) ;
 - https://learn.microsoft.com/en-us/azure/container-apps/revisions (`ms.date` 2025-10-27, `updated_at` 2026-02-26) ;
 - https://learn.microsoft.com/en-us/azure/container-apps/health-probes (`ms.date` 2025-11-06, `updated_at` 2026-03-25) ;
 - https://learn.microsoft.com/en-us/azure/container-apps/traffic-splitting (`ms.date` et `updated_at` 2025-06-16) ;
 - https://azure.microsoft.com/en-us/pricing/details/container-apps/ (aucune date affichée ; les prix par région ne sont pas lisibles dans la page servie).
 
+- **Point 1 confirmé, avec une borne.** ACA est « a serverless platform for running containerized
+    applications », et ses usages courants commencent par « Deploying API endpoints ». La même page borne
+    la mise à zéro du point 7 : « Applications that scale on CPU or memory load can't scale to zero ».
 - **Révision du point 2 — trois modes de révision, et le mode single ne bascule pas à l'aveugle.** La page
     liste « Single » (défaut), « Deployment labels (preview) » et « Multiple ». En single, le trafic passe à
     la nouvelle révision une fois ses réplicas prêts ; « If an update fails, traffic remains pointed to the

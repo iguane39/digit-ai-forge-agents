@@ -13,7 +13,8 @@ relus. Mise à jour du corpus source uniquement — rubrique, frontière et verd
 des réglages, sur trois pages de Microsoft Learn datées (révisions, 26/02/2026 ; sondes, 25/03/2026 ; répartition du trafic, 16/06/2025)
 et la page des prix : trois modes de révision dont « Deployment labels » en préversion, ancienne révision gardée en single tant que la
 nouvelle n'est pas prête (énoncé du point 2 remplacé, gardé à l'« Historique »), sondes par défaut promises par le seul portail,
-100 révisions inactives au plus, réplica minimal au tarif réduit d'inactivité (point 7 précisé). Point 1 non relu (choix de service).
+100 révisions inactives au plus, réplica minimal au tarif réduit d'inactivité (point 7 précisé). Point 1 relu sur la vue d'ensemble
+(07/07/2026) : pas de mise à zéro pour une application qui monte en charge sur le CPU ou la mémoire.
 Mise à jour du corpus source uniquement — rubrique, frontière et verdict d'admission du 11/08/2026 non rejugés.
 
 ## 0. Mérite un expert (3 conditions, renseignées à la création)

@@ -47,19 +47,22 @@ Source lue le 05/12/2026 entre 16:35 et 16:37 :
     cache et jusqu'à 9,8 s par moments. Le choix d'Apps Script se fait sur cette latence mesurée, pas sur
     la gratuité seule.
 
-## Relecture du 06/12/2026 — points 2 à 6 (TF-2749, reprise au lot h4)
+## Relecture du 06/12/2026 — points 1 à 6 (TF-2749, reprise au lot h4)
 
-Les points 2 à 5 sont relus le 06/12/2026 sur trois pages de la documentation de Cloud Run ; le point 6 ne
-l'est pas, la page des prix étant arrivée tronquée ; le point 1 est un choix de service et garde sa date.
+Les points 1 à 5 sont relus le 06/12/2026 sur quatre pages de la documentation de Cloud Run ; le point 6 ne
+l'est pas, la page des prix étant arrivée tronquée.
 Les adresses `https://cloud.google.com/run/docs/…` citées aux points 1 à 5 répondent 301 vers
 `https://docs.cloud.google.com/run/docs/…` (mesuré le 06/12/2026) ; la page des prix fait le chemin inverse.
 
-Sources lues le 06/12/2026 entre 18:11 et 18:13 (aucune date de mise à jour affichée) :
+Sources lues le 06/12/2026 entre 18:11 et 18:44 (aucune date de mise à jour affichée) :
+- https://docs.cloud.google.com/run/docs/deploying ;
 - https://docs.cloud.google.com/run/docs/rollouts-rollbacks-traffic-migration ;
 - https://docs.cloud.google.com/run/docs/configuring/healthchecks ;
 - https://docs.cloud.google.com/run/docs/reference/iam/roles ;
 - https://cloud.google.com/run/pricing (arrivée tronquée deux fois, à 18:13 en anglais et à 18:36 en français, titre seul : point 6 non relu).
 
+- **Point 1 confirmé.** La page de déploiement ne traite que des services, et la région se pose à chaque
+    déploiement qui sort de la région par défaut : `gcloud run deploy SERVICE --region REGION`.
 - **Points 2 et 4 confirmés, avec une nuance.** `gcloud run deploy myservice --image IMAGE_URL --no-traffic
     --tag TAG_NAME` ; l'URL d'étiquette a la forme `https://green---myservice-abcdef.a.run.app` (« The URL
     starts with the tag name you provided ») ; bascule par `gcloud run services update-traffic SERVICE
