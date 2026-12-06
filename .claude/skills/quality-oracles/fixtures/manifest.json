@@ -3616,6 +3616,132 @@
     "PASS"
    ],
    "provenance": "TF-2227, 06/11/2026 — un classement qui ne cite pas le registre du pilot est une affirmation du corpus, pas une lecture ; la rouge retire le renvoi seul."
+  },
+  {
+   "nom": "intentions-identifiants",
+   "cmd": [
+    "node",
+    "{skillsroot}/intentions/scripts/oracle-intentions.mjs",
+    "{fixture}"
+   ],
+   "red": "../../intentions/fixtures/rouge-identifiants/Exemple - Revue - Intentions des utilisateurs - 20261206a.json",
+   "green": "../../intentions/fixtures/vert/Exemple - Revue - Intentions des utilisateurs - 20261206a.json",
+   "attendu_red": [
+    "FAIL"
+   ],
+   "attendu_green": [
+    "PASS"
+   ],
+   "attendu_messages_red": [
+    "porté 2 fois"
+   ],
+   "dependant_outil": "python, Playwright et Chromium pour I6 (banc-coches.py) : sans eux l oracle rend SKIP motivé (exit 2), jamais PASS.",
+   "provenance": "Skill intentions (06/12/2026) : fixtures fictives tenues par le skill (aucune copie ici, le chemin remonte au skill voisin) ; la rouge porte un seul défaut de sa famille."
+  },
+  {
+   "nom": "intentions-liens",
+   "cmd": [
+    "node",
+    "{skillsroot}/intentions/scripts/oracle-intentions.mjs",
+    "{fixture}"
+   ],
+   "red": "../../intentions/fixtures/rouge-liens/Exemple - Revue - Intentions des utilisateurs - 20261206a.json",
+   "green": "../../intentions/fixtures/vert/Exemple - Revue - Intentions des utilisateurs - 20261206a.json",
+   "attendu_red": [
+    "FAIL"
+   ],
+   "attendu_green": [
+    "PASS"
+   ],
+   "attendu_messages_red": [
+    "n'est lié à aucun sujet"
+   ],
+   "dependant_outil": "python, Playwright et Chromium pour I6 (banc-coches.py) : sans eux l oracle rend SKIP motivé (exit 2), jamais PASS.",
+   "provenance": "Skill intentions (06/12/2026) : fixtures fictives tenues par le skill (aucune copie ici, le chemin remonte au skill voisin) ; la rouge porte un seul défaut de sa famille."
+  },
+  {
+   "nom": "intentions-groupes",
+   "cmd": [
+    "node",
+    "{skillsroot}/intentions/scripts/oracle-intentions.mjs",
+    "{fixture}"
+   ],
+   "red": "../../intentions/fixtures/rouge-groupes/Exemple - Revue - Intentions des utilisateurs - 20261206a.json",
+   "green": "../../intentions/fixtures/vert/Exemple - Revue - Intentions des utilisateurs - 20261206a.json",
+   "attendu_red": [
+    "FAIL"
+   ],
+   "attendu_green": [
+    "PASS"
+   ],
+   "attendu_messages_red": [
+    "qui n'est pas un sujet de la revue"
+   ],
+   "dependant_outil": "python, Playwright et Chromium pour I6 (banc-coches.py) : sans eux l oracle rend SKIP motivé (exit 2), jamais PASS.",
+   "provenance": "Skill intentions (06/12/2026) : fixtures fictives tenues par le skill (aucune copie ici, le chemin remonte au skill voisin) ; la rouge porte un seul défaut de sa famille."
+  },
+  {
+   "nom": "intentions-presence",
+   "cmd": [
+    "node",
+    "{skillsroot}/intentions/scripts/oracle-intentions.mjs",
+    "{fixture}"
+   ],
+   "red": "../../intentions/fixtures/rouge-presence/Exemple - Revue - Intentions des utilisateurs - 20261206a.json",
+   "green": "../../intentions/fixtures/vert/Exemple - Revue - Intentions des utilisateurs - 20261206a.json",
+   "attendu_red": [
+    "FAIL"
+   ],
+   "attendu_green": [
+    "PASS"
+   ],
+   "attendu_messages_red": [
+    "ne s'y lit pas"
+   ],
+   "dependant_outil": "python, Playwright et Chromium pour I6 (banc-coches.py) : sans eux l oracle rend SKIP motivé (exit 2), jamais PASS.",
+   "provenance": "Skill intentions (06/12/2026) : fixtures fictives tenues par le skill (aucune copie ici, le chemin remonte au skill voisin) ; la rouge porte un seul défaut de sa famille."
+  },
+  {
+   "nom": "intentions-propagation",
+   "cmd": [
+    "node",
+    "{skillsroot}/intentions/scripts/oracle-intentions.mjs",
+    "{fixture}"
+   ],
+   "red": "../../intentions/fixtures/rouge-propagation/Exemple - Revue - Intentions des utilisateurs - 20261206a.json",
+   "green": "../../intentions/fixtures/vert/Exemple - Revue - Intentions des utilisateurs - 20261206a.json",
+   "attendu_red": [
+    "FAIL"
+   ],
+   "attendu_green": [
+    "PASS"
+   ],
+   "attendu_messages_red": [
+    "liens du défaut D-02 dans la page"
+   ],
+   "dependant_outil": "python, Playwright et Chromium pour I6 (banc-coches.py) : sans eux l oracle rend SKIP motivé (exit 2), jamais PASS.",
+   "provenance": "Skill intentions (06/12/2026) : fixtures fictives tenues par le skill (aucune copie ici, le chemin remonte au skill voisin) ; la rouge porte un seul défaut de sa famille."
+  },
+  {
+   "nom": "intentions-sequence",
+   "cmd": [
+    "node",
+    "{skillsroot}/intentions/scripts/oracle-intentions.mjs",
+    "{fixture}"
+   ],
+   "red": "../../intentions/fixtures/rouge-sequence/Exemple - Revue - Intentions des utilisateurs - 20261206a.json",
+   "green": "../../intentions/fixtures/vert/Exemple - Revue - Intentions des utilisateurs - 20261206a.json",
+   "attendu_red": [
+    "FAIL"
+   ],
+   "attendu_green": [
+    "PASS"
+   ],
+   "attendu_messages_red": [
+    "le sujet IU-61 est décoché, attendu coché"
+   ],
+   "dependant_outil": "python, Playwright et Chromium pour I6 (banc-coches.py) : sans eux l oracle rend SKIP motivé (exit 2), jamais PASS.",
+   "provenance": "Skill intentions (06/12/2026) : fixtures fictives tenues par le skill (aucune copie ici, le chemin remonte au skill voisin) ; la rouge porte un seul défaut de sa famille."
   }
  ]
 }
