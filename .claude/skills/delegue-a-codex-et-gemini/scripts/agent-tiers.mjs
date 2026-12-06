@@ -23,7 +23,7 @@
  *
  * Usage :
  *   node agent-tiers.mjs etat [--a-blanc]   (--a-blanc : ne pose pas la marque de l'annonce)
- *   node agent-tiers.mjs relire    --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--sortie <f>]
+ *   node agent-tiers.mjs relire    --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--correspondance <table>] [--sortie <f>]
  *   node agent-tiers.mjs concevoir --agent codex|antigravity --dossier <d> --consigne <f.md> [--livrables <a,b>] [--sortie <f>]
  *   node agent-tiers.mjs image     --agent codex|antigravity --dossier <d> --prompt "<texte>" --nom <fichier.png> [--sortie <f>]
  *   node agent-tiers.mjs transcrire --agent antigravity --dossier <d> --audio <extrait.mp3> [--nom transcript.json] [--duree <s>] [--contexte "<texte>"] [--sortie <f>]
@@ -32,6 +32,14 @@
  *   porteur et écrit {"tours":[{"t","locuteur","texte"}]} ; Antigravity seul, l'écoute de Codex n'est pas mesurée. Le lanceur juge le
  *   fichier rendu (JSON lisible, tours non vides, horodatages croissants, dernier horodatage entre 85 et 105 % de --duree) : un défaut rend
  *   PARTIEL (code 4), un agent qui dit ne pas entendre l'audio rend FAIL avec son motif. Sortie `controle` {tours, mots, dernier, locuteurs}.
+ *   relire (TF-3097, Produit-82 20261206f) : le dossier jetable est souvent une copie pseudonymisée dont les fichiers portent un nom d'emprunt ;
+ *   la consigne du lanceur dit au relecteur qu'un chemin sous nom d'emprunt ne se juge pas par son existence (jamais de plafond de note sur un
+ *   « fichier absent »). --correspondance <table> lui remet en plus la table « nom d'emprunt => chemin lisible » (une entrée par ligne, ou un
+ *   objet JSON), déposée dans le dossier sous CORRESPONDANCE-CHEMINS.txt (nom réservé) ; elle passe par la porte des noms avec le dossier.
+ *   Sortie `correspondance` {entrees, alias_absents} (noms d'emprunt que la table cite et que le dossier ne contient pas).
+ *   relire --json (TF-3098, Produit-82 20261206g) : chaque champ extrait (`extrait`, `citation`, `quote`…) est comparé au fichier, à la ligne citée
+ *   à 2 lignes près ; la sortie porte `controle_extraits` {verifies, introuvables, non_verifiables} et, si un extrait est introuvable, un
+ *   `avertissement`. Le verdict ne change pas : une citation fausse n'annule pas la relecture, mais Claude ne retient aucun constat sur elle.
  *   --a-blanc rend la commande construite sans rien lancer (voie des recettes).
  *   --livrables <a,b> (concevoir) : les fichiers que le brief demande, relatifs au dossier ; sans cette
  *   option, les fichiers écrits pendant le geste tiennent lieu de livrables.
@@ -92,6 +100,15 @@ const BANC = process.env.AGENT_TIERS_BANC || join(dirname(fileURLToPath(import.m
 // TF-2989 : la porte des noms est celle du skill frère quality-oracles, jamais une copie.
 const PORTE_NOMS = join(dirname(dirname(dirname(fileURLToPath(import.meta.url)))), "quality-oracles", "scripts", "oracle-nom-client-publie.mjs");
 const TAILLE_MAX_NOMS = 5 * 1024 * 1024;
+// TF-3097 : le fichier que le lanceur dépose dans le dossier jetable avec --correspondance ; son nom est réservé.
+const FICHIER_CORRESPONDANCE = "CORRESPONDANCE-CHEMINS.txt";
+// TF-3098 : l'écart toléré entre la ligne citée par le relecteur et la ligne où l'extrait se trouve (décision du registre : 2 lignes).
+const TOLERANCE_LIGNES = 2;
+// Les clés JSON où un relecteur met l'extrait qu'il cite, celles où il met le fichier et la ligne, et la forme `fichier.ext:ligne[-ligne]` d'une localisation.
+const CLES_EXTRAIT = ["extrait", "citation", "quote", "extract", "verbatim", "texte_cite"];
+const CLES_FICHIER = ["fichier", "file", "chemin", "path"];
+const CLES_LIGNE = ["ligne", "lignes", "line", "lines"];
+const LOC_CHAINE = /^(.+?\.[A-Za-z0-9]{1,8}):L?(\d+)(?:\s*[-–]\s*L?(\d+))?$/;
 const [geste, ...reste] = process.argv.slice(2);
 const opt = (n) => { const i = reste.indexOf(n); return i >= 0 ? reste[i + 1] : null; };
 const aBlanc = reste.includes("--a-blanc");
@@ -204,6 +221,19 @@ N'utilise aucun service en ligne, aucune clé d'API et aucun programme de transc
   consigne = readFileSync(f, "utf8");
 }
 
+// TF-3097 : la table « nom d'emprunt => chemin lisible » se dépose dans le dossier jetable AVANT la porte des noms, qui la juge comme tout le
+// dossier : un chemin lisible qui porte un nom réel refuse l'envoi. Rien n'est écrit si la table est refusée.
+let correspondance = null;
+if (reste.includes("--correspondance")) {
+  if (geste !== "relire") refus("--correspondance : le geste relire seulement (la table sert au relecteur qui juge des prémisses)");
+  const f = opt("--correspondance");
+  if (!f || f.startsWith("--") || !existsSync(f)) refus("--correspondance attendu : le fichier de la table « nom d'emprunt => chemin lisible »");
+  const entrees = lireCorrespondance(readFileSync(f, "utf8"));
+  const presents = new Set(lister(dossier).filter((x) => x !== FICHIER_CORRESPONDANCE));
+  correspondance = { entrees: entrees.length, alias_absents: entrees.map(([a]) => a).filter((a) => !presents.has(a)), table: entrees };
+  writeFileSync(join(dossier, FICHIER_CORRESPONDANCE), `Correspondance des noms d'emprunt du dossier vers les chemins lisibles (un nom d'emprunt => chemin lisible par ligne)\n${entrees.map(([a, l]) => `${a} => ${l}`).join("\n")}\n`);
+}
+
 // TF-2989 : rien ne part vers un service tiers avant que la porte des noms ait jugé le dossier jetable et la consigne.
 {
   const noms = controlerNoms(dossier, consigne);
@@ -249,7 +279,12 @@ const verifMax = Math.max(1, Math.round(delai / 4));
 const borne = geste === "concevoir"
   ? `\n\nBorne de vérification (posée par le lanceur) : écris d'abord tes livrables complets dans le dossier courant. Ta propre vérification (rendu, capture, test) vient ensuite, tient en une seule passe et ne dépasse pas ${verifMax} secondes en tout ; une commande de vérification qui dépasse ${Math.min(60, verifMax)} secondes est abandonnée, jamais relancée. Ton délai total est de ${delai} secondes : au-delà, tu es arrêté et seuls tes fichiers écrits comptent.`
   : "";
-const texte = `${prealable}${lecture}\n\n${consigne}${regles}${borne}${rappelOutil}`;
+// TF-3097 (RT-155 du lot Produit-82 20261206f) : le dossier remis à un relecteur tiers est une copie pseudonymisée, dont les chemins changent ;
+// Codex a plafonné sa note à 40 sur un « fichier absent » qui n'existait que sous son nom d'emprunt (note sans plafond : 74). Le lanceur le dit
+// au relecteur, avant le rappel d'outil, qui reste la dernière consigne ; avec --correspondance il nomme aussi la table posée dans le dossier.
+const premisses = geste !== "relire" ? ""
+  : `\n\nPrémisses de chemin, posées par le lanceur : le dossier que tu lis est une copie de travail dont les fichiers et les dossiers peuvent porter un nom d'emprunt (pseudonymisation). Un chemin cité par le document et absent de ton dossier ne prouve donc pas que le fichier n'existe pas : un chemin sous nom d'emprunt ne se juge pas par son existence. Un fichier que tu ne retrouves pas ne plafonne jamais ta note et ne devient pas un défaut : tu le ranges parmi les prémisses non vérifiables, en le disant en une phrase. Quand tu cites un extrait, il vient d'un fichier que tu as lu, à sa ligne : n'en recompose aucun.${correspondance ? ` La table des noms d'emprunt vers les chemins lisibles est le fichier ${FICHIER_CORRESPONDANCE} de ton dossier : consulte-la avant de déclarer un fichier absent ; l'absence d'une entrée ne prouve rien non plus.` : ""}`;
+const texte = `${prealable}${lecture}\n\n${consigne}${regles}${borne}${premisses}${rappelOutil}`;
 
 // Construction de la commande. Aucun drapeau de levée du bac à sable n'existe dans ce fichier.
 const tmp = mkdtempSync(join(tmpdir(), "agent-tiers-"));
@@ -312,6 +347,7 @@ const vuRefus = `${reponse}\n${r.stdout || ""}\n${r.stderr || ""}`.match(/requir
 const outilRefuse = vuRefus ? (vuRefus[1] || "inconnu") : null;
 if (outilRefuse && statut !== "ok" && statut !== "delai depasse") statut = `permission refusée (${outilRefuse})`;
 const corps = { agent, modele, effort, dossier, duree_s, code: r.status, statut, reponse, json, fichiers_ecrits, erreur: (r.stderr || "").slice(-1500) };
+if (correspondance) corps.correspondance = { entrees: correspondance.entrees, alias_absents: correspondance.alias_absents };
 if (outilRefuse && statut.startsWith("permission refusée")) {
   corps.outil_refuse = outilRefuse;
   corps.motif = `l'agent a tenté l'outil « ${outilRefuse} », que son mode sans interaction refuse sans pouvoir le demander : ce n'est pas un JSON illisible mais une permission non accordée au geste ${geste}. ${geste === "relire" ? "Le geste relire n'accorde aucune commande ; la consigne les interdit en tête, relance-le tel quel ou, si l'échec revient, fais la relecture par Claude. " : ""}Aucun contournement de permissions n'est employé.`;
@@ -359,6 +395,15 @@ if (statut === "ok") {
       fin("PARTIEL", { ...corps, livrables: aControler, livrables_suspects: controle.suspects, emplacements_non_remplis: controle.emplacements, erreurs_chargement: controle.erreurs,
         motif: `${controle.defauts.join(" ; ")}. Les livrables sont écrits mais pas rendus comme complets : Claude les juge un par un avant tout usage, il ne les livre pas tels quels.` }, 4);
     }
+  }
+  // TF-3098 (RT-156 du lot Produit-82 20261206g) : `relire --json` a rendu PASS alors que Gemini citait, pour vues.py:3902, un extrait absent du
+  // fichier, recomposé. Le recompte de Claude ne porte que sur les graves et les constats d'un seul modèle : un extrait recomposé sur un défaut vu
+  // par deux modèles passerait. Chaque champ extrait est donc comparé au fichier du dossier jetable, à la ligne citée à 2 lignes près ; les
+  // introuvables se listent, le verdict ne change pas (une citation fausse n'annule pas la relecture, elle retire son constat du compte).
+  if (geste === "relire" && json !== null) {
+    const v = verifierExtraits(json, dossier, correspondance ? correspondance.table : []);
+    corps.controle_extraits = v;
+    if (v.introuvables.length) corps.avertissement = `${v.introuvables.length} extrait(s) cité(s) par ${NOMS[agent]} ne se retrouve(nt) pas dans le fichier, à la ligne citée (à ${TOLERANCE_LIGNES} lignes près) : ${v.introuvables.map((x) => x.chemin).join(", ")}. Claude ne retient aucun constat sur une citation fausse, même vu par deux modèles : il recompte chacun à la source, ou l'écarte.`;
   }
   fin("PASS", corps, 0);
 }
@@ -521,6 +566,115 @@ function controlerLivrables(dossier, livrables, charger = true) {
     chargement = motifs.length ? `non vérifié : ${motifs[0]}` : (Object.keys(erreurs).length ? `erreur JavaScript dans ${Object.keys(erreurs).join(", ")}` : `sans erreur JavaScript (${verifies.join(", ")})`);
   }
   return { suspects, emplacements, erreurs, defauts, resume: { emplacements: suspects.length ? `non remplis dans ${suspects.join(", ")}` : "aucun emplacement non rempli", chargement } };
+}
+
+function sansBom(s) { return s.charCodeAt(0) === 0xFEFF ? s.slice(1) : s; }
+function cheminNorm(c) { return String(c).trim().replace(/\\/g, "/").replace(/^(\.\/)+/, ""); }
+
+/**
+ * TF-3097 : lit la table « nom d'emprunt => chemin lisible » : une entrée par ligne (`=>` ou tabulation, `#` commente), ou un objet JSON.
+ * Rend [[nom d'emprunt, chemin lisible], …] ; refus (code 2) sur une ligne illisible ou une table vide, sans répéter le contenu de la ligne.
+ */
+function lireCorrespondance(texte) {
+  const brut = sansBom(texte);
+  const paires = [];
+  if (/^\s*\{/.test(brut)) {
+    let o = null;
+    try { o = JSON.parse(brut); } catch { refus("table de correspondance : objet JSON illisible"); }
+    if (o === null || typeof o !== "object" || Array.isArray(o)) refus("table de correspondance : un objet {nom d'emprunt: chemin lisible} est attendu");
+    for (const [a, l] of Object.entries(o)) {
+      if (typeof l !== "string" || !a.trim() || !l.trim()) refus(`table de correspondance : l'entrée n°${paires.length + 1} n'est pas un « nom d'emprunt: chemin lisible »`);
+      paires.push([cheminNorm(a), cheminNorm(l)]);
+    }
+  } else {
+    brut.split(/\r?\n/).forEach((ligne, i) => {
+      if (!ligne.trim() || ligne.trim().startsWith("#")) return;
+      const m = /^(.*?)\s*(?:=>|\t)\s*(.+)$/.exec(ligne);
+      if (!m || !m[1].trim()) refus(`table de correspondance : ligne ${i + 1} illisible (« nom d'emprunt => chemin lisible » attendu)`);
+      paires.push([cheminNorm(m[1]), cheminNorm(m[2])]);
+    });
+  }
+  if (!paires.length) refus("table de correspondance vide : aucune entrée « nom d'emprunt => chemin lisible »");
+  return paires;
+}
+
+/** TF-3098 : où le relecteur place son extrait : { fichier, de, a } (lignes 1-based), { fichier, erreur } ou null. Cherche une localisation `f.ext:12` dans un champ, puis fichier + ligne. */
+function localiser(n, cleExtrait) {
+  for (const [k, v] of Object.entries(n)) {
+    if (k === cleExtrait || typeof v !== "string") continue;
+    const m = LOC_CHAINE.exec(v.trim());
+    if (m) return { fichier: m[1], de: Number(m[2]), a: Number(m[3] || m[2]) };
+  }
+  const f = CLES_FICHIER.map((k) => n[k]).find((v) => typeof v === "string" && v.trim());
+  if (!f) return null;
+  const lg = CLES_LIGNE.map((k) => n[k]).find((v) => v !== undefined && v !== null && v !== "");
+  if (lg === undefined) return { fichier: f.trim(), erreur: "fichier cité sans numéro de ligne" };
+  const m = /^L?(\d+)\s*(?:[-–]\s*L?(\d+))?$/.exec(String(lg).trim());
+  if (!m || Number(m[1]) < 1) return { fichier: f.trim(), erreur: "numéro de ligne illisible" };
+  return { fichier: f.trim(), de: Number(m[1]), a: Number(m[2] || m[1]) };
+}
+
+/**
+ * TF-3098 : compare chaque extrait cité par le relecteur (`extrait`, `citation`, `quote`… à toute profondeur du JSON) au fichier du dossier jetable,
+ * à la ligne citée, à TOLERANCE_LIGNES lignes près. L'extrait se compare espaces repliés ; « … » et « ... » séparent des fragments qui doivent se
+ * suivre dans l'ordre ; un extrait qui ne tient pas en entier mais dont un passage entre « » tient est accepté. Rend { total, verifies, introuvables,
+ * non_verifiables } : `introuvables` = fichier lu, extrait absent de la fenêtre ; `non_verifiables` = pas de localisation, fichier absent ou ambigu,
+ * fichier trop gros, extrait trop court (rien n'est conclu). `correspondance` : [[nom d'emprunt, chemin lisible]] de --correspondance.
+ * Non jugé : le sens de la citation, et un extrait vrai posé sur une ligne fausse au-delà de la tolérance (rendu introuvable, à raison).
+ */
+function verifierExtraits(json, dossier, correspondance) {
+  const fichiers = lister(dossier).filter((f) => f !== FICHIER_CORRESPONDANCE);
+  const alias = new Map((correspondance || []).map(([a, l]) => [l, a]));
+  const prefixe = cheminNorm(dossier).replace(/\/+$/, "") + "/";
+  const lignesDe = new Map();
+  const lire = (f) => {
+    if (!lignesDe.has(f)) {
+      const p = join(dossier, f);
+      lignesDe.set(f, statSync(p).size > TAILLE_MAX_NOMS ? null : sansBom(readFileSync(p, "utf8")).split(/\r?\n/));
+    }
+    return lignesDe.get(f);
+  };
+  const resoudre = (cite) => {
+    let c = cheminNorm(cite);
+    if (c.toLowerCase().startsWith(prefixe.toLowerCase())) c = c.slice(prefixe.length);
+    if (fichiers.includes(c)) return c;
+    if (alias.has(c) && fichiers.includes(alias.get(c))) return alias.get(c);
+    const base = c.split("/").pop();
+    const memes = fichiers.filter((x) => x.split("/").pop() === base);
+    return memes.length === 1 ? memes[0] : null;
+  };
+  const replier = (s) => s.replace(/\s+/g, " ").trim();
+  const sansGuillemets = (s) => s.replace(/^[«»"'`“”‘’\s]+|[«»"'`“”‘’\s]+$/g, "");
+  const fragmentsDe = (s) => s.split(/…|\.{3}/).map((x) => replier(sansGuillemets(x))).filter((x) => x.length >= 4);
+  const dansLOrdre = (fragments, fenetre) => { let pos = 0; return fragments.every((fr) => { const i = fenetre.indexOf(fr, pos); if (i < 0) return false; pos = i + fr.length; return true; }); };
+  const res = { total: 0, verifies: 0, introuvables: [], non_verifiables: [] };
+  const controler = (n, cle, chemin) => {
+    res.total++;
+    const extrait = n[cle];
+    const loc = localiser(n, cle);
+    const nonVerifiable = (motif, fichier) => res.non_verifiables.push({ chemin, ...(fichier ? { fichier } : {}), motif });
+    if (!loc) return nonVerifiable("aucune localisation (fichier et ligne) à côté de l'extrait");
+    if (loc.erreur) return nonVerifiable(loc.erreur, loc.fichier);
+    const f = resoudre(loc.fichier);
+    if (!f) return nonVerifiable("fichier absent du dossier, ou plusieurs fichiers de même nom (sous un nom d'emprunt, il peut exister sous un autre nom)", loc.fichier);
+    const lignes = lire(f);
+    if (!lignes) return nonVerifiable(`fichier de plus de ${TAILLE_MAX_NOMS / 1024 / 1024} Mo, non comparé`, loc.fichier);
+    const candidats = [extrait, ...[...extrait.matchAll(/«([^»]+)»/g)].map((m) => m[1])].map(fragmentsDe).filter((fr) => fr.length);
+    if (!candidats.length) return nonVerifiable("extrait trop court pour se comparer (moins de 4 caractères)", loc.fichier);
+    const de = Math.max(1, Math.min(loc.de, loc.a) - TOLERANCE_LIGNES), a = Math.min(lignes.length, Math.max(loc.de, loc.a) + TOLERANCE_LIGNES);
+    const fenetre = replier(lignes.slice(de - 1, Math.max(de - 1, a)).join(" "));
+    if (candidats.some((fr) => dansLOrdre(fr, fenetre))) res.verifies++;
+    else res.introuvables.push({ chemin, fichier: loc.fichier, ligne: Math.min(loc.de, loc.a), extrait: replier(extrait).slice(0, 160) });
+  };
+  const marche = (v, chemin) => {
+    if (Array.isArray(v)) return v.forEach((x, i) => marche(x, `${chemin}[${i}]`));
+    if (v === null || typeof v !== "object") return;
+    const cle = CLES_EXTRAIT.find((k) => typeof v[k] === "string" && v[k].trim() !== "");
+    if (cle) controler(v, cle, chemin || "(racine)");
+    for (const [k, x] of Object.entries(v)) if (x !== null && typeof x === "object") marche(x, chemin ? `${chemin}.${k}` : k);
+  };
+  marche(json, "");
+  return res;
 }
 
 function lister(d, pre = "") {

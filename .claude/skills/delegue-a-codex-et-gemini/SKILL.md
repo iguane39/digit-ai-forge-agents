@@ -13,7 +13,7 @@ description: >
   juger un livrable par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un
   produit (→ integre-openai-gemini).
 metadata:
-  version: "1.9.0"
+  version: "1.10.0"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir, dessiner et transcrire
@@ -159,6 +159,27 @@ majeurs. Un JSON `--json` dont la clé `erreur` (ou `error`) est renseignée et 
 vides rend désormais `FAIL` (code 1), la phrase de l'agent citée dans le `motif`. Une clé `erreur` à côté d'un défaut
 ou d'une note renseignés reste `PASS` : la lecture a eu lieu.
 
+**Un chemin sous nom d'emprunt ne se juge pas par son existence (TF-3097).** Le dossier remis à un relecteur
+tiers est une copie pseudonymisée : les noms de ses fichiers changent. Au lot Produit-82 20261206f (RT-155), Codex
+a plafonné sa note à 40 sur un « fichier absent » qui n'existait que sous son nom d'emprunt (note sans plafond :
+74). Le lanceur ajoute désormais à la consigne de `relire`, avant le rappel d'outil, que ce chemin ne se juge pas
+par son existence, qu'un fichier introuvable ne plafonne jamais la note et se range parmi les prémisses non
+vérifiables. `--correspondance <table>` va plus loin : la table « nom d'emprunt => chemin lisible » (une entrée par
+ligne, ou un objet JSON) est déposée dans le dossier sous `CORRESPONDANCE-CHEMINS.txt` (nom réservé) et la consigne
+la nomme ; la sortie porte `correspondance` {entrees, alias_absents}. La table passe par la porte des noms avec le
+reste du dossier : un chemin lisible qui porte un nom réel refuse l'envoi. Le nom d'emprunt de la table se
+choisit comme le dossier : jamais le nom réel, qui ne part chez aucun tiers.
+
+**Chaque extrait cité se compare au fichier (TF-3098).** Au lot Produit-82 20261206g (RT-156), `relire --json` a
+rendu PASS alors que Gemini citait, pour `vues.py:3902`, un extrait absent du fichier, recomposé ; le recompte de
+Claude ne porte que sur les graves et les constats d'un seul modèle. Avec `--json`, le lanceur compare chaque
+champ extrait (`extrait`, `citation`, `quote`…, à toute profondeur) au fichier du dossier jetable, à la ligne
+citée à 2 lignes près, espaces repliés, et rend `controle_extraits` {verifies, introuvables, non_verifiables}.
+Un extrait introuvable ajoute un `avertissement` ; le verdict reste PASS, car une citation fausse sur 70 constats
+n'annule pas la relecture, et Claude ne retient aucun constat posé sur elle, même vu par deux modèles. Un extrait
+sans fichier et ligne à côté de lui, ou dont le fichier est absent du dossier, est `non_verifiable` : rien n'est
+conclu. Non jugé : le sens de la citation.
+
 **Aucun nom réel ne part chez un tiers (TF-2989).** Avant tout lancement, `relire`, `concevoir` et `image`
 passent le dossier jetable (contenus et noms de fichiers) et la consigne à la porte des noms du skill
 `quality-oracles` (`oracle-nom-client-publie.mjs`, tables du poste : `FORGE_NOMS_INTERDITS`,
@@ -271,4 +292,4 @@ règles sans elles, et Claude rejoue les deux commandes sur chaque livrable reç
 - Antigravity, `--sandbox` : l'écriture hors du dossier est refusée par l'outil comme par le terminal,
   sauf sous `%TEMP%` ; le réseau des commandes est coupé (essai A-6, 3 appels, témoin intact).
 - Le lanceur ne construit jamais `--dangerously-*`, `danger-full-access` ni de contournement :
-  sa recette le vérifie (`node {skilldir}/scripts/self-test.mjs`, 59 cas au 05/12/2026, dont 6 sur le geste `transcrire`, 6 sur des postes sans agent, avec un seul ou avec les deux, 7 sur un faux Codex qui dépasse son délai, plante ou rend à temps, 3 sur l'extrait des règles jugées joint à `concevoir`, 1 sur la description et le compte des livrables, 6 sur la consigne d'outil de chaque agent et le JSON vide, et 7 sur la garde des noms, avec des tables à noms inventés).
+  sa recette le vérifie (`node {skilldir}/scripts/self-test.mjs`, 71 cas au 06/12/2026, dont 6 sur le geste `transcrire`, 6 sur des postes sans agent, avec un seul ou avec les deux, 7 sur un faux Codex qui dépasse son délai, plante ou rend à temps, 3 sur l'extrait des règles jugées joint à `concevoir`, 1 sur la description et le compte des livrables, 6 sur la consigne d'outil de chaque agent et le JSON vide, 7 sur la garde des noms, avec des tables à noms inventés, 6 sur la consigne des noms d'emprunt et la table de correspondance, et 4 sur la vérification des extraits cités).

@@ -573,6 +573,105 @@ check("RP-232 ROUGE→PARTIEL : des horodatages au-delà de l'audio (dernier à 
   ok(r.j.verdict === "PARTIEL" && r.code === 4 && /au-delà de l'audio/.test(r.j.motif || "") && r.j.controle.couverture === "117 %", `verdict ${r.j.verdict}, motif ${r.j.motif}`);
 });
 
+// TF-3097 (Produit-82 20261206f, RT-155) : la copie remise au relecteur tiers est pseudonymisée, donc les noms de ses fichiers changent ; Codex a
+// plafonné sa note à 40 sur un « fichier absent » qui n'existait que sous son nom d'emprunt (note sans plafond : 74). Le lanceur dit donc, dans
+// la consigne de relire, qu'un chemin sous nom d'emprunt ne se juge pas par son existence, et `--correspondance <table>` remet au relecteur la
+// table nom d'emprunt => chemin lisible, déposée dans le dossier jetable ; la table passe par la porte des noms comme tout le dossier.
+const TABLE_CHEMINS = join(T, "table-chemins.txt");
+writeFileSync(TABLE_CHEMINS, "# nom d'emprunt => chemin lisible\nf0001.py => app/vues.py\nf0002.py => app/modeles.py\nf0009.py => app/fantome.py\n");
+check("TF-3097 ROUGE→VERT : relire dit qu'un chemin sous nom d'emprunt ne se juge pas par son existence, après la consigne de l'appelant, avant le rappel d'outil — Codex et Antigravity", () => {
+  for (const agent of ["codex", "antigravity"]) {
+    const r = geste(`prem-${agent}`, agent, JSON_PLEIN, { args: ["--json"] });
+    ok(r.lance, `${agent} : l'agent n'a pas été lancé : ${r.j.message || r.j.verdict}`);
+    const i = r.consigne.indexOf("Relis le fichier"), k = r.consigne.indexOf("nom d'emprunt"), m = r.consigne.lastIndexOf("Rappel d'outil");
+    ok(i >= 0 && k > i && m > k, `${agent} : ordre attendu consigne, prémisses, rappel d'outil : ${r.consigne.slice(-900)}`);
+    ok(/ne se juge pas par son existence/.test(r.consigne) && /plafonn/.test(r.consigne) && /non vérifiable/.test(r.consigne), `${agent} : la consigne doit interdire de plafonner une note sur un fichier absent : ${r.consigne.slice(-900)}`);
+    ok(!/CORRESPONDANCE-CHEMINS/.test(r.consigne), `${agent} : sans --correspondance la consigne ne nomme pas de table`);
+  }
+});
+check("TF-3097 VERT : concevoir et image n'ajoutent pas la consigne des noms d'emprunt", () => {
+  const c = geste("prem-concevoir", "codex", "direction rendue", { verbe: "concevoir" });
+  ok(c.lance && !/nom d'emprunt/.test(c.consigne), `présente hors relire : ${c.consigne.slice(-300)}`);
+});
+check("TF-3097 ROUGE→VERT : --correspondance dépose la table dans le dossier, la consigne la nomme, la sortie compte les entrées et les noms d'emprunt absents du dossier", () => {
+  const r = geste("corr", "codex", JSON_PLEIN, { fichiers: { "f0001.py": "x = 1\n", "f0002.py": "y = 2\n" }, args: ["--json", "--correspondance", TABLE_CHEMINS] });
+  ok(r.lance && r.j.verdict === "PASS" && r.code === 0, `verdict ${r.j.verdict}, exit ${r.code} ${r.j.message || ""}`);
+  const t = existsSync(join(r.d, "CORRESPONDANCE-CHEMINS.txt")) ? readFileSync(join(r.d, "CORRESPONDANCE-CHEMINS.txt"), "utf8") : "";
+  ok(/f0001\.py => app\/vues\.py/.test(t) && /f0002\.py => app\/modeles\.py/.test(t), `table déposée : ${t}`);
+  ok(/CORRESPONDANCE-CHEMINS\.txt/.test(r.consigne) && /avant de déclarer un fichier absent/.test(r.consigne), `consigne : ${r.consigne.slice(-700)}`);
+  ok(r.j.correspondance && r.j.correspondance.entrees === 3 && r.j.correspondance.alias_absents.join() === "f0009.py", JSON.stringify(r.j.correspondance));
+  ok(!(r.j.fichiers_ecrits || []).includes("CORRESPONDANCE-CHEMINS.txt"), "la table du lanceur ne compte pas parmi les fichiers écrits par l'agent");
+});
+check("TF-3097 ROUGE→VERT : un nom interdit dans un chemin lisible de la table refuse l'envoi (code 2), l'agent n'est pas lancé, le nom n'est pas répété", () => {
+  const f = join(T, "table-chemins-nom.txt"); writeFileSync(f, `f0001.py => clients/${NOM_FICTIF}/vues.py\n`);
+  const r = geste("corr-nom", "codex", JSON_PLEIN, { fichiers: { "f0001.py": "x = 1\n" }, args: ["--json", "--correspondance", f] });
+  ok(r.code === 2 && r.j.verdict === "REFUS" && !r.lance && /nom interdit/.test(r.j.message || "") && sansLeNom(r), `exit ${r.code}, message ${r.j.message}`);
+});
+check("TF-3097 ROUGE : --correspondance refusée hors relire, table absente, ligne illisible, table vide (code 2)", () => {
+  const c = geste("corr-concevoir", "codex", "direction rendue", { verbe: "concevoir", args: ["--correspondance", TABLE_CHEMINS] });
+  ok(c.code === 2 && !c.lance && /relire/.test(c.j.message || ""), `concevoir : exit ${c.code} ${c.j.message}`);
+  const a = geste("corr-absente", "codex", JSON_PLEIN, { args: ["--correspondance", join(T, "table-introuvable.txt")] });
+  ok(a.code === 2 && !a.lance, `table absente : exit ${a.code} ${a.j.message}`);
+  const f = join(T, "table-illisible.txt"); writeFileSync(f, "f0001.py => app/vues.py\nune ligne sans flèche\n");
+  const b = geste("corr-illisible", "codex", JSON_PLEIN, { args: ["--correspondance", f] });
+  ok(b.code === 2 && !b.lance && /ligne 2/.test(b.j.message || ""), `ligne illisible : exit ${b.code} ${b.j.message}`);
+  const v = join(T, "table-vide.txt"); writeFileSync(v, "# rien\n");
+  const e = geste("corr-vide", "codex", JSON_PLEIN, { args: ["--correspondance", v] });
+  ok(e.code === 2 && !e.lance, `table vide : exit ${e.code} ${e.j.message}`);
+});
+check("TF-3097 VERT : la table peut être un objet JSON {nom d'emprunt: chemin lisible}", () => {
+  const f = join(T, "table-chemins.json"); writeFileSync(f, JSON.stringify({ "f0001.py": "app/vues.py" }));
+  const r = geste("corr-json", "codex", JSON_PLEIN, { fichiers: { "f0001.py": "x = 1\n" }, args: ["--json", "--correspondance", f] });
+  ok(r.j.verdict === "PASS" && r.j.correspondance && r.j.correspondance.entrees === 1, `verdict ${r.j.verdict} ${JSON.stringify(r.j.correspondance)} ${r.j.message || ""}`);
+});
+
+// TF-3098 (Produit-82 20261206g, RT-156) : `relire --json` a rendu PASS alors que Gemini citait, pour vues.py:3902, un extrait absent du fichier,
+// recomposé. Le recompte de Claude ne porte que sur les graves et les constats d'un seul modèle : un extrait recomposé sur un défaut vu par
+// deux modèles passerait. Le lanceur compare donc chaque extrait cité à la ligne citée, à 2 lignes près, dans le dossier jetable, et liste les
+// extraits introuvables dans la sortie. Le verdict de la relecture ne change pas (une citation fausse sur 70 constats n'annule pas les 69 autres).
+const VUES_PY = ["import os", "", "def charger(chemin):", "    lignes = open(chemin).read().splitlines()", "    return [l.strip() for l in lignes if l]", "", "def total(valeurs):", "    return sum(valeurs)", "", "def rapport(items):", "    return \"\\n\".join(str(i) for i in items)", ""].join("\n");
+const enJson = (o) => "```json\n" + JSON.stringify(o) + "\n```";
+const CITATIONS_MIXTES = enJson({ defauts: [
+  { fichier: "vues.py", ligne: 4, extrait: "lignes = open(chemin).read().splitlines()", gravite: "grave" },
+  { fichier: "vues.py", ligne: 6, extrait: "return   sum(valeurs)", gravite: "majeur" },
+  { localisation: "vues.py:5", extrait: "return [l.strip() for l in lignes if l]", gravite: "mineur" },
+  { fichier: "vues.py", ligne: 4, extrait: "lignes = lire(chemin).decouper()", gravite: "grave" },
+  { fichier: "vues.py", ligne: 1, extrait: "return sum(valeurs)", gravite: "majeur" },
+  { fichier: "absent.py", ligne: 3, extrait: "def x():", gravite: "mineur" },
+  { citation: "ligne 12 sans nom de fichier", gravite: "mineur" },
+] });
+check("TF-3098 ROUGE→VERT : un extrait recomposé, ou hors des 2 lignes, est listé dans controle_extraits ; les extraits exacts et à 2 lignes près sont vérifiés ; le verdict reste PASS", () => {
+  const r = geste("extraits-mixtes", "codex", CITATIONS_MIXTES, { fichiers: { "vues.py": VUES_PY }, args: ["--json"] });
+  ok(r.j.verdict === "PASS" && r.code === 0, `verdict ${r.j.verdict}, exit ${r.code}`);
+  const c = r.j.controle_extraits;
+  ok(c && c.verifies === 3, `3 extraits vérifiés attendus : ${JSON.stringify(c)}`);
+  ok(c.introuvables.map((x) => x.chemin).join() === "defauts[3],defauts[4]", `introuvables attendus defauts[3] (recomposé) et defauts[4] (à 7 lignes) : ${JSON.stringify(c.introuvables)}`);
+  ok(c.introuvables[0].fichier === "vues.py" && c.introuvables[0].ligne === 4 && /lire\(chemin\)/.test(c.introuvables[0].extrait), JSON.stringify(c.introuvables[0]));
+  ok(c.non_verifiables.map((x) => x.chemin).join() === "defauts[5],defauts[6]" && /absent/.test(c.non_verifiables[0].motif) && /localisation/.test(c.non_verifiables[1].motif), JSON.stringify(c.non_verifiables));
+  ok(/2 extrait\(s\)/.test(r.j.avertissement || "") && /recompte/.test(r.j.avertissement || ""), `avertissement : ${r.j.avertissement}`);
+});
+check("TF-3098 VERT : des extraits tous exacts ne donnent aucun avertissement ; sans --json, aucun contrôle ; un JSON sans extrait compte zéro", () => {
+  const vert = geste("extraits-verts", "antigravity", enJson({ defauts: [{ fichier: "vues.py", ligne: 3, extrait: "def charger(chemin):" }, { fichier: "vues.py", lignes: "7-8", extrait: "def total(valeurs): … return sum(valeurs)" }] }), { fichiers: { "vues.py": VUES_PY }, args: ["--json"] });
+  ok(vert.j.verdict === "PASS" && vert.j.controle_extraits.verifies === 2 && vert.j.controle_extraits.introuvables.length === 0 && !vert.j.avertissement, JSON.stringify(vert.j.controle_extraits));
+  const prose = geste("extraits-prose", "codex", "Relecture en prose.", { fichiers: { "vues.py": VUES_PY } });
+  ok(prose.j.verdict === "PASS" && prose.j.controle_extraits === undefined, `sans --json : ${JSON.stringify(prose.j.controle_extraits)}`);
+  const sans = geste("extraits-sans", "codex", enJson({ note_globale: 7 }), { fichiers: { "vues.py": VUES_PY }, args: ["--json"] });
+  ok(sans.j.verdict === "PASS" && sans.j.controle_extraits.verifies === 0 && !sans.j.avertissement, JSON.stringify(sans.j.controle_extraits));
+});
+check("TF-3098 BORNE : la tolérance est de 2 lignes, dans les deux sens (l'extrait de la ligne 8 passe cité à 6 et à 10, échoue cité à 5 et à 11)", () => {
+  const cite = (ligne) => geste(`extraits-borne-${ligne}`, "codex", enJson({ defauts: [{ fichier: "vues.py", ligne, extrait: "return sum(valeurs)" }] }), { fichiers: { "vues.py": VUES_PY }, args: ["--json"] }).j.controle_extraits;
+  for (const l of [6, 7, 8, 9, 10]) { const c = cite(l); ok(c.verifies === 1, `ligne ${l} (écart ${Math.abs(l - 8)}) : ${JSON.stringify(c)}`); }
+  for (const l of [5, 11]) { const c = cite(l); ok(c.introuvables.length === 1, `ligne ${l} (écart ${Math.abs(l - 8)}) doit être introuvable : ${JSON.stringify(c)}`); }
+});
+check("TF-3098 ROUGE→VERT : un fichier cité sous son chemin lisible se retrouve par la table de correspondance (TF-3097) ; un fichier de même nom de base, unique, aussi", () => {
+  const f = join(T, "table-extraits.txt"); writeFileSync(f, "f0001.py => app/vues.py\n");
+  const json = enJson({ defauts: [{ fichier: "app/vues.py", ligne: 8, extrait: "return sum(valeurs)" }, { fichier: "dossier/f0001.py", ligne: 3, extrait: "def charger(chemin):" }, { fichier: "app/vues.py", ligne: 8, extrait: "return sum(autre)" }] });
+  const r = geste("extraits-table", "codex", json, { fichiers: { "f0001.py": VUES_PY }, args: ["--json", "--correspondance", f] });
+  const c = r.j.controle_extraits;
+  ok(c && c.verifies === 2 && c.introuvables.length === 1 && c.introuvables[0].chemin === "defauts[2]", JSON.stringify(c));
+  ok(!JSON.stringify(c).includes("CORRESPONDANCE-CHEMINS"), "la table du lanceur n'est pas un fichier cité");
+});
+
 rmSync(T, { recursive: true, force: true });
 console.log(`agent-tiers : ${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);
