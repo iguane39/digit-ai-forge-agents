@@ -13,7 +13,7 @@ description: >
   or shipping any deliverable. Ne pas déclencher pour créer un oracle (→ write-an-oracle) ni
   auditer un skill (→ ameliore-un-skill).
 metadata:
-  version: "2.52.0"
+  version: "2.53.0"
 ---
 
 # SKILL — Oracles de qualité (loi transversale)
@@ -251,6 +251,16 @@ Calibrer l'effort à l'**enjeu** et à la **réversibilité** — mécanisé (v2
   que `gh auth git-credential` seul, envoi par ssh, référentiel introuvable : refus aussi (exit 2). `git push --no-verify`
   reste le contournement explicite de tous les hameçons. Recette `self-test-hamecon-publication.mjs`, cas 18 (a à l), faux gh
   et aucun appel réseau. Les hooks posés se mettent à jour par une repose de l'installeur, décidée par le pilot.
+- **Ledger du pilot publié au pre-push de forge-agents (2.53.0, TF-3086)** — après la porte des secrets, un envoi vers
+  digit-ai-forge-agents (adresse déclarée, avant `insteadOf`) qui modifie `ledger.mjs` joue `scripts/porte-ledger-pilot-publie.mjs` :
+  le `gabarits/ledger.test.mjs` du pilot tel qu'il est publié (`origin/main` du dépôt frère, extrait dans un dossier jetable) contre
+  le `ledger.mjs` à pousser. Le fait : le 05/12/2026, le type `rectification` de `ledger.mjs` (870ed84) est parti avant sa moitié
+  pilot (b983c843, dans 65 commits locaux non publiés) ; le test du pilot publié (38f0a85a) le refusait et la porte de version stable
+  est restée rouge 8 888 s. Un envoi qui ne touche pas `ledger.mjs` passe sans rejouer la recette (≈ 90 s) ; un autre dépôt ne cherche
+  même pas la porte. Rouge : exit 1, le `[FAIL]` du test et le remède (publier d'abord le pilot) nommés ; référence illisible, test
+  absent, « NON JOUÉ » (pas de python), délai de 600 s dépassé : SKIP, exit 2, et SKIP refuse aussi. Variables de banc :
+  `PORTE_LEDGER_REF`, `PORTE_LEDGER_SANS_FETCH`, `PORTE_LEDGER_DELAI_S`. Recette `self-test-hamecon-publication.mjs`, cas 20 (a à h).
+  Les hooks posés se mettent à jour par une repose de l'installeur (`--seul=pre-push`), décidée par le pilot.
 - **Profils** — `profils/digit-ai.json` · `generique.json` (défaut : digit-ai, env `QO_PROFIL`) : budgets perf,
   politique pptx, convention de nommage, marqueurs de sources et motifs additionnels (claims : `motifs_bloquants` / `motifs_warn`),
   niveaux d'exigence (§6), seuils `visual_diff` (seuil_ratio, breakpoints, tolerance_pixel), rubrique du juge, `ignore_patterns`. Un contexte client = un JSON, zéro code.
