@@ -6456,7 +6456,7 @@ def non_juge(classe: str = CLASSE_PAR_DEFAUT, origine: str = "", feuilles=None) 
         "LE BUDGET DE MOTS n'est jugé que sur déclaration : L40 compte les mots lus dans chaque <section> d'une page qui "
         "porte `data-budget-mots` (ou `data-budget-mots-total`), hors table, pre, nav, svg et sous-sections. Une page "
         "qui ne déclare rien n'est pas jugée, un texte hors de toute <section> n'est compté que dans le total, et la "
-        "pertinence du budget (250 mots par défaut, 90e centile des gabarits de documents du pilot) reste à la revue de lecture",
+        "pertinence du budget (250 mots par défaut, 90e centile des documents types du pilot) reste à la revue de lecture",
         "UNE INFOBULLE QUI PARAPHRASE n'est pas jugée. L3 bis voit la redite exacte de la cible et "
         "de son voisinage, la recopie d'une cible de lien ou d'une légende, et, ligne par ligne, "
         "la recopie du texte de SON groupe SVG ou de SA ligne de tableau, préfixe de code retiré "
