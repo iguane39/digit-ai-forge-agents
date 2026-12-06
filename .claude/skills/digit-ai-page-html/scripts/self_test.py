@@ -378,6 +378,18 @@ CAS = {
     # « retranche » finissent par un jeton court sans le porter comme mot. Deux badges dont la
     # cible ne se déclare pas décision : L24 doit mordre. Sans la frontière de gauche, rendu vert.
     "l24-trace-mot-voisin.html": {"L24"},
+    # TF-2813 (06/12/2026) — L40 : le budget de mots par section, déclaré par la page ou son gabarit. Quatre rouges
+    # (au-delà du budget déclaré, au-delà du défaut du socle, exemption sans motif, budget total), quatre vertes qui ne
+    # diffèrent de leur rouge que par ce que la règle lit (dans le budget, aucune déclaration, exemption motivée, mots d'un
+    # tableau non comptés). Les comptes de mots exacts et les messages se jouent à part, dans run_l40_budget_de_mots.
+    "l40-section-depasse.html": {"L40"},
+    "l40-section-dans-le-budget.html": set(),
+    "l40-budget-defaut.html": {"L40"},
+    "l40-sans-declaration.html": set(),
+    "l40-exemption-motivee.html": set(),
+    "l40-exemption-muette.html": {"L40"},
+    "l40-total-depasse.html": {"L40"},
+    "l40-tableau-hors-compte.html": set(),
 }
 
 # TF-0435 : L15 est un AVERTISSEMENT — jugé à part, sur les warns. La verte emploie un chevron
@@ -2582,6 +2594,57 @@ def run_l39_graphique_maison():
                     "attendu": f"TF-1857 avertissement {'présent' if attendu else 'absent'}, 0 échec",
                     "obtenu": f"{len(vus)} avertissement(s), {len(bloque)} échec(s)",
                     "regle": "L39", "detail": "" if ok else " | ".join(vus + bloque)[:300]})
+    return out
+
+
+def run_l40_budget_de_mots():
+    """TF-2813 (14/11/2026, repris le 06/12/2026 au lot h2) : L40, le budget de mots par section, mesuré sur la page produite.
+
+    LE FAIT. Une page publiée faisait lire 1 910 mots à son visiteur ; aucun gabarit ne bornait le texte par section.
+    Le compte de chaque fixture est calculé par le générateur, sur le HTML écrit, par une lecture indépendante de
+    check_html (balises retirées par motif, mots séparés par les espaces) et consigné en commentaire (`L40-attendu: id=mots`) :
+    le banc vérifie que le message de L40 cite CE compte, le budget et sa source. Quatre vérifications :
+      · le compte cité est le compte indépendant (185 mots pour « mapping », pas 120, pas 250) ;
+      · le défaut du socle (250) est nommé avec sa source quand la page déclare `data-budget-mots` sans valeur ;
+      · la section dans le budget n'est pas accusée alors que sa voisine l'est (une seule accusation) ;
+      · le remède que le message prescrit (relever le budget de la section avec motif) se joue : la même page, motivée, passe.
+    Contre-épreuve de périmètre : un tableau de 360 mots dans une section de 95 ne la fait pas accuser."""
+    out = []
+
+    def cas(nom, ok, attendu, obtenu, detail=""):
+        out.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": attendu, "obtenu": obtenu,
+                    "regle": "L40", "detail": "" if ok else str(detail)[:300]})
+
+    def l40(nom):
+        texte = (FIXTURES / nom).read_text(encoding="utf-8")
+        fails, _ = check(texte, regles="L")
+        attendu = dict(re.findall(r"(\w+)=(\d+)", re.search(r"L40-attendu: (.*)", texte).group(1)))
+        return [f for f in fails if f.startswith("L40 ")], attendu
+
+    f, att = l40("l40-section-depasse.html")
+    cas("l40-section-depasse.html · le compte cité est le compte indépendant",
+        len(f) == 1 and f"#mapping de {att['mapping']} mots pour un budget de 120" in f[0],
+        f"1 accusation « #mapping de {att['mapping']} mots pour un budget de 120 »", f[:1] or "aucune", " | ".join(f))
+    f, att = l40("l40-budget-defaut.html")
+    cas("l40-budget-defaut.html · le défaut du socle est nommé avec sa source",
+        len(f) == 1 and f"de {att['mapping']} mots pour un budget de 250 (défaut du socle" in f[0]
+        and "gabarits de documents du pilot" in f[0],
+        "budget de 250, source nommée", f[:1] or "aucune", " | ".join(f))
+    f, att = l40("l40-exemption-muette.html")
+    cas("l40-exemption-muette.html · l'exemption sans motif demande le motif",
+        len(f) == 1 and "data-budget-mots-motif" in f[0] and "de 120 à 200 mots" in f[0],
+        "relèvement de 120 à 200 refusé, motif demandé", f[:1] or "aucune", " | ".join(f))
+    f, att = l40("l40-total-depasse.html")
+    cas("l40-total-depasse.html · le total est cité, aucune section n'est accusée",
+        len(f) == 1 and "budget total de 150" in f[0] and "section #" not in f[0],
+        "1 accusation de total, 0 de section", f[:1] or "aucune", " | ".join(f))
+    f, att = l40("l40-exemption-motivee.html")
+    cas("l40-exemption-motivee.html · le remède prescrit (budget relevé avec motif) passe",
+        not f and int(att["mapping"]) > 120, "0 accusation pour une section de plus de 120 mots",
+        f"{len(f)} accusation(s), section de {att['mapping']} mots", " | ".join(f))
+    f, att = l40("l40-tableau-hors-compte.html")
+    cas("l40-tableau-hors-compte.html · les mots d'un tableau ne comptent pas",
+        not f, "0 accusation (95 mots de prose, 360 mots de tableau)", f"{len(f)} accusation(s)", " | ".join(f))
     return out
 
 
@@ -9067,7 +9130,7 @@ def main():
     ap.add_argument("--output", choices=["text", "json"], default="text")
     args = ap.parse_args()
 
-    res = (run() + run_exemptions() + run_h1_ecrans() + run_structure() + run_couverture() + run_l29_ter()
+    res = (run() + run_l40_budget_de_mots() + run_exemptions() + run_h1_ecrans() + run_structure() + run_couverture() + run_l29_ter()
            + run_glyphes_du_socle() + run_completude() + run_structure_completude()
            + run_markdown() + run_syne()
            + run_assets_inlinables() + run_assets_echelle_4pt() + run_fins_de_ligne_declarees()

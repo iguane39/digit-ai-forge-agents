@@ -1388,6 +1388,54 @@ RE_CHIFFRE_CLE = re.compile(
 L39_MOTIF_MIN = 8   # caractères : un motif dit pourquoi, `="1"` ou `="ok"` ne le dit pas
 
 
+# --- L40 : le budget de mots d'une section de contenu (TF-2813) ---------------------------------
+# LE FAIT. Revue L99 du 14/11/2026 (run forge-digit-ai-fr, ledger seq 177) : aucun budget de mots ne bornait
+# le texte hors de la présentation ; la page publiée faisait lire 1 910 mots à son visiteur, dont une phrase
+# qui définissait un mot du commanditaire. Récidive de TF-1142, TF-1283, TF-1751 et TF-2346. Le skill
+# prompt-analyzer-l99 prescrit désormais le budget au prompt ; L40 le MESURE sur la page produite.
+# LA DÉCLARATION. Le budget est un contrat que la page ou son gabarit signe : `data-budget-mots="N"` sur
+# `<html>`, `<body>`, `<main>` ou tout élément qui n'est pas une section (mots par section), `data-budget-mots`
+# SANS valeur (ou `defaut`) pour le budget par défaut, `data-budget-mots-total="N"` pour le texte de toute la
+# page. Sans déclaration, la page n'est pas jugée (le gabarit boilerplate la porte, donc toute page née de lui
+# l'est) : ajouter la règle ne fait rougir aucune page existante.
+# LA VALEUR PAR DÉFAUT : 250 mots par section. Source : le 06/12/2026, lot h2, 300 sections de niveau 2 des
+# gabarits de documents du pilot (`gabarits/documents/*/GABARIT.md` et `SQUELETTE.md`, 33 fichiers dont les
+# commentaires HTML et les blocs de code sont retirés ; mots comptés comme `wc -w`) : médiane 95, 75e centile
+# 193, 90e centile 248, maximum 1 274. 250 est le 90e centile arrondi : 9 sections de gabarit sur 10 le tiennent.
+# CE QUI SE COMPTE : le texte lu dans la section elle-même (une sous-section se compte à part), hors script,
+# style, template, svg, table, pre et nav. Les mots d'un tableau, d'un bloc de code ou d'un schéma ne sont pas
+# comptés : le budget borne la prose, que le visiteur lit d'un trait.
+# L'EXEMPTION. Une section qui relève SON budget au-delà de celui de la page porte `data-budget-mots="N"` ET
+# `data-budget-mots-motif="<raison, 8 caractères au moins>"` : l'écart voulu se dit, il ne se tait pas.
+BUDGET_MOTS_DEFAUT = 250
+L40_MOTIF_MIN = 8
+BALISES_HORS_COMPTE_MOTS = ("script", "style", "template", "svg", "table", "pre", "nav", "noscript")
+
+
+def _budget_mots(valeur):
+    """Le budget lu dans la valeur d'un `data-budget-mots` : (nombre, None), ou (None, motif de refus)."""
+    v = (valeur or "").strip().lower()
+    if v in ("", "defaut", "défaut"):
+        return BUDGET_MOTS_DEFAUT, None
+    if v.isdigit() and int(v) >= 1:
+        return int(v), None
+    return None, f"valeur illisible « {valeur[:20]} » (un entier d'au moins 1, ou vide pour le défaut de {BUDGET_MOTS_DEFAUT})"
+
+
+def _mots_lus(n, sans_sections=True):
+    """Les mots que le visiteur lit dans `n`, comptés comme `wc -w`, hors balises non comptées ;
+    avec `sans_sections`, le texte d'une sous-section n'est pas celui de son parent."""
+    total = 0
+    for e in n.enfants:
+        if isinstance(e, str):
+            total += len(e.split())
+        elif e.tag in BALISES_HORS_COMPTE_MOTS or (sans_sections and e.tag == "section"):
+            continue
+        else:
+            total += _mots_lus(e, sans_sections)
+    return total
+
+
 def _l39_nombre(v):
     m = re.fullmatch(r"\s*(-?\d+(?:\.\d+)?)\s*(?:px)?\s*", v or "")
     return float(m.group(1)) if m else None
@@ -4109,6 +4157,77 @@ def check_lisibilite(html: str, a: Arbre):
             "caractères au moins>\" sur le <svg> (TF-1857, classe "
             "graphique-maison-hors-composant-du-socle).")
 
+    # --- L40 : le budget de mots d'une section de contenu (TF-2813) ---------------------------------
+    # Déclaration, valeur par défaut, comptage et exemption : voir le bloc de constantes L40 plus haut.
+    def _porteur_budget(attribut):
+        """Le premier élément de la page, hors section, qui déclare `attribut` (html, body, main, conteneur)."""
+        for x in a.racine.descendants():
+            if attribut in x.attrs and x.tag != "section":
+                return x
+        return None
+
+    page_budget, refus_page = None, None
+    porteur = _porteur_budget("data-budget-mots")
+    if porteur is not None:
+        page_budget, refus_page = _budget_mots(porteur.att("data-budget-mots"))
+        if refus_page:
+            fails.append(f"L40 budget de mots de la page : {refus_page} ({porteur.chemin()}).")
+    sections_l40 = [x for x in a.racine.descendants() if x.tag == "section"]
+    for s in sections_l40:
+        propre = "data-budget-mots" in s.attrs
+        budget, refus = (None, None)
+        if propre:
+            budget, refus = _budget_mots(s.att("data-budget-mots"))
+            if refus:
+                fails.append(f"L40 budget de mots de la section {s.chemin()} : {refus}.")
+                continue
+        elif page_budget is not None:
+            budget = page_budget
+        if budget is None:
+            continue
+        ident = f"#{s.att('id')}" if s.att("id") else s.chemin()
+        if propre and page_budget is not None and budget > page_budget:
+            motif = (s.att("data-budget-mots-motif") or "").strip()
+            if len(motif) < L40_MOTIF_MIN:
+                fails.append(
+                    f"L40 section {ident} relève son budget de {page_budget} à {budget} mots sans motif — une "
+                    f"exemption se dit : data-budget-mots-motif=\"<raison, {L40_MOTIF_MIN} caractères au moins>\" "
+                    "sur la section, ou revenir au budget de la page (TF-2813).")
+                continue
+        mots = _mots_lus(s)
+        if mots > budget:
+            d_ou = ("déclaré sur la section" if propre
+                    else f"déclaré par la page ({porteur.chemin()})")
+            if not propre and (porteur.att("data-budget-mots") or "").strip().lower() in ("", "defaut", "défaut"):
+                d_ou = (f"défaut du socle, 90e centile de 300 sections des gabarits de documents du pilot, mesuré "
+                        f"le 06/12/2026 ; déclaré par la page ({porteur.chemin()})")
+            fails.append(
+                f"L40 section {ident} de {mots} mots pour un budget de {budget} ({d_ou}) — le visiteur lit la "
+                "prose d'un trait : couper, scinder en deux sections, ou sortir le détail vers un tableau, un bloc "
+                "de code ou une page à part. Un mot vague du commanditaire se traduit en fait vérifiable ou se "
+                "retire, il ne se définit pas dans le texte publié. Relever le budget de CETTE section : "
+                "data-budget-mots=\"<N>\" et data-budget-mots-motif=\"<raison>\" sur elle (TF-2813, lisibilite.md L40).")
+    porteur_total = _porteur_budget("data-budget-mots-total")
+    if porteur_total is not None:
+        brut_total = (porteur_total.att("data-budget-mots-total") or "").strip()
+        total = int(brut_total) if brut_total.isdigit() else 0
+        if total < 1:
+            fails.append("L40 budget de mots de la page entière : `data-budget-mots-total` demande un nombre "
+                         f"entier d'au moins 1, sans valeur par défaut ({porteur_total.chemin()}).")
+        else:
+            corps = next((x for x in a.racine.descendants() if x.tag == "body"), a.racine)
+            mots_page = _mots_lus(corps, sans_sections=False)
+            if mots_page > total:
+                fails.append(
+                    f"L40 page de {mots_page} mots pour un budget total de {total} (data-budget-mots-total sur "
+                    f"{porteur_total.chemin()}) : tout le texte lu compte, sections comprises, hors tableaux, blocs de "
+                    "code, schémas et sommaires. Couper, ou déplacer le détail vers une autre page (TF-2813).")
+    if (porteur is not None) and not sections_l40:
+        warns.append(
+            f"L40 budget de mots déclaré ({porteur.chemin()}) sans aucune <section> à mesurer : rien n'est "
+            "jugé par section (le budget total, s'il est déclaré, l'est) — découper le texte en <section> "
+            "pour que le budget borne quelque chose (TF-2813).")
+
     # --- L35 : la typographie française tient aux coupures de ligne (TF-1384) ----------
     # RG-16 (26/09/2026) : sur une présentation, des deux-points ouvraient une ligne, « (point »
     # finissait une ligne et « 4) » ouvrait la suivante, un titre se coupait entre « chapitre » et
@@ -6333,6 +6452,11 @@ def non_juge(classe: str = CLASSE_PAR_DEFAUT, origine: str = "", feuilles=None) 
         "`scale` ou `rotate`, et une rangée de chiffres clés dont les blocs portent un autre nom de "
         "classe que ceux de la liste (kpi, tuile, chiffre, indicateur, metric…). La revue de lecture "
         "compare la page aux composants du socle",
+        # TF-2813 (06/12/2026) — ce que L40 ne voit pas, publié.
+        "LE BUDGET DE MOTS n'est jugé que sur déclaration : L40 compte les mots lus dans chaque <section> d'une page qui "
+        "porte `data-budget-mots` (ou `data-budget-mots-total`), hors table, pre, nav, svg et sous-sections. Une page "
+        "qui ne déclare rien n'est pas jugée, un texte hors de toute <section> n'est compté que dans le total, et la "
+        "pertinence du budget (250 mots par défaut, 90e centile des gabarits de documents du pilot) reste à la revue de lecture",
         "UNE INFOBULLE QUI PARAPHRASE n'est pas jugée. L3 bis voit la redite exacte de la cible et "
         "de son voisinage, la recopie d'une cible de lien ou d'une légende, et, ligne par ligne, "
         "la recopie du texte de SON groupe SVG ou de SA ligne de tableau, préfixe de code retiré "

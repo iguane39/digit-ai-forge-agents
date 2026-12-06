@@ -1,4 +1,4 @@
-# Lisibilité — règles L1 à L39
+# Lisibilité — règles L1 à L40
 
 Une page peut être **exacte, chartée, accessible et illisible**. La charte règle la forme,
 `zero-defaut-visuel.md` règle le rendu ; ce document règle ce que le lecteur peut
@@ -1936,11 +1936,60 @@ vertes `l39-tuiles-du-socle.html` (le markup du § 14), `l39-rangee-exemption-mo
 barres), `l39-barres-exemption-motivee.html`, `l39-schema-de-boites.html`, et l'exemple du socle
 `exemple-tuiles-et-barres-empilees.html` (le remède joué : zéro constat).
 
+## L40 — Une section de contenu porte un budget de mots, et la page le tient (TF-2813, 14/11/2026)
+
+**Le fait.** Revue L99 du 14/11/2026 (run `forge-digit-ai-fr`, ledger seq 177) : le critère 4 disait « complète
+n'apparaît que défini sur la page », et aucun budget de mots ne bornait le texte hors de la présentation. La page
+publiée faisait lire 1 910 mots à son visiteur (mesure du retour, non rejouée ici), dont la phrase « Cette solution
+est complète au sens précis suivant : ». Récidive de TF-1142, TF-1283, TF-1751 et TF-2346. Le skill
+`prompt-analyzer-l99` prescrit désormais le budget au prompt réécrit (22a4235) ; L40 le **mesure** sur la page produite.
+
+**La règle.** Une page de contenu déclare son budget, et chaque `<section>` le tient.
+
+- `data-budget-mots="N"` sur `<html>`, `<body>`, `<main>` ou tout conteneur qui n'est pas une section : N mots au plus
+  **par section**. Sans valeur (ou `defaut`), le budget est celui du socle, **250 mots**.
+- `data-budget-mots-total="N"` au même endroit : N mots au plus pour **toute la page** (sections, titres et texte hors
+  section compris), sans valeur par défaut.
+- Le gabarit `assets/boilerplate.html` porte `data-budget-mots` sur son `<main>` : une page née du gabarit est jugée,
+  une page qui ne déclare rien ne l'est pas (la règle ne fait rougir aucune page existante).
+
+**Ce qui se compte.** Les mots lus dans la section elle-même, comptés comme `wc -w` (séparés par les blancs). Une
+sous-section se compte à part. Ne se comptent pas : `script`, `style`, `template`, `svg`, `table`, `pre`, `nav`,
+`noscript`. Le budget borne la prose que le visiteur lit d'un trait, pas un tableau de référence ni un bloc de code.
+
+**D'où vient 250.** Mesure du 06/12/2026 (lot h2 de la campagne du jour), sur les gabarits de documents du pilot :
+300 sections de niveau 2 dans 33 fichiers (`gabarits/documents/*/GABARIT.md` et `SQUELETTE.md`), commentaires HTML et
+blocs de code retirés, mots comptés comme `wc -w`. Médiane 95, 75e centile 193, 90e centile 248, maximum 1 274 : 250
+est le 90e centile arrondi, neuf sections de gabarit sur dix le tiennent. Mesure rapportée : les gabarits vivent au
+pilot et ne se rejouent pas depuis le socle ; une page qui a besoin d'autre chose déclare sa valeur, et une valeur
+fondée sur un meilleur échantillon se corrige ici, une fois, avec sa source.
+
+**Sortie déclarative.** Une section peut relever SON budget au-delà de celui de la page : `data-budget-mots="N"` ET
+`data-budget-mots-motif="<raison>"` sur la section, **8 caractères au moins**. Sans motif, le relèvement est refusé ;
+un budget de section inférieur à celui de la page n'a pas besoin de motif. Remède d'un dépassement : couper, scinder
+en deux sections, sortir le détail vers un tableau, un bloc de code ou une page à part. Un mot vague du
+commanditaire (« complète », « robuste ») se traduit en fait vérifiable ou se retire : il ne se définit pas dans le
+texte publié (`prompt-analyzer-l99`, `references/couches.md`).
+
+**Sévérité : échec, sur déclaration seulement.** Le budget est un contrat que la page ou son gabarit signe ; dépasser
+ce qu'on a signé est un échec. Aucune page n'est jugée sans déclaration : le bruit sur le parc est nul par
+construction. La classe `source-machine` n'écarte pas L40 : une page lue par une machine qui déclare un budget le tient.
+
+**Hors mesure, publié au périmètre de non-mesure.** Une page sans déclaration ; le texte hors de toute `<section>`
+(compté dans le total seulement) ; les mots d'un tableau, d'un bloc de code, d'un schéma ou d'un sommaire ; la
+pertinence du budget lui-même, qui reste à la revue de lecture.
+
+Fixtures : rouges `l40-section-depasse.html` (120 déclarés, 185 mots), `l40-budget-defaut.html` (défaut de 250,
+335 mots), `l40-exemption-muette.html` (relèvement sans motif), `l40-total-depasse.html` (sections tenues,
+total dépassé) ; vertes `l40-section-dans-le-budget.html`, `l40-sans-declaration.html` (la même page de 335 mots
+sans déclaration), `l40-exemption-motivee.html` (le remède joué), `l40-tableau-hors-compte.html` (360 mots de
+tableau, 95 mots de prose).
+
 ## Lancer le contrôle
 
 ```bash
-python scripts/check_html.py page.html                 # charte + a11y + print + L1-L39
-python scripts/check_html.py page.html --regles L      # lisibilité seule (L1-L39)
+python scripts/check_html.py page.html                 # charte + a11y + print + L1-L40
+python scripts/check_html.py page.html --regles L      # lisibilité seule (L1-L40)
 python scripts/check_html.py page.html --output json
 python scripts/check_html.py page.html --classe=source-machine   # page lue par une machine (TF-1589)
 python scripts/check_html.py page.html --classe=page-servie      # page servie avec ses fichiers : feuilles liées lues (TF-2543)
@@ -1953,6 +2002,6 @@ texte coupé, largeur bridée, tooltip vide, barème absent, colonne calculée s
 valeur opaque, table non filtrable, surlignage à padding, collision de nom de classe,
 ancre morte, entrée de sommaire muette, chapitre sans chapeau, lien muet, détail vide,
 table sans mode d'emploi, littéral `null`, promesse de commentaire non tenue — plus une fixture verte qui les passe toutes.
-Une règle sans fixture rouge n'est pas un contrôle. **142 cas de lisibilité, 80 rouges** (comptés le 05/12/2026 dans les tables `CAS` et `CAS_AVERT` de `self_test.py`, que le banc compare à ce chiffre : un cas ajouté sans mettre le compte à jour rend le self-test rouge), auxquels s'ajoutent
+Une règle sans fixture rouge n'est pas un contrôle. **150 cas de lisibilité, 84 rouges** (comptés le 06/12/2026 dans les tables `CAS` et `CAS_AVERT` de `self_test.py`, que le banc compare à ce chiffre : un cas ajouté sans mettre le compte à jour rend le self-test rouge), auxquels s'ajoutent
 neuf fixtures mesurées au rendu (quatre `l2r-*`, cinq `l2g-*`), rejouées par `self_test.py` quand
 playwright est disponible.

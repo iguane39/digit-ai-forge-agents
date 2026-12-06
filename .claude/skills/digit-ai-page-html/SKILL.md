@@ -7,13 +7,15 @@ description: >
 # n'empeche jamais l'appel direct par `/digit-ai-page-html`.
 paths: "**/*.html, **/*.md"
 metadata:
-  version: "1.63.2"
+  version: "1.64.0"
 ---
 
 # Page HTML — Socle commun Digit-AI
 
 Couche de base pour toute page HTML autonome chartée. Les skills `digit-ai-fiches-html`
 et `digit-ai-schemas` n'ajoutent que leurs gabarits par-dessus ce socle.
+
+**1.64.0 (06/12/2026)** — **Une règle de lisibilité neuve, `L40` : le budget de mots d'une section de contenu, mesuré par `check_html.py` (TF-2813, lot h2 de la campagne du 06/12/2026).** Le 14/11/2026, une page publiée faisait lire 1 910 mots à son visiteur, dont la définition d'un mot du commanditaire, et aucun gabarit ne bornait le texte par section (récidive de TF-1142, TF-1283, TF-1751, TF-2346). `prompt-analyzer-l99` prescrit le budget au prompt (22a4235) ; L40 le mesure sur la page. La page ou son gabarit le déclare : `data-budget-mots="N"` (mots par section) sur `<html>`, `<body>`, `<main>` ou un conteneur, sans valeur pour le défaut du socle, `data-budget-mots-total="N"` pour la page entière. **Défaut : 250 mots par section**, le 90e centile de 300 sections des gabarits de documents du pilot (médiane 95, 75e centile 193, 90e centile 248, mesure du 06/12/2026, rapportée : les gabarits ne se rejouent pas depuis le socle). Comptés comme `wc -w`, hors table, pre, nav, svg, script et sous-sections. Une section relève son budget par `data-budget-mots` ET `data-budget-mots-motif` (8 caractères au moins). Échec, sur déclaration seulement : aucune page existante ne rougit ; `assets/boilerplate.html` porte `data-budget-mots` sur son `<main>`, donc toute page née du gabarit est jugée. Huit fixtures `l40-*` (4 rouges, 4 vertes, dont l'exemption motivée et le tableau non compté) et `run_l40_budget_de_mots` au banc, qui vérifie le compte cité contre un compte indépendant ; les 4 rouges échouent sur l'ancien `check_html.py` (8 échecs au banc, dont les 4 cas de messages).
 
 **1.63.2 (06/12/2026)** — `render_page.py --etats-ouverts` ne plante plus sur un champ de recherche replié (TF-3019, moitié socle), et la cause de l'écart de largeur de table de TF-3067 est mesurée (lot h2 de la campagne du 06/12/2026). *TF-3019 :* le champ `input[type=search]` d'un panneau fermé (`hidden`, bouton `aria-expanded="false"`) faisait lever un `TimeoutError` de 30 s à `fill`, sans rapport JSON. Le premier champ visible se remplit (délai de 3 s) ; un champ replié, ou qui refuse la saisie, se déclare au `non_juge` (« champ(s) de recherche replié(s) … non rempli(s) »). Fixtures `etats-ouverts-champ-replie.html` (plantage avant, rapport et déclaration après) et `etats-ouverts-champ-visible.html` (champ rempli, rien de déclaré). *TF-3067 :* sur une même page, au même viewport, police embarquée chargée, `render_page` et Playwright nu mesurent la même table à 1 px près (2293 px de table, 1232 px de conteneur à 1280 px) ; la police absente ou `font-display: optional` donne le même repli aux deux (2337 px). L'écart de 1102 contre 1351 px n'est donc pas une mesure de table de `render_page` : dans son message de rognage, « disponibles » est la largeur du conteneur et « de contenu » celle de la table. Fixture `largeur-table-police-chargee.html` et un cas de concordance au banc (`run_fa6_polices`). La page du produit n'étant pas dans le socle, sa cause propre reste non établie.
 
@@ -1175,7 +1177,7 @@ python scripts/exporter_pdf.py page.html --out page.pdf --cache <dossier de WOFF
 Enfin, contrôler la **lisibilité** — ce que le lecteur peut effectivement lire et utiliser :
 
 ```bash
-python scripts/check_html.py page.html --regles L     # L1-L39 seules
+python scripts/check_html.py page.html --regles L     # L1-L40 seules
 python scripts/self_test.py                           # prouve que chaque règle échoue ; rejoue en dernier le self-test de digit-ai-schemas (5 min 44 s mesurées)
 ```
 
@@ -1334,7 +1336,7 @@ Le verdict exigé est **PASS** (exit 0) ; un FAIL se corrige, il ne se contourne
   [references/bonnes-pratiques.md](references/bonnes-pratiques.md)
 - Contournements à ne pas généraliser : [references/anti-patterns.md](references/anti-patterns.md)
 - Checklist canonique zéro défaut visuel V1–V19 et V21–V30 (transversale forge ; V20 reste vide, voir 1.32.0) : [references/zero-defaut-visuel.md](references/zero-defaut-visuel.md)
-- Règles de lisibilité L1–L39 + partage contrôle mécanique / revue de lecture : [references/lisibilite.md](references/lisibilite.md)
+- Règles de lisibilité L1–L40 + partage contrôle mécanique / revue de lecture : [references/lisibilite.md](references/lisibilite.md)
 - Grappes K de Modern Web Guidance (Google Chrome, CC-BY 4.0, adaptées ; avertissements, `--regles K`) : [references/bonnes-pratiques.md](references/bonnes-pratiques.md) § 9 ; source, commit et licence : [ATTRIBUTION.md](ATTRIBUTION.md)
 
 ## Composants

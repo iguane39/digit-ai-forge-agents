@@ -401,7 +401,13 @@
       </button>
     </header>
 
-    <main>
+    <!-- TF-2813 (06/12/2026) — L40 : le gabarit d'une page de contenu porte son BUDGET DE MOTS PAR SECTION. Sans
+         valeur, `data-budget-mots` vaut le défaut du socle (250 mots par section, 90e centile des gabarits de
+         documents du pilot, lisibilite.md L40) ; `data-budget-mots="120"` fixe le sien ; `data-budget-mots-total="N"`
+         borne la page entière. Une section qui doit dépasser relève SON budget et dit pourquoi :
+         data-budget-mots="N" data-budget-mots-motif="<raison, 8 caractères au moins>". Une page de données
+         (console, tableau de bord) retire l'attribut : son contenu est un tableau, pas de la prose. -->
+    <main data-budget-mots>
       <section>
         <h2>{Section}</h2>
         <!-- TF-0932 (retour humain du 08/09) — L30 (chapitre) : un chapitre dit CE QU'IL CONTIENT, et
