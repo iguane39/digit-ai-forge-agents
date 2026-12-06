@@ -51,7 +51,7 @@ for (const f of journaux) {
   lignes.push({ fichier: f, passes: (j.passes || []).length, score_p1: p1.score_mesure, score_fin: fin.score_mesure,
     gain: fin.score_mesure - p1.score_mesure, graves_p1: graves(p1), graves_fin: graves(fin),
     graves_clos: graves(p1) - graves(fin), arret: j.arret ? j.arret.raison : null,
-    fiche_premisses: !!(j.arbitre && j.arbitre.fiche_premisses === true), appels_outil: (j.passes || []).flatMap(appels) });
+    fiche_premisses: !!(j.arbitre && (j.arbitre.fiche_premisses === true || j.arbitre.fiche_premisses === 'completee')), appels_outil: (j.passes || []).flatMap(appels) });
 }
 const valides = lignes.filter((l) => !l.illisible);
 const groupeAppels = (avecFiche) => { const xs = valides.filter((l) => l.fiche_premisses === avecFiche).flatMap((l) => l.appels_outil); return { relecteurs: xs.length, moyenne: moyenne(xs), mediane: mediane(xs) }; };

@@ -102,6 +102,18 @@ cas.push(
   ['TF-2236 vert — en --json, `appels_outil` porte les deux groupes et la baisse', ao.avec_fiche && ao.avec_fiche.moyenne === 9 && ao.sans_fiche && ao.sans_fiche.moyenne === 16.5 && Math.abs(ao.baisse - 7.5 / 16.5) < 1e-9],
   ['TF-2236 rouge — un journal qui ne déclare pas ses appels n est pas compté : le relevé dit qu aucun relecteur ne les déclare', texte7.includes('aucun relecteur ne les déclare') && !/avec fiche des prémisses \d/.test(texte7)],
 );
+// TF-2236 (06/12/2026, D-267 (b)) : `fiche_premisses: "completee"` déclare la fiche, comme `true` ; le relevé la rangeait dans le groupe
+// « sans fiche ». Trois journaux minimaux : `true` (6 et 6 appels), `"completee"` (6 et 6), sans fiche (15 et 15) ; la baisse juste est de
+// 60 % (6 contre 15), et 42,9 % si `"completee"` est rangé sans fiche (6 contre 10,5).
+const jTrue = avecAppels(true, 6, 6), jCompletee = avecAppels(false, 6, 6), jRien = avecAppels(false, 15, 15);
+jCompletee.arbitre.fiche_premisses = 'completee';
+const texteCompletee = releve([jTrue, jCompletee, jRien]), jsonCompletee = JSON.parse(releve([jTrue, jCompletee, jRien], '--json'));
+const ac = jsonCompletee.appels_outil || {};
+cas.push(
+  ['TF-2236 vert — `"completee"` compte avec fiche : 4 relecteurs à 6 contre 2 à 15, baisse de 60 %', /avec fiche des prémisses 6 \(4 relecteur\(s\)\), sans fiche 15 \(2 relecteur\(s\)\), baisse 60 %/.test(texteCompletee)],
+  ['TF-2236 vert — en --json, le journal `"completee"` est rangé avec fiche (`fiche_premisses` vrai) et la baisse vaut 0,6', ac.avec_fiche && ac.avec_fiche.relecteurs === 4 && ac.sans_fiche && ac.sans_fiche.relecteurs === 2 && Math.abs(ac.baisse - 0.6) < 1e-9 && jsonCompletee.lignes.filter((l) => l.fiche_premisses).length === 2],
+  ['TF-2236 rouge — une autre valeur de `fiche_premisses` (« non », false) ne déclare pas la fiche : elle reste dans le groupe sans fiche', (() => { const jNon = avecAppels(false, 6, 6); jNon.arbitre.fiche_premisses = 'non'; const o = JSON.parse(releve([jTrue, jNon, jRien], '--json')).appels_outil; return o.avec_fiche.relecteurs === 2 && o.sans_fiche.relecteurs === 4; })()],
+);
 // TF-2551 (14/11/2026) : dans un projet de la Factory, la revue L99 s'écrit dans un fichier et se préjuge avant d'être affichée ;
 // le SKILL.md le rappelle (point 12), et le retrait du point se voit.
 const rappelRestitution = (texte) => /TF-2551/.test(texte) && /s'\*\*écrit d'abord dans un\s+fichier\*\*/.test(texte)
