@@ -1818,7 +1818,13 @@ def check_lisibilite(html: str, a: Arbre):
             fails.append(
                 f"L2 largeur de lecture bridée : `{sel} {{ max-width:{int(v)}px }}` — "
                 "le conteneur occupe 75-100 % de la fenêtre : utiliser "
-                "clamp(75vw,1680px,92vw) et borner la prose en ch.")
+                "clamp(75vw,1680px,92vw). Une colonne de lecture plus étroite passe par l'UNE des "
+                "trois sorties que render_page.py accepte (TF-3102) : la colonne centrée "
+                "(.chap.lire, margin-inline:auto) ou un voisin utile à sa droite ; la page de "
+                "données (data-page=\"donnees\" sur sa racine, bride retirée) ; la colonne étroite "
+                "à dessein (data-colonne-ok=\"<raison>\" sur le conteneur brideur lui-même, jamais "
+                "sur <main> qui occupe la largeur). Ne borne ni la prose en ch ni le conteneur à une "
+                "largeur fixe en px : render_page.py l'accuse.")
 
     # --- L3 : toute valeur porte sa légende -------------------------------
     def legende_visible(n):
