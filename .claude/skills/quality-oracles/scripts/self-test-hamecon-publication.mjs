@@ -58,6 +58,8 @@ const ORACLE_SOURCE = path.join(ICI, 'oracle-nom-client-publie.mjs');
 const PORTE_SECRETS_SOURCE = path.join(ICI, 'porte-secrets-publies.mjs');
 // TF-2168 (D-175) — la porte d'identité de publication, jouée avant celle des secrets.
 const PORTE_IDENTITE_SOURCE = path.join(ICI, 'porte-identite-publication.mjs');
+// TF-3086 — la porte du ledger du pilot publié, jouée pour un envoi vers digit-ai-forge-agents seulement.
+const PORTE_LEDGER_SOURCE = path.join(ICI, 'porte-ledger-pilot-publie.mjs');
 // TF-0980 — le lanceur du hameçon de COMMIT, et la racine du parc telle que ce dépôt la voit.
 // `<forge>/.claude/skills/quality-oracles/scripts` → `<forge>` → la racine du parc.
 const LANCEUR_SOURCE = path.join(ICI, 'pre-commit-anonymiser.mjs');
@@ -96,6 +98,8 @@ function poserOracleSource(racine) {
   // TF-2168 — la porte d'identité (un seul fichier, aucune dépendance) : absente de la source, le banc
   // le DIT en échec (cas 18) au lieu de poser un hameçon qui chercherait une porte introuvable.
   if (fs.existsSync(PORTE_IDENTITE_SOURCE)) fs.copyFileSync(PORTE_IDENTITE_SOURCE, path.join(d, 'porte-identite-publication.mjs'));
+  // TF-3086 — la porte du ledger : absente de la source, le cas 20 le dit en échec.
+  if (fs.existsSync(PORTE_LEDGER_SOURCE)) fs.copyFileSync(PORTE_LEDGER_SOURCE, path.join(d, 'porte-ledger-pilot-publie.mjs'));
   return d;
 }
 
@@ -1554,6 +1558,120 @@ try {
         oks.push('cas 18l (D-175, TF-1373) — porte d\'identité INTROUVABLE : envoi REFUSÉ, motif dit ; porte qui sort 0 sans verdict : REFUSÉ aussi (le code de sortie seul ne suffit jamais)');
       else kos.push('cas 18l (D-175, TF-1373) — sans porte exit ' + p18l1.status + ' : ' + (p18l1.stderr || '').trim().slice(0, 200) + ' | porte muette exit ' + p18l2.status + ' : ' + (p18l2.stderr || '').trim().slice(0, 200));
     } finally { try { fs.rmSync(desert18, { recursive: true, force: true }); } catch { /* zone temporaire */ } }
+
+    // --- cas 20 : LA MOITIÉ FORGE-AGENTS D'UNE ÉVOLUTION DU LEDGER NE PART PAS AVANT SA MOITIÉ PILOT (TF-3086) -------
+    // LE FAIT PAYÉ, 05/12/2026 : le type `rectification` de ledger.mjs (forge-agents) est parti avant sa moitié pilot ;
+    // le gabarits/ledger.test.mjs du pilot publié le refusait, et la porte de version stable est restée rouge 8 888 s.
+    // Le banc pose un « pilot publié » jetable au repli de la racine (`<racine>/digit-ai-factory`, branche main) dont le
+    // test, à deux sens, refuse tout type `rectification_*` que `gabarits/types.txt` ne nomme pas : la forme exacte du
+    // test TF-2018 du vrai pilot, sans ses 90 s. Chaque sens se juge sur la seule preuve qui compte : la branche
+    // est-elle arrivée au distant ? La recette réelle (vrai test du pilot, vrai ledger.mjs) est jouée à part, au rapport.
+    {
+      const CHEMIN_LEDGER = '.claude/skills/forge-agents/scripts/ledger.mjs';
+      const pilote19 = path.join(racine, 'digit-ai-factory');
+      fs.mkdirSync(path.join(pilote19, 'gabarits'), { recursive: true });
+      git(pilote19, 'init', '-q', '-b', 'main', '.'); git(pilote19, 'config', 'user.email', 'o@o'); git(pilote19, 'config', 'user.name', 'o');
+      const TEST19 = [
+        "import fs from 'node:fs'; import path from 'node:path';",
+        "const f = path.join(process.env.FORGE_ROOT, 'digit-ai-forge-agents', '.claude', 'skills', 'forge-agents', 'scripts', 'ledger.mjs');",
+        "const t = fs.readFileSync(f, 'utf8');",
+        "const voc = new Set(fs.readFileSync(path.join(process.cwd(), 'gabarits', 'types.txt'), 'utf8').split(/\\r?\\n/).filter(Boolean));",
+        "const hors = [...new Set([...t.matchAll(/\"(rectification_[a-z_]+)\"/g)].map((m) => m[1]))].filter((x) => !voc.has(x));",
+        "if (hors.length) { console.log('  [FAIL] TF-2018 vert — types de rectification hors vocabulaire du gabarit : ' + hors.join(', ')); process.exit(1); }",
+        "console.log('  [PASS] TF-2018 vert — les types de rectification sont au vocabulaire'); process.exit(0);",
+      ].join('\n') + '\n';
+      const ecrirePilote = (fichier, contenu, msg) => { fs.writeFileSync(path.join(pilote19, 'gabarits', fichier), contenu); git(pilote19, 'add', '-A'); git(pilote19, 'commit', '-q', '-m', msg); };
+      ecrirePilote('ledger.test.mjs', TEST19, 'Test du ledger du banc');
+      ecrirePilote('types.txt', 'rectification_horodatage\n', 'Vocabulaire du banc');
+      // deux branches de repli : un pilot sans le test, et un test qui se déclare « NON JOUÉ » (pas d'interpréteur)
+      git(pilote19, 'checkout', '-q', '-b', 'sans-test'); git(pilote19, 'rm', '-q', 'gabarits/ledger.test.mjs'); git(pilote19, 'commit', '-q', '-m', 'Sans test');
+      git(pilote19, 'checkout', '-q', 'main'); git(pilote19, 'checkout', '-q', '-b', 'non-joue');
+      fs.writeFileSync(path.join(pilote19, 'gabarits', 'ledger.test.mjs'), "console.log('ledger.py : NON JOUÉ — aucun interpréteur python sur ce poste (ni pour ni contre)'); process.exit(0);\n");
+      git(pilote19, 'commit', '-q', '-am', 'Test non joue'); git(pilote19, 'checkout', '-q', 'main');
+      const ENV19 = (extra) => ENV18({ PORTE_LEDGER_REF: 'main', PORTE_LEDGER_SANS_FETCH: '1', ...(extra || {}) });
+      const ledgerDans = (d, contenu, msg) => { const f = path.join(d, ...CHEMIN_LEDGER.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, contenu); git(d, 'add', '-A'); git(d, 'commit', '-q', '-m', msg); };
+      const VERT19 = 'export const TYPES = ["rectification_horodatage"];\n', ROUGE19 = 'export const TYPES = ["rectification_horodatage", "rectification_neuve"];\n';
+      const aPousser = (nom, contenu) => { const x = viser(nom, 'digit-ai-forge-agents'); ledgerDans(x.d, contenu, 'Ledger du banc'); return x; };
+
+      // (20a) sens VERT : un ledger.mjs que le pilot publié accepte part
+      const v19 = aPousser('ledger-vert', VERT19);
+      const p20a = sh(v19.d, 'git', ['push', 'origin', 'main'], ENV19());
+      if (p20a.status === 0 && aLeDistant(v19.distant)) oks.push('cas 20a (TF-3086, sens vert) — un ledger.mjs au vocabulaire du pilot publié : PUBLIÉ');
+      else kos.push('cas 20a (TF-3086, sens vert) — push exit ' + p20a.status + ', au distant : ' + aLeDistant(v19.distant) + ' : ' + (p20a.stderr || '').trim().slice(0, 400));
+
+      // (19b) sens ROUGE : un type que le pilot publié ne connaît pas est REFUSÉ, le constat et le remède nommés ; (19c) le remède est JOUÉ
+      const r19 = aPousser('ledger-rouge', ROUGE19);
+      const p19b = sh(r19.d, 'git', ['push', 'origin', 'main'], ENV19());
+      const e19b = p19b.stderr || '';
+      if (p19b.status !== 0 && !aLeDistant(r19.distant) && /TF-3086/.test(e19b) && /rectification_neuve/.test(e19b) && /publier d.abord le pilot/.test(e19b))
+        oks.push('cas 20b (TF-3086, sens rouge) — un type de rectification inconnu du pilot publié : REFUSÉ, rien au distant, le type et le remède (publier d\'abord le pilot) nommés');
+      else kos.push('cas 20b (TF-3086, sens rouge) — push exit ' + p19b.status + ', au distant : ' + aLeDistant(r19.distant) + ' : ' + e19b.trim().slice(0, 500));
+      const avantRemede = git(pilote19, 'rev-parse', 'HEAD').stdout.trim(); // le pilot publié d'avant sa moitié neuve
+      ecrirePilote('types.txt', 'rectification_horodatage\nrectification_neuve\n', 'Moitie pilot : le type neuf');
+      const p19c = sh(r19.d, 'git', ['push', 'origin', 'main'], ENV19());
+      if (p19c.status === 0 && aLeDistant(r19.distant)) oks.push('cas 20c (TF-3086, remède joué) — la moitié pilot publiée, le même envoi PASSE');
+      else kos.push('cas 20c (TF-3086, remède joué) — le remède du refus ne débloque pas : exit ' + p19c.status + ' : ' + (p19c.stderr || '').trim().slice(0, 300));
+
+      // (19d) un envoi qui ne touche pas ledger.mjs ne rejoue pas la recette : le test du pilot est cassé exprès, l'envoi passe
+      ecrirePilote('ledger.test.mjs', "console.log('  [FAIL] recette cassee exprès'); process.exit(1);\n", 'Test casse pour le banc');
+      fs.writeFileSync(path.join(v19.d, 'notes.md'), 'Une note sans rapport avec le ledger.\n'); git(v19.d, 'add', '-A'); git(v19.d, 'commit', '-q', '-m', 'Note');
+      const p19d = sh(v19.d, 'git', ['push', 'origin', 'main'], ENV19());
+      // … et le même test cassé refuse un envoi qui touche ledger.mjs (la recette EST jouée quand l'empreinte change)
+      ledgerDans(v19.d, VERT19 + '// retouche\n', 'Ledger retouche');
+      const p19d2 = sh(v19.d, 'git', ['push', 'origin', 'main'], ENV19());
+      ecrirePilote('ledger.test.mjs', TEST19, 'Test du ledger du banc, remis');
+      if (p19d.status === 0 && p19d2.status !== 0 && /TF-3086/.test(p19d2.stderr || '')) oks.push('cas 20d (TF-3086) — un envoi qui ne touche pas ledger.mjs passe sans rejouer la recette (même cassée) ; celui qui le retouche la rejoue et est refusé');
+      else kos.push('cas 20d (TF-3086) — envoi sans ledger.mjs exit ' + p19d.status + ' : ' + (p19d.stderr || '').trim().slice(0, 200) + ' | envoi qui le retouche exit ' + p19d2.status + ' : ' + (p19d2.stderr || '').trim().slice(0, 200));
+
+      // (19e) hors portée : un autre dépôt n'est jamais jugé, même avec un ledger.mjs que le pilot publié refuserait
+      const h19 = viser('ledger-hors-portee', 'digit-ai-forge-banc'); ledgerDans(h19.d, ROUGE19.replace('neuve', 'inconnue'), 'Ledger du banc');
+      const p19e = sh(h19.d, 'git', ['push', 'origin', 'main'], ENV19());
+      if (p19e.status === 0 && aLeDistant(h19.distant)) oks.push('cas 20e (TF-3086, hors portée) — un autre dépôt que digit-ai-forge-agents publie, la porte ne le juge pas');
+      else kos.push('cas 20e (TF-3086, hors portée) — push exit ' + p19e.status + ' : ' + (p19e.stderr || '').trim().slice(0, 300));
+
+      // (19f) la porte ne peut pas juger : référence illisible, test absent à cette référence, recette « NON JOUÉE » → REFUSÉ, motif en clair
+      const echecs19 = [];
+      for (const [nom, extra, motif] of [['ref-illisible', { PORTE_LEDGER_REF: 'inexistante' }, /porte SKIP : .*illisible/], ['sans-test', { PORTE_LEDGER_REF: 'sans-test' }, /porte SKIP : .*ne porte pas gabarits\/ledger\.test\.mjs/], ['non-joue', { PORTE_LEDGER_REF: 'non-joue' }, /porte SKIP : .*NON JOUÉ/]]) {
+        const s = aPousser('ledger-skip-' + nom, ROUGE19);
+        const ps = sh(s.d, 'git', ['push', 'origin', 'main'], ENV19(extra));
+        if (!(ps.status !== 0 && !aLeDistant(s.distant) && motif.test(ps.stderr || ''))) echecs19.push(nom + ' : exit ' + ps.status + ', au distant ' + aLeDistant(s.distant) + ' : ' + (ps.stderr || '').trim().slice(0, 200));
+      }
+      if (!echecs19.length) oks.push('cas 20f (TF-3086) — référence illisible, test absent du pilot publié, recette « NON JOUÉE » : REFUSÉ à chaque fois, motif « porte SKIP » en clair (un test qu\'on ne joue pas ne se présume pas vert)');
+      else kos.push('cas 20f (TF-3086) — ' + echecs19.join(' ; '));
+
+      // (19g) contrat JSON de la porte, appelée seule : PASS 0, FAIL 1, SKIP 2, SANS_OBJET
+      const zero = '0'.repeat(40);
+      const tete = (d) => git(d, 'rev-parse', 'HEAD').stdout.trim();
+      const direct = (d, remoteNom, envois, env) => sh(d, 'node', [PORTE_LEDGER_SOURCE, d, '--remote', remoteNom, '--envois', envois], ENV19(env));
+      const dVert = direct(v19.d, 'origin', tete(v19.d) + ':' + zero), jVert = lire(dVert);
+      const dRougeAvant = direct(r19.d, 'origin', tete(r19.d) + ':' + zero, { PORTE_LEDGER_REF: avantRemede }), jRouge = lire(dRougeAvant);
+      const dHors = direct(h19.d, 'origin', tete(h19.d) + ':' + zero), jHors = lire(dHors);
+      const dSkip = direct(r19.d, 'origin', tete(r19.d) + ':' + zero, { PORTE_LEDGER_REF: 'inexistante' }), jSkip = lire(dSkip);
+      const dSans = direct(v19.d, 'origin', tete(v19.d) + ':' + tete(v19.d)), jSans = lire(dSans);
+      const dAbsent = sh(racine, 'node', [PORTE_LEDGER_SOURCE, path.join(racine, 'depot-qui-n-existe-pas')], ENV19());
+      if (dVert.status === 0 && jVert && jVert.verdict === 'PASS' && Array.isArray(jVert.findings) && jVert.findings.length === 0 && Array.isArray(jVert.non_juge) && jVert.non_juge.length
+          && dRougeAvant.status === 1 && jRouge && jRouge.verdict === 'FAIL' && jRouge.findings.some((f) => /rectification_neuve/.test(f.msg)) && /publier d.abord le pilot/.test(jRouge.remede || '')
+          && dHors.status === 0 && jHors && jHors.sans_objet
+          && dSkip.status === 2 && jSkip && jSkip.verdict === 'SKIP' && jSkip.motif && jSkip.non_juge[0] === jSkip.motif
+          && dSans.status === 0 && jSans && jSans.sans_objet && /ne modifie pas ledger\.mjs/.test(jSans.sans_objet)
+          && dAbsent.status === 2)
+        oks.push('cas 20g (TF-3086) — contrat de la porte : PASS exit 0 (findings vides, non_juge), FAIL exit 1 (le type et le remède nommés), SKIP exit 2 (motif en tête du non_juge), hors portée et envoi sans ledger.mjs PASS dits SANS_OBJET, dépôt introuvable SKIP exit 2');
+      else kos.push('cas 20g (TF-3086) — contrat : vert ' + dVert.status + ' ' + JSON.stringify(jVert && jVert.verdict) + ', rouge ' + dRougeAvant.status + ' ' + JSON.stringify(jRouge && jRouge.verdict) + ', hors portée ' + dHors.status + ', skip ' + dSkip.status + ', sans ledger ' + dSans.status + ', dépôt introuvable ' + dAbsent.status);
+
+      // (19h) porte INTROUVABLE : l'envoi vers digit-ai-forge-agents est refusé, motif dit ; un autre dépôt ne la cherche pas
+      const desert19 = fs.mkdtempSync(path.join(os.tmpdir(), 'sans-porte-ledger-'));
+      try {
+        fs.writeFileSync(path.join(desert19, '_noms-interdits.json'), fs.readFileSync(path.join(racine, '_noms-interdits.json')));
+        const dir19 = poserOracleSource(desert19);
+        fs.rmSync(path.join(dir19, 'porte-ledger-pilot-publie.mjs'), { force: true });
+        const envDesert19 = ENV19({ HOME: desert19, USERPROFILE: desert19, FORGE_ROOT: desert19 });
+        const s1 = aPousser('ledger-sans-porte', VERT19), s2 = viser('ledger-sans-porte-hors', 'digit-ai-forge-banc');
+        const p19h1 = sh(s1.d, 'git', ['push', 'origin', 'main'], envDesert19), p19h2 = sh(s2.d, 'git', ['push', 'origin', 'main'], envDesert19);
+        if (p19h1.status !== 0 && !aLeDistant(s1.distant) && /porte du ledger du pilot publié .*introuvable/.test(p19h1.stderr || '') && p19h2.status === 0 && aLeDistant(s2.distant))
+          oks.push('cas 20h (TF-3086) — porte du ledger INTROUVABLE : l\'envoi vers digit-ai-forge-agents est REFUSÉ, motif dit ; un autre dépôt ne la cherche pas et publie');
+        else kos.push('cas 20h (TF-3086) — sans porte : forge-agents exit ' + p19h1.status + ' : ' + (p19h1.stderr || '').trim().slice(0, 200) + ' | autre dépôt exit ' + p19h2.status + ' : ' + (p19h2.stderr || '').trim().slice(0, 200));
+      } finally { try { fs.rmSync(desert19, { recursive: true, force: true }); } catch { /* zone temporaire */ } }
+    }
   }
 
   // --- retrait propre ---------------------------------------------------------

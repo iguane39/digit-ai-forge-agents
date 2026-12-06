@@ -719,6 +719,19 @@ CAS_RENDU = {
     "ctrl-menu-cases-deplie.html": ("controles_desalignes", 0),
     "ctrl-menu-cases-hors-panneau.html": ("controles_desalignes", 1),
     "ctrl-champs-dans-panneau-deplie.html": ("controles_desalignes", 1),
+    # TF-3090 (Produit-82, RT-150) — une grille de VOLETS (enfants bordes, plus de quatre fois hauts que leur premier
+    # controle) n'est pas une rangee : 1 constat avant, 0 apres. La contre-epreuve garde des cellules de champ bordees
+    # mais basses, qui restent jugees ; et la rangee de champs imbriquee dans un volet reste jugee aussi.
+    "ctrl-grille-de-volets.html": ("controles_desalignes", 0),
+    "ctrl-cellules-bordees-desalignees.html": ("controles_desalignes", 1),
+    # TF-3091 (Produit-82, RT-151) — `data-alignement-ok` ne couvre que les enfants directs de l'element qui le porte.
+    # Vertes : l'exemption sur la grille de la rangee, ou sur l'un de ses enfants (0 avant, 0 apres). Rouges : la meme
+    # rangee sous un ancetre qui porte l'exemption, et une rangee imbriquee dans un volet d'une grille dispensee
+    # (0 constat avant, 1 apres : l'exemption les faisait taire par `closest`).
+    "ctrl-rangee-dispense-grille.html": ("controles_desalignes", 0),
+    "ctrl-rangee-dispense-cellule.html": ("controles_desalignes", 0),
+    "ctrl-rangee-dispense-ancetre.html": ("controles_desalignes", 1),
+    "ctrl-volets-dispense-rangee-imbriquee.html": ("controles_desalignes", 1),
     # TF-2902 (27/11, lots Produit-82 des 26 et 27/11) — V30, un champ et son bouton d'une meme rangee : meme haut ET
     # meme hauteur, a 1 px. 14 ecarts a 1920 px passaient en PASS (dont 52 px face a 40 px) : V11 ne compare que le
     # bord haut des enfants d'une grille ou d'une boite flexible. Les deux rouges rendent 0 constat V11 (c'est

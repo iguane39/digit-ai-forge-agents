@@ -94,6 +94,13 @@
 // il joue `porte-secrets-publies.mjs` sur les mêmes révisions : la règle SP2 d'`oracle-secrets-hors-
 // perimetre` (pilot), copiée seule parce que l'oracle du pilot juge le disque d'un parc et sort en 0
 // chez un produit. Porte introuvable ou SKIP : refus motivé, comme pour la porte des noms.
+//
+// LE PRE-PUSH DE FORGE-AGENTS REFUSE UN ledger.mjs QUE LA RECETTE DU PILOT PUBLIÉ REFUSE (TF-3086, 06/12/2026).
+// Après la porte des secrets, pour un envoi vers digit-ai-forge-agents (adresse déclarée, avant insteadOf) qui
+// modifie `.claude/skills/forge-agents/scripts/ledger.mjs`, il joue `porte-ledger-pilot-publie.mjs` : le
+// `gabarits/ledger.test.mjs` du pilot tel qu'il est publié (`origin/main` du dépôt frère) contre le `ledger.mjs`
+// à pousser. Le fait : le 05/12/2026, le type `rectification` est parti avant sa moitié pilot, la porte de
+// version stable est restée rouge 8 888 s. Ailleurs, le hameçon ne cherche même pas la porte.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -252,8 +259,9 @@ fi
 # hameçon demande donc au distant ce qu'il porte (git ls-remote --heads) et exclut chaque tete connue
 # localement ; distant injoignable, la plage reste celle d'avant (suivis locaux seuls).
 REVS=""
+ENVOIS=""
 while read -r REF_LOCALE SHA_LOCAL REF_DISTANTE SHA_DISTANT; do
-  case "$SHA_LOCAL" in *[!0]*) REVS="$REVS,$SHA_LOCAL" ;; esac
+  case "$SHA_LOCAL" in *[!0]*) REVS="$REVS,$SHA_LOCAL"; ENVOIS="$ENVOIS $SHA_LOCAL:$SHA_DISTANT" ;; esac
   case "$SHA_DISTANT" in *[!0]*) git cat-file -e "$SHA_DISTANT^{commit}" 2>/dev/null && REVS="$REVS,^$SHA_DISTANT" ;; esac
 done
 if [ -n "$REVS" ]; then
@@ -306,6 +314,57 @@ case "$SORTIE_SECRETS" in
     ' >&2
     echo "  Corrigez, ou contournez EXPLICITEMENT : git push --no-verify" >&2
     exit 1
+    ;;
+esac
+
+# --- TF-3086 (06/12/2026) : LA MOITIE FORGE-AGENTS D'UNE EVOLUTION DU LEDGER NE PART PAS AVANT SA MOITIE PILOT ---
+# Le 05/12/2026, le type \`rectification\` de ledger.mjs (forge-agents, 870ed84) est parti avant sa moitie pilot
+# (b983c843, dans 65 commits locaux non publies) : le gabarits/ledger.test.mjs du pilot publie le refusait, et la
+# porte de version stable est restee rouge 8 888 s. Pour un envoi vers digit-ai-forge-agents (adresse DECLAREE,
+# avant toute reecriture insteadOf) qui modifie ledger.mjs, la porte joue ce test du pilot PUBLIE contre le
+# ledger.mjs a pousser. Les autres depots ne la cherchent meme pas ; elle rejuge elle-meme sa portee. Porte
+# introuvable, test impossible a jouer (SKIP) ou rouge (FAIL) : l'envoi est REFUSE, comme pour les autres portes.
+URL_LEDGER="$(git config --get "remote.$1.url" 2>/dev/null)"
+[ -n "$URL_LEDGER" ] || URL_LEDGER="$1"
+case "$URL_LEDGER" in
+  *digit-ai-forge-agents*)
+    PORTE_LEDGER=""
+    for CANDIDAT in \\
+      "$HOME/.claude/skills/quality-oracles/scripts/porte-ledger-pilot-publie.mjs" \\
+      "$RACINE/digit-ai-forge-agents/.claude/skills/quality-oracles/scripts/porte-ledger-pilot-publie.mjs"
+    do
+      [ -f "$CANDIDAT" ] && PORTE_LEDGER="$CANDIDAT" && break
+    done
+    if [ -z "$PORTE_LEDGER" ]; then
+      echo "PUBLICATION REFUSEE — la porte du ledger du pilot publié (porte-ledger-pilot-publie.mjs) est introuvable : SKIP, et SKIP refuse." >&2
+      echo "  cherche dans : ~/.claude/skills/... puis \\$RACINE/digit-ai-forge-agents/..." >&2
+      echo "  Contournement explicite si vous savez ce que vous faites : git push --no-verify" >&2
+      exit 1
+    fi
+    SORTIE_LEDGER="$(node "$PORTE_LEDGER" "$DEPOT" --remote "$1" --envois "$ENVOIS" 2>&1)"
+    CODE_LEDGER=$?
+    case "$CODE_LEDGER:$SORTIE_LEDGER" in
+      0:*'"verdict":"PASS"'*) ;;
+      *)
+        echo "" >&2
+        printf '%s' "$SORTIE_LEDGER" | node -e '
+          let t = ""; process.stdin.on("data", (d) => (t += d)).on("end", () => {
+            try {
+              const o = JSON.parse(t);
+              if (o.verdict === "FAIL") {
+                console.error("PUBLICATION REFUSEE — le ledger.mjs à pousser ne passe pas la recette du ledger du pilot publié (TF-3086) : la moitié pilot n’est pas publiée.");
+                for (const f of (o.findings || [])) console.error("  " + f.regle + "  " + f.where + "  " + f.msg);
+                if (o.remede) console.error("  Remède : " + o.remede);
+              } else {
+                console.error("PUBLICATION REFUSEE — la porte du ledger du pilot publié ne peut pas juger (verdict " + o.verdict + ", TF-3086) : SKIP refuse aussi.");
+                if (o.motif) console.error("  porte SKIP : " + o.motif);
+              }
+            } catch { console.error("PUBLICATION REFUSEE — verdict ILLISIBLE de porte-ledger-pilot-publie ; sortie : " + t.slice(0, 2000)); }
+          });
+        ' >&2
+        exit 1
+        ;;
+    esac
     ;;
 esac
 

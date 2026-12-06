@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — grille de volets, pas une rangee — 20261206a</title>
+<style>
+:root{--ink:#0F172A;--muted:#475569;--line:#CBD5E1;--surface:#FFFFFF;--bg:#FAFBFF;--blue:#2563EB;
+ --head:"Roboto",system-ui,sans-serif;--sans:"DM Sans",system-ui,sans-serif}
+body{margin:0;font-family:var(--sans);font-size:15px;color:var(--ink);background:var(--bg)}
+h1{font-family:var(--head);font-size:1.6rem;margin:0 0 12px}
+h2{font-family:var(--head);font-size:1.05rem;margin:0 0 10px}
+.volets{display:grid;grid-template-columns:260px 1fr 280px;gap:16px;max-width:1400px;margin:0 auto;padding:24px}
+.volet{border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:16px;min-height:360px}
+.volet button{padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit}
+.volet ul{list-style:none;padding:0;margin:12px 0 0}
+.volet li{margin:0 0 8px;color:var(--muted)}
+.volet label{display:block;margin:0 0 8px}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  Fixture VERTE de la famille `controles_desalignes` (TF-3090, lot Produit-82 20261206a, RT-150).
+
+  Le cas paye, reduit a sa forme : la page de conversation d'un produit, trois VOLETS de mise en page cote a
+  cote dans une grille. Le volet de gauche (liste des conversations) s'ouvre sur un bouton ; le volet central
+  s'ouvre sur un titre puis sur des boutons radio ; le volet de droite sur des reglages. Les premiers
+  controles de ces volets ne sont pas a la meme hauteur, et ils n'ont pas a l'etre : chaque volet est un
+  cadre a part, pas la cellule d'un champ. Avant la correction : « 3 controles d'une meme rangee sur 3
+  hauteurs », bloquant de 1440 a 3840 px, levable seulement par data-alignement-ok sur la grille.
+
+  Un volet = un enfant de la grille qui porte son PROPRE cadre (un trait de bordure) et dont la hauteur
+  depasse quatre fois celle de son premier controle. La jumelle rouge `ctrl-cellules-bordees-desalignees.html`
+  garde des cellules de champ bordees mais basses : elles restent jugees.
+
+  Attendu a 1440 px : 0 constat `controles_desalignes`.
+-->
+<body><h1 style="max-width:1400px;margin:0 auto;padding:24px 24px 0">Conversation</h1>
+<div class="volets">
+<section class="volet" aria-label="Vos conversations">
+  <button type="button">Nouvelle conversation</button>
+  <ul><li>Devis du 12 novembre</li><li>Plan de la formation</li><li>Questions du comite</li></ul>
+</section>
+<section class="volet" aria-label="Fil">
+  <h2>Mode de reponse</h2>
+  <label><input type="radio" name="mode" checked> Reponse courte</label>
+  <label><input type="radio" name="mode"> Reponse detaillee</label>
+</section>
+<section class="volet" aria-label="Reglages">
+  <h2>Reglages</h2>
+  <p style="margin:0 0 10px;color:var(--muted)">Ces reglages s'appliquent a la conversation en cours.</p>
+  <label for="t">Temperature</label><input id="t" type="text" value="0,2">
+</section>
+</div></body></html>
