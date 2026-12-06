@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "intentions/schema-relecture.json",
+  "title": "Sortie d'un relecteur (Claude, Codex ou Gemini) sur le dossier figé d'un produit",
+  "description": "Claude écrit ses propres notes à ce schéma avant de lire les sorties des tiers (A.4). Une preuve désigne un fichier et une ligne du dossier figé et cite l'extrait ; un constat d'absence donne le périmètre et le motif cherchés, Claude rejoue la commande au recompte (A.6, A.8).",
+  "type": "object",
+  "required": ["modele", "roles"],
+  "properties": {
+    "modele": { "type": "string", "minLength": 3 },
+    "roles": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/role" } }
+  },
+  "$defs": {
+    "preuve_ligne": {
+      "type": "object", "required": ["fichier", "ligne", "extrait"],
+      "properties": {
+        "fichier": { "type": "string", "minLength": 3 },
+        "ligne": { "type": ["integer", "string"], "pattern": "^[0-9]+(-[0-9]+)?$", "minimum": 1 },
+        "extrait": { "type": "string", "minLength": 3 }
+      }
+    },
+    "preuve_absence": {
+      "type": "object", "required": ["type", "perimetre", "motif"],
+      "properties": {
+        "type": { "const": "absence" },
+        "perimetre": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 2 } },
+        "motif": { "type": "string", "minLength": 2 }
+      }
+    },
+    "preuve": { "oneOf": [{ "$ref": "#/$defs/preuve_ligne" }, { "$ref": "#/$defs/preuve_absence" }] },
+    "point": {
+      "type": "object", "required": ["texte", "preuves"],
+      "properties": { "texte": { "type": "string", "minLength": 5 }, "preuves": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/preuve" } } }
+    },
+    "defaut": {
+      "type": "object", "required": ["gravite", "texte", "preuves"],
+      "properties": {
+        "gravite": { "enum": ["grave", "majeur", "mineur"] },
+        "texte": { "type": "string", "minLength": 5 },
+        "preuves": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/preuve" } }
+      }
+    },
+    "element": {
+      "type": "object", "required": ["quoi", "pourquoi", "comment", "priorite", "effort"],
+      "properties": {
+        "quoi": { "type": "string", "minLength": 5 },
+        "pourquoi": { "type": "string", "minLength": 5 },
+        "comment": { "type": "string", "minLength": 5 },
+        "priorite": { "enum": ["P1", "P2", "P3"] },
+        "effort": { "enum": ["S", "M", "L"] },
+        "defauts": { "type": "array", "items": { "type": "integer", "minimum": 1 } }
+      }
+    },
+    "role": {
+      "type": "object",
+      "required": ["role", "statut", "intention_principale", "intentions_secondaires", "note", "pourquoi_note", "bons_points", "mauvais_points", "a_implementer", "sans_defaut"],
+      "properties": {
+        "role": { "type": "string", "minLength": 2 },
+        "statut": { "enum": ["existant", "à créer"] },
+        "intention_principale": { "type": "string", "minLength": 10 },
+        "intentions_secondaires": { "type": "array", "minItems": 3, "maxItems": 6, "items": { "type": "string", "minLength": 5 } },
+        "note": { "type": "number", "minimum": 0, "maximum": 10 },
+        "pourquoi_note": { "type": "string", "minLength": 10 },
+        "bons_points": { "type": "array", "items": { "$ref": "#/$defs/point" } },
+        "mauvais_points": { "type": "array", "items": { "$ref": "#/$defs/defaut" } },
+        "a_implementer": { "type": "array", "items": { "$ref": "#/$defs/element" } },
+        "sans_defaut": { "type": "boolean" }
+      }
+    }
+  }
+}
