@@ -1,4 +1,4 @@
-# Registre des experts — v0.10.0 (06/12/2026)
+# Registre des experts — v0.11.0 (06/12/2026)
 
 Calqué sur `registre-oracles.md` de quality-oracles. Statuts : `ok` (admis après verdict « matériel »), `todo` (fiche rédigée, verdict en attente), `refuse` (verdict « non matériel », fiche conservée pour trace), `dormant` (fiche `ok` jamais routée depuis 6 mois — routage désactivé, conservée pour trace ; M3, 23/07/2026), `broken` (un chemin du corpus ne se résout plus — réparer ou retirer, jamais router ; M3, 23/07/2026).
 
