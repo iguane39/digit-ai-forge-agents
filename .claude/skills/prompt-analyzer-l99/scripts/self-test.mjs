@@ -312,6 +312,22 @@ cas.push(
   ['TF-3072 rouge — la section retirée de couches.md est vue', !regle3072Couches(couches.replace(/## Le contenu visible que la règle des deux catégories a retiré du prompt[\s\S]*?(?=\n## Forme de la sortie L99)/, ''))],
   ['TF-3072 rouge — le point retiré de boucle.md est vu (le relecteur ne recevrait que la sévérité, le cas du 05/12)', !regle3072Boucle(boucle.replace(/   - \*\*le texte de la règle TF-1391\*\*[\s\S]*?remis au cadrage ; le relecteur ne recevait que la sévérité ;\n/, ''))],
 );
+// D-267 (b), 06/12/2026 : les 3 réglages en essai du mode boucle (TF-2236, TF-2242, TF-2581) ajustés après le banc du 03/12/2026,
+// chacun sous une valeur neuve de sa clé (« completee », « confrontation », « portee »). couches.md porte la méthode commune, que
+// correcteur et vérificateur reçoivent en texte ; boucle.md porte les trois ajustements et leur critère inchangé ; SKILL.md les nomme.
+// Le banc de l'oracle (B17, B19, B21) joue les journaux ; ces cas jouent la présence du texte, et son retrait se voit.
+const regleConfrontationCouches = (t) => reglePose(t, 'Une phrase écrite par la correction se confronte au texte resté en place',
+  ['TF-2242', 'TF-2581', 'lue par le correcteur et par le vérificateur de clôture', 'Une restriction se confronte aux étapes qu\'elle gouverne', '`compatible` ou `contradiction`']);
+const ajustementsBoucle = (t) => /`fiche_premisses` : `"completee"`/.test(t) && /`verification_diff` : `"confrontation"`/.test(t)
+  && /`registre_affirmations` : `"portee"`/.test(t) && (t.match(/Le critère ne change\s+pas/g) || []).length >= 3
+  && (t.match(/Un journal qui\s+déclare `true` reste jugé par la règle\s+du 16\/11\/2026/g) || []).length >= 3;
+cas.push(
+  ['D-267 vert — couches.md porte la méthode de confrontation au texte resté en place, lue par le correcteur et le vérificateur', regleConfrontationCouches(couches)],
+  ['D-267 vert — boucle.md porte les trois ajustements, chacun sous sa valeur neuve, critère inchangé, `true` jugé par la règle d avant', ajustementsBoucle(boucle)],
+  ['D-267 vert — SKILL.md nomme les trois valeurs ajustées et la section commune de couches.md', /D-267 \(b\)/.test(skill) && /`"completee"`/.test(skill) && /`"confrontation"`/.test(skill) && /`"portee"`/.test(skill) && /se confronte au texte resté en place/.test(skill)],
+  ['D-267 rouge — la section retirée de couches.md est vue', !regleConfrontationCouches(couches.replace(/## Une phrase écrite par la correction se confronte au texte resté en place[\s\S]*?(?=\n## Forme de la sortie L99)/, ''))],
+  ['D-267 rouge — l ajustement de la vérification sur le diff retiré de boucle.md est vu', !ajustementsBoucle(boucle.replace(/  \*\*Ajustement du 06\/12\/2026\*\* \(D-267 \(b\), `verification_diff`[\s\S]*?du 16\/11\/2026\.\n/, ''))],
+);
 for (const [libelle, tenu] of cas) console.log(`${tenu ? 'ok  ' : 'FAIL'} ${libelle}`);
 const echecs = cas.filter(([, tenu]) => !tenu).length;
 process.exit(r.status === 0 && echecs === 0 ? 0 : 1);

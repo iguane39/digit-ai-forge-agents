@@ -170,6 +170,16 @@ le reste de l'arbitre.
   doit réduire d'au moins 40 % les appels d'outil des relecteurs (16,5 par relecteur au relevé du
   06/11/2026, à relire au rapport de chaque agent et à porter à `relecteur.appels_outil`) sans perdre
   un majeur que le témoin trouvait ; sinon la fiche se retire. B17 contrôle le journal, pas la mesure.
+  **Ajustement du 06/12/2026** (D-267 (b), `fiche_premisses` : `"completee"`). Au banc du 03/12/2026, la
+  fiche couvrait les 26 noms de fichiers et de commandes de la passe 1, mais les 2 versions corrigées en
+  nommaient 7 et 5 de plus, dont 5 et 4 hors de la fiche. Les relecteurs avec fiche ont encore fait 9 appels
+  d'exploration en moyenne, et 1 de plus pour ouvrir la fiche. Sous la valeur `"completee"`, l'orchestrateur
+  complète la fiche avant la relecture aveugle de chaque passe 2 ou suivante : chaque fichier, commande, compte
+  ou comportement d'outil qu'une phrase du diff nomme, et que la fiche ne couvre pas, y entre par commande
+  (`commande`, `sortie`, `heure`) avec la `passe` dont le texte l'a introduit. La passe porte
+  `fiche_complement`, le nombre de prémisses ainsi ajoutées (0 si aucune). La fiche se colle dans la consigne
+  du relecteur au lieu d'un chemin à ouvrir (`relecteur.fiche_remise` : `"consigne"`). Le critère ne change
+  pas. Un journal qui déclare `true` reste jugé par la règle du 16/11/2026.
 - **Type d'agent dédié pour le relecteur** (TF-2241, défaut) : `type_relecteur` : `"relecteur"`.
   Mesuré le 06/11/2026 : les 10 relecteurs, agents `general-purpose` sur Opus, ouvrent avec 46 190 à
   46 279 jetons de contexte avant leur première lecture, soit 55 % de leurs 835 459 jetons ; les 5
@@ -212,6 +222,17 @@ le reste de l'arbitre.
   rien. Coût estimé : 10 000 à 15 000 jetons par vérificateur. Critère de l'essai : le banc du
   15/11/2026 rejoué porte au moins 2 défauts graves de moins que le témoin ; sinon la règle se
   retire. B19 contrôle le journal, pas la mesure.
+  **Ajustement du 06/12/2026** (D-267 (b), `verification_diff` : `"confrontation"`). Au banc du 03/12/2026,
+  le vérificateur a classé 15 phrases, n'en a retiré aucune et a laissé passer les 2 défauts que la correction
+  avait créés. Les 3 phrases qui les portaient, classées 2 fois `verifiee` et 1 fois `sans_premisse`, étaient
+  vraies seules et contredisaient un texte resté en place. Sous la valeur `"confrontation"`, le vérificateur
+  confronte en plus chaque phrase du diff, quel que soit son état, au prompt corrigé entier, selon la section
+  « Une phrase écrite par la correction se confronte au texte resté en place » de `references/couches.md`,
+  qu'il reçoit en texte. Chaque entrée d'`ajouts` porte `confrontation` : `objet`, `recherche` (termes
+  cherchés et lignes trouvées), `passages` (les citations hors du diff, liste vide si aucune) et `verdict`,
+  `compatible` ou `contradiction`. Une contradiction porte `citation_restee` et son `sort` (`corrige`,
+  `retire` ou `reformule`), appliqué avant la relecture aveugle. Le critère ne change pas. Un journal qui
+  déclare `true` reste jugé par la règle du 16/11/2026.
 - **Registre des affirmations du correcteur** (TF-2581, en essai) : `registre_affirmations` : `true`.
   Le 15/11/2026, les 11 défauts créés restés intacts dans 2 boucles ont été relus un par un : 10 étaient
   des affirmations ajoutées sans leur preuve, un fait d'environnement, un renvoi interne ou un compte
@@ -231,6 +252,22 @@ le reste de l'arbitre.
   25 000 jetons par correction. Critère de l'essai (décision du 16/11/2026) : sur le banc de P2, la
   correction avec registre porte au moins 2 défauts graves de moins que le témoin, à l'union recomptée,
   et sa note n'est pas inférieure ; sinon la règle se retire. B21 contrôle le journal, pas la mesure.
+  **Ajustement du 06/12/2026** (D-267 (b), `registre_affirmations` : `"portee"`). Au banc du 03/12/2026, les
+  26 affirmations du registre ont toutes été confirmées au rejeu, et la correction de test portait pourtant 4
+  défauts graves contre 3 au témoin, pour 2,3 fois les jetons du rédacteur témoin. Les phrases des 2 défauts
+  créés étaient toutes au registre, une comme fait d'environnement, une comme renvoi interne, une ajoutée par
+  le vérificateur au titre des omissions. Leur preuve établissait l'objet seul (la section FIN existe, la
+  commande rend une structure), jamais l'accord avec les étapes que la phrase restreignait. Sous la valeur
+  `"portee"`, le registre admet un quatrième genre, `restriction` (« seul », « jamais », « aucun »,
+  « uniquement », « sauf », tout interdit), et chaque entrée porte sa `portee` : la `recherche` de son objet
+  dans le prompt corrigé entier (termes cherchés et lignes trouvées), les `passages` restés en place qui
+  touchent cet objet (liste vide si aucun) et l'`accord`, une phrase qui dit comment l'entrée s'accorde avec
+  chacun ou quel passage la même correction a modifié pour s'y accorder. La preuve d'une restriction est cette
+  portée : les étapes qu'elle gouverne et leur exécution sous elle. Le vérificateur rejoue la recherche avec la
+  preuve (`rejeu.recherche`) et infirme l'entrée qu'un passage en place contredit. Méthode : la section « Une
+  phrase écrite par la correction se confronte au texte resté en place » de `references/couches.md`, que le
+  correcteur reçoit en texte. Le critère ne change pas. Un journal qui déclare `true` reste jugé par la règle
+  du 16/11/2026.
 
 ## Une passe
 
@@ -260,7 +297,8 @@ le reste de l'arbitre.
      d'accès et une consigne sur les données que TF-1391 avait retirés, et une passe de correction (environ 150 000 jetons) les a
      remis au cadrage ; le relecteur ne recevait que la sévérité ;
    - l'autorisation de vérifier les prémisses en lecture seule, et la fiche des prémisses déjà
-     vérifiées par commande quand la boucle la joue (TF-2236) ;
+     vérifiées par commande quand la boucle la joue (TF-2236) ; sous `fiche_premisses` : `"completee"`, la
+     fiche est collée dans la consigne et complétée des prémisses que la correction a introduites ;
    - l'INTERDIT d'ouvrir l'analyse, les passes précédentes et leur journal.
    Consigne à charge : un point n'est accordé qu'avec une citation du prompt. Sortie attendue :
    le JSON de l'annexe ci-dessous. Pour un prompt de run, lancer 2 relecteurs. Retenue à
@@ -358,7 +396,7 @@ l'oracle, `verification_cloture` jouée par B10. Un exemple qui rend FAIL à son
 Sous l'essai D-111 (a), l'arbitre porte en plus
 `retenue`, `verification_cloture` et `rejet_regression`, et l'oracle joue B8 à B10 ; avec
 `recompte_notes` et `reprise_unique` (TF-2202), il joue aussi B11 et B12 ; avec `score_de_passe` :
-`"moyenne"` (TF-2237), B13 ; avec `arret_atteignable` (TF-2238), B14 ; avec `garde_cumulee` (TF-2239), B15 ; avec `jugement_apparie` (TF-2240), B16 ; avec `fiche_premisses` (TF-2236), B17 ; avec `type_relecteur` (TF-2241), B18 ; avec `verification_diff` (TF-2242), B19 ; avec `registre_affirmations` (TF-2581), B21 ; et, pour tout recompte qui déclare `champ` (TF-2673), B20.
+`"moyenne"` (TF-2237), B13 ; avec `arret_atteignable` (TF-2238), B14 ; avec `garde_cumulee` (TF-2239), B15 ; avec `jugement_apparie` (TF-2240), B16 ; avec `fiche_premisses` (TF-2236), B17 ; avec `type_relecteur` (TF-2241), B18 ; avec `verification_diff` (TF-2242), B19 ; avec `registre_affirmations` (TF-2581), B21 ; et, pour tout recompte qui déclare `champ` (TF-2673), B20. Les valeurs `"completee"`, `"confrontation"` et `"portee"` de ces trois clés (D-267 (b), 06/12/2026) ajoutent à B17, B19 et B21 les contrôles de leur ajustement ; la valeur `true` garde la règle du 16/11/2026.
 
 ## Annexe — sortie demandée au relecteur
 

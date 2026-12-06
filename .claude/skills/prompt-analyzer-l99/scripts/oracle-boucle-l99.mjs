@@ -71,6 +71,16 @@
 //       commande et résultat, citation, ou calcul) ; `verification_cloture.registre_rejoue` rejoue chaque preuve
 //       (`rejeu`, `verdict` confirmee | infirmee, `sort` d'une infirmée) et `verification_cloture.omissions` liste les
 //       phrases du diff qui affirment hors registre, chacune avec son `sort` (registre, retire, reformule).
+// Ajustements du 06/12/2026 (D-267 (b), banc du 03/12/2026), joués sous une valeur neuve de la clé ; `true` garde la
+// règle du 16/11/2026, pour que les journaux qui la déclarent restent jugés par elle :
+//   B17 `fiche_premisses: "completee"` : chaque prémisse de la fiche porte la `passe` dont le texte l'a introduite, chaque
+//       passe 2 ou suivante déclare `fiche_complement` (le nombre de prémisses ajoutées pour elle) et la fiche est collée
+//       dans la consigne du relecteur (`relecteur.fiche_remise: "consigne"`).
+//   B19 `verification_diff: "confrontation"` : chaque phrase d'`ajouts` porte `confrontation` (`objet`, `recherche`,
+//       `passages`, `verdict` compatible | contradiction) ; une contradiction cite le passage resté en place
+//       (`citation_restee`) et porte son `sort` (corrige, retire, reformule).
+//   B21 `registre_affirmations: "portee"` : le genre `restriction` s'ajoute, chaque entrée porte sa `portee` (`recherche`,
+//       `passages`, `accord`), et chaque rejeu ou omission entrée au registre rejoue la recherche (`rejeu.recherche`).
 // Règle du retour du 16/11/2026 (TF-2673), jouée seulement si un recompte du journal déclare `champ` :
 //   B20 un recompte qui lit un champ de données lit aussi sa règle d'écriture (`regle_ecriture`, commande +
 //       résultat) et, quand le champ porte un fait, le croise avec une seconde source (`seconde_source`,
@@ -98,6 +108,7 @@ const NJ = [
   "l'exhaustivité de la liste des phrases ajoutées ou modifiées et la justesse de leur classement par le vérificateur : l'oracle ne calcule pas le diff entre les deux versions",
   "la vérité des preuves du registre des affirmations et la réalité de leur rejeu : l'oracle lit la déclaration, il ne rejoue ni les commandes ni les citations, et ne cherche pas lui-même les omissions dans le diff",
   "un recompte qui lit un champ de données sans le déclarer (`champ`) : B20 ne voit que les recomptes qui le déclarent",
+  "la justesse de la confrontation au texte resté en place et de la portée des entrées du registre : l'oracle ne relit pas le prompt, il ne rejoue ni la recherche ni le verdict",
 ];
 const GRAVES = new Set(['bloquant', 'majeur']);
 // TF-2024 (29/10/2026) : la borne de base reste 3 ; une extension décidée en cours de boucle va jusqu'à 5.
@@ -346,15 +357,32 @@ export function juger(j) {
   // les prémisses que les relecteurs revérifiaient chacun (112 de leurs 165 appels d'outil le 06/11/2026), et remet la
   // fiche à chaque relecteur, qui garde le droit de vérifier tout ce qu'elle ne couvre pas. Une prémisse sans commande,
   // sortie et heure n'y entre pas : une prémisse fausse de la fiche aveuglerait tous les relecteurs à la fois.
-  if (a && a.fiche_premisses === true) {
+  // Ajustement du 06/12/2026 (D-267 (b)), valeur « completee » : au banc du 03/12/2026, la fiche couvrait les 26 noms de la
+  // passe 1, mais les versions corrigées en nommaient 7 et 5 de plus, dont 5 et 4 hors de la fiche, et chaque relecteur
+  // ouvrait la fiche par un appel de plus. La fiche se complète avant chaque relecture d'une passe 2 ou suivante, chaque
+  // prémisse porte la passe qui l'a introduite, et la fiche se colle dans la consigne du relecteur.
+  if (a && (a.fiche_premisses === true || a.fiche_premisses === 'completee')) {
+    const completee = a.fiche_premisses === 'completee';
     const fiche = j.fiche_premisses;
     if (!Array.isArray(fiche)) ko('B17', 'fiche_premisses', 'fiche des prémisses absente : l orchestrateur l écrit une fois par boucle, avant la passe 1 (liste vide si le prompt ne pose aucune prémisse d environnement)');
     else fiche.forEach((e, k) => {
       if (!e || !propre(e.commande) || !propre(e.sortie) || !propre(e.heure) || Number.isNaN(Date.parse(e.heure)))
         ko('B17', `fiche_premisses[${k}]`, 'prémisse sans commande, sortie ou heure (ISO 8601) : une prémisse non mesurée n entre pas dans la fiche');
+      else if (completee && !(Number.isInteger(e.passe) && e.passe >= 1))
+        ko('B17', `fiche_premisses[${k}]`, 'prémisse sans la passe dont le texte l a introduite (passe : entier, 1 pour la fiche d avant la passe 1)');
     });
     passes.forEach((p, i) => {
-      if (!(p.relecteur && p.relecteur.fiche_remise === true)) ko('B17', `passes[${i}].relecteur`, 'fiche des prémisses non remise au relecteur (fiche_remise: true, même si la fiche est vide)');
+      const remise = p.relecteur && p.relecteur.fiche_remise;
+      if (completee) {
+        if (remise !== 'consigne') ko('B17', `passes[${i}].relecteur`, 'fiche des prémisses non collée dans la consigne du relecteur (fiche_remise: "consigne", même si la fiche est vide) : un chemin à ouvrir coûte un appel d outil par relecteur');
+        if (nb(p.n) && p.n >= 2) {
+          if (!(Number.isInteger(p.fiche_complement) && p.fiche_complement >= 0)) ko('B17', `passes[${i}].fiche_complement`, 'complément de fiche non déclaré : l orchestrateur ajoute à la fiche les prémisses que la correction a introduites, avant la relecture (0 si aucune)');
+          else if (Array.isArray(fiche)) {
+            const ajoutees = fiche.filter((e) => e && e.passe === p.n).length;
+            if (ajoutees !== p.fiche_complement) ko('B17', `passes[${i}].fiche_complement`, `complément déclaré ${p.fiche_complement}, la fiche porte ${ajoutees} prémisse(s) introduite(s) par la passe ${p.n}`);
+          }
+        }
+      } else if (remise !== true) ko('B17', `passes[${i}].relecteur`, 'fiche des prémisses non remise au relecteur (fiche_remise: true, même si la fiche est vide)');
     });
   }
 
@@ -376,7 +404,11 @@ export function juger(j) {
   // aveugles trouvaient leurs défauts graves dans le texte écrit par la correction précédente (11 sur 22 le 06/11/2026,
   // que le vérificateur venait de lire). Il reçoit le diff et classe chaque phrase ; l'orchestrateur ne garde pas
   // comme un fait une phrase qu'aucune commande n'établit.
-  if (a && a.verification_diff === true) {
+  // Ajustement du 06/12/2026 (D-267 (b)), valeur « confrontation » : au banc du 03/12/2026, les 3 phrases qui portaient
+  // les 2 défauts créés, classées 2 fois `verifiee` et 1 fois `sans_premisse`, étaient vraies seules et contredisaient un
+  // texte resté en place. Chaque phrase du diff, quel que soit son état, se confronte au prompt corrigé entier.
+  if (a && (a.verification_diff === true || a.verification_diff === 'confrontation')) {
+    const confrontation = a.verification_diff === 'confrontation';
     const motif = (m) => propre(m) && m.trim().split(/\s+/).length >= 4;
     passes.forEach((p, i) => {
       if (!(nb(p.n) && p.n >= 2)) return;
@@ -384,14 +416,22 @@ export function juger(j) {
       if (!Array.isArray(aj)) { ko('B19', `passes[${i}].verification_cloture.ajouts`, 'liste des phrases ajoutées ou modifiées absente : le vérificateur reçoit le diff de la correction et juge chaque phrase (liste vide si la correction n ajoute rien)'); return; }
       aj.forEach((x, k) => {
         const lieu = `passes[${i}].verification_cloture.ajouts[${k}]`;
-        if (!x || !propre(x.phrase)) ko('B19', lieu, 'phrase ajoutée ou modifiée non citée');
-        else if (x.etat === 'verifiee') {
+        if (!x || !propre(x.phrase)) { ko('B19', lieu, 'phrase ajoutée ou modifiée non citée'); return; }
+        if (x.etat === 'verifiee') {
           if (!propre(x.premisse) || !propre(x.commande) || !propre(x.resultat)) ko('B19', lieu, 'phrase « verifiee » sans sa prémisse, la commande qui l établit et son résultat');
         } else if (x.etat === 'sans_premisse') {
           if (!motif(x.motif)) ko('B19', lieu, 'phrase « sans_premisse » sans motif (4 mots au moins) : dire pourquoi elle prescrit ou définit sans affirmer de fait');
         } else if (x.etat === 'non_verifiable') {
           if (x.sort !== 'retire' && x.sort !== 'reformule') ko('B19', lieu, 'phrase « non_verifiable » gardée : elle se retire, ou se reformule en instruction de mesurer à l exécution (sort: retire | reformule)');
         } else ko('B19', lieu, 'état hors de verifiee, sans_premisse, non_verifiable');
+        if (!confrontation) return;
+        const c = x.confrontation;
+        if (!c || typeof c !== 'object') { ko('B19', lieu, 'phrase non confrontée au texte resté en place : objet, recherche, passages et verdict (couches.md, « Une phrase écrite par la correction se confronte au texte resté en place »)'); return; }
+        if (!propre(c.objet) || !propre(c.recherche) || !Array.isArray(c.passages)) ko('B19', `${lieu}.confrontation`, 'confrontation sans son objet, sa recherche (termes cherchés et lignes trouvées) ou la liste des passages restés en place (vide si aucun)');
+        if (c.verdict === 'contradiction') {
+          if (!propre(c.citation_restee)) ko('B19', `${lieu}.confrontation`, 'contradiction sans la citation du passage resté en place qu elle contredit');
+          if (!['corrige', 'retire', 'reformule'].includes(c.sort)) ko('B19', `${lieu}.confrontation`, 'contradiction gardée : elle se résout avant la relecture aveugle (sort: corrige | retire | reformule)');
+        } else if (c.verdict !== 'compatible') ko('B19', `${lieu}.confrontation`, 'verdict de confrontation hors de compatible, contradiction');
       });
     });
   }
@@ -401,15 +441,23 @@ export function juger(j) {
   // un renvoi interne, un compte). La correction rend la liste de ce qu'elle affirme avec sa preuve ; le vérificateur
   // rejoue chaque preuve et cherche dans le diff les phrases qui affirment hors registre. Une affirmation infirmée au
   // rejeu, ou omise du registre, n'est jamais gardée telle quelle.
-  if (a && a.registre_affirmations === true) {
-    const GENRES = new Set(['fait_environnement', 'renvoi_interne', 'compte']);
+  // Ajustement du 06/12/2026 (D-267 (b)), valeur « portee » : au banc du 03/12/2026, les 26 affirmations ont été confirmées au
+  // rejeu, et les phrases des 2 défauts créés étaient toutes au registre ; leur preuve établissait l'objet seul, jamais
+  // l'accord avec les étapes que la phrase restreignait. Le registre admet les restrictions, chaque entrée prouve sa portée
+  // (recherche de son objet dans le prompt corrigé entier, passages restés en place, accord) et le rejeu refait la recherche.
+  if (a && (a.registre_affirmations === true || a.registre_affirmations === 'portee')) {
+    const portee = a.registre_affirmations === 'portee';
+    const GENRES = new Set(['fait_environnement', 'renvoi_interne', 'compte', ...(portee ? ['restriction'] : [])]);
+    const accordDit = (m) => propre(m) && m.trim().split(/\s+/).length >= 4;
+    const porteeProuvee = (x) => !!x.portee && propre(x.portee.recherche) && Array.isArray(x.portee.passages) && accordDit(x.portee.accord);
     const prouvee = (x) => {
       const pr = x.preuve || {};
+      if (x.genre === 'restriction') return porteeProuvee(x);
       if (x.genre === 'renvoi_interne') return propre(pr.citation);
       if (x.genre === 'compte') return (propre(pr.commande) && propre(pr.resultat)) || propre(pr.calcul);
       return propre(pr.commande) && propre(pr.resultat);
     };
-    const rejoue = (r) => !!r && propre(r.resultat) && (propre(r.commande) || propre(r.citation) || propre(r.calcul));
+    const rejoue = (r) => !!r && propre(r.resultat) && (propre(r.commande) || propre(r.citation) || propre(r.calcul) || (portee && propre(r.recherche)));
     passes.forEach((p, i) => {
       if (!(nb(p.n) && p.n >= 2)) return;
       const reg = p.registre_affirmations;
@@ -417,8 +465,11 @@ export function juger(j) {
       reg.forEach((x, k) => {
         const lieu = `passes[${i}].registre_affirmations[${k}]`;
         if (!x || !propre(x.phrase)) ko('B21', lieu, 'affirmation non citée');
-        else if (!GENRES.has(x.genre)) ko('B21', lieu, 'genre hors de fait_environnement, renvoi_interne, compte');
-        else if (!prouvee(x)) ko('B21', lieu, `affirmation « ${x.genre} » sans sa preuve : commande et résultat (fait d environnement, compte), citation du passage visé (renvoi interne) ou calcul (compte)`);
+        else if (!GENRES.has(x.genre)) ko('B21', lieu, `genre hors de ${[...GENRES].join(', ')}`);
+        else if (!prouvee(x)) ko('B21', lieu, x.genre === 'restriction'
+          ? 'restriction sans sa portée : la recherche de son objet dans le prompt corrigé entier, les étapes restées en place qu elle gouverne (passages) et leur accord avec elle (4 mots au moins)'
+          : `affirmation « ${x.genre} » sans sa preuve : commande et résultat (fait d environnement, compte), citation du passage visé (renvoi interne) ou calcul (compte)`);
+        else if (portee && !porteeProuvee(x)) ko('B21', lieu, 'entrée sans sa portée : une affirmation prouvée seule ne dit rien de son accord avec le texte resté en place (portee : recherche, passages, accord de 4 mots au moins)');
       });
       const v = p.verification_cloture || {};
       const rej = v.registre_rejoue;
@@ -432,6 +483,7 @@ export function juger(j) {
           const lieu = `passes[${i}].verification_cloture.registre_rejoue[${k}]`;
           if (!r || !propre(r.phrase)) { ko('B21', lieu, 'rejeu sans la phrase rejouée'); return; }
           if (!rejoue(r.rejeu)) ko('B21', lieu, 'rejeu sans ce qui a été rejoué (commande, citation ou calcul) ni son résultat : une preuve lue n est pas une preuve rejouée');
+          else if (portee && !propre(r.rejeu.recherche)) ko('B21', lieu, 'rejeu sans la recherche de l objet dans le prompt corrigé entier (rejeu.recherche) : la portée se rejoue avec la preuve');
           if (r.verdict === 'infirmee') { if (!['retire', 'reformule', 'corrige'].includes(r.sort)) ko('B21', lieu, 'affirmation infirmée au rejeu et gardée : elle se retire, se reformule ou se corrige (sort: retire | reformule | corrige)'); }
           else if (r.verdict !== 'confirmee') ko('B21', lieu, 'verdict du rejeu hors de confirmee, infirmee');
         });
@@ -443,6 +495,7 @@ export function juger(j) {
         if (!x || !propre(x.phrase)) ko('B21', lieu, 'omission non citée');
         else if (!['registre', 'retire', 'reformule'].includes(x.sort)) ko('B21', lieu, 'affirmation hors registre gardée sans preuve : elle entre au registre avec sa preuve rejouée, se retire ou se reformule (sort: registre | retire | reformule)');
         else if (x.sort === 'registre' && !rejoue(x.rejeu)) ko('B21', lieu, 'omission entrée au registre sans le rejeu de sa preuve (commande, citation ou calcul, et résultat)');
+        else if (x.sort === 'registre' && portee && !propre(x.rejeu.recherche)) ko('B21', lieu, 'omission entrée au registre sans la recherche de son objet dans le prompt corrigé entier (rejeu.recherche)');
       });
     });
   }
@@ -878,6 +931,73 @@ function selfTest() {
   rougeB('B21 liste des omissions absente', 'B21', registre, (j) => { delete j.passes[1].verification_cloture.omissions; });
   rougeB('B21 omission gardée sans preuve', 'B21', registre, (j) => { j.passes[1].verification_cloture.omissions[0].sort = 'garde'; });
   rougeB('B21 omission entrée au registre sans le rejeu de sa preuve', 'B21', registre, (j) => { j.passes[1].verification_cloture.omissions[0] = { phrase: '« publié au-delà de 17 minutes »', sort: 'registre' }; });
+  // Ajustements du 06/12/2026 (D-267 (b), banc du 03/12/2026) : chaque valeur neuve a ses cas verts et rouges ; la valeur
+  // `true` garde la règle du 16/11/2026, et ses cas ci-dessus restent verts. Les phrases des rouges sont celles du banc.
+  const ficheCompletee = () => {
+    const j = fiche();
+    j.arbitre.fiche_premisses = 'completee';
+    j.fiche_premisses.forEach((e) => { e.passe = 1; });
+    j.fiche_premisses.push({ commande: 'git ls-files todo/relectures-intention.jsonl', sortie: 'todo/relectures-intention.jsonl', heure: '2026-12-06T14:05:00+01:00', passe: 2 });
+    j.passes.forEach((p) => { p.relecteur.fiche_remise = 'consigne'; });
+    j.passes[1].fiche_complement = 1;
+    return j;
+  };
+  cas.push({ nom: 'D-267 vert B17 — fiche complétée de la prémisse que la correction introduit, collée dans la consigne des relecteurs', j: ficheCompletee(), attendu: [] });
+  cas.push({ nom: 'D-267 vert B17 — la correction n introduit aucune prémisse : complément déclaré à 0', j: (() => { const j = ficheCompletee(); j.fiche_premisses.pop(); j.passes[1].fiche_complement = 0; return j; })(), attendu: [] });
+  rougeB('B17 « completee » : prémisse sans la passe qui l a introduite', 'B17', ficheCompletee, (j) => { delete j.fiche_premisses[2].passe; });
+  rougeB('B17 « completee » : complément de la passe 2 non déclaré', 'B17', ficheCompletee, (j) => { delete j.passes[1].fiche_complement; });
+  rougeB('B17 « completee » : complément déclaré à 0, la fiche porte 1 prémisse introduite par la passe 2', 'B17', ficheCompletee, (j) => { j.passes[1].fiche_complement = 0; });
+  rougeB('B17 « completee » : fiche remise par un chemin à ouvrir (fiche_remise: true), le cas du 03/12', 'B17', ficheCompletee, (j) => { j.passes[1].relecteur.fiche_remise = true; });
+  const confrontee = () => {
+    const j = diff();
+    j.arbitre.verification_diff = 'confrontation';
+    const [v, s, n] = j.passes[1].verification_cloture.ajouts;
+    v.confrontation = { objet: 'scripts/allouer-indice.mjs', recherche: 'grep -n "allouer-indice" prompt-p2.md : lignes 12 et 40', passages: ['l. 40 : « réserve l indice par allouer-indice.mjs avant d écrire »'], verdict: 'compatible' };
+    s.confrontation = { objet: 'le taux de relecture', recherche: 'grep -n "taux" prompt-p2.md : ligne 18 seulement', passages: [], verdict: 'compatible' };
+    n.confrontation = { objet: 'la durée d une passe', recherche: 'grep -n "durée" prompt-p2.md : lignes 22 et 31', passages: ['l. 31 : « la durée se relève au transcript »'], verdict: 'contradiction', citation_restee: '« la durée se relève au transcript »', sort: 'retire' };
+    return j;
+  };
+  cas.push({ nom: 'D-267 vert B19 — 3 phrases confrontées au texte resté en place, la contradiction retirée', j: confrontee(), attendu: [] });
+  rougeB('B19 « confrontation » : phrase « verifiee » non confrontée (vraie seule, le cas du 03/12)', 'B19', confrontee, (j) => { delete j.passes[1].verification_cloture.ajouts[0].confrontation; });
+  rougeB('B19 « confrontation » : phrase « sans_premisse » non confrontée (un interdit exempté, le cas du 03/12)', 'B19', confrontee, (j) => { delete j.passes[1].verification_cloture.ajouts[1].confrontation; });
+  rougeB('B19 « confrontation » : confrontation sans sa recherche', 'B19', confrontee, (j) => { delete j.passes[1].verification_cloture.ajouts[0].confrontation.recherche; });
+  rougeB('B19 « confrontation » : contradiction sans le passage resté en place', 'B19', confrontee, (j) => { delete j.passes[1].verification_cloture.ajouts[2].confrontation.citation_restee; });
+  rougeB('B19 « confrontation » : contradiction gardée en l état', 'B19', confrontee, (j) => { delete j.passes[1].verification_cloture.ajouts[2].confrontation.sort; });
+  rougeB('B19 « confrontation » : verdict hors de compatible, contradiction', 'B19', confrontee, (j) => { j.passes[1].verification_cloture.ajouts[0].confrontation.verdict = 'probable'; });
+  const portee = () => {
+    const j = registre();
+    j.arbitre.registre_affirmations = 'portee';
+    const p = (recherche, passages, accord) => ({ recherche, passages, accord });
+    const [e0, e1, e2] = j.passes[1].registre_affirmations;
+    e0.portee = p('grep -n "allouer-indice" prompt-p2.md : lignes 12 et 40', ['l. 40 : « réserve l indice avant d écrire »'], 'la ligne 40 prescrit la même commande, sans autre condition');
+    e1.portee = p('grep -n "Q1" prompt-p2.md : lignes 7 et 52', ['l. 7 : « Q1 : tableau à 3 colonnes »'], 'le renvoi vise le tableau que Q1 définit ligne 7');
+    e2.portee = p('grep -n "journaux" prompt-p2.md : ligne 30 seulement', [], 'aucun autre passage ne compte les journaux');
+    j.passes[1].registre_affirmations.push({ phrase: '« seule écriture de registre autorisée ici »', genre: 'restriction',
+      portee: p('grep -n "registre\\|relecture\\|jsonl" prompt-p2.md : lignes 3, 93 et 135', ['l. 135 : « La fin de tour est relue »'], 'la relecture de fin de tour écrit dans todo/relectures-intention.jsonl : l étape 135 est nommée en exception') });
+    j.passes[1].verification_cloture.registre_rejoue.forEach((r) => { r.rejeu.recherche = 'grep -n sur l objet de la phrase dans prompt-p2.md, rejoué'; });
+    j.passes[1].verification_cloture.registre_rejoue.push({ phrase: '« seule écriture de registre autorisée ici »', rejeu: { recherche: 'grep -n "relecture" prompt-p2.md ; sed -n 40,48p scripts/relecture-intention.mjs', resultat: 'l. 135 ; le script ajoute une ligne à todo/relectures-intention.jsonl' }, verdict: 'confirmee' });
+    return j;
+  };
+  cas.push({ nom: 'D-267 vert B21 — registre à portée : 3 affirmations et 1 restriction, chacune avec la recherche de son objet, rejouée', j: portee(), attendu: [] });
+  cas.push({ nom: 'D-267 vert B21 — une omission entre au registre avec sa recherche rejouée', j: (() => { const j = portee(); j.passes[1].verification_cloture.omissions[0] = { phrase: '« publié au-delà de 17 minutes »', sort: 'registre', rejeu: { commande: 'grep -n SEUIL_MIN oracles/oracle-suivi-agents.mjs', resultat: 'SEUIL_MIN = 17', recherche: 'grep -n "17 minutes" prompt-p2.md : ligne 61 seulement' } }; return j; })(), attendu: [] });
+  rougeB('B21 « portee » : affirmation prouvée seule, sans sa portée (le cas du 03/12)', 'B21', portee, (j) => { delete j.passes[1].registre_affirmations[0].portee; });
+  rougeB('B21 « portee » : restriction sans les étapes qu elle gouverne', 'B21', portee, (j) => { delete j.passes[1].registre_affirmations[3].portee.passages; });
+  rougeB('B21 « portee » : accord réduit à un mot', 'B21', portee, (j) => { j.passes[1].registre_affirmations[2].portee.accord = 'compatible'; });
+  rougeB('B21 « portee » : rejeu qui ne refait pas la recherche', 'B21', portee, (j) => { delete j.passes[1].verification_cloture.registre_rejoue[0].rejeu.recherche; });
+  rougeB('B21 « portee » : omission entrée au registre sans sa recherche', 'B21', portee, (j) => { j.passes[1].verification_cloture.omissions[0] = { phrase: '« publié au-delà de 17 minutes »', sort: 'registre', rejeu: { commande: 'grep -n SEUIL_MIN oracles/oracle-suivi-agents.mjs', resultat: 'SEUIL_MIN = 17' } }; });
+  rougeB('B21 règle du 16/11 (true) : le genre « restriction » reste refusé', 'B21', registre, (j) => { j.passes[1].registre_affirmations.push({ phrase: '« seule écriture de registre autorisée ici »', genre: 'restriction', preuve: { citation: 'l. 135' } }); });
+  const ajustees = () => {
+    const j = ficheCompletee();
+    j.arbitre.verification_diff = 'confrontation';
+    j.arbitre.registre_affirmations = 'portee';
+    const c = confrontee().passes[1].verification_cloture;
+    const r = portee();
+    j.passes[1].verification_cloture.ajouts = c.ajouts;
+    j.passes[1].registre_affirmations = r.passes[1].registre_affirmations;
+    Object.assign(j.passes[1].verification_cloture, { registre_rejoue: r.passes[1].verification_cloture.registre_rejoue, omissions: r.passes[1].verification_cloture.omissions });
+    return j;
+  };
+  cas.push({ nom: 'D-267 vert — une boucle qui déclare les trois ajustements à la fois se juge sans que l un contredise l autre', j: ajustees(), attendu: [] });
   // Les sept règles du 16/11/2026 ensemble : une boucle neuve qui les déclare toutes se juge sans que l'une contredise l'autre.
   const toutes = () => {
     const j = essai();
