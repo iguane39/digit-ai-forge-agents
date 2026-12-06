@@ -25,7 +25,8 @@ forge-ops sur le service canonique **Azure Container Apps** (ACA).
    et dépendant du registre.
 6. **IAM minimal** — identité de déploiement : rôle « Container Apps Contributor » sur le
    resource group + `AcrPull` sur le registre (identité managée pour le pull, jamais de mot de
-   passe registre en clair). Source : https://learn.microsoft.com/azure/container-apps/managed-identity
+   passe registre en clair). Ce rôle lit les secrets de l'application en clair : un rôle
+   personnalisé sans `listSecrets` s'impose si l'identité ne doit pas les lire (révision du 06/12/2026). Source : https://learn.microsoft.com/azure/container-apps/managed-identity
 7. **Coûts d'ordre de grandeur** — plan Consumption : vCPU-s + GiB-s avec franchise mensuelle
    gratuite ; scale-to-zero natif (staging économe) ; piège : `minReplicas > 0` = coût fixe.
    Source : https://azure.microsoft.com/pricing/details/container-apps/
