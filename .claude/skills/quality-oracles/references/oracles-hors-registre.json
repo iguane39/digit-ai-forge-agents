@@ -1128,6 +1128,17 @@
   },
   {
    "depot": "digit-ai-forge-design",
+   "chemin": "oracles/oracle-entete-balayage.mjs",
+   "motif": "forge-appele",
+   "appelants": [
+    "digit-ai-forge-design/oracles/run-oracles-design.mjs"
+   ],
+   "natures": [
+    "executable"
+   ]
+  },
+  {
+   "depot": "digit-ai-forge-design",
    "chemin": "oracles/oracle-bascule.mjs",
    "motif": "forge-appele",
    "appelants": [
