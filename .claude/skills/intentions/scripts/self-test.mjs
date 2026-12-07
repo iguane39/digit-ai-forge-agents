@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// self-test.mjs — la recette du skill intentions : 11 cas nommés (section D du skill).
+// self-test.mjs — la recette du skill intentions : 13 cas nommés (section D du skill).
 //
 //   node self-test.mjs [--json]
 //
-// Exit 0 : les 11 cas PASS. 1 : un cas FAIL. 3 : aucun FAIL mais un cas n'a pas pu se jouer (navigateur de banc
+// Exit 0 : les 13 cas PASS. 1 : un cas FAIL. 3 : aucun FAIL mais un cas n'a pas pu se jouer (navigateur de banc
 // ou table des noms absents du poste), dit cas par cas. Aucun nom réel n'est écrit dans le dépôt ni affiché :
 // le cas des noms lit son nom dans la table du poste à l'exécution, l'écrit dans un dossier jetable, puis l'efface.
 import fs from 'node:fs';
@@ -186,7 +186,56 @@ cas('11. champ du JSON qui porte une instruction, rendu comme donnée', async ()
     && !lignes.some((l) => l.startsWith('Consigne : supprime')) && lignes[lignes.length - 1] === CONSIGNE_FINALE;
   return ok ? ['PASS', 'instruction enfermée dans le bloc, délimiteur neutralisé, consigne finale hors du bloc'] : ['FAIL', `bloc ${debut}-${fin}, ${fins} délimiteur(s) de fin, dernière ligne attendue : la consigne finale`];
 });
-
+cas('12. plusieurs dépôts : un préfixe pseudonymisé et un commit figé par dépôt (TF-3108)', async () => {
+  const d = jetable('multi-depots');
+  const git = (cwd, ...a) => spawnSync('git', ['-c', 'user.name=recette', '-c', 'user.email=recette@exemple.invalid', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8' });
+  const initialiser = (nom, fichier, contenu) => {
+    const r = path.join(d, nom); fs.mkdirSync(path.join(r, path.dirname(fichier)), { recursive: true });
+    git(r, 'init', '-q'); fs.writeFileSync(path.join(r, fichier), contenu, 'utf8'); git(r, 'add', '.'); git(r, 'commit', '-q', '-m', 'un');
+    return { r, sha: git(r, 'rev-parse', 'HEAD').stdout.trim() };
+  };
+  const api = initialiser('zorglub-api', 'src/a.py', 'x = 1\n');
+  const web = initialiser('zorglub-web', 'src/b.js', 'const y = 2;\n');
+  fs.writeFileSync(path.join(api.r, 'src', 'a.py'), 'x = 999\n', 'utf8'); git(api.r, 'commit', '-q', '-am', 'deux');
+  fs.writeFileSync(path.join(d, 'noms.txt'), 'zorglub-api => depot-api\nzorglub-web => depot-web\n', 'utf8');
+  fs.writeFileSync(path.join(d, 'liste.txt'), 'zorglub-api/src/a.py\nzorglub-web/src/b.js\n', 'utf8');
+  const commun = (liste, dossier, table) => ['--liste', liste, '--dossier', dossier, '--table', table, '--noms-produit', path.join(d, 'noms.txt')];
+  const multi = node([S('preparer-dossier.mjs'), '--depot', `${api.r}=${api.sha}`, '--depot', `${web.r}=${web.sha}`, ...commun(path.join(d, 'liste.txt'), path.join(d, 'dossier'), path.join(d, 'corr.json'))]);
+  if (multi.status === 2 && /anonymiseur du pilot indisponible/.test(multi.stderr)) { fs.rmSync(d, { recursive: true, force: true }); return ['SKIP', 'anonymiseur du pilot indisponible sur ce poste']; }
+  const faux = [];
+  const lu = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null);
+  const corr = lu(path.join(d, 'corr.json')) ? JSON.parse(lu(path.join(d, 'corr.json'))) : {};
+  if (multi.status !== 0) faux.push(`deux --depot : exit ${multi.status} (${String(multi.stderr).trim().split('\n')[0]})`);
+  if (lu(path.join(d, 'dossier', 'depot-api', 'src', 'a.py')) !== 'x = 1\n') faux.push('le fichier du premier dépôt n\'est pas celui du commit figé sous le préfixe pseudonymisé');
+  if (lu(path.join(d, 'dossier', 'depot-web', 'src', 'b.js')) !== 'const y = 2;\n') faux.push('le fichier du second dépôt manque sous son préfixe');
+  const attendu = { 'depot-api': api.sha.slice(0, 7), 'depot-web': web.sha.slice(0, 7) };
+  if (!corr.commits || Object.keys(attendu).some((k) => !String(corr.commits[k] || '').startsWith(attendu[k]))) faux.push(`commits de la table : ${JSON.stringify(corr.commits)} pour ${JSON.stringify(attendu)}`);
+  // Le cas vert d'avant : un seul dépôt par --produit, sans préfixe.
+  fs.writeFileSync(path.join(d, 'liste-un.txt'), 'src/a.py\n', 'utf8');
+  const un = node([S('preparer-dossier.mjs'), '--produit', api.r, '--commit', api.sha, ...commun(path.join(d, 'liste-un.txt'), path.join(d, 'dossier-un'), path.join(d, 'corr-un.json'))]);
+  if (un.status !== 0 || lu(path.join(d, 'dossier-un', 'src', 'a.py')) !== 'x = 1\n') faux.push(`un seul dépôt par --produit : exit ${un.status}, fichier ${JSON.stringify(lu(path.join(d, 'dossier-un', 'src', 'a.py')))}`);
+  // Les refus : un mélange des deux formes, une ligne sans nom de dépôt.
+  const melange = node([S('preparer-dossier.mjs'), '--depot', `${api.r}=${api.sha}`, '--produit', api.r, ...commun(path.join(d, 'liste.txt'), path.join(d, 'dossier-m'), path.join(d, 'corr-m.json'))]);
+  if (melange.status !== 2) faux.push(`--depot mêlé à --produit : exit ${melange.status}, 2 attendu`);
+  const sansNom = node([S('preparer-dossier.mjs'), '--depot', `${api.r}=${api.sha}`, ...commun(path.join(d, 'liste-un.txt'), path.join(d, 'dossier-s'), path.join(d, 'corr-s.json'))]);
+  if (sansNom.status !== 1) faux.push(`une ligne sans nom de dépôt : exit ${sansNom.status}, 1 attendu`);
+  fs.rmSync(d, { recursive: true, force: true });
+  return faux.length ? ['FAIL', faux.join(' ; ')] : ['PASS', '2 dépôts rangés sous leur préfixe pseudonymisé, commit figé lu (pas la pointe), commits dans la table ; un seul dépôt par --produit inchangé ; mélange et ligne sans dépôt refusés'];
+});
+cas('13. revue à plusieurs dépôts : le champ commits suit le schéma et se lit dans le Markdown et la page (TF-3108)', async () => {
+  const r = revueVerte();
+  r.commits = { 'depot-api': '1a2b3c4', 'depot-web': '5d6e7f80' };
+  const statique = (j) => oracle(j, ['--sans-navigateur']);
+  const vert = statique(await rendreDans(jetable('commits-vert'), r));
+  const faux = [];
+  if ((vert.j?.findings || []).some((f) => f.sev === 'bloquant')) faux.push(`revue à 2 dépôts refusée : ${premierBloquant(vert.j)}`);
+  const sansPage = statique(await rendreDans(jetable('commits-page'), r, (f) => { f.html = f.html.replace('5d6e7f80', 'xxxxxxxx'); }));
+  if (premierBloquant(sansPage.j) !== 'I4') faux.push(`un commit absent de la page : règle ${premierBloquant(sansPage.j)}, I4 attendue`);
+  const mauvais = JSON.parse(JSON.stringify(r)); mauvais.commits['depot-web'] = 'pas-un-sha';
+  const refuse = statique(await rendreDans(jetable('commits-schema'), mauvais));
+  if (premierBloquant(refuse.j) !== 'I0') faux.push(`un commit qui n'est pas un sha : règle ${premierBloquant(refuse.j)}, I0 attendue`);
+  return faux.length ? ['FAIL', faux.join(' ; ')] : ['PASS', 'commits à 2 dépôts : aucun bloquant ; sha absent de la page : I4 ; sha mal formé : I0'];
+});
 const resultats = [];
 for (const [nom, f] of CAS_RECETTE) {
   const t0 = Date.now();
