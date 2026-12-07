@@ -69,7 +69,9 @@
  *   <\/script>
  *
  * CSS attendu (à adapter aux tokens du livrable) :
- *   mark.find-hit { background: #fde9c8; color: inherit; display: inline; padding: 0; margin: 0; }
+ *   mark.find-hit { background: #fde9c8; color: var(--ink, #1a1a1a); display: inline; padding: 0; margin: 0; }
+ *   (TF-3157 : `color: inherit` donnait au <mark> la couleur du texte qui l'entoure, posée sur le fond
+ *   ambre : cause du V2 levé par TF-3148. L'encre fixe est celle de references/composant-recherche.md.)
  *   tspan.find-hit { fill: #9a3412; text-decoration: underline; }   (texte d'un schéma SVG)
  *   .find-count { margin-top: 4px; font-size: .72rem; color: var(--muted); min-height: 1em; }
  *   .find-count.zero { color: #c0392b; }
