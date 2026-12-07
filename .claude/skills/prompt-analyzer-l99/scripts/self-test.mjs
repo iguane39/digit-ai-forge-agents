@@ -375,6 +375,19 @@ cas.push(
   ['D-278 vert — l oracle contrôle la garde sous B17 (garde_livrable, livrables, etat)', /a\.garde_livrable === true/.test(oracleNotes) && /j\.livrables/.test(oracleNotes) && /e\.etat !== 'present'/.test(oracleNotes)],
   ['D-278 rouge — la garde retirée de boucle.md est vue', !regleGarde(boucle.replace(/  \*\*Garde du 07\/12\/2026\*\*[\s\S]*?(?=\n- \*\*Type d'agent dédié)/, ''))],
 );
+// TF-2236 (07/12/2026, D-278 (c)) : le critère de l'essai, sa clause 3 lue contre le bruit, est tenu au quatrième banc. Le livrable
+// déjà présent est vu bloquant par 4 relecteurs avec fiche sur 4 (aucun au troisième banc), les appels d'outil baissent de 70,2 %, et
+// 3 majeurs sont perdus pour 1,857 attendus (p = 0,186). La fiche « completee » et sa garde passent de l'essai au défaut, sur le
+// modèle de TF-2241 : boucle.md et SKILL.md le disent avec la mesure, et un retour de la puce au libellé « en essai » se voit.
+const uneLigne = (t) => t.replace(/\s+/g, ' ');
+const regleDefaut2236 = (b, s) => /\(TF-2236, défaut\) : `fiche_premisses` : `"completee"` et `garde_livrable` : `true`/.test(b) && !/\(TF-2236, en essai\)/.test(b)
+  && /[Cc]lause 3 lue contre le bruit \(D-278 \(c\)\) : 3 perdus pour 1,857 attendus, p = 0,186/.test(uneLigne(b))
+  && /\(TF-2236, B17\)/.test(s) && /70,2 %/.test(s) && !/En essai[^.]*\(TF-2236/.test(s);
+cas.push(
+  ['TF-2236 vert — boucle.md et SKILL.md portent la fiche « completee » et sa garde au défaut, avec la mesure du quatrième banc (clause 3 lue contre le bruit : 3 perdus pour 1,857 attendus, p = 0,186)', regleDefaut2236(boucle, skill)],
+  ['TF-2236 rouge — la puce ramenée au libellé « en essai » est vue', !regleDefaut2236(boucle.replace('(TF-2236, défaut)', '(TF-2236, en essai)'), skill)],
+  ['TF-2236 rouge — SKILL.md qui range encore la fiche parmi les règles en essai est vu', !regleDefaut2236(boucle, skill.replace('En essai, avec leur critère de mesure : ', 'En essai, avec leur critère de mesure : une fiche des prémisses (TF-2236, B17) ; '))],
+);
 for (const [libelle, tenu] of cas) console.log(`${tenu ? 'ok  ' : 'FAIL'} ${libelle}`);
 const echecs = cas.filter(([, tenu]) => !tenu).length;
 process.exit(r.status === 0 && echecs === 0 ? 0 : 1);

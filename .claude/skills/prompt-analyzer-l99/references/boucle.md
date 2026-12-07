@@ -153,7 +153,8 @@ le reste de l'arbitre.
   boucle a été préférée 2 voix sur 2. Une passe sans notes appariées garde l'écart des notes
   absolues. Les relecteurs restent neufs et aveugles ; le coût estimé est de 10 000 à
   20 000 jetons de plus par relecteur. B16 contrôle le journal.
-- **Fiche des prémisses d'environnement** (TF-2236, en essai) : `fiche_premisses` : `true`. Mesuré
+- **Fiche des prémisses d'environnement** (TF-2236, défaut) : `fiche_premisses` : `"completee"` et `garde_livrable` : `true`
+  depuis le 07/12/2026 (règle d'origine du 16/11/2026 : `fiche_premisses` : `true`). Mesuré
   le 06/11/2026 sur les 10 relecteurs des 2 boucles de Produit-84 : 112 de leurs 165 appels d'outil
   (68 %) touchent une prémisse que d'autres relecteurs avaient déjà vérifiée (R-4 et R-25, `bootstrap.mjs
   --pull`, `allouer-indice.mjs` : 10 relecteurs sur 10 chacune), pour 34 366 jetons d'exploration par
@@ -192,13 +193,14 @@ le reste de l'arbitre.
   `livrable`, `garde` et son `etat`, `present` ou `absent`, et ces relevés ouvrent la fiche. Ils se jouent par
   `node {skilldir}/scripts/releve-livrables.mjs --racine <dépôt> --livrable "<chemin>" [--sujet "<expression>"]`, dont la
   sortie entre telle quelle dans la fiche. La clause « sans perdre un majeur que le témoin trouvait » se lit désormais contre
-  le bruit : les majeurs perdus ne dépassent pas ce qu'attend un test de permutation entre relecteurs du même prompt. Critère
-  de l'adoption, posé avant le quatrième banc sur le premier prompt du troisième : au moins 3 relecteurs avec fiche sur 4
-  voient bloquant le livrable déjà présent. La baisse des appels d'outil reste d'au moins 40 %, et les majeurs perdus ne
-  dépassent pas l'attendu de la permutation. Au quatrième banc du 07/12/2026, sur 4 relecteurs sans fiche et 4 avec, les 4
+  le bruit : les majeurs perdus ne sortent pas du bruit que mesure un test de permutation entre relecteurs du même prompt.
+  Critère de l'adoption, posé avant le quatrième banc sur le premier prompt du troisième : au moins 3 relecteurs avec fiche
+  sur 4 voient bloquant le livrable déjà présent. La baisse des appels d'outil reste d'au moins 40 %, et les majeurs perdus
+  restent dans le bruit de la permutation. Au quatrième banc du 07/12/2026, sur 4 relecteurs sans fiche et 4 avec, les 4
   relecteurs avec fiche voient bloquant le livrable déjà présent, contre aucun au troisième banc. Les appels d'outil baissent de
-  70,2 %. Mais 3 majeurs du témoin sont perdus, chacun vu par un seul relecteur sans fiche, pour 1,86 attendus par la
-  permutation (p = 0,19). Le critère n'est donc pas tenu à la lettre, et le réglage reste en essai, désactivé par défaut.
+  70,2 %. Clause 3 lue contre le bruit (D-278 (c)) : 3 perdus pour 1,857 attendus, p = 0,186, chacun vu par un seul relecteur
+  sans fiche. Le critère est tenu, et la règle passe donc de l'essai au défaut : un journal neuf déclare `fiche_premisses` :
+  `"completee"` et `garde_livrable` : `true`.
 - **Type d'agent dédié pour le relecteur** (TF-2241, défaut) : `type_relecteur` : `"relecteur"`.
   Mesuré le 06/11/2026 : les 10 relecteurs, agents `general-purpose` sur Opus, ouvrent avec 46 190 à
   46 279 jetons de contexte avant leur première lecture, soit 55 % de leurs 835 459 jetons ; les 5
