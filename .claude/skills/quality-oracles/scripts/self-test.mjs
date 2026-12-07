@@ -5706,6 +5706,29 @@ else {
   }
 }
 
+// TF-3113 (lot Produit-82 RT-170, 07/12/2026) — l'oracle d'accessibilité lit l'id par getAttribute('id') : un champ
+// name="id" masque `form.id` (la propriété rend l'élément du champ), et l'id dupliquée du formulaire n'était pas comptée.
+// Le constat NOMME l'id dupliquée. Rouge : formulaire id="saisie" + paragraphe id="saisie" + champ name="id" (avant : PASS) ;
+// verte : le même champ name="id", ids distinctes (PASS avant et après).
+{
+  const py = resolvePython();
+  const FX = path.join(SKILLDIR, 'fixtures');
+  const jouer = (html) => {
+    const r = spawnSync(py[0], [...py.slice(1), path.join(SKILLDIR, 'scripts', 'oracle-a11y.py'), html], { encoding: 'utf8', timeout: 180000, env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' } });
+    try { return JSON.parse(r.stdout); } catch { return { verdict: '?', findings: [], non_juge: [(r.stderr || '').slice(0, 160)] }; }
+  };
+  if (!py) ok('TF-3113 : NON JOUÉ — python indisponible sur ce poste, et c est dit');
+  else {
+    const rouge = jouer(path.join(FX, 'a11y-id-masque-par-champ-red.html'));
+    const verte = jouer(path.join(FX, 'a11y-id-masque-par-champ-green.html'));
+    if (rouge.verdict === 'SKIP' || verte.verdict === 'SKIP') ok('TF-3113 : NON JOUÉ — Playwright/Chromium indisponible sur ce poste (' + (rouge.motif || verte.motif || '').slice(0, 60) + '), et c est dit');
+    else if (rouge.verdict !== 'FAIL' || !(rouge.findings || []).some((f) => f.sev === 'bloquant' && /1 id\(s\) dupliques \(WCAG 4\.1\.1\) : "saisie" x2/.test(f.msg)))
+      ko('TF-3113 (rouge) : le formulaire id="saisie" doublé par un paragraphe, avec un champ name="id", doit rendre FAIL et NOMMER l id « saisie » — obtenu ' + rouge.verdict + ' ' + JSON.stringify((rouge.findings || []).map((f) => f.msg)));
+    else if (verte.verdict !== 'PASS') ko('TF-3113 (verte) : un champ name="id" sans id partagée doit rendre PASS — obtenu ' + verte.verdict + ' ' + JSON.stringify((verte.findings || []).map((f) => f.msg)));
+    else ok('TF-3113 : l id dupliquée d un formulaire à champ name="id" est comptée (FAIL, « saisie » x2 nommée) ; la même page sans doublon passe');
+  }
+}
+
 // TF-2363 — oracle-visual-diff range références et historique sous le .oracles/ commun aux journaux, au-dessus du segment
 // de livraison, comme le veut TF-0501 ; hors livraison rien ne change ; des références d'avant restent lues, et le disent.
 {
