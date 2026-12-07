@@ -109,6 +109,10 @@ Toujours répondre en **français**, quelle que soit la langue du prompt analys�
    (`"completee"`) ; chaque phrase du diff se confronte au texte resté en place (`"confrontation"`) ; le
    registre admet les restrictions et prouve la portée de chaque entrée (`"portee"`). Méthode commune :
    section « Une phrase écrite par la correction se confronte au texte resté en place » de `references/couches.md`.
+   Garde du 07/12/2026 (D-278 (c), `garde_livrable`, B17) : la fiche complétée relève aussi l'existence du
+   livrable que le prompt va écrire et les livrables voisins du même sujet (`scripts/releve-livrables.mjs`), état
+   `present` ou `absent` ; au troisième banc, le livrable déjà présent du premier prompt n'a été vu bloquant par
+   aucun relecteur avec fiche, contre 4 sur 4 sans fiche.
    Relecteur tiers (D-240 (b), 23/11/2026) : l'un des 2 relecteurs d'une passe peut être Codex ou Gemini,
    lancé par `delegue-a-codex-et-gemini` ; le journal déclare son type et son modèle (B18). Sur un poste
    où aucun n'est configuré, les 2 relecteurs restent des Claude, sans erreur.

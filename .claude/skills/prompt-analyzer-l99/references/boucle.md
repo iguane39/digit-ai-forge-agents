@@ -180,6 +180,25 @@ le reste de l'arbitre.
   `fiche_complement`, le nombre de prémisses ainsi ajoutées (0 si aucune). La fiche se colle dans la consigne
   du relecteur au lieu d'un chemin à ouvrir (`relecteur.fiche_remise` : `"consigne"`). Le critère ne change
   pas. Un journal qui déclare `true` reste jugé par la règle du 16/11/2026.
+  **Garde du 07/12/2026** (D-278 (c), `garde_livrable` : `true`, avec `"completee"`). Au troisième banc du 06/12/2026, le
+  livrable que le premier prompt demandait existait déjà au pilot : une étude du même sujet, datée du 14/11/2026. Les 4
+  relecteurs sans fiche l'ont trouvée en cherchant et l'ont notée bloquante. La fiche ne relevait pas ce que le prompt allait
+  écrire, et aucun des 4 relecteurs avec fiche ne l'a notée bloquante. Sous la garde, l'orchestrateur relève donc aussi, avant
+  la passe 1, chaque livrable que le prompt nomme ou décrit : nom de fichier, dossier de destination ou sujet. Le journal les
+  déclare à `livrables` (`livrable`, `sujets`), liste vide si le prompt n'écrit rien. Pour chacun, la fiche porte un relevé
+  `existence` : le chemin exact, ou la part fixe d'un nom à part variable cherchée dans le dossier de destination et ses
+  sous-dossiers. Elle porte aussi au moins un relevé `voisins` : les livrables du même sujet déjà présents, par l'objet du nom
+  et par chaque expression du prompt qui dit le sujet. Chaque relevé porte `commande`, `sortie`, `heure`, `passe`,
+  `livrable`, `garde` et son `etat`, `present` ou `absent`, et ces relevés ouvrent la fiche. Ils se jouent par
+  `node {skilldir}/scripts/releve-livrables.mjs --racine <dépôt> --livrable "<chemin>" [--sujet "<expression>"]`, dont la
+  sortie entre telle quelle dans la fiche. La clause « sans perdre un majeur que le témoin trouvait » se lit désormais contre
+  le bruit : les majeurs perdus ne dépassent pas ce qu'attend un test de permutation entre relecteurs du même prompt. Critère
+  de l'adoption, posé avant le quatrième banc sur le premier prompt du troisième : au moins 3 relecteurs avec fiche sur 4
+  voient bloquant le livrable déjà présent. La baisse des appels d'outil reste d'au moins 40 %, et les majeurs perdus ne
+  dépassent pas l'attendu de la permutation. Au quatrième banc du 07/12/2026, sur 4 relecteurs sans fiche et 4 avec, les 4
+  relecteurs avec fiche voient bloquant le livrable déjà présent, contre aucun au troisième banc. Les appels d'outil baissent de
+  70,2 %. Mais 3 majeurs du témoin sont perdus, chacun vu par un seul relecteur sans fiche, pour 1,86 attendus par la
+  permutation (p = 0,19). Le critère n'est donc pas tenu à la lettre, et le réglage reste en essai, désactivé par défaut.
 - **Type d'agent dédié pour le relecteur** (TF-2241, défaut) : `type_relecteur` : `"relecteur"`.
   Mesuré le 06/11/2026 : les 10 relecteurs, agents `general-purpose` sur Opus, ouvrent avec 46 190 à
   46 279 jetons de contexte avant leur première lecture, soit 55 % de leurs 835 459 jetons ; les 5
@@ -298,7 +317,8 @@ le reste de l'arbitre.
      remis au cadrage ; le relecteur ne recevait que la sévérité ;
    - l'autorisation de vérifier les prémisses en lecture seule, et la fiche des prémisses déjà
      vérifiées par commande quand la boucle la joue (TF-2236) ; sous `fiche_premisses` : `"completee"`, la
-     fiche est collée dans la consigne et complétée des prémisses que la correction a introduites ;
+     fiche est collée dans la consigne et complétée des prémisses que la correction a introduites ; sous
+     `garde_livrable` (D-278 (c)), elle s'ouvre sur l'existence du livrable que le prompt écrit et de ses voisins ;
    - l'INTERDIT d'ouvrir l'analyse, les passes précédentes et leur journal.
    Consigne à charge : un point n'est accordé qu'avec une citation du prompt. Sortie attendue :
    le JSON de l'annexe ci-dessous. Pour un prompt de run, lancer 2 relecteurs. Retenue à
@@ -396,7 +416,7 @@ l'oracle, `verification_cloture` jouée par B10. Un exemple qui rend FAIL à son
 Sous l'essai D-111 (a), l'arbitre porte en plus
 `retenue`, `verification_cloture` et `rejet_regression`, et l'oracle joue B8 à B10 ; avec
 `recompte_notes` et `reprise_unique` (TF-2202), il joue aussi B11 et B12 ; avec `score_de_passe` :
-`"moyenne"` (TF-2237), B13 ; avec `arret_atteignable` (TF-2238), B14 ; avec `garde_cumulee` (TF-2239), B15 ; avec `jugement_apparie` (TF-2240), B16 ; avec `fiche_premisses` (TF-2236), B17 ; avec `type_relecteur` (TF-2241), B18 ; avec `verification_diff` (TF-2242), B19 ; avec `registre_affirmations` (TF-2581), B21 ; et, pour tout recompte qui déclare `champ` (TF-2673), B20. Les valeurs `"completee"`, `"confrontation"` et `"portee"` de ces trois clés (D-267 (b), 06/12/2026) ajoutent à B17, B19 et B21 les contrôles de leur ajustement ; la valeur `true` garde la règle du 16/11/2026.
+`"moyenne"` (TF-2237), B13 ; avec `arret_atteignable` (TF-2238), B14 ; avec `garde_cumulee` (TF-2239), B15 ; avec `jugement_apparie` (TF-2240), B16 ; avec `fiche_premisses` (TF-2236), B17 ; avec `type_relecteur` (TF-2241), B18 ; avec `verification_diff` (TF-2242), B19 ; avec `registre_affirmations` (TF-2581), B21 ; et, pour tout recompte qui déclare `champ` (TF-2673), B20. Les valeurs `"completee"`, `"confrontation"` et `"portee"` de ces trois clés (D-267 (b), 06/12/2026) ajoutent à B17, B19 et B21 les contrôles de leur ajustement ; la valeur `true` garde la règle du 16/11/2026. Avec `garde_livrable` (D-278 (c), 07/12/2026), B17 contrôle aussi la garde : les `livrables` déclarés, et pour chacun ses relevés `existence` et `voisins` avec leur `etat`.
 
 ## Annexe — sortie demandée au relecteur
 
