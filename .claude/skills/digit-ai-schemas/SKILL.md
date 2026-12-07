@@ -175,7 +175,11 @@ composant 9 du socle (`tabs.js`, posé par `embarquer-composants.mjs --poser`), 
 les liens du sommaire et un `#sec-NN` ouvrent le bon onglet, et l'impression affiche tous les chapitres. Aucun
 contenu n'est retiré : la page mesure 41 934 px à 390 px. **Ce que le rendu juge par défaut en est réduit** : les
 chapitres 04 à 08 (dont le schéma du chapitre 05) restent masqués jusqu'au clic, `render_page.py` ne juge que
-l'onglet ouvert, et `--sections "[role=tabpanel]"` les capture sans les juger. Une page de schéma produite sur
+l'onglet ouvert, et `--sections "[role=tabpanel]"` les capture sans les juger. La recette du skill comble ce trou
+(TF-3148) : elle rend l'exemple une fois par onglet, par son ancre (`exemple-reference.html#sec-04`), à 390 et 1280 px,
+et exige 0 bloquant. Sur états ouverts (`--etats-ouverts`), elle ne juge que V2 (le surlignage de la recherche reste
+lisible) : V4 sur le texte SVG surligné et V26 sur le panneau de filtre du tableau du chapitre 00 restent ouverts, et
+`oracle-contraste-series` (CS1, fonds pâles des nœuds) n'est pas joué sur l'exemple, dit à chaque recette. Une page de schéma produite sur
 cet exemple dépasse le seuil à 390 px dès qu'elle atteint ~50 000 px : la découper en onglets ou en pages liées,
 jamais relever `--hauteur-max`.
 

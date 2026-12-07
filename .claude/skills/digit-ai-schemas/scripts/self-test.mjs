@@ -18,6 +18,10 @@
 //      bande 2 remise sur le couloir de la flèche (mesure de géométrie de la recette : `render_page`
 //      ne la voit pas sur un groupe titré) — chacun doit ÉCHOUER pour sa raison ;
 //   4. `exemple-reference.html` passe `check_html.py`, le lanceur de forge-design et `render_page.py`.
+//   7. (TF-3148, 07/12/2026) LES CHAPITRES MASQUÉS DE L'EXEMPLE SE JUGENT : `render_page.py` ne rend que l'onglet ouvert ; l'exemple est
+//      rendu une fois par onglet (`#sec-NN`, 390 et 1280 px, 0 bloquant) ; `oracle-navigation-servie` le passe (NS1, sens rouge : le titre
+//      du sommaire sans rôle heading) ; V2 sur `mark.find-hit` en états ouverts est à 0 (sens rouge : `color: inherit`). CS1 (fonds pâles
+//      des nœuds) n'est pas joué, dit en SKIP ; V4 et V26 des états ouverts restent ouverts (SKILL.md).
 //
 //   6. (TF-2350, 10/11/2026) LA SIGNATURE DE L'ÉMETTEUR SE LIT : `lire-signature.mjs` rend le pied de page et l'année de
 //      l'émetteur (fictif en fixture, réel quand il est joignable), refuse avec exit 2 un dossier ou une ligne absents ;
@@ -133,17 +137,13 @@ function pastillesSurCouloir(html) {
 // le refus. L'écart est ÉTROIT : seul oracle-slop S6, seul le glyphe nommé ; tout autre échec, tout autre emoji reste un
 // échec. Le refus est remonté à forge-design (rapport du lot fa, restes) ; cette déclaration se retire quand S6 ne le
 // refuse plus : le gabarit rend alors PASS, et la recette DIT que l'écart déclaré est périmé.
-const ECARTS_DECLARES = {
-  'schema-differentiel': {
-    oracle: 'oracle-slop', regle: 'S6', glyphes: ['✎'],
-    motif: "oracle-slop S6 lit « ✎ » (U+270E, caractère de légende sans présentation emoji) comme un emoji : classe Extended_Pictographic, "
-      + 'plus large que les emoji (TF-2533, refus remonté à forge-design)',
-  },
-};
+// TF-3148 (07/12/2026) : S6 ne refuse plus le gabarit (la recette l'a dit : « ÉCART DÉCLARÉ PÉRIMÉ »), la déclaration est retirée.
+// La table est VIDE ; le mécanisme reste, éprouvé plus bas sur la déclaration retirée prise comme données d'essai.
+const ECARTS_DECLARES = {};
 const SEVERITES_BLOQUANTES = ['majeur', 'bloquant', 'critique'];
 /** Le motif de l'écart déclaré qui couvre ce verdict, ou null : seul l'oracle, la règle et les glyphes déclarés sont excusés. */
-function ecartDeclare(canevas, verdict, oracles) {
-  const decl = ECARTS_DECLARES[canevas];
+function ecartDeclare(canevas, verdict, oracles, table = ECARTS_DECLARES) {
+  const decl = table[canevas];
   if (!decl || verdict !== 'FAIL') return null;
   const echoues = (oracles || []).filter((o) => o.verdict === 'FAIL');
   if (echoues.length !== 1 || echoues[0].oracle !== decl.oracle) return null;
@@ -161,20 +161,23 @@ function jouerCheckHtml(fichier) {
   const echecs = sortie.split('\n').filter((l) => /^\s+x /.test(l)).map((l) => l.trim());
   return { verdict, echecs, sortie };
 }
-function jouerDesign(fichier) {
-  const r = lancer('node', [DESIGN, fichier, '--json-only']);
+function jouerDesign(fichier, extra = []) {
+  const r = lancer('node', [DESIGN, fichier, '--json-only', ...extra]);
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* illisible : verdict inconnu */ }
   const oracles = (j && j.oracles) || [];
   const de = (nom) => oracles.find((o) => o.oracle === nom) || null;
   return { verdict: j ? j.verdict : '?', de, oracles };
 }
-function jouerRendu(fichier, theme) {
+// `extra` : options de render_page.py en plus (`--etats-ouverts`, `--widths 390,1280`) ; `fichier` peut porter une ancre (`page.html#sec-04`, TF-2809).
+function jouerRendu(fichier, theme, extra = []) {
   const dossier = fs.mkdtempSync(path.join(tmp, 'rendu-'));
-  const r = lancer(PYTHON, ['-X', 'utf8', renderPage, fichier, '--theme', theme, '--output', 'json', '--out', dossier], 900000);
+  const r = lancer(PYTHON, ['-X', 'utf8', renderPage, fichier, '--theme', theme, '--output', 'json', '--out', dossier, ...extra], 900000);
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* illisible */ }
   const bps = (j && j.breakpoints) || {};
   const parLargeur = Object.fromEntries(Object.entries(bps).map(([w, b]) => [w, Number(b.blocking || 0)]));
-  return { verdict: j ? j.verdict : '?', parLargeur, total: Object.values(parLargeur).reduce((a, b) => a + b, 0), largeurs: Object.keys(bps).length, stderr: (r.stderr || '').slice(0, 200) };
+  // V2 (contraste du texte) compté à part : `issues.v2_contrast` porte un constat par texte trop pâle (TF-3148).
+  const v2 = Object.values(bps).reduce((a, b) => a + (((b.issues || {}).v2_contrast || []).length), 0);
+  return { verdict: j ? j.verdict : '?', parLargeur, total: Object.values(parLargeur).reduce((a, b) => a + b, 0), largeurs: Object.keys(bps).length, v2, stderr: (r.stderr || '').slice(0, 200) };
 }
 
 try {
@@ -345,7 +348,8 @@ try {
     // (4) l'exemple de référence
     if (!fs.existsSync(EXEMPLE)) ko('exemple de référence ABSENT : ' + EXEMPLE);
     else {
-      const gE = pastillesSurCouloir(fs.readFileSync(EXEMPLE, 'utf8'));
+      const htmlE = fs.readFileSync(EXEMPLE, 'utf8');
+      const gE = pastillesSurCouloir(htmlE);
       (gE.pastilles >= 1 && gE.fleches >= 1 && gE.fautes.length === 0)
         ? ok(`exemple de référence · ${gE.pastilles} pastille(s) de bande groupée(s), aucune sur l'un des ${gE.fleches} couloir(s) de flèche`)
         : ko(`exemple de référence · pastille de bande : ${gE.pastilles} pastille(s), ${gE.fleches} flèche(s) verticale(s), ${gE.fautes.join(' ; ') || 'aucune faute'}`);
@@ -358,6 +362,23 @@ try {
         d.verdict === 'PASS'
           ? ok('exemple de référence · forge-design (run-oracles-design.mjs) : PASS sur ' + d.oracles.length + ' oracle(s)')
           : ko('exemple de référence · forge-design : ' + d.verdict + ' — ' + d.oracles.filter((o) => o.verdict === 'FAIL').map((o) => o.oracle + ' ' + (o.findings || []).filter((f) => ['majeur', 'bloquant', 'critique'].includes(f.sev)).slice(0, 2).map((f) => f.regle).join('/')).join(' · '));
+        // TF-3148 · NS1 : le titre du sommaire n'est pas une entrée de navigation (rôle heading). Sens rouge : le même titre redevenu un <p> nu, refusé.
+        const ns = jouerDesign(EXEMPLE, ['--oracle', 'navigation-servie']).de('oracle-navigation-servie');
+        (ns && ns.verdict === 'PASS')
+          ? ok('exemple de référence · oracle-navigation-servie : PASS (le titre « Plan du document » est un titre, NS1 sans objet)')
+          : ko('exemple de référence · oracle-navigation-servie : ' + (ns ? ns.verdict + ' — ' + (ns.findings || []).filter((f) => f.sev === 'bloquant').slice(0, 2).map((f) => f.regle + ' ' + String(f.msg).slice(0, 90)).join(' | ') : 'oracle absent de la sortie'));
+        const TITRE_SOMMAIRE = '<p class="toc-titre" role="heading" aria-level="2">';
+        const titreNu = htmlE.replace(TITRE_SOMMAIRE, '<p class="toc-titre">');
+        if (titreNu === htmlE) ko('sens rouge · le titre du sommaire de l\'exemple ne porte plus role="heading" aria-level="2" : la mutation ne s\'applique plus');
+        else {
+          const nr = jouerDesign(ecrire('rouge-exemple-titre-sommaire.html', titreNu), ['--oracle', 'navigation-servie']).de('oracle-navigation-servie');
+          (nr && nr.verdict === 'FAIL' && (nr.findings || []).some((f) => f.regle === 'NS1' && /Plan du document/.test(f.msg)))
+            ? ok('sens rouge · le titre du sommaire redevenu un <p> nu est refusé par oracle-navigation-servie (NS1)')
+            : ko('sens rouge · le titre du sommaire sans rôle n\'est pas refusé pour NS1 (verdict ' + (nr ? nr.verdict : 'absent') + ')');
+        }
+        // TF-3148 · CS1 : non joué, dit. Les fonds pâles des nœuds du schéma (remplissage --c-*-bg contre la page, 1,05 à 1,15:1) sont lus comme des
+        // séries par oracle-contraste-series ; le lever demande de changer la règle de contraste ou les jetons du socle, il reste donc ouvert.
+        skip('exemple de référence · oracle-contraste-series (CS1) non joué : 7 constats majeurs sur les fonds pâles des nœuds du schéma, reste de TF-3148 (règle de contraste, hors de ce dépôt)');
       }
       if (!playwrightPresent) { /* déjà dit plus haut */ }
       else if (rapide) skip('exemple de référence · render_page.py non joué (--rapide) : à jouer sans l\'option avant toute livraison');
@@ -366,6 +387,33 @@ try {
         (r.verdict === 'PASS' && r.total === 0 && r.largeurs >= 6)
           ? ok(`exemple de référence · render_page.py : PASS, 0 bloquant sur ${r.largeurs} largeurs`)
           : ko(`exemple de référence · render_page.py : ${r.verdict}, ${r.total} bloquant(s) sur ${r.largeurs} largeur(s) ${JSON.stringify(r.parLargeur)} ${r.stderr}`);
+        // TF-3148 · les chapitres 03 à 08 sont des onglets, et render_page ne juge que l'onglet ouvert : chacun se rend à son tour par son ancre
+        // (`#sec-NN` l'ouvre), à 390 et 1280 px, états fermés. Le premier onglet est celui du rendu par défaut ci-dessus, rejoué ici pour la même mesure.
+        const onglets = [...htmlE.matchAll(/<section id="(sec-\d+)" role="tabpanel"/g)].map((m) => m[1]);
+        if (onglets.length < 6) ko('exemple de référence · onglets : ' + onglets.length + ' panneau(x) role="tabpanel" trouvé(s) au lieu de 6 (chapitres 03 à 08) : la recette des chapitres masqués ne sait plus quoi rendre');
+        else {
+          const faux = [];
+          for (const id of onglets) {
+            const o = jouerRendu(EXEMPLE + '#' + id, 'clair', ['--widths', '390,1280']);
+            if (!(o.verdict === 'PASS' && o.total === 0 && o.largeurs === 2)) faux.push(`#${id} : ${o.verdict}, ${o.total} bloquant(s) sur ${o.largeurs} largeur(s) ${JSON.stringify(o.parLargeur)} ${o.stderr}`);
+          }
+          faux.length
+            ? ko('exemple de référence · onglets rendus par leur ancre : ' + faux.join(' ; '))
+            : ok(`exemple de référence · render_page.py sur les ${onglets.length} onglets (${onglets.join(', ')}) rendus un à un par leur ancre, thème clair, 390 et 1280 px : PASS, 0 bloquant`);
+        }
+        // TF-3148 · V2 sur le surlignage de la recherche, états ouverts : `mark.find-hit` hérite de la couleur de son hôte ; sur un hôte à texte blanc il
+        // s'écrivait en blanc sur fond ambre pâle (1,11:1). Ciblé sur V2 : V4 (find-hit sur SVG) et V26 (panneau de filtre) des états ouverts restent des
+        // reste de TF-3148, non jugés ici. Sens rouge : la règle d'avant (`color: inherit`) rend V2.
+        const ouvert = jouerRendu(EXEMPLE, 'clair', ['--etats-ouverts', '--widths', '390']);
+        const ANCRE_MARK = 'mark.find-hit { background: var(--c-amber-bg); color: var(--ink);';
+        const markHerite = htmlE.replace(ANCRE_MARK, 'mark.find-hit { background: var(--c-amber-bg); color: inherit;');
+        if (markHerite === htmlE) ko('sens rouge · la règle mark.find-hit de l\'exemple ne porte plus « color: var(--ink) » : la mutation ne s\'applique plus');
+        else {
+          const rouge = jouerRendu(ecrire('rouge-exemple-find-hit-herite.html', markHerite), 'clair', ['--etats-ouverts', '--widths', '390']);
+          (ouvert.largeurs === 1 && ouvert.v2 === 0 && rouge.v2 > 0)
+            ? ok(`exemple de référence · états ouverts à 390 px : 0 constat V2 (mark.find-hit lisible) ; sens rouge : « color: inherit » rend ${rouge.v2} constat(s) V2`)
+            : ko(`exemple de référence · V2 en états ouverts : ${ouvert.v2} constat(s) sur ${ouvert.largeurs} largeur(s) (attendu 0), mutation « color: inherit » : ${rouge.v2} (attendu > 0)`);
+        }
       }
     }
   }
@@ -393,23 +441,26 @@ try {
         c.stderr.on('data', (d) => { err += d; });
         c.on('close', (code) => { clearTimeout(t); resolve({ status: code, stdout: out, stderr: err }); });
       });
-      // l'écart déclaré (TF-2533), jugé sur des verdicts écrits à la main : un sens vert, six sens rouges, sans rendu
+      // le mécanisme de l'écart déclaré (TF-2533), jugé sur des verdicts écrits à la main : un sens vert, six sens rouges, sans rendu.
+      // La déclaration de « ✎ » est retirée (TF-3148) ; elle sert ici de DONNÉES D'ESSAI, la table réelle est vide.
       {
         const slop = (...glyphes) => ({ oracle: 'oracle-slop', verdict: 'FAIL', findings: glyphes.map((g) => ({ sev: 'majeur', regle: 'S6', msg: `emoji « ${g} » dans l'interface : utiliser une icône SVG dessinée` })) });
         const D = 'schema-differentiel', crayon = '✎', visage = '\u{1F642}';
+        const T = { [D]: { oracle: 'oracle-slop', regle: 'S6', glyphes: [crayon], motif: 'essai : « ✎ » lu comme un emoji par S6' } };
         const cas = [
-          ['« ✎ » seul est couvert', ecartDeclare(D, 'FAIL', [slop(crayon)]) !== null],
-          ['un autre emoji n\'est pas couvert', ecartDeclare(D, 'FAIL', [slop(visage)]) === null],
-          ['« ✎ » plus un autre emoji n\'est pas couvert', ecartDeclare(D, 'FAIL', [slop(crayon, visage)]) === null],
-          ['un second oracle en échec n\'est pas couvert', ecartDeclare(D, 'FAIL', [slop(crayon), { oracle: 'oracle-tokens', verdict: 'FAIL', findings: [] }]) === null],
-          ['une autre règle d\'oracle-slop n\'est pas couverte', ecartDeclare(D, 'FAIL', [{ oracle: 'oracle-slop', verdict: 'FAIL', findings: [{ sev: 'majeur', regle: 'S3', msg: `police « ${crayon} »` }] }]) === null],
-          ['un autre canevas n\'est pas couvert', ecartDeclare('flux-temporel', 'FAIL', [slop(crayon)]) === null],
-          ['un PASS n\'est pas un écart', ecartDeclare(D, 'PASS', []) === null],
+          ['« ✎ » seul est couvert', ecartDeclare(D, 'FAIL', [slop(crayon)], T) !== null],
+          ['un autre emoji n\'est pas couvert', ecartDeclare(D, 'FAIL', [slop(visage)], T) === null],
+          ['« ✎ » plus un autre emoji n\'est pas couvert', ecartDeclare(D, 'FAIL', [slop(crayon, visage)], T) === null],
+          ['un second oracle en échec n\'est pas couvert', ecartDeclare(D, 'FAIL', [slop(crayon), { oracle: 'oracle-tokens', verdict: 'FAIL', findings: [] }], T) === null],
+          ['une autre règle d\'oracle-slop n\'est pas couverte', ecartDeclare(D, 'FAIL', [{ oracle: 'oracle-slop', verdict: 'FAIL', findings: [{ sev: 'majeur', regle: 'S3', msg: `police « ${crayon} »` }] }], T) === null],
+          ['un autre canevas n\'est pas couvert', ecartDeclare('flux-temporel', 'FAIL', [slop(crayon)], T) === null],
+          ['un PASS n\'est pas un écart', ecartDeclare(D, 'PASS', [], T) === null],
+          ['la table réelle est vide : « ✎ » n\'est plus excusé (TF-3148)', Object.keys(ECARTS_DECLARES).length === 0 && ecartDeclare(D, 'FAIL', [slop(crayon)]) === null],
         ];
         const fautes = cas.filter(([, vrai]) => !vrai).map(([nom]) => nom);
         fautes.length
           ? ko('écart déclaré (TF-2533) : ' + fautes.join(' | '))
-          : ok('écart déclaré (TF-2533) · sens vert : « ✎ » seul sous oracle-slop S6 est couvert ; sens rouges : un autre emoji, « ✎ » avec un autre emoji, un second oracle en échec, une autre règle, un autre canevas et un PASS ne le sont pas');
+          : ok('écart déclaré (TF-2533) · sens vert : « ✎ » seul sous oracle-slop S6 est couvert par une table d\'essai ; sens rouges : un autre emoji, « ✎ » avec un autre emoji, un second oracle en échec, une autre règle, un autre canevas, un PASS, et la table réelle vide (TF-3148) ne le sont pas');
       }
       const canevas = ['flux-temporel', 'topologie', 'tableau-de-bord', 'schema-differentiel', 'modele-donnees'];
       const travaux = canevas.map((c) => ({ nom: c, attendu: 'PASS', fichier: ecrire('rendu-' + c + '.html', instancier(c)) }));
@@ -418,7 +469,7 @@ try {
       const sansPaires = flux.replace(/ data-overlap-ok="[^"]*"/g, '');
       if (sansPaires === flux) ko('sens rouge · le flux temporel ne porte plus de data-overlap-ok : la mutation ne s\'applique plus');
       else travaux.push({ nom: 'flux-temporel sans data-overlap-ok', attendu: 'FAIL', regle: 'V4', fichier: ecrire('rouge-flux-sans-paires.html', sansPaires) });
-      // sens rouge (TF-2533) : l'écart déclaré ne couvre QUE « ✎ » — le même gabarit avec un vrai emoji en plus reste refusé
+      // sens rouge (TF-2533, TF-3148) : « ✎ » passe seul, sans déclaration — le même gabarit avec un vrai emoji en plus reste refusé
       const differentiel = instancier('schema-differentiel');
       const avecEmoji = differentiel.replace('colonne corrigée</span>', 'colonne corrigée \u{1F642}</span>');
       if (avecEmoji === differentiel) ko('sens rouge · le gabarit différentiel ne porte plus « colonne corrigée</span> » : la mutation ne s\'applique plus');
@@ -451,7 +502,7 @@ try {
           const vu = !!slop && (slop.findings || []).some((f) => f.regle === 'S6' && /\u{1F642}/u.test(f.msg || f.message || ''));
           const couvert = !!j && !!ecartDeclare('schema-differentiel', verdict, j.oracles);
           (verdict === 'FAIL' && vu && !couvert)
-            ? ok('sens rouge · ' + t.nom + ' : oracle-slop S6 refuse l\'emoji ajouté et l\'écart déclaré de « ✎ » ne le couvre pas')
+            ? ok('sens rouge · ' + t.nom + ' : oracle-slop S6 refuse l\'emoji ajouté, aucun écart déclaré ne le couvre (« ✎ » seul passe, TF-3148)')
             : ko('sens rouge · ' + t.nom + ' : l\'emoji ajouté n\'est pas refusé comme attendu (verdict ' + verdict + ', S6 vu ' + vu + ', couvert par l\'écart déclaré ' + couvert + ')');
         } else {
           const rp = j ? j.oracles.find((o) => o.oracle.startsWith('render_page')) : null;

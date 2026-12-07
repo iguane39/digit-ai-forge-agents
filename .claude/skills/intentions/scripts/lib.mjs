@@ -68,14 +68,17 @@ export function empreintePaquet(dossier, consigne) {
 
 const SIGNATURE_PILOT = ['oracles/oracle-conformite-projet.mjs', 'todo/TODO.jsonl', 'todo/oracle-todo.mjs', 'REGLES-PROJET.md', 'CONTRAT-INTERFACE.md'];
 
-/** Résout le pilot sans nommer son dépôt : $PILOT_ROOT, sinon le frère unique de FORGE_ROOT qui porte sa signature. */
+/** Vrai si `.git` est un fichier : une copie `git worktree` (le clone suivi a un dossier `.git`), jamais un pilot candidat (TF-3145, comme TF-3050 côté produits). */
+const estArbreLie = (p) => { try { return fs.statSync(path.join(p, '.git')).isFile(); } catch { return false; } };
+
+/** Résout le pilot sans nommer son dépôt : $PILOT_ROOT, sinon le frère unique de FORGE_ROOT qui porte sa signature (un arbre de travail lié est écarté). */
 export function resoudrePilot(env = process.env) {
   if (env.PILOT_ROOT) return { chemin: env.PILOT_ROOT, voie: 'PILOT_ROOT' };
   const racine = env.FORGE_ROOT || path.resolve(SKILLSROOT, '..', '..', '..');
   let c = [];
   try {
     c = fs.readdirSync(racine, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(racine, d.name))
-      .filter((p) => !fs.existsSync(path.join(p, 'PERIME.md')) && SIGNATURE_PILOT.every((f) => fs.existsSync(path.join(p, f))));
+      .filter((p) => !estArbreLie(p) && !fs.existsSync(path.join(p, 'PERIME.md')) && SIGNATURE_PILOT.every((f) => fs.existsSync(path.join(p, f))));
   } catch { c = []; }
   if (c.length === 1) return { chemin: c[0], voie: 'signature' };
   return { chemin: null, voie: 'non résolu', candidats: c.length, motif: `pilot non résolu : ${c.length} candidat(s) sous ${racine}, poser PILOT_ROOT` };
