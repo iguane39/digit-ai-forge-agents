@@ -4,7 +4,7 @@
 // TF-1975 (29/10/2026) : le type du rapport d'analyse est « Revue », au registre des types ; le
 // SKILL.md et couches.md le prescrivent tous deux, et un type « Analyse » prescrit serait vu.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -339,6 +339,54 @@ cas.push(
   ['D-267 vert — SKILL.md nomme les trois valeurs ajustées et la section commune de couches.md', /D-267 \(b\)/.test(skill) && /`"completee"`/.test(skill) && /`"confrontation"`/.test(skill) && /`"portee"`/.test(skill) && /se confronte au texte resté en place/.test(skill)],
   ['D-267 rouge — la section retirée de couches.md est vue', !regleConfrontationCouches(couches.replace(/## Une phrase écrite par la correction se confronte au texte resté en place[\s\S]*?(?=\n## Forme de la sortie L99)/, ''))],
   ['D-267 rouge — l ajustement de la vérification sur le diff retiré de boucle.md est vu', !ajustementsBoucle(boucle.replace(/  \*\*Ajustement du 06\/12\/2026\*\* \(D-267 \(b\), `verification_diff`[\s\S]*?du 16\/11\/2026\.\n/, ''))],
+);
+// D-278 (c), 07/12/2026 : la garde de la fiche des prémisses. Au troisième banc de TF-2236, le livrable que le premier prompt
+// demandait existait déjà au pilot ; la fiche ne le relevait pas, et aucun des 4 relecteurs avec fiche ne l'a vu bloquant.
+// releve-livrables.mjs relève l'existence du livrable nommé et ses voisins du même sujet. Jetable : un dépôt minimal où l'étude
+// d'un sujet existe déjà. Un prompt qui la demande de nouveau a une fiche qui la dit présente (rouge : la garde alerte) ; un
+// prompt dont le livrable n'existe pas a une fiche qui dit « absent » (vert).
+const releveLivrables = (racine, ...options) => {
+  const rr = spawnSync(process.execPath, [path.join(ICI, 'releve-livrables.mjs'), '--racine', racine, ...options], { encoding: 'utf8' });
+  let releves = null; try { releves = JSON.parse(rr.stdout); } catch { releves = null; }
+  return { code: rr.status, releves };
+};
+const depotGarde = mkdtempSync(path.join(tmpdir(), 'l99-garde-'));
+let gardeDeja, gardeAbsent, gardeSansLivrable;
+try {
+  mkdirSync(path.join(depotGarde, 'output', '03-etudes', '2026-11'), { recursive: true });
+  writeFileSync(path.join(depotGarde, 'output', '03-etudes', '2026-11', 'Projet - Étude - Sujet deja instruit - 20261114d.md'), '# Étude\n\nLa fiche d\'exécution d\'agent existe déjà.\n');
+  gardeDeja = releveLivrables(depotGarde, '--livrable', 'output\\03-etudes\\Projet - Étude - Sujet deja instruit - <jour><indice>.md', '--sujet', 'fiche d\'exécution d\'agent');
+  gardeAbsent = releveLivrables(depotGarde, '--livrable', 'output/03-etudes/Projet - Étude - Sujet jamais instruit - <jour><indice>.md', '--sujet', 'tableau des sujets jamais vus');
+  gardeSansLivrable = releveLivrables(depotGarde);
+} finally { rmSync(depotGarde, { recursive: true, force: true }); }
+const relevesDe = (res, garde) => (res.releves || []).filter((e) => e.garde === garde);
+const mesures = (res) => (res.releves || []).length > 0 && res.releves.every((e) => typeof e.commande === 'string' && e.commande && typeof e.sortie === 'string' && e.sortie
+  && !Number.isNaN(Date.parse(e.heure)) && /[+-]\d\d:\d\d$/.test(e.heure) && e.passe === 1);
+const regleGarde = (t) => /\*\*Garde du 07\/12\/2026\*\* \(D-278 \(c\), `garde_livrable` : `true`/.test(t) && /releve-livrables\.mjs/.test(t)
+  && /`existence`/.test(t) && /`voisins`/.test(t) && /`present` ou `absent`/.test(t);
+cas.push(
+  ['D-278 rouge — un prompt qui redemande un livrable déjà présent (nom à part variable, rangé dans un sous-dossier) : la fiche le dit présent, avec son chemin', gardeDeja.code === 0 && relevesDe(gardeDeja, 'existence').length === 1 && relevesDe(gardeDeja, 'existence')[0].etat === 'present' && relevesDe(gardeDeja, 'existence')[0].sortie.includes('Sujet deja instruit - 20261114d.md')],
+  ['D-278 rouge — ses voisins du même sujet sont relevés présents, par l objet du nom et par l expression du sujet', relevesDe(gardeDeja, 'voisins').length === 2 && relevesDe(gardeDeja, 'voisins').every((e) => e.etat === 'present' && e.sortie.includes('20261114d.md'))],
+  ['D-278 vert — un prompt dont le livrable n existe pas : la fiche dit « absent », voisins compris', gardeAbsent.code === 0 && relevesDe(gardeAbsent, 'existence').length === 1 && (gardeAbsent.releves || []).every((e) => e.etat === 'absent')],
+  ['D-278 vert — chaque relevé de garde porte commande, sortie, heure ISO 8601 avec fuseau et passe, comme les autres prémisses, et nomme son livrable', mesures(gardeDeja) && mesures(gardeAbsent) && gardeDeja.releves.every((e) => e.livrable === 'output/03-etudes/Projet - Étude - Sujet deja instruit - <jour><indice>.md')],
+  ['D-278 rouge — sans livrable nommé, le script refuse (exit 2) au lieu de rendre une fiche muette', gardeSansLivrable.code === 2 && gardeSansLivrable.releves === null],
+  ['D-278 vert — boucle.md porte la garde, sa clé, ses deux relevés et leur état, et le script qui les joue', regleGarde(boucle)],
+  ['D-278 vert — SKILL.md rappelle la garde (D-278 (c), garde_livrable, releve-livrables.mjs)', /D-278 \(c\)/.test(skill) && /`garde_livrable`/.test(skill) && /releve-livrables\.mjs/.test(skill)],
+  ['D-278 vert — l oracle contrôle la garde sous B17 (garde_livrable, livrables, etat)', /a\.garde_livrable === true/.test(oracleNotes) && /j\.livrables/.test(oracleNotes) && /e\.etat !== 'present'/.test(oracleNotes)],
+  ['D-278 rouge — la garde retirée de boucle.md est vue', !regleGarde(boucle.replace(/  \*\*Garde du 07\/12\/2026\*\*[\s\S]*?(?=\n- \*\*Type d'agent dédié)/, ''))],
+);
+// TF-2236 (07/12/2026, D-278 (c)) : le critère de l'essai, sa clause 3 lue contre le bruit, est tenu au quatrième banc. Le livrable
+// déjà présent est vu bloquant par 4 relecteurs avec fiche sur 4 (aucun au troisième banc), les appels d'outil baissent de 70,2 %, et
+// 3 majeurs sont perdus pour 1,857 attendus (p = 0,186). La fiche « completee » et sa garde passent de l'essai au défaut, sur le
+// modèle de TF-2241 : boucle.md et SKILL.md le disent avec la mesure, et un retour de la puce au libellé « en essai » se voit.
+const uneLigne = (t) => t.replace(/\s+/g, ' ');
+const regleDefaut2236 = (b, s) => /\(TF-2236, défaut\) : `fiche_premisses` : `"completee"` et `garde_livrable` : `true`/.test(b) && !/\(TF-2236, en essai\)/.test(b)
+  && /[Cc]lause 3 lue contre le bruit \(D-278 \(c\)\) : 3 perdus pour 1,857 attendus, p = 0,186/.test(uneLigne(b))
+  && /\(TF-2236, B17\)/.test(s) && /70,2 %/.test(s) && !/En essai[^.]*\(TF-2236/.test(s);
+cas.push(
+  ['TF-2236 vert — boucle.md et SKILL.md portent la fiche « completee » et sa garde au défaut, avec la mesure du quatrième banc (clause 3 lue contre le bruit : 3 perdus pour 1,857 attendus, p = 0,186)', regleDefaut2236(boucle, skill)],
+  ['TF-2236 rouge — la puce ramenée au libellé « en essai » est vue', !regleDefaut2236(boucle.replace('(TF-2236, défaut)', '(TF-2236, en essai)'), skill)],
+  ['TF-2236 rouge — SKILL.md qui range encore la fiche parmi les règles en essai est vu', !regleDefaut2236(boucle, skill.replace('En essai, avec leur critère de mesure : ', 'En essai, avec leur critère de mesure : une fiche des prémisses (TF-2236, B17) ; '))],
 );
 for (const [libelle, tenu] of cas) console.log(`${tenu ? 'ok  ' : 'FAIL'} ${libelle}`);
 const echecs = cas.filter(([, tenu]) => !tenu).length;

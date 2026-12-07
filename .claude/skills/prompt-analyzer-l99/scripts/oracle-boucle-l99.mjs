@@ -81,6 +81,11 @@
 //       (`citation_restee`) et porte son `sort` (corrige, retire, reformule).
 //   B21 `registre_affirmations: "portee"` : le genre `restriction` s'ajoute, chaque entrée porte sa `portee` (`recherche`,
 //       `passages`, `accord`), et chaque rejeu ou omission entrée au registre rejoue la recherche (`rejeu.recherche`).
+// Garde du 07/12/2026 (D-278 (c), TF-2236), jouée seulement si l'arbitre déclare `garde_livrable: true`, avec la fiche
+// « completee » :
+//   B17 `garde_livrable: true` : le journal déclare les livrables que le prompt nomme ou décrit (`livrables`, liste vide
+//       s'il n'écrit rien) ; la fiche porte pour chacun un relevé `existence` et un relevé `voisins` (`garde`, `livrable`,
+//       `etat` present | absent), mesurés comme les autres prémisses (scripts/releve-livrables.mjs).
 // Règle du retour du 16/11/2026 (TF-2673), jouée seulement si un recompte du journal déclare `champ` :
 //   B20 un recompte qui lit un champ de données lit aussi sa règle d'écriture (`regle_ecriture`, commande +
 //       résultat) et, quand le champ porte un fait, le croise avec une seconde source (`seconde_source`,
@@ -384,6 +389,30 @@ export function juger(j) {
         }
       } else if (remise !== true) ko('B17', `passes[${i}].relecteur`, 'fiche des prémisses non remise au relecteur (fiche_remise: true, même si la fiche est vide)');
     });
+  }
+  // B17, garde du 07/12/2026 (D-278 (c)) : la fiche relève aussi l'existence du livrable que le prompt va écrire et les
+  // livrables voisins du même sujet. Au troisième banc (06/12/2026), le livrable de P1 existait déjà au pilot : les 4
+  // relecteurs sans fiche l'ont trouvé en cherchant et noté bloquant, aucun des 4 relecteurs avec fiche, qu'une fiche muette
+  // sur le livrable dispensait de chercher. L'oracle juge le journal (livrables déclarés, relevés et états), pas la mesure.
+  if (a && a.garde_livrable === true) {
+    const fiche = Array.isArray(j.fiche_premisses) ? j.fiche_premisses : [];
+    if (a.fiche_premisses !== 'completee') ko('B17', 'arbitre.garde_livrable', 'garde du livrable déclarée sans la fiche complétée : la garde est une étape de fiche_premisses: "completee"');
+    if (!Array.isArray(j.livrables)) ko('B17', 'livrables', 'livrables du prompt non déclarés : la garde liste ce que le prompt va écrire (nom, dossier ou sujet), liste vide s il n écrit rien');
+    else {
+      const noms = j.livrables.map((l) => (l && typeof l === 'object' ? l.livrable : l));
+      noms.forEach((nom, k) => {
+        if (!propre(nom)) { ko('B17', `livrables[${k}]`, 'livrable sans nom ni description : le chemin, le dossier ou le sujet tel que le prompt le nomme'); return; }
+        for (const garde of ['existence', 'voisins'])
+          if (!fiche.some((e) => e && e.livrable === nom && e.garde === garde))
+            ko('B17', `livrables[${k}]`, `livrable « ${nom} » sans relevé ${garde === 'existence' ? 'de son existence' : 'des livrables voisins du même sujet'} dans la fiche (garde : "${garde}")`);
+      });
+      fiche.forEach((e, k) => {
+        if (!e || e.garde === undefined) return;
+        if (e.garde !== 'existence' && e.garde !== 'voisins') ko('B17', `fiche_premisses[${k}].garde`, `garde « ${e.garde} » inconnue : existence ou voisins`);
+        if (e.etat !== 'present' && e.etat !== 'absent') ko('B17', `fiche_premisses[${k}].etat`, 'relevé de garde sans état : la fiche dit « present » ou « absent », jamais rien');
+        if (!noms.includes(e.livrable)) ko('B17', `fiche_premisses[${k}].livrable`, `relevé de garde pour un livrable que le journal ne déclare pas (${e.livrable})`);
+      });
+    }
   }
 
   // B18 — type d'agent du relecteur (TF-2241) : les relecteurs aveugles partaient d'un agent général à 46 000 jetons de
@@ -948,6 +977,27 @@ function selfTest() {
   rougeB('B17 « completee » : complément de la passe 2 non déclaré', 'B17', ficheCompletee, (j) => { delete j.passes[1].fiche_complement; });
   rougeB('B17 « completee » : complément déclaré à 0, la fiche porte 1 prémisse introduite par la passe 2', 'B17', ficheCompletee, (j) => { j.passes[1].fiche_complement = 0; });
   rougeB('B17 « completee » : fiche remise par un chemin à ouvrir (fiche_remise: true), le cas du 03/12', 'B17', ficheCompletee, (j) => { j.passes[1].relecteur.fiche_remise = true; });
+  // Garde du 07/12/2026 (D-278 (c)) : le livrable de P1 du troisième banc existait déjà ; la fiche qui ne le relevait pas a
+  // dispensé les 4 relecteurs avec fiche de le chercher. Le livrable est celui du banc, la sortie celle de releve-livrables.mjs.
+  const LIVRABLE = 'output/03-etudes/Digit-AI - Étude - Amelioration continue des agents par leurs lecons - <jour><indice>.md';
+  const gardee = () => {
+    const j = ficheCompletee();
+    j.arbitre.garde_livrable = true;
+    j.livrables = [{ livrable: LIVRABLE, sujets: ['fiche d\'exécution d\'agent'] }];
+    j.fiche_premisses.unshift(
+      { commande: 'find "output/03-etudes" -type f | grep -i -F -- "Digit-AI - Étude - Amelioration continue des agents par leurs lecons"', sortie: 'output/03-etudes/Digit-AI - Étude - Amelioration continue des agents par leurs lecons - 20261114d.md', heure: '2026-12-07T09:51:30+01:00', passe: 1, livrable: LIVRABLE, garde: 'existence', etat: 'present' },
+      { commande: 'grep -r -l -i -F -- "fiche d\'exécution d\'agent" "output/03-etudes"', sortie: 'output/03-etudes/Digit-AI - Étude - Amelioration continue des agents par leurs lecons - 20261114d.md', heure: '2026-12-07T09:51:31+01:00', passe: 1, livrable: LIVRABLE, garde: 'voisins', etat: 'present' });
+    return j;
+  };
+  cas.push({ nom: 'D-278 vert B17 — garde : le livrable que le prompt écrit existe déjà, la fiche le relève présent avec son voisin', j: gardee(), attendu: [] });
+  cas.push({ nom: 'D-278 vert B17 — garde : le livrable est absent, la fiche le dit absent', j: (() => { const j = gardee(); j.fiche_premisses[0].sortie = '(sortie vide)'; j.fiche_premisses[0].etat = 'absent'; return j; })(), attendu: [] });
+  cas.push({ nom: 'D-278 vert B17 — garde : le prompt n écrit aucun livrable, liste déclarée vide', j: (() => { const j = gardee(); j.livrables = []; j.fiche_premisses.splice(0, 2); return j; })(), attendu: [] });
+  rougeB('B17 garde : livrables du prompt non déclarés', 'B17', gardee, (j) => { delete j.livrables; });
+  rougeB('B17 garde : livrable déclaré sans relevé de son existence, le cas du 06/12', 'B17', gardee, (j) => { j.fiche_premisses.shift(); });
+  rougeB('B17 garde : livrable déclaré sans relevé des voisins du même sujet', 'B17', gardee, (j) => { j.fiche_premisses.splice(1, 1); });
+  rougeB('B17 garde : relevé d existence sans état', 'B17', gardee, (j) => { delete j.fiche_premisses[0].etat; });
+  rougeB('B17 garde : relevé pour un livrable que le journal ne déclare pas', 'B17', gardee, (j) => { j.fiche_premisses[1].livrable = 'output/autre.md'; });
+  rougeB('B17 garde : déclarée sans la fiche complétée (fiche_premisses: true)', 'B17', gardee, (j) => { j.arbitre.fiche_premisses = true; j.passes.forEach((p) => { p.relecteur.fiche_remise = true; }); });
   const confrontee = () => {
     const j = diff();
     j.arbitre.verification_diff = 'confrontation';
