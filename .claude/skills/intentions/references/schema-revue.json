@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "intentions/schema-revue.json",
+  "title": "Revue des intentions d'un produit : la source unique dont dérivent le Markdown et la page HTML",
+  "description": "Tout champ est rendu dans le Markdown et dans la page, sauf defauts[].sujets, defauts[].lien_infere et sujets[].arbitrages (A.10).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "produit", "commit", "date", "radical", "fichiers", "lecteur", "chapeau", "statut_remise", "fonctions_cassees", "page_livree", "methode", "echelle", "roles", "defauts", "sujets", "groupes", "recomptes", "desaccords", "hors_jugement", "provenance"],
+  "properties": {
+    "schema": { "const": "intentions-revue/1" },
+    "produit": { "type": "string", "minLength": 2 },
+    "commit": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+    "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "radical": { "type": "string", "pattern": " - Revue - Intentions des utilisateurs - [0-9]{8}[a-z]{1,2}$" },
+    "fichiers": {
+      "type": "object", "additionalProperties": false, "required": ["markdown", "html", "json"],
+      "properties": { "markdown": { "type": "string" }, "html": { "type": "string" }, "json": { "type": "string" } }
+    },
+    "lecteur": { "type": "string", "minLength": 5 },
+    "chapeau": { "type": "string", "minLength": 20 },
+    "statut_remise": { "enum": ["complète", "remise partielle"] },
+    "fonctions_cassees": { "type": "array", "items": { "type": "string", "minLength": 3 } },
+    "page_livree": {
+      "type": "object", "additionalProperties": false, "required": ["page", "raison"],
+      "properties": { "page": { "enum": ["base", "améliorée"] }, "raison": { "type": "string", "minLength": 10 } }
+    },
+    "methode": {
+      "type": "object", "additionalProperties": false, "required": ["dossier_lecture", "agents", "notes"],
+      "properties": {
+        "dossier_lecture": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "agents": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["modele", "sortie"],
+            "properties": {
+              "modele": { "enum": ["Claude", "Codex", "Gemini"] },
+              "sortie": { "type": "string", "minLength": 3 },
+              "duree_s": { "type": ["number", "null"] }
+            }
+          }
+        },
+        "notes": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "echelle": {
+      "type": "array", "minItems": 5,
+      "items": { "type": "object", "additionalProperties": false, "required": ["notes", "sens"], "properties": { "notes": { "type": "string" }, "sens": { "type": "string" } } }
+    },
+    "roles": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/role" } },
+    "defauts": { "type": "array", "items": { "$ref": "#/$defs/defaut" } },
+    "sujets": { "type": "array", "items": { "$ref": "#/$defs/sujet" } },
+    "groupes": { "type": "array", "items": { "$ref": "#/$defs/groupe" } },
+    "recomptes": { "type": "array", "items": { "$ref": "#/$defs/recompte" } },
+    "desaccords": { "type": "array", "items": { "type": "string", "minLength": 5 } },
+    "hors_jugement": { "type": "array", "items": { "type": "string", "minLength": 5 } },
+    "provenance": { "type": "array", "items": { "type": "string", "minLength": 5 } }
+  },
+  "$defs": {
+    "modeles": { "type": "array", "minItems": 1, "items": { "enum": ["Claude", "Codex", "Gemini"] } },
+    "texte_modeles": {
+      "type": "object", "additionalProperties": false, "required": ["texte", "modeles"],
+      "properties": { "texte": { "type": "string", "minLength": 5 }, "modeles": { "$ref": "#/$defs/modeles" } }
+    },
+    "preuve_ligne": {
+      "type": "object", "additionalProperties": false, "required": ["fichier", "ligne", "extrait"],
+      "properties": {
+        "fichier": { "type": "string", "minLength": 3 },
+        "ligne": { "type": "string", "pattern": "^[0-9]+(-[0-9]+)?$" },
+        "extrait": { "type": "string", "minLength": 3 }
+      }
+    },
+    "preuve_absence": {
+      "type": "object", "additionalProperties": false, "required": ["type", "perimetre", "motif", "commande", "resultat"],
+      "properties": {
+        "type": { "const": "absence" },
+        "perimetre": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "motif": { "type": "string", "minLength": 2 },
+        "commande": { "type": "string", "pattern": "^git grep -n " },
+        "resultat": { "type": "string" }
+      }
+    },
+    "preuve": { "oneOf": [{ "$ref": "#/$defs/preuve_ligne" }, { "$ref": "#/$defs/preuve_absence" }] },
+    "note": {
+      "type": "object", "additionalProperties": false, "required": ["modele", "note"],
+      "properties": {
+        "modele": { "enum": ["Claude", "Codex", "Gemini"] },
+        "note": { "type": "number", "minimum": 0, "maximum": 10 },
+        "avant_recompte": { "type": "number", "minimum": 0, "maximum": 10 }
+      }
+    },
+    "bon_point": {
+      "type": "object", "additionalProperties": false, "required": ["id", "texte", "preuves", "modeles"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^B-[0-9]{2,}$" },
+        "texte": { "type": "string", "minLength": 5 },
+        "preuves": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/preuve" } },
+        "modeles": { "$ref": "#/$defs/modeles" }
+      }
+    },
+    "role": {
+      "type": "object", "additionalProperties": false,
+      "required": ["nom", "statut", "intention_principale", "intentions_secondaires", "notes", "note_retenue", "pourquoi_note", "bons_points", "sans_defaut"],
+      "properties": {
+        "nom": { "type": "string", "minLength": 2 },
+        "statut": { "enum": ["existant", "à créer"] },
+        "propose_par": { "$ref": "#/$defs/modeles" },
+        "intention_principale": { "$ref": "#/$defs/texte_modeles" },
+        "intentions_secondaires": { "type": "array", "items": { "$ref": "#/$defs/texte_modeles" } },
+        "notes": { "type": "array", "items": { "$ref": "#/$defs/note" } },
+        "note_retenue": { "type": ["number", "null"], "minimum": 0, "maximum": 10 },
+        "pourquoi_note": { "type": "string", "minLength": 10 },
+        "bons_points": { "type": "array", "items": { "$ref": "#/$defs/bon_point" } },
+        "sans_defaut": { "type": "boolean" }
+      }
+    },
+    "defaut": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "roles", "gravite", "texte", "preuves", "modeles", "sujets", "lien_infere"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^D-[0-9]{2,}$" },
+        "roles": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "gravite": { "enum": ["grave", "majeur", "mineur"] },
+        "texte": { "type": "string", "minLength": 5 },
+        "preuves": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/preuve" } },
+        "modeles": { "$ref": "#/$defs/modeles" },
+        "sujets": { "type": "array", "items": { "type": "string", "pattern": "^IU-[0-9]{2,}$" } },
+        "lien_infere": { "type": ["boolean", "string"], "description": "false, ou la justification écrite d'un lien que la revue source ne nommait pas" }
+      }
+    },
+    "sujet": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "titre", "roles", "priorite", "effort", "recommandation", "pourquoi", "comment", "modeles", "arbitrages"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^IU-[0-9]{2,}$" },
+        "titre": { "type": "string", "minLength": 5 },
+        "roles": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "priorite": { "enum": ["P1", "P2", "P3"] },
+        "effort": { "enum": ["S", "M", "L"] },
+        "recommandation": { "type": "string", "minLength": 3 },
+        "pourquoi": { "type": "string", "minLength": 5 },
+        "comment": { "type": "string", "minLength": 5 },
+        "modeles": { "$ref": "#/$defs/modeles" },
+        "arbitrages": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "groupe": {
+      "type": "object", "additionalProperties": false, "required": ["titre", "sujets", "raison"],
+      "properties": {
+        "titre": { "type": "string", "minLength": 3 },
+        "sujets": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^IU-[0-9]{2,}$" } },
+        "raison": { "type": "string", "minLength": 5 }
+      }
+    },
+    "recompte": {
+      "type": "object", "additionalProperties": false, "required": ["defaut", "commande", "resultat", "verdict"],
+      "properties": {
+        "defaut": { "type": "string", "pattern": "^D-[0-9]{2,}$" },
+        "commande": { "type": "string", "minLength": 5 },
+        "resultat": { "type": "string" },
+        "verdict": { "enum": ["confirmé", "démenti", "confirmé à une autre gravité"] }
+      }
+    }
+  }
+}

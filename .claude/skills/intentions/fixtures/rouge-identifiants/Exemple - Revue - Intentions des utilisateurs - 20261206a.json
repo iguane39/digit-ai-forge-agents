@@ -1,0 +1,438 @@
+{
+  "schema": "intentions-revue/1",
+  "produit": "Exemple",
+  "commit": "a1b2c3d",
+  "date": "2026-12-06",
+  "radical": "Exemple - Revue - Intentions des utilisateurs - 20261206a",
+  "fichiers": {
+    "markdown": "output/Exemple - Revue - Intentions des utilisateurs - 20261206a.md",
+    "html": "output/Exemple - Revue - Intentions des utilisateurs - 20261206a.html",
+    "json": "output/Exemple - Revue - Intentions des utilisateurs - 20261206a.json"
+  },
+  "lecteur": "le porteur du produit Exemple, qui choisit quoi construire au prochain run.",
+  "chapeau": "Revue fictive de la recette du skill intentions : 2 rôles existants, 1 rôle à créer, 4 défauts et 4 sujets, tenants client-a et client-b.",
+  "statut_remise": "complète",
+  "fonctions_cassees": [],
+  "page_livree": {
+    "page": "base",
+    "raison": "Page de base de la recette, rendue par le gabarit du skill."
+  },
+  "methode": {
+    "dossier_lecture": [
+      "app/routes.py",
+      "app/droits.py",
+      "docs/FONCTIONNEL.md"
+    ],
+    "agents": [
+      {
+        "modele": "Claude",
+        "sortie": "notes écrites avant lecture des tiers",
+        "duree_s": null
+      },
+      {
+        "modele": "Codex",
+        "sortie": "sortie valide",
+        "duree_s": 180
+      },
+      {
+        "modele": "Gemini",
+        "sortie": "sortie valide",
+        "duree_s": 240
+      }
+    ],
+    "notes": [
+      "Dossier pseudonymisé : les tenants sont client-a et client-b."
+    ]
+  },
+  "echelle": [
+    {
+      "notes": "0 à 2",
+      "sens": "l'intention principale ne peut pas être accomplie"
+    },
+    {
+      "notes": "3 à 4",
+      "sens": "accomplie en partie, avec un contournement"
+    },
+    {
+      "notes": "5 à 6",
+      "sens": "accomplie, avec des frictions majeures"
+    },
+    {
+      "notes": "7 à 8",
+      "sens": "accomplie, frictions mineures seulement"
+    },
+    {
+      "notes": "9 à 10",
+      "sens": "accomplie sans friction"
+    }
+  ],
+  "roles": [
+    {
+      "nom": "Administrateur",
+      "statut": "existant",
+      "intention_principale": {
+        "texte": "Donner aux bonnes personnes l'accès dont elles ont besoin.",
+        "modeles": [
+          "Claude",
+          "Codex",
+          "Gemini"
+        ]
+      },
+      "intentions_secondaires": [
+        {
+          "texte": "Retirer vite un accès.",
+          "modeles": [
+            "Claude",
+            "Codex"
+          ]
+        },
+        {
+          "texte": "Suivre la dépense de client-a.",
+          "modeles": [
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Prouver qui a fait quoi.",
+          "modeles": [
+            "Claude"
+          ]
+        }
+      ],
+      "notes": [
+        {
+          "modele": "Claude",
+          "note": 6,
+          "avant_recompte": 7
+        },
+        {
+          "modele": "Codex",
+          "note": 5
+        },
+        {
+          "modele": "Gemini",
+          "note": 6
+        }
+      ],
+      "note_retenue": 6,
+      "pourquoi_note": "Il administre tout depuis le portail, mais une révocation laisse une clé active.",
+      "bons_points": [
+        {
+          "id": "B-01",
+          "texte": "Invitation par lien à usage unique.",
+          "preuves": [
+            {
+              "fichier": "app/routes.py",
+              "ligne": "40",
+              "extrait": "def inviter(personne):"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex"
+          ]
+        }
+      ],
+      "sans_defaut": false
+    },
+    {
+      "nom": "Utilisateur",
+      "statut": "existant",
+      "intention_principale": {
+        "texte": "Obtenir une réponse utile sans connaître la technique.",
+        "modeles": [
+          "Claude",
+          "Codex",
+          "Gemini"
+        ]
+      },
+      "intentions_secondaires": [
+        {
+          "texte": "Reprendre une conversation.",
+          "modeles": [
+            "Claude",
+            "Gemini"
+          ]
+        },
+        {
+          "texte": "Exporter sa réponse.",
+          "modeles": [
+            "Codex"
+          ]
+        },
+        {
+          "texte": "Savoir où part son message.",
+          "modeles": [
+            "Claude"
+          ]
+        }
+      ],
+      "notes": [
+        {
+          "modele": "Claude",
+          "note": 7
+        },
+        {
+          "modele": "Gemini",
+          "note": 6
+        }
+      ],
+      "note_retenue": 6.5,
+      "pourquoi_note": "Un usage courant se fait de bout en bout ; l'export manque.",
+      "bons_points": [
+        {
+          "id": "B-02",
+          "texte": "Réponse en flux avec arrêt.",
+          "preuves": [
+            {
+              "fichier": "app/routes.py",
+              "ligne": "88",
+              "extrait": "async def repondre(flux):"
+            }
+          ],
+          "modeles": [
+            "Claude",
+            "Codex",
+            "Gemini"
+          ]
+        }
+      ],
+      "sans_defaut": false
+    },
+    {
+      "nom": "Auditeur",
+      "statut": "à créer",
+      "propose_par": [
+        "Gemini"
+      ],
+      "intention_principale": {
+        "texte": "Revoir les accès sans droit d'administration.",
+        "modeles": [
+          "Gemini"
+        ]
+      },
+      "intentions_secondaires": [],
+      "notes": [
+        {
+          "modele": "Gemini",
+          "note": 2
+        }
+      ],
+      "note_retenue": 2,
+      "pourquoi_note": "Aucun rôle de lecture seule ne sert cette intention aujourd'hui.",
+      "bons_points": [],
+      "sans_defaut": false
+    }
+  ],
+  "defauts": [
+    {
+      "id": "D-01",
+      "roles": [
+        "Administrateur"
+      ],
+      "gravite": "grave",
+      "texte": "Révoquer une personne laisse sa seconde clé active pendant la bascule.",
+      "preuves": [
+        {
+          "fichier": "app/routes.py",
+          "ligne": "120-124",
+          "extrait": "for cle in cles[:1]:"
+        }
+      ],
+      "modeles": [
+        "Codex",
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-61",
+        "IU-62"
+      ],
+      "lien_infere": false
+    },
+    {
+      "id": "D-01",
+      "roles": [
+        "Administrateur"
+      ],
+      "gravite": "majeur",
+      "texte": "La révocation ne journalise pas son auteur.",
+      "preuves": [
+        {
+          "type": "absence",
+          "perimetre": [
+            "app/routes.py",
+            "app/droits.py"
+          ],
+          "motif": "journaliser_revocation",
+          "commande": "git grep -n journaliser_revocation a1b2c3d -- app/routes.py app/droits.py",
+          "resultat": "aucune ligne"
+        }
+      ],
+      "modeles": [
+        "Claude"
+      ],
+      "sujets": [
+        "IU-61"
+      ],
+      "lien_infere": false
+    },
+    {
+      "id": "D-03",
+      "roles": [
+        "Utilisateur"
+      ],
+      "gravite": "mineur",
+      "texte": "Le libellé « Exporter » ouvre un menu vide.",
+      "preuves": [
+        {
+          "fichier": "app/vues.py",
+          "ligne": "15",
+          "extrait": "bouton(\"Exporter\")"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-63"
+      ],
+      "lien_infere": "lien inféré : même rôle, sujet IU-63 du tableau « À implémenter »."
+    },
+    {
+      "id": "D-04",
+      "roles": [
+        "Auditeur"
+      ],
+      "gravite": "majeur",
+      "texte": "Aucun rôle ne lit les accès sans pouvoir les modifier.",
+      "preuves": [
+        {
+          "fichier": "app/droits.py",
+          "ligne": "7",
+          "extrait": "ROLES = (\"admin\", \"utilisateur\")"
+        }
+      ],
+      "modeles": [
+        "Gemini"
+      ],
+      "sujets": [
+        "IU-64"
+      ],
+      "lien_infere": false
+    }
+  ],
+  "sujets": [
+    {
+      "id": "IU-61",
+      "titre": "Révoquer toutes les clés d'une personne, et journaliser l'auteur",
+      "roles": [
+        "Administrateur"
+      ],
+      "priorite": "P1",
+      "effort": "S",
+      "recommandation": "retenir",
+      "pourquoi": "Couper une personne d'un seul geste, et le prouver.",
+      "comment": "Boucle sur toutes les clés du titulaire, puis une ligne de journal.",
+      "modeles": [
+        "Claude",
+        "Codex",
+        "Gemini"
+      ],
+      "arbitrages": [
+        "priorité P1 (Codex) contre P2 (Claude) : la plus haute"
+      ]
+    },
+    {
+      "id": "IU-62",
+      "titre": "Clore la bascule à la révocation",
+      "roles": [
+        "Administrateur",
+        "Utilisateur"
+      ],
+      "priorite": "P2",
+      "effort": "M",
+      "recommandation": "retenir après IU-61",
+      "pourquoi": "Aucune clé ne survit à une révocation.",
+      "comment": "Fermer la fenêtre de bascule dans la même transaction.",
+      "modeles": [
+        "Gemini"
+      ],
+      "arbitrages": []
+    },
+    {
+      "id": "IU-63",
+      "titre": "Export de la réponse",
+      "roles": [
+        "Utilisateur"
+      ],
+      "priorite": "P3",
+      "effort": "S",
+      "recommandation": "différer",
+      "pourquoi": "Reprendre la réponse dans son document.",
+      "comment": "Bouton qui télécharge la réponse en Markdown.",
+      "modeles": [
+        "Codex",
+        "Gemini"
+      ],
+      "arbitrages": [
+        "effort S (Codex) contre M (Gemini) : le plus grand serait M, ramené à S après recompte"
+      ]
+    },
+    {
+      "id": "IU-64",
+      "titre": "Rôle Auditeur en lecture seule",
+      "roles": [
+        "Auditeur"
+      ],
+      "priorite": "P2",
+      "effort": "L",
+      "recommandation": "décision du porteur : un rôle nouveau",
+      "pourquoi": "Revoir les accès sans pouvoir les modifier.",
+      "comment": "Droit de lecture sur les pages Comptes et Journal.",
+      "modeles": [
+        "Gemini"
+      ],
+      "arbitrages": []
+    }
+  ],
+  "groupes": [
+    {
+      "titre": "Lot 1, sécurité",
+      "sujets": [
+        "IU-61",
+        "IU-62"
+      ],
+      "raison": "Les 2 ferment la même faille de révocation."
+    },
+    {
+      "titre": "À décider",
+      "sujets": [
+        "IU-64"
+      ],
+      "raison": "Un rôle nouveau change le référentiel des droits."
+    }
+  ],
+  "recomptes": [
+    {
+      "defaut": "D-01",
+      "commande": "git show a1b2c3d:app/routes.py",
+      "resultat": "lignes 120 à 124 : seule la première clé est révoquée",
+      "verdict": "confirmé"
+    },
+    {
+      "defaut": "D-02",
+      "commande": "git grep -n journaliser_revocation a1b2c3d -- app/routes.py app/droits.py",
+      "resultat": "aucune ligne",
+      "verdict": "confirmé"
+    }
+  ],
+  "desaccords": [
+    "D-01 : Codex le classe grave, Gemini majeur ; retenu grave après lecture des lignes 120 à 124."
+  ],
+  "hors_jugement": [
+    "Aucun parcours rejoué sur une pile : les notes portent sur le code lu."
+  ],
+  "provenance": [
+    "Revue fictive écrite pour la recette du skill."
+  ]
+}

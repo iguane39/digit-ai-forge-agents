@@ -2812,6 +2812,26 @@
    "provenance": "TF-2868, retour du 23/11/2026 d'un produit : le README de présentation, écrit au gabarit du projet commun d'un client, n'avait aucun oracle au registre ; une session avait écrit un contrôle temporaire dont le faux positif avait été corrigé à la main, et 23 produits devaient le même README. Pilot : oracles/oracle-readme-gabarit.mjs, commit 1cb751a1 (13:56 le 05/12/2026). Inscrit au registre par le lot fa5 du 05/12/2026 (TF-2452).",
    "note": "Oracle du pilot, inscrit en INVOCATION EXPLICITE (ext vide). Pilot introuvable : SKIP motivé ({pilot}, scripts/lib/pilot.mjs). Recette : `--self-test` du pilot, 7 cas rejoués le 05/12/2026 (7 PASS, 0 FAIL) — 2 verts (README qui suit la déclaration, numérotation de tête tolérée ; titre dans un bloc de code ignoré, casse et accents tolérés) et 5 rouges ou bornes (chapitre manquant ; chapitres inversés ou en trop ; « En bref » manquant, vide, tardif ou trop long, sans titre de niveau 1, chapitre vide ; déclaration invalide en SKIP ; ligne de commande 0/1/2) ; les fixtures sont fabriquées par le self-test, aucun fichier de fixture au dépôt.",
    "timeout_ms": 60000
+  },
+  {
+   "domaine": "Revue des intentions d'un produit : JSON source, Markdown et page de sélection",
+   "ext": [],
+   "type": "cli",
+   "cmd": [
+    "node",
+    "{skillsroot}/intentions/scripts/oracle-intentions.mjs",
+    "{file}"
+   ],
+   "checklist": "I0 schéma de la revue · I1 identifiants uniques (D-nn, IU-nn, B-nn) · I2 chaque défaut lié à au moins un sujet existant · I3 groupes faits d IU existants · I4 chaque information du JSON lue dans le Markdown et la page, hors defauts[].sujets, defauts[].lien_infere et sujets[].arbitrages · I5 données de propagation de la page égales aux liens du JSON · I7 une case par défaut, une par sujet et par tableau · I6 navigateur de banc : séquence des coches A, B, S, A, A, défaut à 2 sujets, chaque Tous et Aucun filtre actif compris, compte jamais sous 0, sélection vide, copie depuis le fichier comparée au prompt",
+   "statut": "ok",
+   "non_juge": [
+    "la justesse des constats, des notes et des priorités",
+    "les booléens sans_defaut et lien_infere, non cherchés comme texte",
+    "la présence d un nombre court se lit dans tout le texte",
+    "le rendu visuel (render_page.py, check_html.py)",
+    "la copie dans un navigateur réel d utilisateur"
+   ],
+   "note": "Skill intentions, étape version-20261206-skill-intentions du produit Produit-82 pseudonymisé (06/12/2026). Recette : intentions/scripts/self-test.mjs, 11 cas. Fixtures fictives sous intentions/fixtures (produit Exemple, tenants client-a et client-b), régénérées par scripts/fixtures.mjs --ecrire. Invocation EXPLICITE sur le JSON de la revue : ext vide à dessein."
   }
  ]
 }
