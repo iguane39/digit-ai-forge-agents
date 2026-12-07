@@ -239,6 +239,17 @@
   }
   @media print { nav.toc { break-inside: avoid; } }
 
+  /* ===== CHAPITRES 03 À 08 EN ONGLETS (TF-3114, TF-3139) =====
+     À 390 px la page dépliée mesurait 71 642 px, au-delà du seuil de capture de render_page (50 000 px,
+     CAP-1) : aucune capture, donc ni V5 ni V6. Les six chapitres techniques se lisent un à la fois,
+     composant 9 du socle (tabs.js, embarqué plus bas) ; le sommaire garde ses liens, un #sec-NN ouvre l'onglet. */
+  .tabs-chapitres [role="tablist"] { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; border-bottom: 2px solid var(--line); }
+  .tabs-chapitres [role="tab"] { font: inherit; font-family: var(--head); font-weight: 700; font-size: .9rem; color: var(--ink-muted); background: none; border: none; border-bottom: 3px solid transparent; padding: 12px 16px; min-height: 44px; cursor: pointer; }
+  .tabs-chapitres [role="tab"][aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+  .tabs-chapitres [role="tab"]:focus-visible { outline: var(--focus-anneau); outline-offset: var(--focus-decalage); }
+  [hidden] { display: none !important; }
+  @media print { .tabs-chapitres [role="tablist"] { display: none; } .tabs-chapitres [role="tabpanel"][hidden] { display: block !important; } }
+
   /* ===== SECTIONS ===== */
   section { margin-bottom: 56px; }
   h2 {
@@ -1929,7 +1940,16 @@ tr[data-tf-empty] td {
   </section>
 
   <!-- ============ SECTION 03 — COMPOSANTS PAR MISSION ============ -->
-  <section id="sec-03">
+  <div class="tabs tabs-chapitres" data-tabs>
+    <div role="tablist" aria-label="Chapitres techniques 03 à 08">
+      <button type="button" role="tab" id="tab-sec-03" aria-controls="sec-03" aria-selected="true">03 · Composants</button>
+      <button type="button" role="tab" id="tab-sec-04" aria-controls="sec-04" aria-selected="false" tabindex="-1">04 · Identités et droits</button>
+      <button type="button" role="tab" id="tab-sec-05" aria-controls="sec-05" aria-selected="false" tabindex="-1">05 · Orchestration</button>
+      <button type="button" role="tab" id="tab-sec-06" aria-controls="sec-06" aria-selected="false" tabindex="-1">06 · Observabilité</button>
+      <button type="button" role="tab" id="tab-sec-07" aria-controls="sec-07" aria-selected="false" tabindex="-1">07 · Sécurité et FinOps</button>
+      <button type="button" role="tab" id="tab-sec-08" aria-controls="sec-08" aria-selected="false" tabindex="-1">08 · Plan de mise en œuvre</button>
+    </div>
+  <section id="sec-03" role="tabpanel" aria-labelledby="tab-sec-03">
     <h2><span class="num">03</span> Composants détaillés mission par mission</h2>
     <p class="section-intro ch-apprend">Pour chacune des 7 missions du brief V2k §03, nous décrivons d'abord <strong>l'objectif et le fonctionnement de la mission</strong> en termes accessibles à un lecteur non-spécialiste Azure, puis nous détaillons les composants Azure mis en œuvre et leur rôle. Lecture en parallèle avec la Figure 1 ci-dessus.</p>
     <p class="glossaire"><dfn>gate</dfn> : point de validation où une personne ou un contrôle autorise la suite.</p>
@@ -2370,7 +2390,7 @@ stages:
   </section>
 
   <!-- ============ SECTION 04 — IDENTITÉS, DROITS, SECRETS ============ -->
-  <section id="sec-04">
+  <section id="sec-04" role="tabpanel" aria-labelledby="tab-sec-04" hidden>
     <h2><span class="num">04</span> Identités, droits et secrets</h2>
     <p class="section-intro ch-apprend">L'Agent IA en réalité, ce sont des <strong>identités non-humaines</strong> (Service Principals, Managed Identities, federated identities) auxquelles on accorde des droits minimaux. Aucun PAT, aucun secret long terme dans les pipelines. Workload Identity Federation OIDC pour toutes les authentifications, PIM pour les humains privilégiés.</p>
     <p class="glossaire"><dfn>gate</dfn> : point de validation où une personne ou un contrôle autorise la suite.</p>
@@ -2603,7 +2623,7 @@ stages:
   </section>
 
   <!-- ============ SECTION 05 — PIPELINES AZURE DEVOPS ============ -->
-  <section id="sec-05">
+  <section id="sec-05" role="tabpanel" aria-labelledby="tab-sec-05" hidden>
     <h2><span class="num">05</span> Orchestration · pipelines Azure DevOps</h2>
     <p class="section-intro ch-apprend">Vue détaillée des pipelines : qui déclenche quoi, qui produit quel artefact, qui dépend de qui. Deux organisations Azure DevOps distinctes (<code>digitai-squad-innov</code> et <code>digitai-dsi-lz</code>) avec une frontière de promotion explicite par manifest copy ACR.</p>
     <p class="glossaire"><dfn>gate</dfn> : point de validation où une personne ou un contrôle autorise la suite.</p>
@@ -2901,7 +2921,7 @@ cosign verify acrdigitaidsi.azurecr.io/{appcode}:vX.Y.Z-rc \
   </section>
 
   <!-- ============ SECTION 06 — OBSERVABILITÉ ============ -->
-  <section id="sec-06">
+  <section id="sec-06" role="tabpanel" aria-labelledby="tab-sec-06" hidden>
     <h2><span class="num">06</span> Observabilité, alerting et dashboard portfolio</h2>
     <p class="section-intro ch-apprend">Trois plans d'observabilité co-existent : la <strong>télémétrie applicative</strong> par Container App (Application Insights), l'<strong>agrégation cross-app</strong> sur Elastic Cloud, et le <strong>dashboard portfolio DSI</strong> qui agrège métriques métier et conformité dans une vue unifiée. Routage des alertes différencié par persona (Squad, Run, exploitation, sécurité).</p>
 
@@ -3002,7 +3022,7 @@ cosign verify acrdigitaidsi.azurecr.io/{appcode}:vX.Y.Z-rc \
   </section>
 
   <!-- ============ SECTION 07 — SÉCURITÉ TRANSVERSE ET FINOPS ============ -->
-  <section id="sec-07">
+  <section id="sec-07" role="tabpanel" aria-labelledby="tab-sec-07" hidden>
     <h2><span class="num">07</span> Sécurité transverse, FinOps et politiques</h2>
     <p class="section-intro ch-apprend">Lecture transverse de l'architecture : modèle de menace synthétique, plans Defender par environnement, politiques de tagging FinOps, mécanismes de chargeback et stratégies d'optimisation des coûts. Conséquences architecturales des arbitrages tranchés au V2k §08.</p>
     <p class="glossaire"><dfn>gate</dfn> : point de validation où une personne ou un contrôle autorise la suite.</p>
@@ -3135,7 +3155,7 @@ cosign verify acrdigitaidsi.azurecr.io/{appcode}:vX.Y.Z-rc \
   </section>
 
   <!-- ============ SECTION 08 — PLAN DE MISE EN ŒUVRE ============ -->
-  <section id="sec-08">
+  <section id="sec-08" role="tabpanel" aria-labelledby="tab-sec-08" hidden>
     <h2><span class="num">08</span> Plan de mise en œuvre · aligné sur les 3 paliers</h2>
     <p class="section-intro ch-apprend">Quels composants au quel palier. Les paliers Crawl, Walk, Run du brief V2k (§04) déterminent ce qui doit exister à chaque horizon. L'objectif est de livrer de la valeur dès le Palier 1 sans engager toute la chaîne, puis de capitaliser au fur et à mesure.</p>
     <p class="glossaire"><dfn>gate</dfn> : point de validation où une personne ou un contrôle autorise la suite.</p>
@@ -3255,6 +3275,7 @@ cosign verify acrdigitaidsi.azurecr.io/{appcode}:vX.Y.Z-rc \
       L'architecture cible peut être assemblée pièce par pièce sans rupture entre paliers. Aucune composante du Palier 1 n'est jetable au Palier 2 ni au Palier 3. La trajectoire 3-mois / 9-mois / 18-mois protège l'investissement et permet d'apporter de la valeur dès les premiers POCs traités tout en construisant progressivement la chaîne 0-touch cible.
     </div>
   </section>
+  </div><!-- /tabs-chapitres -->
     </div>
   </div>
 
@@ -4632,5 +4653,100 @@ cosign verify acrdigitaidsi.azurecr.io/{appcode}:vX.Y.Z-rc \
 </script>
 <!-- COMPOSANT-EMBARQUE:FIN table-search.js -->
 <script>DigitAITableFilters.initAll(document); DigitAITableSearch.initAll(document);</script>
+<!-- COMPOSANT-EMBARQUE:DEBUT tabs.js — copie du socle digit-ai-page-html/assets/tabs.js,
+     posée par digit-ai-page-html/scripts/embarquer-composants.mjs. NE PAS ÉDITER ICI : la SOURCE fait foi.
+     La copie se régénère (--ecrire) et sa dérive est refusée (--constat, oracle-parite-assets). -->
+<script data-composant="tabs.js" data-empreinte="sha256:332d2379d1e4241b1b8a67e5c2241cd747a3a5625ac512174cf58eb5b772746b">
+/* Digit-AI — Onglets accessibles (TF-0425, lot Produit-05 20260820a, 21/08).
+   Contrat de marquage :
+     <div class="tabs" data-tabs>
+       <div role="tablist" aria-label="…">
+         <button role="tab" id="tab-a" aria-controls="panel-a" aria-selected="true">A</button>
+         <button role="tab" id="tab-b" aria-controls="panel-b" aria-selected="false" tabindex="-1">B</button>
+       </div>
+       <section role="tabpanel" id="panel-a" aria-labelledby="tab-a">…</section>
+       <section role="tabpanel" id="panel-b" aria-labelledby="tab-b" hidden>…</section>
+     </div>
+   Comportement : fleches gauche/droite (cycle), Home/End, clic ; #hash qui vise un onglet, un panneau OU
+   un element a l'interieur d'un panneau ouvre l'onglet, au CHARGEMENT comme au changement de hash
+   (liens de sommaire inter-onglets, adresse partagee ; TF-3119) ; a
+   l'impression, TOUS les panneaux sont visibles (regle @media print du livrable — L16 la juge).
+   Viewer-only : sans JS (export WeasyPrint), la regle print affiche tout. */
+(function (root) {
+  'use strict';
+
+  function init(conteneur) {
+    if (!conteneur || conteneur.getAttribute('data-tabs-ready') === '1') return null;
+    var liste = conteneur.querySelector('[role="tablist"]');
+    if (!liste) return null;
+    var onglets = Array.prototype.slice.call(liste.querySelectorAll('[role="tab"]'));
+    if (!onglets.length) return null;
+
+    function panneauDe(tab) { return document.getElementById(tab.getAttribute('aria-controls') || ''); }
+
+    function activer(tab, focus, garderHash) {
+      onglets.forEach(function (t) {
+        var actif = t === tab;
+        t.setAttribute('aria-selected', actif ? 'true' : 'false');
+        t.setAttribute('tabindex', actif ? '0' : '-1');
+        var p = panneauDe(t);
+        if (p) p.hidden = !actif;
+      });
+      if (focus) tab.focus();
+      if (!garderHash && tab.id && history.replaceState) history.replaceState(null, '', '#' + (panneauDe(tab) || tab).id);
+    }
+
+    onglets.forEach(function (tab, i) {
+      tab.addEventListener('click', function () { activer(tab, false); });
+      tab.addEventListener('keydown', function (ev) {
+        var j = null;
+        if (ev.key === 'ArrowRight') j = (i + 1) % onglets.length;
+        else if (ev.key === 'ArrowLeft') j = (i - 1 + onglets.length) % onglets.length;
+        else if (ev.key === 'Home') j = 0;
+        else if (ev.key === 'End') j = onglets.length - 1;
+        if (j === null) return;
+        ev.preventDefault();
+        activer(onglets[j], true);
+      });
+    });
+
+    /* Un #hash ouvre le bon onglet : cible = l'onglet lui-meme, un panneau, ou un element dans un panneau.
+       Au CHARGEMENT (garderHash), l'adresse reste telle que le lecteur l'a recue : TF-3119 — l'onglet initial
+       reecrivait le hash (replaceState) AVANT sa lecture, et l'onglet vise n'etait jamais ouvert. */
+    function ouvrirDepuisHash(garderHash) {
+      var h = location.hash ? location.hash.slice(1) : '';
+      if (!h) return false;
+      var cible = document.getElementById(h);
+      if (!cible) return false;
+      var tab = onglets.filter(function (t) { return t === cible; })[0];
+      var panneau = null;
+      if (!tab) {
+        panneau = cible.closest ? cible.closest('[role="tabpanel"]') : null;
+        if (!panneau || !conteneur.contains(panneau)) return false;
+        tab = onglets.filter(function (t) { return panneauDe(t) === panneau; })[0];
+        if (!tab) return false;
+      }
+      activer(tab, false, garderHash === true);
+      if (panneau && cible !== panneau && cible.scrollIntoView) cible.scrollIntoView();
+      return true;
+    }
+    window.addEventListener('hashchange', function () { ouvrirDepuisHash(); });
+
+    var initial = onglets.filter(function (t) { return t.getAttribute('aria-selected') === 'true'; })[0] || onglets[0];
+    if (!ouvrirDepuisHash(true)) activer(initial, false);
+    conteneur.setAttribute('data-tabs-ready', '1');
+    return { activer: activer, onglets: onglets };
+  }
+
+  function initAll(racine) {
+    var scope = racine || document;
+    return Array.prototype.map.call(scope.querySelectorAll('[data-tabs]'), init);
+  }
+
+  root.DigitAITabs = { init: init, initAll: initAll };
+})(typeof window !== 'undefined' ? window : this);
+</script>
+<!-- COMPOSANT-EMBARQUE:FIN tabs.js -->
+<script>DigitAITabs.initAll(document);</script>
 </body>
 </html>
