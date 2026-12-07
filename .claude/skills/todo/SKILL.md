@@ -26,7 +26,7 @@ node <skill>/scripts/etat-file.mjs           # depuis la racine du projet ouvert
 node <skill>/scripts/etat-file.mjs --json    # tout, en une ligne JSON
 ```
 
-`<skill>` est le dossier de ce fichier. Le script trouve le pilot (`$FORGE_ROOT`, parent du projet, `c:\dev\digit-ai-factory`, `~/.digit-ai-forge/`) et n'écrit rien. Au pilot, `reste` additionne les défauts d'`oracle-boite-entree`, les sujets « travail de la session » et les candidats sans `ressort`. Chez un produit, il additionne les retours du journal sans lot, les lots `a_remettre` et les demandes reçues non enregistrées. Exit 0 : la boucle s'arrête. Exit 1 : un tour de plus. Exit 2 : le dire, avec les chemins essayés, et s'arrêter.
+`<skill>` est le dossier de ce fichier. Le script trouve le pilot (`$FORGE_ROOT`, parent du projet, `c:\dev\digit-ai-factory`, `~/.digit-ai-forge/`) et n'écrit rien. Au pilot, `reste` additionne les lots du sas d'arrivée (TF-3137), les défauts d'`oracle-boite-entree`, les sujets « travail de la session » et les candidats sans `ressort`. Chez un produit, il additionne les retours du journal sans lot, les lots `a_remettre` et les demandes reçues non enregistrées. Exit 0 : la boucle s'arrête. Exit 1 : un tour de plus. Exit 2 : le dire, avec les chemins essayés, et s'arrêter.
 
 ## 2. Avant le premier tour
 

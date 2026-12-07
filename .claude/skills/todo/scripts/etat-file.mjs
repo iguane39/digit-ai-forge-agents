@@ -91,12 +91,16 @@ async function mesurerPilot() {
   const parScore = (a, b) => (b.score ?? 0) - (a.score ?? 0) || a.id.localeCompare(b.id);
   session.sort(parScore); nonTries.sort(parScore);
   const boiteReste = boite.verdict === "NON_RELEVE" ? 1 : boite.fail.length;
+  // TF-3137 (07/12/2026) : un lot au sas est du travail dès son arrivée. oracle-boite-entree ne le juge en défaut qu'après
+  // 24 h ; le 07/12, « reste 0 » a été rendu avec 19 lots au sas, et l'accueil a fait entrer 31 candidats. Les noms des
+  // lots ne s'impriment pas : au sas, ils sont réels.
+  const sas = auSas ? [{ regle: "SAS", ou: "input/00-retours/_arrivee", message: `${auSas} lot(s) à accueillir : node todo/accueillir-lot.mjs, puis node todo/ingerer-lot.mjs <sidecar> pour chacun` }] : [];
   return {
     outil: "etat-file", lieu: "pilot", racine: pilot,
     boite: { ...boite, sidecars_au_sas: auSas },
     ouverts_par_action: Object.fromEntries(Object.entries(parAction).sort((a, b) => b[1] - a[1]).map(([k, v]) => [LIBELLE_ACTION[k] || k, v])),
-    files: { "boîte d'entrée": boite.fail, "travail de la session": session, "candidats sans ressort": nonTries },
-    reste: boiteReste + session.length + nonTries.length,
+    files: { "sas d'arrivée": sas, "boîte d'entrée": boite.fail, "travail de la session": session, "candidats sans ressort": nonTries },
+    reste: auSas + boiteReste + session.length + nonTries.length,
     non_juge: [...non_juge,
       "un sujet en attente déclarée (produit, échéance, autre poste, décision humaine) ne compte pas dans « reste » : la déclaration se relit, elle ne se mesure pas",
       "un candidat qui porte son ressort est tenu pour trié ; la justesse du ressort n'est pas jugée ici (revue-hebdo.mjs)"],
