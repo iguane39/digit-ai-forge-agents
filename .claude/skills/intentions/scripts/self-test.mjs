@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// self-test.mjs — la recette du skill intentions : 14 cas nommés (section D du skill).
+// self-test.mjs — la recette du skill intentions : 15 cas nommés (section D du skill).
 //
 //   node self-test.mjs [--json]
 //
-// Exit 0 : les 14 cas PASS. 1 : un cas FAIL. 3 : aucun FAIL mais un cas n'a pas pu se jouer (navigateur de banc
+// Exit 0 : les 15 cas PASS. 1 : un cas FAIL. 3 : aucun FAIL mais un cas n'a pas pu se jouer (navigateur de banc
 // ou table des noms absents du poste), dit cas par cas. Aucun nom réel n'est écrit dans le dépôt ni affiché :
 // le cas des noms lit son nom dans la table du poste à l'exécution, l'écrit dans un dossier jetable, puis l'efface.
 import fs from 'node:fs';
@@ -274,6 +274,36 @@ cas('14. une grosse revue (44 défauts, 33 sujets) : render_page PASS aux 7 larg
   const br = bloquants(r);
   if (r.verdict !== 'FAIL' || !br.every(([, n]) => n > 0)) return ['FAIL', `la page sans la coupure devrait déborder aux 2 largeurs : verdict ${r.verdict}, ${JSON.stringify(br)}`];
   return ['PASS', `${revue.defauts.length} défauts, ${revue.sujets.length} sujets : render_page PASS aux 7 largeurs en clair et en sombre (captures à l'échelle 0,2) ; sans break-word : FAIL à 1440 et 390 px`];
+});
+
+cas('15. un arbre de travail lié (.git fichier) n\'est pas un candidat pilot : le clone seul se résout, l\'arbre lié seul reste non résolu (TF-3145)', async () => {
+  const racine = jetable('pilot-arbres');
+  const SIGNATURE = ['oracles/oracle-conformite-projet.mjs', 'todo/TODO.jsonl', 'todo/oracle-todo.mjs', 'REGLES-PROJET.md', 'CONTRAT-INTERFACE.md'];
+  const poser = (nom, git) => {
+    const d = path.join(racine, nom);
+    for (const f of SIGNATURE) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), '', 'utf8'); }
+    if (git === 'dossier') fs.mkdirSync(path.join(d, '.git'));
+    else fs.writeFileSync(path.join(d, '.git'), 'gitdir: ../pilot/.git/worktrees/x\n', 'utf8');
+    return d;
+  };
+  try {
+    const clone = poser('pilot', 'dossier');
+    const arbres = ['_wt-a', '_wt-b'].map((n) => poser(n, 'fichier'));
+    // Cas rouge avant la correction : le clone et 2 arbres liés rendaient « 3 candidats, non résolu ».
+    const avec = resoudrePilot({ FORGE_ROOT: racine });
+    if (avec.chemin !== clone || avec.voie !== 'signature') return ['FAIL', `clone + 2 arbres liés : attendu le clone, rendu ${JSON.stringify(avec)}`];
+    // Cas vert : sans arbre lié, le clone seul se résout toujours ; les arbres liés seuls ne forment pas un pilot.
+    for (const a of arbres) fs.rmSync(a, { recursive: true, force: true });
+    const seul = resoudrePilot({ FORGE_ROOT: racine });
+    if (seul.chemin !== clone) return ['FAIL', `clone seul : attendu le clone, rendu ${JSON.stringify(seul)}`];
+    fs.rmSync(clone, { recursive: true, force: true });
+    const lie = poser('_wt-c', 'fichier');
+    const sansClone = resoudrePilot({ FORGE_ROOT: racine });
+    if (sansClone.chemin !== null || sansClone.candidats !== 0) return ['FAIL', `arbre lié seul : attendu non résolu à 0 candidat, rendu ${JSON.stringify(sansClone)}`];
+    const explicite = resoudrePilot({ PILOT_ROOT: lie, FORGE_ROOT: racine });
+    if (explicite.chemin !== lie || explicite.voie !== 'PILOT_ROOT') return ['FAIL', `PILOT_ROOT explicite : attendu l'arbre posé, rendu ${JSON.stringify(explicite)}`];
+    return ['PASS', 'clone + 2 arbres liés : le clone ; clone seul : le clone ; arbre lié seul : non résolu à 0 candidat ; PILOT_ROOT explicite gardé'];
+  } finally { fs.rmSync(racine, { recursive: true, force: true }); }
 });
 
 const resultats = [];
