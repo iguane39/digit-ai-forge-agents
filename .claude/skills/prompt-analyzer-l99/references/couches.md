@@ -396,6 +396,32 @@ Si la condition est remplie :
 - Pour chaque prémisse **invérifiable** : la remonter au Chapitre 3 taguée **majeur** + recommander une vérification (source à exiger, recherche à lancer).
 - Ne pas trancher au doigt mouillé : si la véracité dépend d'un fait hors de portée, le dire et le classer invérifiable plutôt que d'inventer un verdict.
 
+#### Une prémisse qui désigne un concept par un nom commun se cherche par sa fonction (TF-3155, 07/12/2026)
+
+**Le fait.** Une revue a classé faux « un glossaire utilisé avec l'outil d'import » sur un `grep` des mots
+`glossaire`, `glossary`, `lexique`, `synonym`. Le référentiel documentaire du produit était ce
+glossaire, et son code passait ses définitions à l'outil : il ne portait simplement pas le mot. Le
+porteur l'a relevé. Un `grep` sur le NOM d'un concept ne prouve que l'absence du mot, pas celle du
+concept.
+
+**Règle.** Une prémisse qui nomme un concept par un nom commun (« un glossaire », « un référentiel »,
+« une table de correspondance », « un catalogue ») se cherche par ce que le concept FAIT : le
+composant qui joue ce rôle dans le produit, quel que soit son nom.
+
+1. Écrire la **fonction** attendue en une phrase (« fournit à l'outil les définitions des termes du
+   domaine »).
+2. Chercher par la fonction (qui produit ces données, qui les lit, où elles entrent dans l'outil),
+   puis **nommer chaque candidat trouvé** avec son chemin, retenu ou écarté pour une raison écrite.
+3. Verdict : **vrai** si un candidat est retenu ; **faux** seulement si tous les candidats nommés sont
+   écartés ; **sans aucun candidat**, la prémisse est **invérifiable** (jamais fausse) et la revue pose
+   la question au porteur : « quel composant joue ce rôle ? ».
+
+Forme de la ligne, au chapitre « Prémisses désignant un concept par un nom commun » de la revue :
+`- « <prémisse> » → <verdict> ; fonction : <phrase> ; candidats : <chemin (retenu | écarté : raison)> / … | aucun`,
+suivie de `; question au porteur : <texte>` quand il n'y a aucun candidat. Un contrôle exécuté
+(`scripts/self-test.mjs`) refuse un faux sans candidat, un faux malgré un candidat retenu, un
+invérifiable sans question, et un candidat du terrain relevé que la ligne ne nomme pas.
+
 #### Prémisse d'ACCÈS : la mesurer avant de la classer (TF-1185, 17/09/2026)
 
 **Le fait mesuré.** Un prompt désignait deux rapports distants par leur URL et affirmait de l'un
