@@ -21,6 +21,7 @@ page en dérivent par un seul script.
 node {skilldir}/scripts/poser.mjs allouer --produit <racine> --projet <Projet> --jour AAAAMMJJ --travail <tmp>/travail
 node {skilldir}/scripts/preparer-dossier.mjs --produit <racine> --commit <sha> --liste <tmp>/travail/liste.txt \
      --dossier <tmp>/travail/dossier --table <tmp>/travail/correspondance.json --noms-produit <tmp>/travail/noms.txt
+# produit sur plusieurs dépôts : remplacer --produit et --commit par --depot <chemin>=<commit>, répété
 node {skilldir}/scripts/envoi.mjs controler --dossier <d> --consigne <c.md> --journal <radical>.envois.jsonl --agent codex --geste relire
 node {skilldir}/scripts/valider-relecture.mjs <sortie.json> --dossier <d>
 node {skilldir}/scripts/rendre.mjs <tmp>/travail/<radical>.json
@@ -65,7 +66,7 @@ Le détail de chaque pas, avec ses règles, vit dans [references/procedure.md](r
   Markdown et la page, données de propagation, séquence des coches dans un navigateur de banc (`banc-coches.py`).
 - Socle : `check_html.py`, `render_page.py --widths 3840,2560,1920,1440,1024,768,390` en clair et en sombre,
   `oracle-filtres-tableau.mjs`, `run-oracles-design.mjs` ; sur le Markdown, `check_markdown.py` et `oracle-ecriture.mjs`.
-- Recette : `node {skilldir}/scripts/self-test.mjs` (11 cas).
+- Recette : `node {skilldir}/scripts/self-test.mjs` (14 cas).
 
 ## Ne jamais
 

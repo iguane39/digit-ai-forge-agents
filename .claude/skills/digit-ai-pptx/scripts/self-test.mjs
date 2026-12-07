@@ -528,6 +528,24 @@ const PY_AVEC_METADONNEES = [
   '    zo.writestr("docProps/app.xml", APP)',
 ].join('\n');
 
+// TF-3129 — le deck vert, plus le thème du masque des notes que PowerPoint ajoute, en Calibri (ppt/theme/theme2.xml).
+const PY_AVEC_THEME_NOTES = [
+  'import sys, zipfile',
+  'src, dst = sys.argv[1:3]',
+  'with zipfile.ZipFile(src) as zi, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zo:',
+  '    t1 = zi.read("ppt/theme/theme1.xml").decode("utf8")',
+  '    for info in zi.infolist():',
+  '        data = zi.read(info.filename)',
+  '        if info.filename == "[Content_Types].xml":',
+  '            data = data.replace(b"</Types>", b\'<Override PartName="/ppt/theme/theme2.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/></Types>\')',
+  '        zo.writestr(info, data)',
+  '    t2 = t1.replace(\'<a:majorFont><a:latin typeface="Essai Fictif"/>\', \'<a:majorFont><a:latin typeface="Calibri Light" panose="020F0302020204030204"/>\')',
+  '    t2 = t2.replace(\'<a:minorFont><a:latin typeface="Essai Fictif"/>\', \'<a:minorFont><a:latin typeface="Calibri" panose="020F0502020204030204"/>\')',
+  '    if t2 == t1:',
+  '        sys.exit(3)',
+  '    zo.writestr("ppt/theme/theme2.xml", t2)',
+].join('\n');
+
 async function verifierChaine() {
   if (!fs.existsSync(EXPORTEUR)) return { joue: true, findings: ["scripts/exporter-pptx.mjs — absent : ni verrou, ni assainissement"] };
   const vert = path.join(FIX_POLICES, 'polices-embarquees-green.pptx');
@@ -628,6 +646,46 @@ async function verifierChaine() {
           const r = spawnSync(py[0], [...py.slice(1), '-c', 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); sys.exit(0 if z.testzip() is None else 1)', s8], { encoding: 'utf8', timeout: 60000 });
           if (r.status !== 0) findings.push(`C7 TF-1535 : le deck nettoyé n'est pas un zip intègre (zipfile.testzip) : ${String(r.stderr || '').trim().slice(-200)}`);
         }
+      }
+    }
+    // TF-3129 — POLICES DES THÈMES : le deck vert (un seul thème, aux polices de la marque fictive), plus le thème du
+    // masque des notes en Calibri, comme PowerPoint l'écrit. Sens rouge : le juge voit le thème des notes hors marque
+    // sur l'entrée, que Calibri soit refusé ou non. Sens vert : l'export lui pose les polices du thème principal, dans le
+    // format du thème principal, rejugées ; seule la partie theme2.xml change ; le deck à un seul thème est livré sans pose.
+    const modExport = py ? await import(pathToFileURL(EXPORTEUR).href) : null;
+    if (modExport && (typeof modExport.policesDesThemes !== 'function' || typeof modExport.themesHorsMarque !== 'function')) {
+      findings.push("C7 TF-3129 : exporter-pptx.mjs n'expose pas le juge des polices de thème (policesDesThemes, themesHorsMarque) : les thèmes du paquet ne sont ni jugés ni posés");
+    } else if (py) {
+      const { policesDesThemes, themesHorsMarque } = modExport;
+      const scriptT = path.join(tmp, 'avec-theme-notes.py');
+      const avecT = path.join(tmp, 'avec-theme-notes.pptx');
+      fs.writeFileSync(scriptT, PY_AVEC_THEME_NOTES);
+      const gt = spawnSync(py[0], [...py.slice(1), '-B', scriptT, vert, avecT], { encoding: 'utf8', timeout: 60000 });
+      if (gt.status !== 0) findings.push(`C7 TF-3129 : deck à thème des notes non dérivé : ${String(gt.stderr || '').trim().slice(-200)}`);
+      else {
+        const horsAvant = themesHorsMarque(policesDesThemes(avecT));
+        if (horsAvant.join() !== 'ppt/theme/theme2.xml') findings.push(`fixture-rouge — C7 TF-3129 : le juge voit ${horsAvant.join(', ') || 'aucun thème'} hors marque sur l'entrée au lieu de ppt/theme/theme2.xml`);
+        const horsVert = themesHorsMarque(policesDesThemes(vert));
+        if (horsVert.length) findings.push(`C7 TF-3129 : le deck vert à un seul thème est jugé hors marque (${horsVert.join(', ')})`);
+        const s9 = path.join(tmp, 'avec-theme-notes-livre.pptx');
+        const t = exporterCli([avecT, '--deja-exporte', '--pptx', s9, '--polices', sources]);
+        const etatT = fs.existsSync(s9) ? policesDesThemes(s9) : null;
+        const avT = empreintesDuPaquet(avecT), apT = fs.existsSync(s9) ? empreintesDuPaquet(s9) : new Map();
+        const changeesT = [...avT.keys()].filter((n) => avT.get(n) !== apT.get(n));
+        const themeNotes = etatT && etatT.themes.find((x) => x.partie === 'ppt/theme/theme2.xml');
+        if (t.code !== 0 || t.j?.themes?.controle !== 'PASS' || (t.j?.themes?.poses || []).join() !== 'ppt/theme/theme2.xml') {
+          findings.push(`C7 TF-3129 : deck à thème des notes, exit ${t.code}, contrôle ${t.j?.themes?.controle}, thèmes posés ${(t.j?.themes?.poses || []).join(', ') || 'aucun'} au lieu de PASS et ppt/theme/theme2.xml (${t.j?.motif})`);
+        } else if (!etatT || themesHorsMarque(etatT).length) findings.push(`C7 TF-3129 : le deck livré porte encore ${etatT ? themesHorsMarque(etatT).join(', ') : '?'} hors marque`);
+        else if (!themeNotes || themeNotes.majeure !== etatT.source.majeure || themeNotes.mineure !== etatT.source.mineure || /Calibri|panose/.test(`${themeNotes.majeure}${themeNotes.mineure}`)) {
+          findings.push(`C7 TF-3129 : le thème des notes n'a pas le format du thème principal (${themeNotes && themeNotes.majeure} / ${themeNotes && themeNotes.mineure})`);
+        } else if (changeesT.join() !== 'ppt/theme/theme2.xml') findings.push(`C7 TF-3129 : parties changées ${changeesT.join(', ') || 'aucune'} — seule ppt/theme/theme2.xml doit changer`);
+        else {
+          const r = spawnSync(py[0], [...py.slice(1), '-c', 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); sys.exit(0 if z.testzip() is None else 1)', s9], { encoding: 'utf8', timeout: 60000 });
+          if (r.status !== 0) findings.push(`C7 TF-3129 : le deck aux thèmes posés n'est pas un zip intègre (zipfile.testzip) : ${String(r.stderr || '').trim().slice(-200)}`);
+        }
+        const sV = path.join(tmp, 'vert-un-theme-livre.pptx');
+        const v = exporterCli([vert, '--deja-exporte', '--pptx', sV, '--polices', sources]);
+        if (v.code !== 0 || v.j?.themes?.controle !== 'PASS' || (v.j?.themes?.poses || []).length) findings.push(`C7 TF-3129 : le deck à un seul thème devrait être livré sans pose (exit ${v.code}, thèmes ${JSON.stringify(v.j?.themes)})`);
       }
     }
     // ROUGE — sortie déjà présente : rien n'est écrasé

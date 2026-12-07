@@ -26,7 +26,11 @@ Lecteur : la session Claude Code qui exécute le skill dans un produit de la Fac
    `node {skilldir}/scripts/preparer-dossier.mjs --produit <racine> --commit <sha> --liste <travail>/liste.txt
    --dossier <travail>/dossier --table <travail>/correspondance.json --noms-produit <travail>/noms.txt`.
    `noms.txt` porte les noms réels que le produit déclare (son `CLAUDE.md`, ses données de démonstration), une
-   ligne `nom => emprunt` chacun. Claude relit ensuite le dossier et liste les noms propres restants ; un nom de
+   ligne `nom => emprunt` chacun. Un produit qui s'étend sur plusieurs dépôts remplace `--produit` et `--commit` par
+   un `--depot <chemin>=<commit>` par dépôt (répété) ; chaque ligne de `liste.txt` s'écrit alors
+   `<nom du dossier du dépôt>/<chemin relatif>`, le dossier de lecture range chaque dépôt sous son nom pseudonymisé,
+   et la table de correspondance porte `commits` : ce champ se recopie dans le champ `commits` de la revue (le champ
+   `commit` reste celui du dépôt principal). Claude relit ensuite le dossier et liste les noms propres restants ; un nom de
    client, de produit ou de personne se remplace avant l'envoi. Les tiers reçoivent aussi `LISTE-DOSSIER.txt`.
 4. **Note de Claude d'abord.** Claude écrit `<travail>/claude-<heure>.json` au schéma
    `references/schema-relecture.json`, avant de lire une sortie tierce, puis le valide (pas 6).

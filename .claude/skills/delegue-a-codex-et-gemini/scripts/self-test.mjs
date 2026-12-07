@@ -257,6 +257,22 @@ check("TF-2907 : la description nomme le concepteur tiers d'un livrable (≤ 102
   ok(/types de livrable × concepteurs ×\s+variantes par concepteur = total/.test(section) && /2 tableaux de bord × 3 concepteurs × 3 maquettes chacun = 18/.test(section), "le compte des livrables n'est pas prescrit avec son exemple");
 });
 
+// TF-3133 : pour un document, le challenge du Trio produit dans le même tour la version corrigée, sous un nouvel indice, jugée par l'oracle
+// du domaine (consigne du porteur : « C'est bien l'objectif du challenge du Trio. »). Le prédicat se joue sur la ligne d'avant (rouge : il refuse)
+// et sur la ligne du SKILL.md (vert : il accepte) ; les 5 autres lignes de la table du Trio restent en place.
+check("TF-3133 ROUGE→VERT : la ligne « un document » de la table du Trio prescrit la version corrigée, sous un nouvel indice, jugée par l'oracle du domaine", () => {
+  const ligneDocument = (texte) => texte.split("\n").find((l) => l.startsWith("| un document, un prompt, une analyse |")) || "";
+  const prescrit = (ligne) => /version corrigée/.test(ligne) && /même tour/.test(ligne) && /nouvel indice/.test(ligne) && /oracle du domaine/.test(ligne);
+  const avant = "| un document, un prompt, une analyse | l'écrit | `relire` à charge ; un défaut vu par un seul se recompte à la source |";
+  ok(!prescrit(avant), "le prédicat accepte la ligne d'avant : le cas rouge ne prouve rien");
+  const skill = readFileSync(join(dirname(SCRIPT), "..", "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
+  const ligne = ligneDocument(skill);
+  ok(ligne, "ligne « un document » absente de la table du Trio");
+  ok(prescrit(ligne), `la ligne ne prescrit pas la version corrigée : ${ligne.slice(0, 160)}`);
+  ok(/`relire` à charge ; un défaut vu par un seul se recompte à la source/.test(ligne), "la part de Codex et de Gemini a changé");
+  for (const debut of ["| un design, une maquette, une direction |", "| une question, un choix, une étude |", "| une image |", "| un enregistrement audio |", "| du code |"]) ok(skill.includes(debut), `ligne de la table disparue : ${debut}`);
+});
+
 // TF-2915 (RT du lot Produit-79, ledger seq 1278) : `relire --agent antigravity --json` a rendu FAIL en 16 s, « json illisible », parce que
 // le modèle a tenté une commande que le mode sans interaction refuse (« a tool required the "command" permission that headless mode
 // cannot prompt for ») ; le même geste réussit quand la consigne interdit les commandes en tête. Un faux Antigravity (script JS posé par
@@ -670,6 +686,65 @@ check("TF-3098 ROUGE→VERT : un fichier cité sous son chemin lisible se retrou
   const c = r.j.controle_extraits;
   ok(c && c.verifies === 2 && c.introuvables.length === 1 && c.introuvables[0].chemin === "defauts[2]", JSON.stringify(c));
   ok(!JSON.stringify(c).includes("CORRESPONDANCE-CHEMINS"), "la table du lanceur n'est pas un fichier cité");
+});
+
+// TF-3135 : --pseudonymes <table> pseudonymise le dossier jetable (contenus et noms de fichiers), puis la porte des noms le juge. Il contrôle les
+// résidus (un emprunt qui contient le nom réel, un binaire qui le porte) et les doublons de remplacement (l'emprunt « services managés » posé sur
+// « <nom> managés » rend « services managés managés ») : l'un ou l'autre refuse, sans rien écrire, et sans répéter le nom. Avant la correction,
+// l'option était ignorée : la porte des noms refusait le dossier tel quel (les cas verts échouaient), et aucun résidu ni doublon n'était contrôlé.
+const pseudo = (nom, fichiers, table, { agent = "codex", args = [] } = {}) => {
+  const f = join(T, `table-${nom}.txt`); writeFileSync(f, table);
+  return geste(nom, agent, JSON_PLEIN, { fichiers, args: ["--json", "--pseudonymes", f, ...args] });
+};
+const lu = (d, f) => (existsSync(join(d, f)) ? readFileSync(join(d, f), "utf8") : null);
+check("TF-3135 ROUGE→VERT : --pseudonymes remplace le nom dans les contenus et dans les noms de fichiers, la porte des noms laisse passer, l'agent est lancé, les comptes sont rendus sans le nom", () => {
+  const note = `# Note\n\nLe client ${NOM_FICTIF} a demandé une refonte. ${NOM_FICTIF.toLowerCase()} rappelle.\n`;
+  const r = pseudo("pseudo-ok", { "note.md": note, [`${NOM_FICTIF}-vue.py`]: "x = 1\n", "propre.md": "rien", "logo.bin": Buffer.from([0, 1, 2, 3]) }, `# nom réel => nom d'emprunt\n${NOM_FICTIF} => Client-Test\n`);
+  ok(r.code === 0 && r.j.verdict === "PASS" && r.lance, `exit ${r.code}, verdict ${r.j.verdict}, lancé ${r.lance} : ${r.j.message || ""}`);
+  const n = lu(r.d, "note.md");
+  ok(n === note.replace(NOM_FICTIF, "Client-Test").replace(NOM_FICTIF.toLowerCase(), "Client-Test"), `contenu : ${n}`);
+  ok(lu(r.d, "Client-Test-vue.py") === "x = 1\n" && !existsSync(join(r.d, `${NOM_FICTIF}-vue.py`)), "le fichier au nom réel doit être renommé, contenu gardé");
+  ok(lu(r.d, "propre.md") === "rien" && readFileSync(join(r.d, "logo.bin")).length === 4, "un fichier sans nom reste intact, un binaire sans nom aussi");
+  const p = r.j.pseudonymisation;
+  ok(p && p.entrees === 1 && p.fichiers === 4 && p.fichiers_modifies === 1 && p.fichiers_renommes === 1 && p.remplacements === 3, JSON.stringify(p));
+  ok(sansLeNom(r), `le nom est répété dans la sortie : ${JSON.stringify(r.j)}`);
+});
+check("TF-3135 VERT : une table JSON et un dossier à sous-dossier (le nom réel dans le nom du dossier) : le sous-dossier est renommé, l'ancien disparaît", () => {
+  const p = poste("g-pseudo-sousdossier", { codex: true, codexJs: fauxCodexRend(JSON_PLEIN), env: { AGENT_TIERS_MARGE_S: "5" } });
+  const d = join(T, "dossier-g-pseudo-sousdossier"); mkdirSync(join(d, NOM_FICTIF), { recursive: true });
+  writeFileSync(join(d, NOM_FICTIF, "vues.py"), `# vues de ${NOM_FICTIF}\n`); writeFileSync(join(d, "racine.md"), "rien");
+  const c = join(T, "consigne-g-pseudo-sousdossier.md"); writeFileSync(c, "Relis le fichier et rends un JSON.");
+  const f = join(T, "table-pseudo-json.json"); writeFileSync(f, JSON.stringify({ [NOM_FICTIF]: "Client-Test" }));
+  const r = p("relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--delai", "40", "--json", "--pseudonymes", f);
+  ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code}, verdict ${r.j.verdict} : ${r.j.message || ""}`);
+  ok(lu(d, "Client-Test/vues.py") === "# vues de Client-Test\n" && !existsSync(join(d, NOM_FICTIF)), `sous-dossier : ${lu(d, "Client-Test/vues.py")}`);
+  ok(r.j.pseudonymisation.fichiers_renommes === 1 && r.j.pseudonymisation.fichiers_modifies === 1, JSON.stringify(r.j.pseudonymisation));
+});
+check("TF-3135 ROUGE : un emprunt qui contient le nom réel, ou un binaire qui le porte, refuse l'envoi (code 2), le dossier garde son état d'origine, le nom n'est pas répété", () => {
+  const note = `Le client ${NOM_FICTIF} a demandé une refonte.\n`;
+  const a = pseudo("pseudo-residu", { "note.md": note }, `${NOM_FICTIF} => ${NOM_FICTIF}-bis\n`);
+  ok(a.code === 2 && a.j.verdict === "REFUS" && !a.lance && /résidu/.test(a.j.message || "") && /pseudonymisation refusée/.test(a.j.message || ""), `emprunt qui contient le nom : exit ${a.code}, ${a.j.message}`);
+  ok(lu(a.d, "note.md") === note && sansLeNom(a), "le dossier doit rester tel quel et la sortie ne répète pas le nom");
+  const b = pseudo("pseudo-binaire", { "note.md": note, "donnees.bin": Buffer.concat([Buffer.from([0, 7]), Buffer.from(NOM_FICTIF), Buffer.from([0])]) }, `${NOM_FICTIF} => Client-Test\n`);
+  ok(b.code === 2 && /résidu \(binaire non pseudonymisable\) fichier \d/.test(b.j.message || "") && !b.lance && lu(b.d, "note.md") === note && sansLeNom(b), `binaire : exit ${b.code}, ${b.j.message}`);
+});
+check("TF-3135 ROUGE→VERT : un doublon de remplacement (« <nom> managés » avec l'emprunt « services managés ») refuse l'envoi ; sans voisin répété, le même emprunt passe", () => {
+  const doublon = `Le client ${NOM_FICTIF} managés a signé.\nservices ${NOM_FICTIF} est cité.\n`;
+  const a = pseudo("pseudo-doublon", { "note.md": doublon }, `${NOM_FICTIF} => services managés\n`);
+  ok(a.code === 2 && a.j.verdict === "REFUS" && !a.lance && /2 doublon\(s\) de remplacement/.test(a.j.message || "") && /doublon fichier 1, ligne 1/.test(a.j.message || "") && /doublon fichier 1, ligne 2/.test(a.j.message || ""), `exit ${a.code}, ${a.j.message}`);
+  ok(lu(a.d, "note.md") === doublon && sansLeNom(a), "le dossier doit rester tel quel et la sortie ne répète pas le nom");
+  const b = pseudo("pseudo-sans-doublon", { "note.md": `Le client ${NOM_FICTIF} gère le parc.\n` }, `${NOM_FICTIF} => services managés\n`);
+  ok(b.code === 0 && b.lance && lu(b.d, "note.md") === "Le client services managés gère le parc.\n", `exit ${b.code}, ${b.j.message || ""}, contenu ${lu(b.d, "note.md")}`);
+});
+check("TF-3135 ROUGE : --pseudonymes refusée hors relire et concevoir, table absente, ligne illisible, table vide (code 2)", () => {
+  const a = geste("pseudo-image", "codex", "ok", { verbe: "image", args: ["--prompt", "un phare", "--nom", "phare.png", "--pseudonymes", TABLE_NOMS] });
+  ok(a.code === 2 && /relire et concevoir/.test(a.j.message || ""), `image : exit ${a.code}, ${a.j.message}`);
+  const b = geste("pseudo-absente", "codex", JSON_PLEIN, { fichiers: { "note.md": "rien" }, args: ["--pseudonymes", join(T, "table-pseudo-introuvable.txt")] });
+  ok(b.code === 2 && /--pseudonymes attendu/.test(b.j.message || ""), `table absente : exit ${b.code}, ${b.j.message}`);
+  const c = pseudo("pseudo-illisible", { "note.md": "rien" }, "pas de fleche ici\n");
+  ok(c.code === 2 && /ligne 1 illisible/.test(c.j.message || ""), `ligne illisible : exit ${c.code}, ${c.j.message}`);
+  const e = pseudo("pseudo-vide", { "note.md": "rien" }, "# rien que des commentaires\n");
+  ok(e.code === 2 && /table des pseudonymes vide/.test(e.j.message || "") && !e.lance, `table vide : exit ${e.code}, ${e.j.message}`);
 });
 
 rmSync(T, { recursive: true, force: true });

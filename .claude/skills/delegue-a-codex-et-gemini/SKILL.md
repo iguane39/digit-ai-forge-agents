@@ -61,11 +61,15 @@ puis Claude confronte leurs apports et juge le résultat par l'oracle du domaine
 | La demande porte sur | Part de Claude | Part de Codex et de Gemini |
 |---|---|---|
 | un design, une maquette, une direction | sa variante | `concevoir`, une variante chacun, 3 présentées côte à côte |
-| un document, un prompt, une analyse | l'écrit | `relire` à charge ; un défaut vu par un seul se recompte à la source |
+| un document, un prompt, une analyse | l'écrit, puis dans le même tour la version corrigée des défauts retenus, sous un nouvel indice, jugée par l'oracle du domaine | `relire` à charge ; un défaut vu par un seul se recompte à la source |
 | une question, un choix, une étude | sa réponse, écrite avant de lire les autres | `relire` avec la question pour consigne : une réponse indépendante chacun, puis la synthèse des accords et des désaccords |
 | une image | aucune, Claude ne génère pas d'image | `image`, une chacun |
 | un enregistrement audio | le compte rendu tiré du transcript | `transcrire`, Gemini seul, une tranche d'au plus 20 min par appel |
 | du code | le code et ses commits | `relire` en lecture seule du diff copié dans le dossier jetable, jamais d'écriture dans le dépôt |
+
+Pour un document, le challenge du Trio ne s'arrête pas aux défauts relevés : la version corrigée se produit dans
+le même tour, sous un nouvel indice (l'original reste intact), et l'oracle du domaine la juge avant remise
+(TF-3133, consigne du porteur : « C'est bien l'objectif du challenge du Trio. »).
 
 Le Trio compte pour 3 concepteurs dans le compte des livrables ci-dessous. Il ne lève aucune borne de ce
 skill : seuls les agents prêts selon `etat` reçoivent un geste, un agent absent laisse Claude faire sa

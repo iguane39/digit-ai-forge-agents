@@ -385,7 +385,8 @@ moment exact où le charger — charger tout d'avance coûte du contexte pour ri
   standard, sans dépendance. Exit 0 posé, 1 aucune forme nommée, 2 usage ou sortie existante.
 - `scripts/exporter-pptx.mjs` — **l'export par PowerPoint** de l'étape 7 : verrou entre sessions,
   appel de `scripts/exporter-powerpoint.ps1`, jugement des polices embarquées, réencodage si FAIL,
-  métadonnées personnelles vidées puis rejugées (TF-1535), images PNG de la passe QA par `--png`
+  métadonnées personnelles vidées puis rejugées (TF-1535), polices de la marque posées sur tous les thèmes
+  du paquet, celui des notes compris (TF-3129), images PNG de la passe QA par `--png`
   (TF-1386), livraison tout ou rien. Rapport JSON ; exit 0 livré, 1 refus, 2 non joué.
 - `scripts/exporter-powerpoint.ps1` — le seul code qui pilote PowerPoint (COM) : copie unique
   ouverte sans fenêtre, PPTX à polices embarquées et PDF, puis la règle de décision qui ne quitte

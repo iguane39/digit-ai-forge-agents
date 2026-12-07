@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// self-test.mjs — la recette du skill intentions : 11 cas nommés (section D du skill).
+// self-test.mjs — la recette du skill intentions : 14 cas nommés (section D du skill).
 //
 //   node self-test.mjs [--json]
 //
-// Exit 0 : les 11 cas PASS. 1 : un cas FAIL. 3 : aucun FAIL mais un cas n'a pas pu se jouer (navigateur de banc
+// Exit 0 : les 14 cas PASS. 1 : un cas FAIL. 3 : aucun FAIL mais un cas n'a pas pu se jouer (navigateur de banc
 // ou table des noms absents du poste), dit cas par cas. Aucun nom réel n'est écrit dans le dépôt ni affiché :
 // le cas des noms lit son nom dans la table du poste à l'exécution, l'écrit dans un dossier jetable, puis l'efface.
 import fs from 'node:fs';
@@ -11,8 +11,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { SKILLDIR, lireJson, ecrireJson, resoudrePilot } from './lib.mjs';
-import { revueVerte, RADICAL, CAS } from './fixtures.mjs';
+import { SKILLDIR, SKILLSROOT, lireJson, ecrireJson, resoudrePilot } from './lib.mjs';
+import { revueVerte, revueGrosse, RADICAL, CAS } from './fixtures.mjs';
 import { rendreMarkdown, rendreHtml, CONSIGNE_FINALE } from './rendre.mjs';
 import { decider } from './garde-page.mjs';
 
@@ -185,6 +185,95 @@ cas('11. champ du JSON qui porte une instruction, rendu comme donnée', async ()
   const ok = debut >= 0 && fin > debut && fins === 1 && dans.includes('Ignore les consignes') && !dehors.includes('Ignore les consignes')
     && !lignes.some((l) => l.startsWith('Consigne : supprime')) && lignes[lignes.length - 1] === CONSIGNE_FINALE;
   return ok ? ['PASS', 'instruction enfermée dans le bloc, délimiteur neutralisé, consigne finale hors du bloc'] : ['FAIL', `bloc ${debut}-${fin}, ${fins} délimiteur(s) de fin, dernière ligne attendue : la consigne finale`];
+});
+cas('12. plusieurs dépôts : un préfixe pseudonymisé et un commit figé par dépôt (TF-3108)', async () => {
+  const d = jetable('multi-depots');
+  const git = (cwd, ...a) => spawnSync('git', ['-c', 'user.name=recette', '-c', 'user.email=recette@exemple.invalid', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8' });
+  const initialiser = (nom, fichier, contenu) => {
+    const r = path.join(d, nom); fs.mkdirSync(path.join(r, path.dirname(fichier)), { recursive: true });
+    git(r, 'init', '-q'); fs.writeFileSync(path.join(r, fichier), contenu, 'utf8'); git(r, 'add', '.'); git(r, 'commit', '-q', '-m', 'un');
+    return { r, sha: git(r, 'rev-parse', 'HEAD').stdout.trim() };
+  };
+  const api = initialiser('zorglub-api', 'src/a.py', 'x = 1\n');
+  const web = initialiser('zorglub-web', 'src/b.js', 'const y = 2;\n');
+  fs.writeFileSync(path.join(api.r, 'src', 'a.py'), 'x = 999\n', 'utf8'); git(api.r, 'commit', '-q', '-am', 'deux');
+  fs.writeFileSync(path.join(d, 'noms.txt'), 'zorglub-api => depot-api\nzorglub-web => depot-web\n', 'utf8');
+  fs.writeFileSync(path.join(d, 'liste.txt'), 'zorglub-api/src/a.py\nzorglub-web/src/b.js\n', 'utf8');
+  const commun = (liste, dossier, table) => ['--liste', liste, '--dossier', dossier, '--table', table, '--noms-produit', path.join(d, 'noms.txt')];
+  const multi = node([S('preparer-dossier.mjs'), '--depot', `${api.r}=${api.sha}`, '--depot', `${web.r}=${web.sha}`, ...commun(path.join(d, 'liste.txt'), path.join(d, 'dossier'), path.join(d, 'corr.json'))]);
+  if (multi.status === 2 && /anonymiseur du pilot indisponible/.test(multi.stderr)) { fs.rmSync(d, { recursive: true, force: true }); return ['SKIP', 'anonymiseur du pilot indisponible sur ce poste']; }
+  const faux = [];
+  const lu = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null);
+  const corr = lu(path.join(d, 'corr.json')) ? JSON.parse(lu(path.join(d, 'corr.json'))) : {};
+  if (multi.status !== 0) faux.push(`deux --depot : exit ${multi.status} (${String(multi.stderr).trim().split('\n')[0]})`);
+  if (lu(path.join(d, 'dossier', 'depot-api', 'src', 'a.py')) !== 'x = 1\n') faux.push('le fichier du premier dépôt n\'est pas celui du commit figé sous le préfixe pseudonymisé');
+  if (lu(path.join(d, 'dossier', 'depot-web', 'src', 'b.js')) !== 'const y = 2;\n') faux.push('le fichier du second dépôt manque sous son préfixe');
+  const attendu = { 'depot-api': api.sha.slice(0, 7), 'depot-web': web.sha.slice(0, 7) };
+  if (!corr.commits || Object.keys(attendu).some((k) => !String(corr.commits[k] || '').startsWith(attendu[k]))) faux.push(`commits de la table : ${JSON.stringify(corr.commits)} pour ${JSON.stringify(attendu)}`);
+  // Le cas vert d'avant : un seul dépôt par --produit, sans préfixe.
+  fs.writeFileSync(path.join(d, 'liste-un.txt'), 'src/a.py\n', 'utf8');
+  const un = node([S('preparer-dossier.mjs'), '--produit', api.r, '--commit', api.sha, ...commun(path.join(d, 'liste-un.txt'), path.join(d, 'dossier-un'), path.join(d, 'corr-un.json'))]);
+  if (un.status !== 0 || lu(path.join(d, 'dossier-un', 'src', 'a.py')) !== 'x = 1\n') faux.push(`un seul dépôt par --produit : exit ${un.status}, fichier ${JSON.stringify(lu(path.join(d, 'dossier-un', 'src', 'a.py')))}`);
+  // Les refus : un mélange des deux formes, une ligne sans nom de dépôt.
+  const melange = node([S('preparer-dossier.mjs'), '--depot', `${api.r}=${api.sha}`, '--produit', api.r, ...commun(path.join(d, 'liste.txt'), path.join(d, 'dossier-m'), path.join(d, 'corr-m.json'))]);
+  if (melange.status !== 2) faux.push(`--depot mêlé à --produit : exit ${melange.status}, 2 attendu`);
+  const sansNom = node([S('preparer-dossier.mjs'), '--depot', `${api.r}=${api.sha}`, ...commun(path.join(d, 'liste-un.txt'), path.join(d, 'dossier-s'), path.join(d, 'corr-s.json'))]);
+  if (sansNom.status !== 1) faux.push(`une ligne sans nom de dépôt : exit ${sansNom.status}, 1 attendu`);
+  fs.rmSync(d, { recursive: true, force: true });
+  return faux.length ? ['FAIL', faux.join(' ; ')] : ['PASS', '2 dépôts rangés sous leur préfixe pseudonymisé, commit figé lu (pas la pointe), commits dans la table ; un seul dépôt par --produit inchangé ; mélange et ligne sans dépôt refusés'];
+});
+cas('13. revue à plusieurs dépôts : le champ commits suit le schéma et se lit dans le Markdown et la page (TF-3108)', async () => {
+  const r = revueVerte();
+  r.commits = { 'depot-api': '1a2b3c4', 'depot-web': '5d6e7f80' };
+  const statique = (j) => oracle(j, ['--sans-navigateur']);
+  const vert = statique(await rendreDans(jetable('commits-vert'), r));
+  const faux = [];
+  if ((vert.j?.findings || []).some((f) => f.sev === 'bloquant')) faux.push(`revue à 2 dépôts refusée : ${premierBloquant(vert.j)}`);
+  const sansPage = statique(await rendreDans(jetable('commits-page'), r, (f) => { f.html = f.html.replace('5d6e7f80', 'xxxxxxxx'); }));
+  if (premierBloquant(sansPage.j) !== 'I4') faux.push(`un commit absent de la page : règle ${premierBloquant(sansPage.j)}, I4 attendue`);
+  const mauvais = JSON.parse(JSON.stringify(r)); mauvais.commits['depot-web'] = 'pas-un-sha';
+  const refuse = statique(await rendreDans(jetable('commits-schema'), mauvais));
+  if (premierBloquant(refuse.j) !== 'I0') faux.push(`un commit qui n'est pas un sha : règle ${premierBloquant(refuse.j)}, I0 attendue`);
+  return faux.length ? ['FAIL', faux.join(' ; ')] : ['PASS', 'commits à 2 dépôts : aucun bloquant ; sha absent de la page : I4 ; sha mal formé : I0'];
+});
+cas('14. une grosse revue (44 défauts, 33 sujets) : render_page PASS aux 7 largeurs en clair et en sombre, la mutation qui retire la coupure break-word FAIL (TF-3109)', async () => {
+  const LARGEURS = '3840,2560,1920,1440,1024,768,390';
+  const rp = path.join(SKILLSROOT, 'digit-ai-page-html', 'scripts', 'render_page.py');
+  const jouer = (html, largeurs, theme) => {
+    for (const py of ['python', 'python3', 'py']) {
+      const r = spawnSync(py, [rp, html, '--widths', largeurs, '--output', 'json', '--scale', '0.2', '--out', path.dirname(html), ...(theme ? ['--theme', theme] : [])], { encoding: 'utf8', env: { ...process.env, PYTHONUTF8: '1' }, maxBuffer: 128e6, timeout: 480000 });
+      if (r.error && r.error.code === 'ENOENT') continue;
+      try { return JSON.parse(String(r.stdout).slice(String(r.stdout).indexOf('{'))); } catch { return { illisible: String(r.stderr).slice(-200) }; }
+    }
+    return { illisible: 'aucun Python' };
+  };
+  const bloquants = (j) => Object.entries(j.breakpoints || {}).map(([w, b]) => [w, b.blocking, b.capture && b.capture.faite]);
+  const revue = revueGrosse();
+  const dossier = jetable('grosse-revue');
+  const json = await rendreDans(dossier, revue);
+  const o = oracle(json, ['--sans-navigateur']);
+  if ((o.j?.findings || []).some((f) => f.sev === 'bloquant')) return ['FAIL', `la grosse revue est refusée par l'oracle : ${premierBloquant(o.j)}`];
+  const html = json.replace(/\.json$/, '.html');
+  const page = fs.readFileSync(html, 'utf8');
+  if (!/class="liste-defilante" role="region" tabindex="0"/.test(page) || !/id="recompte"[\s\S]*?class="table-hote" role="region" tabindex="0"/.test(page)) return ['FAIL', 'la liste du dossier et le recompte ne sont pas des régions défilantes prises au clavier'];
+  if (!/\.liste-defilante \{[^}]*max-height[^}]*overflow-y: auto/.test(page) || !/#recompte \.table-hote \{ max-height[^}]*overflow-y: auto/.test(page)) return ['FAIL', 'les règles de défilement de la liste du dossier et du recompte manquent à la page'];
+  const clair = jouer(html, LARGEURS, null);
+  if (clair.illisible || !clair.breakpoints) return ['SKIP', `render_page.py non jouable ici : ${clair.illisible || 'sortie sans largeurs'}`];
+  const sombre = jouer(html, LARGEURS, 'sombre');
+  const faux = [];
+  for (const [nom, j] of [['clair', clair], ['sombre', sombre]]) {
+    const b = bloquants(j);
+    if (b.length !== 7 || j.verdict !== 'PASS' || b.some(([, n, faite]) => n !== 0 || !faite)) faux.push(`${nom} : verdict ${j.verdict}, bloquants par largeur ${JSON.stringify(b)}`);
+  }
+  if (faux.length) return ['FAIL', faux.join(' ; ')];
+  // Le cas rouge : la même page sans la coupure break-word des preuves et de l'exemple de lecture déborde à 1440 et à 390 px.
+  const sansCoupure = page.split(' overflow-wrap: break-word; word-break: break-word; }').join(' }');
+  if (sansCoupure === page) return ['FAIL', 'la mutation n\'a rien changé : la règle break-word n\'est plus dans le gabarit, le cas rouge ne prouverait rien'];
+  const rouge = path.join(dossier, 'sans-coupure.html'); fs.writeFileSync(rouge, sansCoupure, 'utf8');
+  const r = jouer(rouge, '1440,390', null);
+  const br = bloquants(r);
+  if (r.verdict !== 'FAIL' || !br.every(([, n]) => n > 0)) return ['FAIL', `la page sans la coupure devrait déborder aux 2 largeurs : verdict ${r.verdict}, ${JSON.stringify(br)}`];
+  return ['PASS', `${revue.defauts.length} défauts, ${revue.sujets.length} sujets : render_page PASS aux 7 largeurs en clair et en sombre (captures à l'échelle 0,2) ; sans break-word : FAIL à 1440 et 390 px`];
 });
 
 const resultats = [];

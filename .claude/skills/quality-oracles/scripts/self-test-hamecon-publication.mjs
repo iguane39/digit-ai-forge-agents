@@ -1292,6 +1292,43 @@ try {
           oks.push('cas 7 bis (TF-2322) — formes DÉCLARÉES : le lieu homonyme reste, seule la forme du produit est pseudonymisée dans le commit, et le disque est intact');
         else kos.push('cas 7 bis (TF-2322) — formes déclarées (exit ' + cH.status + ') : commité « ' + commiteH.trim().slice(0, 120) + ' », disque intact : ' + disqueIntact + ' — ' + (cH.stderr || '').trim().slice(0, 200));
       }
+
+      // --- (7 ter) TF-3120 : L'ÉLISION DEVANT UN PSEUDONYME, DE BOUT EN BOUT --------------------
+      // « la pile d'Orfeo » (nom inventé à voyelle initiale) devenait « la pile d'Produit-77 » : le pseudonyme commence
+      // par une consonne. Le lanceur corrige « d' » en « de » à l'index, sur les seules lignes que la chaîne a changées ;
+      // une autre élision (« l'Orfeo ») ne se corrige pas sans deviner un genre : le commit est refusé, la ligne nommée.
+      // Le disque garde son texte dans tous les cas (TF-2321). Avant TF-3120, les trois premiers cas commitaient « d'Produit-77 »,
+      // « D'Produit-77 » et « l'Produit-77 » tels quels.
+      const tablesE = path.join(cc, 'tables-elision');
+      fs.mkdirSync(tablesE, { recursive: true });
+      const tClientsE = path.join(tablesE, 'noms-interdits.json');
+      fs.writeFileSync(tClientsE, JSON.stringify({ noms: ['Zorglub'], identifiants: [], sigles: [], pseudonymes: { Zorglub: 'Client-A' } }), 'utf8');
+      const tProduitsE = path.join(tablesE, 'produits.json');
+      fs.writeFileSync(tProduitsE, JSON.stringify({ produits: { Orfeo: 'Produit-77' } }), 'utf8');
+      const envE = { ...ENV_COMMIT, FORGE_ANONYMISEUR: pilotChaine, FORGE_NOMS_INTERDITS: tClientsE, FORGE_PRODUITS_PSEUDO: tProduitsE };
+      const casElision = [
+        ['d\'', 'La pile d\'Orfeo est prête.\n', 'accepte', 'La pile de Produit-77 est prête.\n'],
+        ['D\'', 'D\'Orfeo vient la demande.\n', 'accepte', 'De Produit-77 vient la demande.\n'],
+        ['l\'', 'On relit l\'Orfeo demain.\nUne seconde ligne.\n', 'refuse', 'ligne 1'],
+        ['sans élision', 'Le produit Orfeo est prêt.\n', 'accepte', 'Le produit Produit-77 est prêt.\n'],
+        ['ligne non touchée', 'On parle de l\'Produit-12 déjà pseudonymisé.\nLa pile d\'Orfeo est prête.\n', 'accepte', 'On parle de l\'Produit-12 déjà pseudonymisé.\nLa pile de Produit-77 est prête.\n'],
+      ];
+      for (const [nom, texte, attendu, verdict] of casElision) {
+        const dE = nu('elision-' + nom.replace(/\W/g, 'x'));
+        sh(cc, 'node', [INSTALLEUR, dE]);
+        fs.writeFileSync(path.join(dE, 'note.md'), texte);
+        git(dE, 'add', '-A');
+        const cE = sh(dE, 'git', ['commit', '-q', '-m', 'note du banc'], envE);
+        const commiteE = lireCommite(dE, 'note.md');
+        const disque = fs.readFileSync(path.join(dE, 'note.md'), 'utf8') === texte;
+        const sortie = (cE.stderr || '') + (cE.stdout || '');
+        if (attendu === 'accepte') {
+          if (cE.status === 0 && commiteE === verdict && disque) oks.push('cas 7 ter (TF-3120) — élision « ' + nom + ' » : le commit porte « ' + commiteE.trim().split('\n').pop() + ' », le disque est intact');
+          else kos.push('cas 7 ter (TF-3120) — élision « ' + nom + ' » (exit ' + cE.status + ') : commité « ' + commiteE.trim().slice(0, 140) + ' » au lieu de « ' + verdict.trim().slice(0, 140) + ' », disque intact : ' + disque + ' — ' + sortie.trim().slice(0, 200));
+        } else if (cE.status !== 0 && /élision devant un pseudonyme/.test(sortie) && /note\.md, ligne 1/.test(sortie) && !/ligne 2/.test(sortie) && commiteE === '' && disque) {
+          oks.push('cas 7 ter (TF-3120) — élision « ' + nom + ' » : le commit est refusé, la ligne est nommée, rien n\'est commité, le disque est intact');
+        } else kos.push('cas 7 ter (TF-3120) — élision « ' + nom + ' » devrait refuser le commit en nommant la ligne 1 (exit ' + cE.status + ') : commité « ' + commiteE.trim().slice(0, 140) + ' », disque intact : ' + disque + ' — ' + sortie.trim().slice(0, 240));
+      }
     }
   } finally { try { fs.rmSync(cc, { recursive: true, force: true }); } catch { /* zone temporaire */ } }
 

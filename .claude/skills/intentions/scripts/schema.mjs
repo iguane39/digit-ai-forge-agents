@@ -1,5 +1,5 @@
 // schema.mjs — validateur JSON Schema réduit au sous-ensemble que portent les 2 schémas du skill :
-// type (simple ou liste), const, enum, required, properties, additionalProperties: false, items,
+// type (simple ou liste), const, enum, required, properties, additionalProperties (false ou un schéma), items,
 // minItems, maxItems, minLength, pattern, minimum, maximum, oneOf, $ref vers #/$defs/<nom>.
 // Il rend la liste des écarts, chacun avec son chemin JSON ; une liste vide veut dire valide.
 
@@ -43,6 +43,7 @@ export function valider(schema, valeur, racine = schema, chemin = '$', ecarts = 
     for (const [k, v] of Object.entries(valeur)) {
       if (props[k]) valider(props[k], v, racine, `${chemin}.${k}`, ecarts);
       else if (schema.additionalProperties === false) ecarts.push(`${chemin} : champ non prévu « ${k} »`);
+      else if (schema.additionalProperties && typeof schema.additionalProperties === 'object') valider(schema.additionalProperties, v, racine, `${chemin}.${k}`, ecarts);
     }
   }
   return ecarts;

@@ -54,7 +54,10 @@
 //   2. IL JOURNALISE CHAQUE SUBSTITUTION, dans le dépôt où le commit a lieu : depuis TF-2321, dans
 //      son répertoire git commun (`anonymisation-au-commit.jsonl`), hors de l'arbre de travail. Une
 //      correction silencieuse et non tracée est indiscernable d'une corruption ;
-//   3. IL REFUSE, BRUYAMMENT, DANS DEUX CAS SEULEMENT — tables illisibles (un anonymiseur qui ne
+//   2 bis. IL TRAITE L'ÉLISION (TF-3120) : « d'<nom> » ne devient jamais « d'Produit-82 » mais « de Produit-82 » (à
+//      l'index seulement, sur les lignes que la chaîne a changées) ; toute autre élision devant un pseudonyme (« l' »,
+//      « qu' »…) ne se corrige pas sans deviner un genre : le commit est refusé en nommant le fichier et la ligne ;
+//   3. IL REFUSE, BRUYAMMENT, DANS DEUX CAS SEULEMENT (l'élision ci-dessus est un troisième refus, daté) — tables illisibles (un anonymiseur qui ne
 //      peut pas anonymiser arrête le convoi) et NOM de fichier porteur. Le nom de fichier se
 //      refuse au lieu de se corriger : renommer un fichier sous les pieds de quelqu'un pendant
 //      son commit casserait son index et son éditeur ouvert. Le refus donne la commande exacte.
@@ -205,6 +208,34 @@ for (const f of aTraiter) {
   fs.writeFileSync(path.join(JETABLE, f), blob.stdout);
 }
 
+// --- TF-3120 : L'ÉLISION DEVANT UN PSEUDONYME ----------------------------------------------------
+// LE FAIT : « la pile d'Orfeo » (nom réel à voyelle initiale) devient « la pile d'Produit-77 » une fois le nom remplacé : un
+// pseudonyme commence par une consonne, l'élision tombe. La chaîne du pilot substitue le nom et laisse l'apostrophe ; ce lanceur
+// corrige ce qu'il peut corriger sans deviner : « d' » devant un pseudonyme devient « de ». Les autres élisions (« l' », « qu' », « j' »…)
+// cachent un genre ou une forme que le lanceur ne connaît pas (« le » ou « la », « que » ou « qu'il ») : il REFUSE le commit en nommant
+// le fichier et la ligne, et l'auteur réécrit la phrase. Le contrôle ne porte que sur les lignes que la chaîne a changées.
+// Un pseudonyme : un mot capitalisé, un tiret, un nombre ou une seule majuscule (Produit-77, Client-A).
+const PSEUDONYME = '[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ]*-(?:\\d+|[A-Z])(?![\\p{L}\\p{N}])';
+const ELISION = new RegExp(`(?<![\\p{L}\\p{N}])(d|D|l|L|j|J|m|M|t|T|s|S|c|C|n|N|qu|Qu|jusqu|Jusqu|lorsqu|Lorsqu|puisqu|Puisqu)(['\\u2019])(?=${PSEUDONYME})`, 'gu');
+/** Rend { texte, corriges, refusees } : « d' » devenu « de » (casse gardée), et les autres élisions listées par ligne (1-based). */
+function corrigerElision(avantTexte, apresTexte) {
+  const anciennes = avantTexte.split('\n'), lignes = apresTexte.split('\n');
+  const memeNombre = anciennes.length === lignes.length;
+  let corriges = 0;
+  const refusees = [];
+  const neuves = lignes.map((l, i) => {
+    if (memeNombre && l === anciennes[i]) return l;
+    return l.replace(ELISION, (m, mot, apostrophe, decalage) => {
+      if (mot === 'd' || mot === 'D') { corriges++; return mot + 'e '; }
+      refusees.push({ ligne: i + 1, forme: `${mot}${apostrophe}` });
+      return m;
+    });
+  });
+  return { texte: neuves.join('\n'), corriges, refusees };
+}
+const elisionsRefusees = [];   // [{ fichier, ligne, forme }] : à refuser une fois la chaîne rendue
+const elisionsCorrigees = [];  // [{ fichier, occurrences }]
+
 let r;
 const sauvees = {};
 const resultat = new Map();   // fichier corrigé → ses octets réécrits, lus dans le dépôt jetable (TF-2575)
@@ -236,6 +267,14 @@ try {
     const blob = m ? spawnSync('git', ['-C', JETABLE, 'cat-file', 'blob', m[1]], { maxBuffer: 256e6 }) : null;
     if (blob && blob.status === 0) resultat.set(c.fichier, blob.stdout);
   }
+  // TF-3120 : l'élision devant un pseudonyme, sur les seules lignes que la chaîne a changées ; un fichier qui n'est pas du texte UTF-8 n'est pas jugé.
+  if (!essai) for (const [f, octets] of resultat) {
+    const texte = octets.toString('utf8');
+    if (octets.includes(0) || !Buffer.from(texte, 'utf8').equals(octets)) continue;
+    const e = corrigerElision(avant.get(f).toString('utf8'), texte);
+    if (e.corriges) { resultat.set(f, Buffer.from(e.texte, 'utf8')); elisionsCorrigees.push({ fichier: f, occurrences: e.corriges }); }
+    for (const x of e.refusees) elisionsRefusees.push({ fichier: f, ...x });
+  }
 }
 catch (e) {
   Object.assign(process.env, sauvees);
@@ -247,6 +286,14 @@ catch (e) {
   ]);
 }
 Object.assign(process.env, sauvees);
+
+// TF-3120 : une élision que le lanceur ne sait pas corriger refuse le commit, avant que l'index ne reçoive quoi que ce soit.
+if (elisionsRefusees.length) refusJetable([
+  "COMMIT REFUSÉ — une élision devant un pseudonyme ne se corrige pas seule (" + elisionsRefusees.length + ' occurrence(s)) :',
+  ...elisionsRefusees.slice(0, 20).map((x) => `  ${x.fichier}, ligne ${x.ligne} : « ${x.forme}<pseudonyme> »`),
+  "  Le nom réel était élidé (« l'Orfeo ») ; son pseudonyme commence par une consonne et le genre n'est pas connu du hameçon.",
+  "  Réécris la phrase sans élision (« le produit … », « ce … », « du … »), puis rejoue `git add` et `git commit`.",
+]);
 
 // Le texte réécrit entre dans l'INDEX du dépôt qui commite, et nulle part ailleurs.
 if (!essai) for (const c of r.corriges) {
@@ -271,6 +318,10 @@ const journaliser = (ligne) => { if (essai) return; try { fs.appendFileSync(JOUR
 for (const c of r.corriges) {
   console.error(`  [pseudonymisé à l'index seulement] ${c.fichier} — ${c.termes} terme(s) ; le fichier de travail garde son texte`);
   journaliser({ ...c, index_seul: true });
+}
+for (const x of elisionsCorrigees) {
+  console.error(`  [élision corrigée] ${x.fichier} — ${x.occurrences} « d'<pseudonyme> » devenu(s) « de <pseudonyme> » à l'index ; le fichier de travail garde son texte`);
+  journaliser({ fichier: x.fichier, elision_corrigee: x.occurrences, index_seul: true });
 }
 for (const [f, motif] of horsPortee) {
   console.error(`  [hors de portée] ${f} — ${motif} : ni réécrit sur le disque ni à l'index`);

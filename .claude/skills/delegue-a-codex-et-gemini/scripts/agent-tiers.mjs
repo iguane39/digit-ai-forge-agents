@@ -23,8 +23,8 @@
  *
  * Usage :
  *   node agent-tiers.mjs etat [--a-blanc]   (--a-blanc : ne pose pas la marque de l'annonce)
- *   node agent-tiers.mjs relire    --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--correspondance <table>] [--sortie <f>]
- *   node agent-tiers.mjs concevoir --agent codex|antigravity --dossier <d> --consigne <f.md> [--livrables <a,b>] [--sortie <f>]
+ *   node agent-tiers.mjs relire    --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--correspondance <table>] [--pseudonymes <table>] [--sortie <f>]
+ *   node agent-tiers.mjs concevoir --agent codex|antigravity --dossier <d> --consigne <f.md> [--livrables <a,b>] [--pseudonymes <table>] [--sortie <f>]
  *   node agent-tiers.mjs image     --agent codex|antigravity --dossier <d> --prompt "<texte>" --nom <fichier.png> [--sortie <f>]
  *   node agent-tiers.mjs transcrire --agent antigravity --dossier <d> --audio <extrait.mp3> [--nom transcript.json] [--duree <s>] [--contexte "<texte>"] [--sortie <f>]
  *   options communes : --delai <s> (défaut 600 pour concevoir, 900 pour transcrire, 400 sinon) · --modele <id> · --effort <niveau> (défaut high) · --a-blanc
@@ -37,6 +37,12 @@
  *   « fichier absent »). --correspondance <table> lui remet en plus la table « nom d'emprunt => chemin lisible » (une entrée par ligne, ou un
  *   objet JSON), déposée dans le dossier sous CORRESPONDANCE-CHEMINS.txt (nom réservé) ; elle passe par la porte des noms avec le dossier.
  *   Sortie `correspondance` {entrees, alias_absents} (noms d'emprunt que la table cite et que le dossier ne contient pas).
+ *   --pseudonymes <table> (TF-3135, relire et concevoir) : le lanceur pseudonymise lui-même le dossier jetable, contenus UTF-8 et noms de fichiers,
+ *   d'après la table « nom réel => nom d'emprunt » (une entrée par ligne, ou un objet JSON), puis le dossier passe la porte des noms. Il contrôle
+ *   les RÉSIDUS (un nom réel encore lisible : un emprunt qui le contient, un binaire qui le porte) et les DOUBLONS de remplacement (« Acme managés »
+ *   devenu « services managés managés » quand l'emprunt est « services managés ») ; l'un ou l'autre refuse (code 2) sans rien écrire, et le message
+ *   donne les comptes et les emplacements (rang du fichier, ligne), jamais un nom. Sortie `pseudonymisation` {entrees, fichiers, fichiers_modifies,
+ *   fichiers_renommes, remplacements}.
  *   relire --json (TF-3098, Produit-82 20261206g) : chaque champ extrait (`extrait`, `citation`, `quote`…) est comparé au fichier, à la ligne citée
  *   à 2 lignes près ; la sortie porte `controle_extraits` {verifies, introuvables, non_verifiables} et, si un extrait est introuvable, un
  *   `avertissement`. Le verdict ne change pas : une citation fausse n'annule pas la relecture, mais Claude ne retient aucun constat sur elle.
@@ -74,7 +80,7 @@
  *          PASS|REFUS|NON_VERIFIE, fichiers, produits} ; NON_VERIFIE (table absente du poste) laisse l'envoi partir et le dit.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, rmdirSync } from "node:fs";
 import { join, resolve, dirname, isAbsolute } from "node:path";
 import { tmpdir, homedir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -221,6 +227,18 @@ N'utilise aucun service en ligne, aucune clé d'API et aucun programme de transc
   consigne = readFileSync(f, "utf8");
 }
 
+// TF-3135 : --pseudonymes <table> pseudonymise le dossier jetable (contenus et noms de fichiers) AVANT la porte des noms et avant la table de
+// correspondance. Rien n'est écrit tant qu'un résidu ou un doublon de remplacement reste : le dossier garde alors son état d'origine.
+let pseudonymisation = null;
+if (reste.includes("--pseudonymes")) {
+  if (!["relire", "concevoir"].includes(geste)) refus("--pseudonymes : les gestes relire et concevoir seulement (ils lisent un dossier jetable copié)");
+  const f = opt("--pseudonymes");
+  if (!f || f.startsWith("--") || !existsSync(f)) refus("--pseudonymes attendu : le fichier de la table « nom réel => nom d'emprunt »");
+  const r = pseudonymiserDossier(dossier, lirePseudonymes(readFileSync(f, "utf8")));
+  if (r.message) refus(r.message);
+  pseudonymisation = r.resume;
+}
+
 // TF-3097 : la table « nom d'emprunt => chemin lisible » se dépose dans le dossier jetable AVANT la porte des noms, qui la juge comme tout le
 // dossier : un chemin lisible qui porte un nom réel refuse l'envoi. Rien n'est écrit si la table est refusée.
 let correspondance = null;
@@ -309,7 +327,7 @@ if (agent === "codex") {
 }
 const interdits = argv.filter((a) => /dangerously|danger-full-access|bypass/i.test(a) && a !== texte);
 if (interdits.length) refus(`drapeau interdit construit : ${interdits.join(", ")}`);
-if (aBlanc) { rmSync(tmp, { recursive: true, force: true }); fin("A_BLANC", { agent, modele, dossier, exe, argv: argv.map((a) => (a === texte ? "<consigne>" : a)) }, 0); }
+if (aBlanc) { rmSync(tmp, { recursive: true, force: true }); fin("A_BLANC", { agent, modele, dossier, exe, argv: argv.map((a) => (a === texte ? "<consigne>" : a)), ...(pseudonymisation ? { pseudonymisation } : {}) }, 0); }
 
 // Lancement.
 const avant = new Set(lister(dossier));
@@ -348,6 +366,7 @@ const outilRefuse = vuRefus ? (vuRefus[1] || "inconnu") : null;
 if (outilRefuse && statut !== "ok" && statut !== "delai depasse") statut = `permission refusée (${outilRefuse})`;
 const corps = { agent, modele, effort, dossier, duree_s, code: r.status, statut, reponse, json, fichiers_ecrits, erreur: (r.stderr || "").slice(-1500) };
 if (correspondance) corps.correspondance = { entrees: correspondance.entrees, alias_absents: correspondance.alias_absents };
+if (pseudonymisation) corps.pseudonymisation = pseudonymisation;
 if (outilRefuse && statut.startsWith("permission refusée")) {
   corps.outil_refuse = outilRefuse;
   corps.motif = `l'agent a tenté l'outil « ${outilRefuse} », que son mode sans interaction refuse sans pouvoir le demander : ce n'est pas un JSON illisible mais une permission non accordée au geste ${geste}. ${geste === "relire" ? "Le geste relire n'accorde aucune commande ; la consigne les interdit en tête, relance-le tel quel ou, si l'échec revient, fais la relecture par Claude. " : ""}Aucun contournement de permissions n'est employé.`;
@@ -566,6 +585,117 @@ function controlerLivrables(dossier, livrables, charger = true) {
     chargement = motifs.length ? `non vérifié : ${motifs[0]}` : (Object.keys(erreurs).length ? `erreur JavaScript dans ${Object.keys(erreurs).join(", ")}` : `sans erreur JavaScript (${verifies.join(", ")})`);
   }
   return { suspects, emplacements, erreurs, defauts, resume: { emplacements: suspects.length ? `non remplis dans ${suspects.join(", ")}` : "aucun emplacement non rempli", chargement } };
+}
+
+/**
+ * TF-3135 : lit la table « nom réel => nom d'emprunt » : une entrée par ligne (`=>`, `#` commente), ou un objet JSON {nom réel: nom d'emprunt}.
+ * Rend [[nom réel, nom d'emprunt], …], le nom réel le plus long d'abord ; refus (code 2) sur une ligne illisible ou une table vide, sans répéter
+ * le contenu de la ligne : un nom réel ne s'écrit ni au message ni à la sortie.
+ */
+function lirePseudonymes(texte) {
+  const brut = texte.charCodeAt(0) === 0xFEFF ? texte.slice(1) : texte;
+  const paires = [];
+  if (/^\s*\{/.test(brut)) {
+    let o = null;
+    try { o = JSON.parse(brut); } catch { refus("table des pseudonymes : objet JSON illisible"); }
+    if (o === null || typeof o !== "object" || Array.isArray(o)) refus("table des pseudonymes : un objet {nom réel: nom d'emprunt} est attendu");
+    for (const [a, b] of Object.entries(o)) {
+      if (typeof b !== "string" || !a.trim() || !b.trim()) refus(`table des pseudonymes : l'entrée n°${paires.length + 1} n'est pas un « nom réel: nom d'emprunt »`);
+      paires.push([a.trim(), b.trim()]);
+    }
+  } else {
+    brut.split(/\r?\n/).forEach((ligne, i) => {
+      if (!ligne.trim() || ligne.trim().startsWith("#")) return;
+      const m = /^(.*?)\s*=>\s*(.+)$/.exec(ligne);
+      if (!m || !m[1].trim()) refus(`table des pseudonymes : ligne ${i + 1} illisible (« nom réel => nom d'emprunt » attendu)`);
+      paires.push([m[1].trim(), m[2].trim()]);
+    });
+  }
+  if (!paires.length) refus("table des pseudonymes vide : aucune entrée « nom réel => nom d'emprunt »");
+  return paires.sort((x, y) => y[0].length - x[0].length);
+}
+
+/**
+ * TF-3135 : pseudonymise un dossier jetable, contenus (texte UTF-8) et noms de fichiers ou de dossiers, d'après [[nom réel, emprunt]]. Un nom se
+ * remplace entier (bordé de non-lettres, sans égard à la casse). Deux contrôles, sans écrire tant qu'ils échouent :
+ *  - RÉSIDUS : après remplacement, un nom réel se lit encore (un emprunt qui le contient, un fichier binaire qui le porte) ;
+ *  - DOUBLONS : l'emprunt double un mot voisin du texte (« Acme managés » devenu « services managés managés » quand l'emprunt est
+ *    « services managés ») ; le mot de fin de l'emprunt répète le mot qui suit, ou son mot de tête répète le mot qui précède.
+ * Rend { resume } (comptes seulement) ou { message } (comptes et emplacements : rang du fichier, ligne ; jamais un nom réel).
+ */
+function pseudonymiserDossier(dossier, table) {
+  const echapper = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const bord = (n) => new RegExp(`(?<![\\p{L}\\p{N}_])${echapper(n)}(?![\\p{L}\\p{N}_])`, "giu");
+  const mot = (w) => (w || "").toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+  const regles = table.map(([reel, emprunt]) => {
+    const mots = emprunt.split(/\s+/).filter(Boolean);
+    return { reel, emprunt, re: bord(reel), premier: mot(mots[0]), dernier: mot(mots[mots.length - 1]) };
+  });
+  let doublons = 0, residus = 0, remplacements = 0;
+  const emplacements = [];
+  const noter = (genre, rang, ligne) => { if (emplacements.length < 12) emplacements.push(`${genre} fichier ${rang}${ligne ? `, ligne ${ligne}` : ""}`); };
+  const remplacer = (texte, rang, avecLignes) => {
+    let t = texte;
+    for (const r of regles) {
+      t = t.replace(r.re, (m, off, s) => {
+        remplacements++;
+        const suite = /^\s+(\S+)/.exec(s.slice(off + m.length));
+        const avant = /(\S+)\s+$/.exec(s.slice(Math.max(0, off - 120), off));
+        if ((suite && r.dernier.length >= 3 && mot(suite[1]) === r.dernier) || (avant && r.premier.length >= 3 && mot(avant[1]) === r.premier)) {
+          doublons++; noter(avecLignes ? "doublon" : "doublon dans le nom du", rang, avecLignes ? s.slice(0, off).split("\n").length : 0);
+        }
+        return r.emprunt;
+      });
+    }
+    return t;
+  };
+  const residuDans = (texte, rang, avecLignes) => {
+    for (const r of regles) {
+      for (const m of texte.matchAll(r.re)) { residus++; noter(avecLignes ? "résidu" : "résidu dans le nom du", rang, avecLignes ? texte.slice(0, m.index).split("\n").length : 0); }
+    }
+  };
+  const fichiers = lister(dossier).filter((x) => x !== FICHIER_CORRESPONDANCE);
+  const plan = [];
+  fichiers.forEach((rel, i) => {
+    const rang = i + 1;
+    const buf = readFileSync(join(dossier, rel));
+    const nouveauRel = remplacer(rel, rang, false);
+    residuDans(nouveauRel, rang, false);
+    if (buf.includes(0)) {   // binaire : rien à remplacer, mais un nom réel qu'il porte reste un résidu
+      const bas = buf.toString("latin1").toLowerCase();
+      for (const r of regles) if (bas.includes(Buffer.from(r.reel, "utf8").toString("latin1").toLowerCase())) { residus++; noter("résidu (binaire non pseudonymisable)", rang, 0); }
+      plan.push({ rel, nouveauRel, contenu: null });
+      return;
+    }
+    const texte = buf.toString("utf8");
+    const nouveau = remplacer(texte, rang, true);
+    residuDans(nouveau, rang, true);
+    plan.push({ rel, nouveauRel, contenu: nouveau === texte ? null : nouveau });
+  });
+  const cibles = new Map();
+  for (const p of plan) cibles.set(p.nouveauRel, (cibles.get(p.nouveauRel) || 0) + 1);
+  const collisions = [...cibles.values()].filter((n) => n > 1).length;
+  if (residus || doublons || collisions) {
+    return { message: `pseudonymisation refusée, le dossier n'a pas été modifié : ${residus} résidu(s) d'un nom réel, ${doublons} doublon(s) de remplacement, ${collisions} collision(s) de noms de fichiers${emplacements.length ? ` (${emplacements.join(" ; ")})` : ""}. Corrige la table des pseudonymes, jamais le dossier à la main.` };
+  }
+  // Deux temps : les fichiers renommés quittent leur place d'abord, puis tout ce qui change s'écrit à sa place finale (un emprunt qui
+  // retombe sur le nom d'un autre fichier du dossier ne l'écrase jamais).
+  let modifies = 0, renommes = 0;
+  const dossiersVides = new Set(), ecritures = [];
+  for (const p of plan) {
+    if (p.contenu === null && p.rel === p.nouveauRel) continue;
+    const chemin = (r) => join(dossier, ...r.split("/"));
+    ecritures.push([chemin(p.nouveauRel), p.contenu === null ? readFileSync(chemin(p.rel)) : p.contenu]);
+    if (p.rel !== p.nouveauRel) {
+      rmSync(chemin(p.rel), { force: true });
+      renommes++;
+      for (let d = dirname(p.rel); d && d !== "."; d = dirname(d)) dossiersVides.add(d);
+    }
+    if (p.contenu !== null) modifies++;
+  }
+  for (const [dest, donnees] of ecritures) { mkdirSync(dirname(dest), { recursive: true }); writeFileSync(dest, donnees); }
+  for (const d of [...dossiersVides].sort((a, b) => b.length - a.length)) { try { rmdirSync(join(dossier, ...d.split("/"))); } catch { /* dossier non vide : il reste */ } }
+  return { resume: { entrees: table.length, fichiers: fichiers.length, fichiers_modifies: modifies, fichiers_renommes: renommes, remplacements, residus: 0, doublons: 0 } };
 }
 
 function sansBom(s) { return s.charCodeAt(0) === 0xFEFF ? s.slice(1) : s; }

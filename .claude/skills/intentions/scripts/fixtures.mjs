@@ -70,6 +70,42 @@ export function revueVerte() {
   };
 }
 
+/**
+ * Une grosse revue (TF-3109) : 44 défauts et 33 sujets, des chemins longs sans espace dans les preuves et les
+ * commandes, un dossier de lecture de 60 fichiers, un recompte pour chaque défaut grave. La revue réelle de 39
+ * défauts avait dépassé le seuil de capture à 390 px et fait déborder des cartes : la page de cette revue doit
+ * rendre sans bloquant de `render_page.py` aux 7 largeurs, en clair et en sombre.
+ */
+export function revueGrosse() {
+  const r = JSON.parse(JSON.stringify(revueVerte()));
+  const noms = r.roles.map((x) => x.nom);
+  const long = (i) => `backend/application/services/gestion_des_droits_et_des_acces/revocation/orchestrateur_de_revocation_des_cles_secondaires_du_titulaire_${String(i).padStart(2, '0')}.py`;
+  r.methode.dossier_lecture = Array.from({ length: 60 }, (_, i) => long(i));
+  const gravites = ['grave', 'majeur', 'mineur'];
+  r.sujets = Array.from({ length: 33 }, (_, i) => ({
+    id: `IU-${61 + i}`, titre: `Sujet ${i + 1} : corriger la révocation et sa trace dans le journal des accès`, roles: [noms[i % 3]], priorite: ['P1', 'P2', 'P3'][i % 3], effort: ['S', 'M', 'L'][i % 3],
+    recommandation: i % 2 ? 'retenir' : 'différer', pourquoi: `Le rôle ${noms[i % 3]} atteint son intention sans contournement pour le cas ${i + 1}.`,
+    comment: `Fermer la fenêtre dans la même transaction, puis journaliser l'auteur du geste pour le cas ${i + 1}.`, modeles: ['Claude', 'Codex'], arbitrages: [],
+  }));
+  r.defauts = Array.from({ length: 44 }, (_, i) => {
+    const id = `D-${String(i + 1).padStart(2, '0')}`;
+    const sujets = [`IU-${61 + (i % 33)}`];
+    if (i % 7 === 0) sujets.push(`IU-${61 + ((i + 5) % 33)}`);
+    return {
+      id, roles: [noms[i % 3]], gravite: gravites[i % 3], texte: `Le cas ${i + 1} laisse un accès actif après la révocation, sans trace du geste dans le journal.`,
+      preuves: i % 5 === 4
+        ? [{ type: 'absence', perimetre: [long(i), long(i + 1)], motif: 'journaliser_revocation_du_titulaire', commande: `git grep -n journaliser_revocation_du_titulaire a1b2c3d -- ${long(i)} ${long(i + 1)}`, resultat: 'aucune ligne' }]
+        : [preuve(long(i), String(100 + i), `for cle_secondaire in cles_du_titulaire_${i}[:1]:`)],
+      modeles: i % 4 === 0 ? ['Codex'] : ['Codex', 'Gemini'], sujets, lien_infere: false,
+    };
+  });
+  const ciblees = new Set(r.defauts.flatMap((d) => d.sujets));
+  r.sujets.forEach((s) => { if (!ciblees.has(s.id)) throw new Error(`le sujet ${s.id} ne serait corrigé par aucun défaut`); });
+  r.groupes = [0, 1, 2, 3].map((g) => ({ titre: `Lot ${g + 1}, révocation`, sujets: r.sujets.filter((_, i) => i % 4 === g).map((s) => s.id), raison: `Les sujets du lot ${g + 1} ferment la même faille de révocation.` }));
+  r.recomptes = r.defauts.filter((d) => d.gravite === 'grave').map((d) => ({ defaut: d.id, commande: `git show a1b2c3d:${d.preuves[0].fichier || d.preuves[0].perimetre[0]}`, resultat: 'les lignes citées gardent seule la première clé du titulaire', verdict: 'confirmé' }));
+  return r;
+}
+
 const cloner = (o) => JSON.parse(JSON.stringify(o));
 /** Les cas : [nom, mutation du JSON, mutation des fichiers rendus]. */
 export const CAS = [
