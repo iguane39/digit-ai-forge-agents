@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { SKILLDIR, lireActions, lireControles } from './lib.mjs';
 
 const ORACLE = path.join(SKILLDIR, 'scripts', 'oracle-plan-d-amelioration.mjs');
@@ -113,7 +114,7 @@ try {
   if (rr.status !== 0) mal(`rendre : exit ${rr.status} — ${rr.stderr.slice(0, 300)}`);
   else {
     const h = fs.readFileSync(page, 'utf8');
-    const ch = ['decisions', 'synthese', 'fiches', 'couverture', 'jonction', 'trajectoire', 'mesure', 'methode'].filter((id) => h.includes(`<section id="${id}">`));
+    const ch = ['decisions', 'synthese', 'fiches', 'couverture', 'jonction', 'trajectoire', 'mesure', 'methode'].filter((id) => h.includes(`<section id="${id}"`));
     // Les blocs scellés du socle se retirent avant le balayage : leur commentaire d'usage cite
     // « <script src="find-in-page.js"> » à titre d'exemple, ce n'est pas un chargement.
     const horsSocle = h.replace(/<!-- COMPOSANT-EMBARQUE:DEBUT [\s\S]*?<!-- COMPOSANT-EMBARQUE:FIN [^>]*-->/g, '');
@@ -129,6 +130,51 @@ try {
       c1.status === 0 ? bon('page rendue : check_html.py PASS') : mal(`page rendue : check_html.py exit ${c1.status} — ${(c1.stdout || '').split('\n').filter((l) => /^\s+x /.test(l)).slice(0, 3).join(' | ')}`);
       const c2 = spawnSync(py, [path.join(SKILLDIR, '..', 'digit-ai-page-html', 'scripts', 'check_markdown.py'), vue], { encoding: 'utf8', env });
       c2.status === 0 ? bon('vue Markdown : check_markdown.py PASS') : mal(`vue Markdown : check_markdown.py exit ${c2.status}`);
+    }
+  }
+
+  // ── Le budget de mots du chapitre des décisions suit leur nombre, il ne s'ouvre pas à la prose (TF-3160, L40) ──
+  // Le vert (cartes courtes) passe check_html.py plus haut ; le rouge : une carte de 600 mots doit toujours être refusée par L40.
+  {
+    const py = ['python', 'python3', 'py'].find((p) => spawnSync(p, ['--version'], { encoding: 'utf8' }).status === 0);
+    if (!py) bon('python introuvable : L40 du chapitre des décisions NON jouée sur la page rouge, et dit');
+    else {
+      const p = base(); p.decisions[0].si_rien = Array.from({ length: 600 }, (_, i) => `mot${i}`).join(' ');
+      const fp = path.join(tmp, 'decisions-prolixes.json'); fs.writeFileSync(fp, JSON.stringify(p));
+      const pg = path.join(tmp, 'decisions-prolixes.html');
+      const r = spawnSync(process.execPath, [RENDRE, fp, '--html', pg], { encoding: 'utf8' });
+      const c = r.status === 0 ? spawnSync(py, [path.join(SKILLDIR, '..', 'digit-ai-page-html', 'scripts', 'check_html.py'), pg], { encoding: 'utf8', env: { ...process.env, PYTHONUTF8: '1' } }) : null;
+      c && c.status !== 0 && /L40 section #decisions/.test(c.stdout || '')
+        ? bon('rouge L40 : une carte de décision de 600 mots est refusée malgré le budget relevé du chapitre')
+        : mal(`rouge L40 : attendu un refus L40 sur #decisions, lu rendre exit ${r.status}, check_html exit ${c?.status}`);
+    }
+  }
+
+  // ── L'emplacement « corps » se trouve sur <main> avec ou sans attribut (TF-3160) ──
+  // Deux socles jetables, copie du vrai socle dont seule la balise <main> change : le vert (<main> nu)
+  // passait déjà, le rouge (<main data-budget-mots>, forme du socle depuis 1.64.0) échouait au rendu.
+  {
+    const { pageHtml } = await import(pathToFileURL(RENDRE).href);
+    const { chargerAudit } = await import(pathToFileURL(path.join(SKILLDIR, 'scripts', 'lib.mjs')).href);
+    const vraiSocle = path.join(SKILLDIR, '..', 'digit-ai-page-html');
+    const socleAvec = (nom, balise) => {
+      const dossier = path.join(tmp, nom);
+      fs.mkdirSync(path.join(dossier, 'scripts'), { recursive: true });
+      fs.cpSync(path.join(vraiSocle, 'assets'), path.join(dossier, 'assets'), { recursive: true });
+      fs.copyFileSync(path.join(vraiSocle, 'scripts', 'embarquer-composants.mjs'), path.join(dossier, 'scripts', 'embarquer-composants.mjs'));
+      const f = path.join(dossier, 'assets', 'boilerplate.html');
+      const h = fs.readFileSync(f, 'utf8');
+      if (!/<main\b[^>]*>/.test(h)) throw new Error('le socle n a plus de <main> : le banc de TF-3160 est à revoir');
+      fs.writeFileSync(f, h.replace(/<main\b[^>]*>/, balise));
+      return dossier;
+    };
+    const plan = base(); const fichierPlan = path.join(tmp, 'vert.json'); const audit = chargerAudit(plan, fichierPlan, {});
+    for (const [nom, balise, attendu] of [['socle-main-nu', '<main>', '<main>'], ['socle-main-attribut', '<main data-budget-mots>', '<main data-budget-mots>']]) {
+      try {
+        const html = await pageHtml(plan, audit, { socle: socleAvec(nom, balise) });
+        html.includes(`${attendu}\n`) && html.includes('<section id="decisions"')
+          ? bon(`rendre : ${attendu} du socle trouvé, attribut conservé, corps posé`) : mal(`rendre : ${attendu} rendu sans la balise d origine ou sans corps`);
+      } catch (e) { mal(`rendre : socle avec ${attendu} — ${e.message}`); }
     }
   }
 } finally {

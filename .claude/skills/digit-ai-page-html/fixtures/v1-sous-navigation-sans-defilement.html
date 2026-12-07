@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — Sous-navigation qui déborde sans défiler — 20261207a</title>
+<style>
+:root{--ink:#0F172A;--line:#E6EAF2;--surface:#FFFFFF;--blue:#2563EB}
+body{margin:0;font-family:system-ui,sans-serif;color:var(--ink);background:var(--surface)}
+.sous-nav{display:flex;gap:8px;padding:8px 24px;border-bottom:1px solid var(--line)}
+.sous-nav a{flex:none;width:140px;color:var(--blue)}
+main{padding:24px;max-width:70ch}
+</style></head>
+<!--
+  TF-3158 (campagne du 07/12/2026), sens ROUGE qui reste rouge. La MÊME sous-navigation nommée que v1-sous-navigation-defilante.html,
+  mais sans overflow-x : aucun conteneur ne défile, les liens sortent de la fenêtre et la page entière déborde. C'est un débordement réel :
+  V1 le compte toujours.
+-->
+<body>
+<nav class="sous-nav" aria-label="Rubriques">
+<a href="#r1">Rubrique un</a><a href="#r2">Rubrique deux</a><a href="#r3">Rubrique trois</a><a href="#r4">Rubrique quatre</a><a href="#r5">Rubrique cinq</a>
+<a href="#r6">Rubrique six</a><a href="#r7">Rubrique sept</a><a href="#r8">Rubrique huit</a><a href="#r9">Rubrique neuf</a><a href="#r10">Rubrique dix</a>
+</nav>
+<main id="contenu">
+<h1>Tableau de bord</h1>
+<p>Une sous-navigation qui déborde sans défiler.</p>
+</main>
+</body></html>

@@ -52,8 +52,8 @@ ${corps}
 </tbody></table></div>${filtre ? `\n<p class="tf-count" data-tf-count-for="${id}" aria-live="polite"></p>` : ''}`;
 }
 
-function chapitre(id, titre, chapeau, contenu, corps) {
-  return `<section id="${id}">
+function chapitre(id, titre, chapeau, contenu, corps, attributs = '') {
+  return `<section id="${id}"${attributs}>
 <h2>${esc(titre)}</h2>
 <div class="chap lire" data-mesure-lecture><p class="ch-apprend">${chapeau}</p>
 <p class="contenu">${contenu}</p></div>
@@ -72,7 +72,7 @@ export function corpsDePage(plan, audit, domaines) {
   const chapitres = [];
   const sections = [];
   const COURTS = { decisions: 'Décisions', synthese: 'Synthèse', fiches: 'Fiches', couverture: 'Couverture', jonction: 'Jonction', trajectoire: 'Trajectoire', mesure: 'Mesure', methode: 'Méthode' };
-  const ajouter = (id, titre, chapeau, contenu, corps) => { chapitres.push({ id, titre, court: COURTS[id] }); sections.push(chapitre(id, titre, chapeau, contenu, corps)); };
+  const ajouter = (id, titre, chapeau, contenu, corps, attributs = '') => { chapitres.push({ id, titre, court: COURTS[id] }); sections.push(chapitre(id, titre, chapeau, contenu, corps, attributs)); };
 
   // (1) Les décisions.
   const decisions = (plan.decisions || []).map((d) => `<li class="card decision">
@@ -87,7 +87,10 @@ export function corpsDePage(plan, audit, domaines) {
 </li>`).join('\n');
   ajouter('decisions', 'Les décisions à prendre', `Les ${(plan.decisions || []).length} premières décisions du plan, chacune en choix fermé, avec son coût, son gain et ce qui se passe si rien n'est décidé.`,
     'Ce chapitre contient les décisions fermées tirées des fiches les mieux classées ; le détail de chaque fiche se lit au chapitre 3.',
-    `<ol class="decisions">\n${decisions}\n</ol>`);
+    `<ol class="decisions">\n${decisions}\n</ol>`,
+    // Le socle juge chaque section à 250 mots (L40) ; ce chapitre est une suite de cartes, une par décision : son budget suit leur nombre,
+    // 70 mots par carte au plus (50 en moyenne sur le plan vert), et se déclare avec son motif, exemption que L40 prévoit (TF-3160).
+    ` data-budget-mots="${Math.max(250, 70 * (plan.decisions || []).length)}" data-budget-mots-motif="suite de cartes de décision, une par décision, 70 mots au plus chacune"`);
 
   // (2) Synthèse par domaine et horizon.
   const sansFiche = new Map((plan.domaines_sans_fiche || []).map((d) => [d.domaine, d]));
@@ -293,7 +296,10 @@ export async function pageHtml(plan, audit, { domaines = lireDomaines(), socle =
       <input id="find" type="search" placeholder="Rechercher une fiche, un domaine, une source…">
       <p id="findCount" class="find-count" aria-live="polite"></p>
     </div>\n`;
-  remplir(/<main>[\s\S]*?<\/main>/, `<main>\n${sommaire(chapitres)}${barre}${corps}\n    </main>`, 'corps');
+  // Le socle peut porter des attributs sur <main> (data-budget-mots depuis digit-ai-page-html 1.64.0,
+  // règle L40, TF-3160) : ils se gardent, la page dérivée hérite de la déclaration du gabarit.
+  const attributsMain = (h.match(/<main\b([^>]*)>/) || ['', ''])[1];
+  remplir(/<main\b[^>]*>[\s\S]*?<\/main>/, `<main${attributsMain}>\n${sommaire(chapitres)}${barre}${corps}\n    </main>`, 'corps');
   remplir(/<footer class="doc">[\s\S]*?<\/footer>/, `<footer class="doc">\n      Digit-AI — Plan d’amélioration · ${esc(plan.produit)} — ${esc(indice)} · vue générée par le skill plan-d-amelioration\n    </footer>`, 'pied de page');
   h = h.replaceAll('{L}', 'P');
   const reste = h.match(/\{[A-ZÉ][^{}<>\n]{0,60}\}/);
