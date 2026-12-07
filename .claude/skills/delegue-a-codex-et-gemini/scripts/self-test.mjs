@@ -257,6 +257,22 @@ check("TF-2907 : la description nomme le concepteur tiers d'un livrable (≤ 102
   ok(/types de livrable × concepteurs ×\s+variantes par concepteur = total/.test(section) && /2 tableaux de bord × 3 concepteurs × 3 maquettes chacun = 18/.test(section), "le compte des livrables n'est pas prescrit avec son exemple");
 });
 
+// TF-3133 : pour un document, le challenge du Trio produit dans le même tour la version corrigée, sous un nouvel indice, jugée par l'oracle
+// du domaine (consigne du porteur : « C'est bien l'objectif du challenge du Trio. »). Le prédicat se joue sur la ligne d'avant (rouge : il refuse)
+// et sur la ligne du SKILL.md (vert : il accepte) ; les 5 autres lignes de la table du Trio restent en place.
+check("TF-3133 ROUGE→VERT : la ligne « un document » de la table du Trio prescrit la version corrigée, sous un nouvel indice, jugée par l'oracle du domaine", () => {
+  const ligneDocument = (texte) => texte.split("\n").find((l) => l.startsWith("| un document, un prompt, une analyse |")) || "";
+  const prescrit = (ligne) => /version corrigée/.test(ligne) && /même tour/.test(ligne) && /nouvel indice/.test(ligne) && /oracle du domaine/.test(ligne);
+  const avant = "| un document, un prompt, une analyse | l'écrit | `relire` à charge ; un défaut vu par un seul se recompte à la source |";
+  ok(!prescrit(avant), "le prédicat accepte la ligne d'avant : le cas rouge ne prouve rien");
+  const skill = readFileSync(join(dirname(SCRIPT), "..", "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
+  const ligne = ligneDocument(skill);
+  ok(ligne, "ligne « un document » absente de la table du Trio");
+  ok(prescrit(ligne), `la ligne ne prescrit pas la version corrigée : ${ligne.slice(0, 160)}`);
+  ok(/`relire` à charge ; un défaut vu par un seul se recompte à la source/.test(ligne), "la part de Codex et de Gemini a changé");
+  for (const debut of ["| un design, une maquette, une direction |", "| une question, un choix, une étude |", "| une image |", "| un enregistrement audio |", "| du code |"]) ok(skill.includes(debut), `ligne de la table disparue : ${debut}`);
+});
+
 // TF-2915 (RT du lot Produit-79, ledger seq 1278) : `relire --agent antigravity --json` a rendu FAIL en 16 s, « json illisible », parce que
 // le modèle a tenté une commande que le mode sans interaction refuse (« a tool required the "command" permission that headless mode
 // cannot prompt for ») ; le même geste réussit quand la consigne interdit les commandes en tête. Un faux Antigravity (script JS posé par
