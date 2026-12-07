@@ -2003,9 +2003,23 @@ MEASURE_JS = r"""
   // Elle dispense desormais la rangee dont la grille (ou la boite flexible) la porte, ou dont l'un des
   // enfants la porte ; une rangee plus bas dans le sous-arbre est jugee. (V30 garde sa dispense par
   // ancetre, documentee : un champ et son bouton se declarent sur l'un d'eux ou un ancetre.)
+  //
+  // TF-3123 (lot Produit-82 RT-170, 07/12/2026) — QUATRE FAUX POSITIFS, 8 VERDICTS FAIL SUR 5 ROLES, 42 MINUTES
+  // D'AGENT POUR EN PROUVER DEUX. Le premier controle d'une cellule etait mal choisi :
+  //   · la CASE cachee d'un `details` ferme (sans affichage, mais dotee d'une boite) etait retenue a la place
+  //     du `summary` que le lecteur voit : 62 px d'ecart mesure, 0 px pour le `summary`. Le `summary` est un
+  //     controle (il se focalise et s'active), et un controle sous un `details` ferme ne se mesure pas
+  //     (`dansDetailsFerme`, TF-2220) ;
+  //   · la garde TF-2162 (une case d'un menu ou d'un panneau deplie n'est pas une rangee) se posait sur la
+  //     CELLULE ; un menu un cran plus bas dans la cellule n'etait pas vu. Elle se pose sur le PREMIER CONTROLE ;
+  //   · un GROUPE TITRE (un `legend`, un `h1` a `h6`, un `role="heading"` de la cellule, place avant son premier
+  //     controle) pousse son champ sous son titre : 25,8 px de legende comparees a un bouton voisin. Il se
+  //     reconnait comme un volet, sans exiger de cadre ni de hauteur. Une rangee de champs DANS le groupe reste
+  //     jugee (grille imbriquee), et une simple `label` n'est pas un titre.
   {
-    const premierControle = (el) => el.matches('input, select, textarea, button')
-      ? el : el.querySelector('input, select, textarea, button');
+    const SEL_CONTROLE = 'input, select, textarea, button, summary';
+    const premierControle = (el) => el.matches(SEL_CONTROLE)
+      ? el : ([...el.querySelectorAll(SEL_CONTROLE)].find((x) => !dansDetailsFerme(x)) || null);
     const hauteurFenetre = window.innerHeight || 900;
     const cibles = [...document.querySelectorAll('[aria-expanded="true"][aria-controls]')]
       .flatMap((t) => t.getAttribute('aria-controls').split(/\s+/).filter(Boolean))
@@ -2022,6 +2036,12 @@ MEASURE_JS = r"""
         && cs['border' + cote + 'Color'] !== TRANSPARENT && cs['border' + cote + 'Color'] !== 'transparent');
       return encadre && c.getBoundingClientRect().height > 4 * premierControle(c).getBoundingClientRect().height;
     };
+    const estGroupeTitre = (c) => {
+      const x = premierControle(c);
+      return [...c.querySelectorAll('legend, h1, h2, h3, h4, h5, h6, [role="heading"]')].some((t) =>
+        visible(t) && !dansDetailsFerme(t) && !t.contains(x)
+        && !!(t.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING));
+    };
     for (const boite of document.body.querySelectorAll('*')) {
       const cs = getComputedStyle(boite);
       if (cs.display !== 'grid' && cs.display !== 'flex') continue;
@@ -2030,8 +2050,8 @@ MEASURE_JS = r"""
         .filter((c) => visible(c) && premierControle(c) && visible(premierControle(c)))
         .filter((c) => !premierControle(c).closest('nav')
                        && c.getBoundingClientRect().height <= hauteurFenetre)
-        .filter((c) => !(estCase(c) && dansPanneauDeplie(c)))
-        .filter((c) => !estVolet(c));
+        .filter((c) => !(estCase(c) && dansPanneauDeplie(premierControle(c))))
+        .filter((c) => !estVolet(c) && !estGroupeTitre(c));
       if (enfants.length < 2) continue;
       const boites = enfants.map((c) => ({ c, r: c.getBoundingClientRect(),
                                            ctrl: premierControle(c).getBoundingClientRect() }));
@@ -2056,7 +2076,8 @@ MEASURE_JS = r"""
           `pose SOUS le champ. Ecart voulu : data-alignement-ok, pose sur ${label(boite)} (la grille ou la ` +
           `boite flexible qui porte la rangee) ou sur l'un de ses enfants directs ; il ne couvre pas ce qui ` +
           `est imbrique plus bas. Des cadres hauts qui se font face sont des volets, pas une rangee : un ` +
-          `volet porte sa propre bordure et depasse quatre fois la hauteur de son premier controle` });
+          `volet porte sa propre bordure et depasse quatre fois la hauteur de son premier controle ; un groupe titre ` +
+          `(legend, h1 a h6) pousse son champ sous son titre et n'est pas compte` });
       }
     }
   }

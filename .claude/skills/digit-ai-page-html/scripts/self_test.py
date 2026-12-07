@@ -744,6 +744,17 @@ CAS_RENDU = {
     "ctrl-rangee-dispense-cellule.html": ("controles_desalignes", 0),
     "ctrl-rangee-dispense-ancetre.html": ("controles_desalignes", 1),
     "ctrl-volets-dispense-rangee-imbriquee.html": ("controles_desalignes", 1),
+    # TF-3123 (Produit-82, RT-170) — quatre faux positifs de V11 sur le choix du premier controle. Vertes (1 constat avant,
+    # 0 apres) : la case cachee d'un details ferme n'est pas mesuree (le summary l'est) ; la garde TF-2162 se pose sur le
+    # premier controle, pas sur la cellule ; un groupe titre (legend, h1 a h6) est un volet. Rouges (inchangees ou neuves) :
+    # le summary compte comme controle (0 avant, 1 apres), les memes cases hors de tout panneau, et la rangee de champs
+    # DANS un groupe titre restent jugees.
+    "ctrl-details-ferme-case-masquee.html": ("controles_desalignes", 0),
+    "ctrl-summary-compte-comme-controle.html": ("controles_desalignes", 1),
+    "ctrl-menu-cases-colonne-deplie.html": ("controles_desalignes", 0),
+    "ctrl-menu-cases-colonne-hors-panneau.html": ("controles_desalignes", 1),
+    "ctrl-groupe-titre-fieldset.html": ("controles_desalignes", 0),
+    "ctrl-groupe-titre-rangee-imbriquee.html": ("controles_desalignes", 1),
     # TF-2902 (27/11, lots Produit-82 des 26 et 27/11) — V30, un champ et son bouton d'une meme rangee : meme haut ET
     # meme hauteur, a 1 px. 14 ecarts a 1920 px passaient en PASS (dont 52 px face a 40 px) : V11 ne compare que le
     # bord haut des enfants d'une grille ou d'une boite flexible. Les deux rouges rendent 0 constat V11 (c'est

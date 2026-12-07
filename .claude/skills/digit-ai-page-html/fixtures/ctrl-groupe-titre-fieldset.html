@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — groupe titre a cote d'un bouton — 20261207a</title>
+<style>
+:root{--ink:#0F172A;--muted:#475569;--line:#CBD5E1;--surface:#FFFFFF;--bg:#FAFBFF;--blue:#2563EB;
+ --head:"Roboto",system-ui,sans-serif;--sans:"DM Sans",system-ui,sans-serif}
+body{margin:0;font-family:var(--sans);font-size:15px;color:var(--ink);background:var(--bg)}
+h1{font-family:var(--head);font-size:1.6rem;margin:0 0 12px}
+h3{font-family:var(--head);font-size:1rem;margin:0 0 6px}
+.wrap{max-width:1000px;margin:0 auto;padding:24px}
+.barre{display:grid;grid-template-columns:repeat(3,auto);gap:16px;align-items:start;justify-content:start}
+fieldset{margin:0;padding:6px 10px 10px;border:1px solid var(--line);border-radius:8px}
+legend{padding:0 4px;color:var(--muted);font-size:.9rem}
+input[type=text]{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit}
+button{font:inherit;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  Fixture VERTE de la famille `controles_desalignes` (TF-3123, lot Produit-82 RT-170, 07/12/2026).
+
+  Le cas paye, reduit a sa forme : sur une page de restitution, un groupe titre (un `fieldset` et sa `legend`,
+  un bloc a `h3`) range a cote d'un bouton de la ligne de sous-titre. Le champ du groupe est pousse sous son
+  titre (25 px de legende mesures) ; ce n'est pas un defaut d'alignement, c'est ce que veut dire « titre ».
+  V11 comparait le haut du champ a celui du bouton voisin. Un groupe titre se reconnait comme un volet : sa
+  premiere commande est precedee d'un titre (`legend`, `h1` a `h6`, `role="heading"`) de la meme cellule.
+
+  Avant la correction : « 3 controles d'une meme rangee sur 3 hauteurs ». Attendu a 1440 px : 0 constat
+  `controles_desalignes`. Contre-epreuves : `ctrl-groupe-titre-rangee-imbriquee.html` (une rangee de champs
+  DANS un groupe titre reste jugee) et `ctrl-cellules-bordees-desalignees.html` (une etiquette n'est pas un titre).
+-->
+<body><main class="wrap"><h1>Empreinte du portefeuille</h1>
+<div class="barre">
+  <fieldset><legend>Periode de facturation</legend><input type="text" value="2026-T4" aria-label="Periode"></fieldset>
+  <div><h3>Seuil d'alerte</h3><input type="text" value="12 %" aria-label="Seuil"></div>
+  <div><button type="button">Exporter</button></div>
+</div></main></body></html>
