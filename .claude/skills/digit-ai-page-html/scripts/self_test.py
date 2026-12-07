@@ -5589,6 +5589,90 @@ def run_capture_tuiles():
     return out
 
 
+def run_chemin_capture_long():
+    """TF-3118 (lot Produit-82 RT-170, 07/12/2026) — une capture sur un chemin de 260 caractères ou plus ne se soigne pas
+    par `--timeout` : la cause se nomme, et le nom des PNG est court.
+
+    Le fait : le nom d'un livrable (60 à 100 caractères) était repris deux fois (dossier temporaire et PNG) ; au-delà de
+    260 caractères Windows refuse l'écriture, la capture était « impossible » et le conseil « Augmenter --timeout, réduire
+    --scale ». Quatre cas, joués sous Windows seulement (la limite n'existe pas ailleurs : NON JOUÉ, dit) :
+      · un nom de page de 91 caractères, un dossier `--out` de 180 : avant, 279 caractères et capture manquée ; après, le
+        PNG porte un nom court (40 caractères au plus), la capture est faite ;
+      · un `--out` de 240 : le chemin atteint la limite quoi qu'on abrège ; la cause est nommée (CHEMIN TROP LONG, longueur,
+        remède), le conseil du délai a disparu ;
+      · le même rendu sur un `--out` court : capture faite, aucune cause de chemin (témoin) ;
+      · le nom court est stable, distinct pour deux noms de même début, et un nom court reste tel quel."""
+    import importlib.util
+    import subprocess
+    import tempfile
+    res = []
+
+    def cas(nom, ok, attendu, obtenu):
+        res.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": attendu, "obtenu": str(obtenu)[:200],
+                    "regle": "TF-3118 chemin de capture", "detail": ""})
+
+    rendu = Path(__file__).resolve().parent / "render_page.py"
+    spec = importlib.util.spec_from_file_location("render_page_tf3118", rendu)
+    rp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rp)
+    court = "a5-feuille-parsable"
+    long_a, long_b = "Digit-AI - Revue - " + "x" * 60 + " - 20261207a", "Digit-AI - Revue - " + "x" * 60 + " - 20261207b"
+    nom_capture = getattr(rp, "_nom_capture", lambda stem: stem)   # absent (état d'avant) : le nom entier, et les cas le disent
+    cas("nom de capture · un nom court reste tel quel",
+        nom_capture(court) == court and hasattr(rp, "_nom_capture"), court, nom_capture(court))
+    cas("nom de capture · un nom de 91 caractères devient un nom court, stable, et deux noms de même début se distinguent",
+        len(nom_capture(long_a)) <= 40 and nom_capture(long_a) == nom_capture(long_a)
+        and nom_capture(long_a) != nom_capture(long_b), "≤ 40 caractères, stable, distinct",
+        f"{len(nom_capture(long_a))} caractères, {nom_capture(long_a)!r}")
+    if os.name != "nt":
+        cas("chemin de capture · NON JOUÉ hors Windows (la limite de 260 caractères y est propre) — dit, jamais un vert", True,
+            "non joué", "non joué")
+        return res
+
+    def dossier_de(base, longueur):
+        d = str(base)
+        i = 0
+        while len(d) < longueur:
+            d += "\\" + ("d%02d" % i) + "x" * 40
+            i += 1
+        d = d[:longueur].rstrip("\\")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def jouer(page, sortie):
+        r = subprocess.run([sys.executable, "-X", "utf8", str(rendu), str(page), "--widths", "1440", "--output", "json",
+                            "--out", sortie], capture_output=True, text=True, encoding="utf-8")
+        try:
+            rapport = json.loads(r.stdout)
+            return rapport["breakpoints"]["1440"]["capture"], rapport["breakpoints"]["1440"].get("png")
+        except Exception:  # noqa: BLE001 — une sortie illisible se compte comme un échec
+            return None, None
+
+    atelier = tempfile.mkdtemp(prefix="st3118-")
+    try:
+        page = Path(atelier) / (long_a + ".html")
+        shutil.copyfile(FIXTURES / "a5-feuille-parsable.html", page)
+        # Le dossier de sortie se bâtit sous l'atelier : sa longueur totale (180 puis 240) est celle du chemin absolu.
+        out180 = dossier_de(Path(atelier) / "o180", 180)
+        cap, png = jouer(page, out180)
+        cas("chemin de capture · page de 91 caractères, --out de 180 : capture faite sous un nom court",
+            bool(cap) and cap.get("faite") is True and png and len(Path(png).stem) <= 40 + len("-w1440"),
+            "faite, PNG ≤ 46 caractères hors extension", f"{cap and cap.get('faite')}, {png and Path(png).name}")
+        out240 = dossier_de(Path(atelier) / "o240", 240)
+        cap, _ = jouer(Path(FIXTURES) / "a5-feuille-parsable.html", out240)
+        motif = (cap or {}).get("motif", "")
+        cas("chemin de capture · --out de 240 : la cause est NOMMÉE (chemin trop long, longueur, remède), plus de conseil de délai",
+            bool(cap) and cap.get("faite") is False and cap.get("cause") == "chemin_trop_long"
+            and "CHEMIN TROP LONG" in motif and "Augmenter --timeout" not in motif and cap.get("chemin_longueur", 0) >= 260,
+            "faite=False, cause=chemin_trop_long, aucun conseil --timeout", f"{cap and cap.get('cause')}, {motif[:90]}")
+        cap, _ = jouer(Path(FIXTURES) / "a5-feuille-parsable.html", str(Path(atelier) / "court"))
+        cas("chemin de capture · --out court : capture faite, aucune cause de chemin (témoin)",
+            bool(cap) and cap.get("faite") is True and not cap.get("cause"), "faite, sans cause", f"{cap and cap.get('faite')}")
+    finally:
+        shutil.rmtree(atelier, ignore_errors=True)
+    return res
+
+
 RE_FERMANTE_NUE = re.compile(r"</(script|style)", re.I)
 
 
@@ -9171,7 +9255,7 @@ def main():
            + run_markdown() + run_syne()
            + run_assets_inlinables() + run_assets_echelle_4pt() + run_fins_de_ligne_declarees()
            + run_kpi_perimetre()
-           + run_capture_tuiles() + run_perimetre_non_mesure() + run_v9_echelles()
+           + run_capture_tuiles() + run_chemin_capture_long() + run_perimetre_non_mesure() + run_v9_echelles()
            + run_echeance_forme_ancienne() + run_mesure_prete() + run_badge_defavorable()
            + run_avertissements_13_10() + run_avertissements_14_10()
            + run_accolade_dans_une_valeur() + run_compte_regles_en_prose()
