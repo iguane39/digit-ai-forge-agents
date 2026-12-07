@@ -68,7 +68,7 @@ const UNITE_DE_MESURE = /(?:premier|premiers|dernier|prochain|suivant|précéden
 const RESSEMBLE_A_UN_SECRET = /^(?=.*\d)(?=.*[A-Za-z])\S{12,}$/;
 const ligneAvant = (txt, i) => txt.slice(txt.lastIndexOf('\n', i - 1) + 1, i);
 function scanText(txt, file, findings) {
-  for (const [re, label] of HIGH) { const m = txt.match(re); if (m) findings.push({ sev: 'bloquant', msg: 'secret probable : ' + label, where: file + ' · ' + m[0].slice(0, 6) + '…' }); }
+  for (const [re, label] of HIGH) { const m = txt.match(re); if (m) findings.push({ sev: 'bloquant', msg: 'secret probable : ' + label, where: file }); }
   // Le chemin jugé est RELATIF À LA CIBLE scannée : un dossier de test du produit compte, le dossier
   // où la cible elle-même est rangée ne compte pas (une cible fichier n'est jugée que sur son nom).
   const rel = fs.statSync(target).isDirectory() ? path.relative(target, file) : path.basename(file);
@@ -79,8 +79,8 @@ function scanText(txt, file, findings) {
     if (PLACEHOLDER.test(val) || /^(true|false|null|none|)$/i.test(val)) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » à valeur non réelle (placeholder/env) — OK', where: file });
     else if (LIBELLE.test(val.trim())) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » à un LIBELLÉ (mots séparés par des espaces), pas à un secret — rétrogradée (TF-1349)', where: file });
     else if (/^token$/i.test(m[1]) && UNITE_DE_MESURE.test(ligneAvant(txt, m.index)) && !RESSEMBLE_A_UN_SECRET.test(val.trim())) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » : le mot désigne ici l\'UNITÉ DE MESURE d\'un modèle de langage (« premier token », « par token »), pas un jeton d\'accès — rétrogradée (TF-2988)', where: file });
-    else if (deTest) findings.push({ sev: 'warn', msg: 'valeur en clair dans un fichier de TEST : affectation « ' + m[1] + ' » — rétrogradée en avertissement (TF-1349) ; vérifier qu\'elle n\'ouvre aucun service réel', where: file + ' · ' + val.slice(0, 4) + '…' });
-    else findings.push({ sev: 'bloquant', msg: 'secret en clair : affectation « ' + m[1] + ' »', where: file + ' · ' + val.slice(0, 4) + '…' });
+    else if (deTest) findings.push({ sev: 'warn', msg: 'valeur en clair dans un fichier de TEST : affectation « ' + m[1] + ' » — rétrogradée en avertissement (TF-1349) ; vérifier qu\'elle n\'ouvre aucun service réel', where: file });
+    else findings.push({ sev: 'bloquant', msg: 'secret en clair : affectation « ' + m[1] + ' »', where: file });
   }
 }
 function listFiles(p) {
@@ -136,7 +136,7 @@ if (spawnSync(process.platform === 'win32' ? 'where' : 'which', ['gitleaks'], { 
       if (JOURNAL_ORACLES.test(path.basename(String(x.File || ''))) && EMPREINTE.test(String(x.Secret || ''))) findings.push({ sev: 'warn', msg: 'gitleaks ' + (x.RuleID || '?') + ' sur une EMPREINTE SHA-256 d\'un journal d\'oracles, pas un secret — rétrogradée (TF-1701)', where: ou });
       else if (x.RuleID === 'generic-api-key' && AFFECTATION_VIDE.test(String(x.Match || ''))) findings.push({ sev: 'warn', msg: 'gitleaks generic-api-key sur une AFFECTATION VIDE (« ' + String(x.Match).split(/\r?\n/)[0].trim() + ' ») : la valeur capturée est le nom de la variable de la ligne suivante, pas une valeur — rétrogradée (TF-2628)', where: ou });
       else if (x.RuleID === 'curl-auth-user' && !OPTION_CURL.test(String(x.Match || ''))) findings.push({ sev: 'warn', msg: 'gitleaks curl-auth-user sur une PHRASE où `-u` / `--user` n\'est pas une option isolée (collé au mot qui suit) — rétrogradée (TF-2628)', where: ou });
-      else findings.push({ sev: 'bloquant', msg: 'gitleaks ' + (x.RuleID || '?') + ' : secret probable', where: ou + ' · ' + String(x.Secret || '').slice(0, 4) + '…' });
+      else findings.push({ sev: 'bloquant', msg: 'gitleaks ' + (x.RuleID || '?') + ' : secret probable', where: ou });
     }
   }
 } else NJ.push('gitleaks non installé — scanner intégré utilisé (couverture moindre)');

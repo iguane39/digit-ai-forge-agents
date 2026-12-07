@@ -4835,10 +4835,40 @@ else {
     !v ? ko('TF-2988 sens vert : sortie d\'oracle-secrets illisible')
       : v.verdict !== 'PASS' || retro.length !== 4 ? ko(`TF-2988 sens vert : verdict ${v.verdict}, ${retro.length} avertissement(s) TF-2988 au lieu de 4 — ${JSON.stringify(v.findings).slice(0, 240)}`)
         : ok('TF-2988 sens vert : « premier token », « dernier token », « par token », « chaque token » (unité de mesure) rendent PASS, 4 avertissements nommés');
-    const noms = (r && r.findings || []).filter(x => x.sev === 'bloquant' && /^secret en clair/.test(x.msg)).map(x => (String(x.where || '').match(/([^\\/]+) · /) || [])[1]).sort().join(',');
+    const noms = (r && r.findings || []).filter(x => x.sev === 'bloquant' && /^secret en clair/.test(x.msg)).map(x => (String(x.where || '').match(/([^\\/]+)$/) || [])[1]).sort().join(',');
     !r ? ko('TF-2988 sens rouge : sortie illisible')
       : r.verdict !== 'FAIL' || noms !== 'a.js,b.js,c.md,d.html' ? ko(`TF-2988 sens rouge : verdict ${r.verdict}, bloquants sur « ${noms} » au lieu de a.js,b.js,c.md,d.html — une vraie fuite ne doit jamais être rétrogradée`)
         : ok('TF-2988 sens rouge : `token = "…"`, `{ token: "…" }`, « le token : "…" » et un vrai jeton derrière « premier token » restent bloquants, localisés');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+// TF-3146 — LE `where` D'ORACLE-SECRETS NE PORTE QUE LE LIEU. Il publiait `fichier · 4 premiers caractères de la valeur…` (6 pour
+// un format HIGH), donc le début d'un vrai secret entrait dans les journaux `.oracles.json`, les sorties du hameçon de publication et
+// les rapports. Sens rouge (avant la correction) : une affectation en clair, un jeton de format HIGH et une affectation d'un fichier
+// de TEST portent leur fragment dans `where`. Sens vert (après) : `where` est le chemin du fichier seul, sans « · », et aucun début
+// de valeur n'y figure ; le verdict et les 3 constats restent les mêmes (FAIL, 2 bloquants, 1 avertissement). Valeurs assemblées ici.
+{
+  const A = 'Qm7wZ4' + 'xT9pLc2Vn';
+  const H = 'AKIA' + 'QWERTYUIOP' + 'ASDFGH';
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-secrets-where-'));
+  try {
+    const cible = path.join(tmp, 'cible'); fs.mkdirSync(path.join(cible, 'tests'), { recursive: true });
+    fs.writeFileSync(path.join(cible, 'config.js'), `const password = "${A}";\n`);
+    fs.writeFileSync(path.join(cible, 'cloud.txt'), `cle d'acces ${H}\n`);
+    fs.writeFileSync(path.join(cible, 'tests', 'essai.js'), `const password = "${A}";\n`);
+    const r = spawnSync(process.execPath, [path.join(SKILLDIR, 'scripts', 'oracle-secrets.mjs'), cible], { encoding: 'utf8', timeout: 120000 });
+    let j = null; try { j = JSON.parse(r.stdout); } catch { /* illisible : dit ci-dessous */ }
+    const bloq = (j && j.findings || []).filter(f => f.sev === 'bloquant' && !/^gitleaks /.test(f.msg));
+    const warnTest = (j && j.findings || []).filter(f => f.sev === 'warn' && /fichier de TEST/.test(f.msg));
+    const lieux = [...bloq, ...warnTest].map(f => String(f.where || ''));
+    // gitleaks, quand il est installé, ajoute ses propres constats (`fichier:ligne`) : leur `where` est jugé de même sur le fragment.
+    const tousLieux = (j && j.findings || []).filter(f => f.sev === 'bloquant' || f.sev === 'warn').map(f => String(f.where || ''));
+    const fuite = tousLieux.filter(w => w.includes(' · ') || w.includes(A.slice(0, 4)) || w.includes(H.slice(0, 6)) || w.includes('…'));
+    !j ? ko('TF-3146 : sortie d\'oracle-secrets illisible')
+      : j.verdict !== 'FAIL' || bloq.length !== 2 || warnTest.length !== 1 ? ko(`TF-3146 : verdict ${j.verdict}, ${bloq.length} bloquant(s) et ${warnTest.length} avertissement(s) de test au lieu de FAIL, 2 et 1 — le contrat des constats a changé`)
+        : fuite.length ? ko(`TF-3146 : ${fuite.length} constat(s) de \`where\` portent encore un fragment de la valeur (séparateur ou début du secret) : ${fuite.map(w => path.basename(w)).join(', ')}`)
+          : lieux.some(w => !fs.existsSync(w)) ? ko('TF-3146 : un `where` n\'est plus le chemin d\'un fichier existant — le lieu doit rester localisant')
+            : ok('TF-3146 : `where` = chemin du fichier seul (3 constats : affectation, jeton HIGH, fichier de test), aucun début de valeur ni « · » ; verdict FAIL, 2 bloquants et 1 avertissement inchangés');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
