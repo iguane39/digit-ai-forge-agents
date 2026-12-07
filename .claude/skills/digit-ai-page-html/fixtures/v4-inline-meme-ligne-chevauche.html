@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — Titre dont deux éléments se chevauchent — 20261207a</title>
+<style>
+:root{--ink:#0F172A;--surface:#FFFFFF;--sans:"Segoe UI",Verdana,"DejaVu Sans",sans-serif}
+body{margin:0;font-family:var(--sans);color:var(--ink);background:var(--surface)}
+.wrap{max-width:1680px;margin:0 auto;padding:16px}
+h1{font-size:42px;line-height:1;margin:24px 0}
+.accent{color:#2563EB}
+/* Marge négative : le second enfant retombe SUR le premier, dans la même ligne. */
+mark.find-hit{background:#fef3c7;color:var(--ink);padding:0;margin:0 0 0 -3em}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  TF-3157, sens ROUGE (rendu a 1440 px), contre-epreuve de v4-inline-lignes-voisines-boite-haute.html. Meme titre serre, meme
+  police, mais le <mark> est tire de 3 em vers la gauche : il recouvre « construire » sur la MEME ligne. La tolerance de
+  boite haute ne couvre que l'ecart entre la hauteur de la police et l'interligne ; un recouvrement sur toute la hauteur de la
+  boite reste un constat. Attendu : au moins un constat V4.
+-->
+<body><main class="wrap">
+<h1><span class="accent">construire</span><mark class="find-hit">agent</mark></h1>
+</main></body></html>

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — Surlignages SVG consécutifs — 20261207a</title>
+<style>
+:root{--ink:#0F172A;--line:#E6EAF2;--surface:#FFFFFF;--sans:"Inter",system-ui,sans-serif}
+body{margin:0;font-family:var(--sans);color:var(--ink);background:var(--surface)}
+.wrap{max-width:1680px;margin:0 auto;padding:16px}
+svg{display:block;width:100%;height:auto}
+tspan.find-hit{fill:#9a3412;text-decoration:underline}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  TF-3157, sens VERT (rendu a 390 px). Un schema SVG de 1600 unites, reduit a la largeur d'un telephone, porte un libelle
+  « PaaS » dont les deux « a » sont surlignes par la recherche de la page (find-in-page.js enveloppe chaque lettre trouvee
+  dans un <tspan class="find-hit">). Les deux tspans se SUIVENT dans le flux du meme <text> : le moteur de texte les pose
+  l'un apres l'autre, ils ne peuvent pas se recouvrir. V4 en lisait un recouvrement de 2 x 3 px (56 % du plus petit) parce
+  que la boite d'un glyphe aussi petit est arrondie a 3 px. Attendu : aucun constat V4.
+-->
+<body><main class="wrap">
+<h1>Chemins réseau</h1>
+<svg viewBox="0 0 1600 120" role="img" aria-label="Chemins réseau des services">
+<text x="40" y="60" style="font-size:10px;letter-spacing:0.04em">Tous les services P<tspan class="find-hit">a</tspan><tspan class="find-hit">a</tspan>S passent par un Private Endpoint</text>
+</svg>
+</main></body></html>

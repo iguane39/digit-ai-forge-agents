@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — Deux libellés SVG posés l'un sur l'autre — 20261207a</title>
+<style>
+:root{--ink:#0F172A;--line:#E6EAF2;--surface:#FFFFFF;--sans:"Inter",system-ui,sans-serif}
+body{margin:0;font-family:var(--sans);color:var(--ink);background:var(--surface)}
+.wrap{max-width:1680px;margin:0 auto;padding:16px}
+svg{display:block;width:100%;height:auto}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  TF-3157, sens ROUGE (rendu a 1440 px). Deux <tspan> du meme <text> portent chacun une POSITION ABSOLUE (x et y) et tombent
+  l'un sur l'autre : un vrai recouvrement, que le moteur de texte ne pose pas en flux. Exempter les tspans consecutifs
+  d'un <text> ne doit pas exempter ceux-la. Attendu : au moins un constat V4.
+-->
+<body><main class="wrap">
+<h1>Libellés superposés</h1>
+<svg viewBox="0 0 800 120" role="img" aria-label="Libellés superposés">
+<text x="40" y="60" style="font-size:28px"><tspan x="40" y="60">Mission principale</tspan><tspan x="60" y="62">Mission secondaire</tspan></text>
+</svg>
+</main></body></html>

@@ -8184,6 +8184,18 @@ CAS_LOT_A_RENDU = [
     ("v26-panneau-transparent.html", 1440, "panneau_deplie", 1, []),
     ("v26-panneau-recouvert.html", 1440, "panneau_deplie", 1, []),
     ("v26-panneau-opaque.html", 1440, "panneau_deplie", 0, []),
+    # TF-3157 : un controle que le panneau BORNE ET DEFILANT rogne n'est pas recouvert (rouge avant le correctif : 1 constat, 0 apres) ;
+    # un bandeau qui couvre la zone visible du meme panneau reste accuse (vert : 1 avant, 1 apres).
+    ("v26-panneau-defilant-controles-rognes.html", 1440, "panneau_deplie", 0, []),
+    ("v26-panneau-defilant-recouvert.html", 1440, "panneau_deplie", 1, []),
+    # TF-3157 : V4 ne lit pas un recouvrement entre deux <tspan> qui se suivent dans le flux d'un <text> (rouge avant : 1, 0 apres) ;
+    # deux tspans positionnes (x, y) qui tombent l'un sur l'autre restent accuses (vert : 1 avant, 1 apres).
+    ("v4-tspans-consecutifs-en-flux.html", 390, "v4_overlap", 0, []),
+    ("v4-tspans-recouverts-par-position.html", 1440, "v4_overlap", 1, []),
+    # TF-3157 : la tolerance de deux inline de lignes voisines suit la boite MESUREE de la police, pas 1,15 em (rouge avant : 1, 0 apres) ;
+    # un enfant en ligne tire sur son voisin DANS LA MEME LIGNE reste accuse (vert : 1 avant, 1 apres).
+    ("v4-inline-lignes-voisines-boite-haute.html", 1440, "v4_overlap", 0, []),
+    ("v4-inline-meme-ligne-chevauche.html", 1440, "v4_overlap", 1, []),
     # TF-1964 (RT-13) : le composant embarqué sur une page SANS jetons garde un panneau opaque, état ouvert.
     ("v26-composant-sans-jetons.html", 1440, "panneau_deplie", 0, ["--etats-ouverts"]),
     # TF-1965 (RT-14) : V27, les filtres de colonne ont une place dans le repli en cartes (ou une déclaration).

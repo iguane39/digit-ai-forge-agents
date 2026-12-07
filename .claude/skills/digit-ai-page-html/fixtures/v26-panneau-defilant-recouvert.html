@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — Panneau de filtre défilant recouvert — 20261207a</title>
+<style>
+:root{--ink:#0F172A;--line:#E6EAF2;--surface:#FFFFFF;
+ --head:"Montserrat",system-ui,sans-serif;--sans:"Inter",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans);color:var(--ink);background:var(--surface)}
+.wrap{max-width:var(--w);margin:0 auto;padding:16px;position:relative}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line)}
+.tf-panel{position:absolute;z-index:30;top:84px;left:16px;width:260px;padding:12px;
+ max-height:140px;overflow:auto;
+ background-color:var(--surface);border:1px solid var(--line);font-size:.85rem}
+.tf-panel label{display:flex;gap:8px;padding:4px}
+/* Un bandeau de z-index superieur couvre le panneau lui-meme, pas seulement ce qu'il rogne. */
+.bandeau{position:absolute;z-index:40;top:90px;left:0;right:0;height:140px;background:#E6EAF2}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  TF-3157, sens ROUGE (rendu a 1440 px), contre-epreuve de v26-panneau-defilant-controles-rognes.html. Meme panneau borne et
+  defilant, mais un bandeau de z-index superieur couvre la zone visible du panneau : ses controles, ramenes dans la zone
+  visible par le defilement, sont toujours recouverts. Le defilement du panneau ne doit pas faire passer ce defaut. Attendu :
+  au moins un constat V26.
+-->
+<body><main class="wrap">
+<h1>Volumes par marche</h1>
+<table>
+<thead><tr><th>Marche</th><th>Statut</th><th>Volume annuel</th></tr></thead>
+<tbody>
+<tr><td>Nord</td><td>Ouvert depuis le premier trimestre</td><td>1 000</td></tr>
+<tr><td>Centre</td><td>Ouvert depuis le deuxieme trimestre</td><td>12 500</td></tr>
+<tr><td>Sud</td><td>Suspendu en attente de decision</td><td>250</td></tr>
+<tr><td>Est</td><td>Ouvert depuis le troisieme trimestre</td><td>4 800</td></tr>
+<tr><td>Ouest</td><td>Clos apres la derniere revue</td><td>2 100</td></tr>
+<tr><td>Nord-Est</td><td>Ouvert depuis le premier trimestre</td><td>900</td></tr>
+<tr><td>Nord-Ouest</td><td>Ouvert depuis le deuxieme trimestre</td><td>1 700</td></tr>
+<tr><td>Sud-Est</td><td>Suspendu en attente de decision</td><td>640</td></tr>
+<tr><td>Sud-Ouest</td><td>Ouvert depuis le troisieme trimestre</td><td>3 100</td></tr>
+<tr><td>Corse</td><td>Clos apres la derniere revue</td><td>180</td></tr>
+<tr><td>Outre-mer</td><td>Ouvert depuis le premier trimestre</td><td>2 400</td></tr>
+<tr><td>Frontalier</td><td>Suspendu en attente de decision</td><td>75</td></tr>
+<tr><td>Export</td><td>Ouvert depuis le deuxieme trimestre</td><td>8 800</td></tr>
+<tr><td>Interne</td><td>Clos apres la derniere revue</td><td>40</td></tr>
+</tbody></table>
+<div class="tf-panel" role="listbox" aria-label="Valeurs de la colonne Statut">
+<label><input type="checkbox" checked> Ouvert</label>
+<label><input type="checkbox" checked> Suspendu</label>
+<label><input type="checkbox" checked> Clos</label>
+<label><input type="checkbox" checked> En revue</label>
+<label><input type="checkbox" checked> En attente</label>
+<label><input type="checkbox" checked> Planifié</label>
+<label><input type="checkbox" checked> Reporté</label>
+<label><input type="checkbox" checked> Annulé</label>
+<label><input type="checkbox" checked> Archivé</label>
+<label><input type="checkbox" checked> Brouillon</label>
+<label><input type="checkbox" checked> Validé</label>
+<label><input type="checkbox" checked> Refusé</label>
+</div>
+<div class="bandeau">Bandeau de statut</div>
+</main></body></html>

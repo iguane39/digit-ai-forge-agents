@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — Titre serré surligné — 20261207a</title>
+<style>
+:root{--ink:#0F172A;--surface:#FFFFFF;--sans:"Segoe UI",Verdana,"DejaVu Sans",sans-serif}
+body{margin:0;font-family:var(--sans);color:var(--ink);background:var(--surface)}
+.wrap{max-width:1680px;margin:0 auto;padding:16px}
+/* Titre à interligne serré (1,0) dans une police dont la boîte de contenu dépasse 1,15 em (Segoe UI, Verdana, DejaVu Sans :
+   1,2 à 1,33 em). Le surlignage d'une recherche est un <mark> à fond opaque, en ligne comme son voisin. */
+h1{font-size:42px;line-height:1;margin:24px 0}
+.accent{color:#2563EB}
+mark.find-hit{background:#fef3c7;color:var(--ink);padding:0;margin:0}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  TF-3157, sens VERT (rendu a 1440 px). Deux enfants en ligne d'un titre tombent sur deux lignes consecutives : la boite de
+  contenu d'un enfant en ligne vaut la hauteur de la police (1,2 a 1,33 em), pas l'interligne (1,0 em ici), donc les deux
+  boites se recouvrent de quelques pixels sans qu'aucun pixel PEINT ne se superpose : « construire » n'a pas de jambage, le
+  fond du <mark> de la ligne suivante ne couvre aucune encre. V4 le comptait (la tolerance de TF-0559 supposait une boite
+  de 1,15 em). Attendu : aucun constat V4.
+-->
+<body><main class="wrap">
+<h1><span class="accent">construire</span><br><mark class="find-hit">a</mark>gent</h1>
+</main></body></html>
