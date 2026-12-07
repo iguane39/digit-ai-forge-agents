@@ -75,6 +75,8 @@ bail ou CV ne sont pas reconnus, ce lot n'ouvrira que sur 3 demandes relevées �
    python scripts/formulaire.py remplir vierge.pdf --valeurs valeurs.json --out rempli.pdf
    ```
 
+   `valeurs.json` s'écrit par l'outil d'écriture de fichier, pas par un heredoc ; la commande se lance seule, sans `echo $?` accolé.
+
 4. **Regarder le rendu** : `python scripts/oracle-formulaire-pdf.py rempli.pdf --attendu valeurs.json --source vierge.pdf --rendu <dossier>` dépose l'image de chaque page telle qu'elle s'imprime. Le dessin réel des caractères n'est jugé par aucun contrôle : **un document à signer ne part pas sans cette lecture**, faite par la session.
 
 ### Règles de l'oracle
