@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — onglets, adresse qui vise un onglet — 20261207a</title>
+<style>
+:root{--ink:#0F172A;--line:#CBD5E1;--surface:#FFFFFF;--bg:#FAFBFF;--sans:"DM Sans",system-ui,sans-serif}
+body{margin:0;font-family:var(--sans);font-size:15px;color:var(--ink);background:var(--bg)}
+.wrap{max-width:900px;margin:0 auto;padding:24px}
+[role=tablist]{display:flex;gap:8px;margin:0 0 12px}
+[role=tab]{font:inherit;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+[role=tab][aria-selected=true]{border-color:#2563EB}
+[role=tabpanel]{padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+@media print{body{background:#fff}[role=tabpanel][hidden]{display:block}}
+</style></head>
+<!--
+  Fixture de TF-3119 (lot Produit-82 RT-170, 07/12/2026) — L'ONGLET VISE PAR L'ADRESSE S'OUVRE AU CHARGEMENT.
+
+  Trois onglets, un element dans le troisieme panneau. Le composant `assets/tabs.js` n'est PAS embarque ici : le banc
+  (`run_tabs_hash`) l'injecte depuis `assets/`, donc la fixture ne derive jamais de sa source. Attendu :
+    · `#panel-b`, `#tab-c` (l'id d'un onglet) ou `#detail-c` (un element du panneau c) : l'onglet vise s'ouvre au
+      chargement, l'adresse reste telle que recue (avant : l'onglet initial reecrivait le hash, puis le lisait : l'onglet a
+      s'ouvrait toujours) ;
+    · sans hash, ou avec un hash inconnu : le premier onglet s'ouvre (vert, inchange) ;
+    · un changement de hash apres le chargement ouvre l'onglet vise (vert, inchange).
+-->
+<body><main class="wrap"><h1>Rapport en trois vues</h1>
+<div class="tabs" data-tabs>
+  <div role="tablist" aria-label="Vues du rapport">
+    <button role="tab" id="tab-a" aria-controls="panel-a" aria-selected="true">Synthese</button>
+    <button role="tab" id="tab-b" aria-controls="panel-b" aria-selected="false" tabindex="-1">Details</button>
+    <button role="tab" id="tab-c" aria-controls="panel-c" aria-selected="false" tabindex="-1">Annexes</button>
+  </div>
+  <section role="tabpanel" id="panel-a" aria-labelledby="tab-a"><p>Synthese du rapport.</p></section>
+  <section role="tabpanel" id="panel-b" aria-labelledby="tab-b" hidden><p>Details du rapport.</p></section>
+  <section role="tabpanel" id="panel-c" aria-labelledby="tab-c" hidden><p>Annexes du rapport.</p><p id="detail-c">Annexe 3, detail vise.</p></section>
+</div></main></body></html>

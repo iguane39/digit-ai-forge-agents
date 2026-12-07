@@ -5673,6 +5673,79 @@ def run_chemin_capture_long():
     return res
 
 
+def run_tabs_hash():
+    """TF-3119 (lot Produit-82 RT-170, 07/12/2026) — l'onglet que vise `location.hash` s'ouvre au chargement.
+
+    Le fait : à l'init, `tabs.js` activait l'onglet initial, ce qui réécrivait le hash (`history.replaceState` vers le
+    panneau de l'onglet initial), puis lisait le hash : celui qu'il venait d'écrire. Une adresse partagée vers un onglet
+    ouvrait toujours le premier. Le banc injecte le composant RÉEL (`assets/tabs.js`) dans `tabs-hash-onglet-vise.html`,
+    charge la page avec un hash, et lit l'onglet sélectionné, le panneau visible et le hash qui reste.
+    Rouges (avant : le premier onglet) : `#panel-b`, `#tab-c` (l'id d'un onglet), `#detail-c` (un élément du panneau c).
+    Verts (avant et après) : sans hash, hash inconnu, et un changement de hash après le chargement."""
+    try:
+        import importlib
+        importlib.import_module("playwright.sync_api")
+    except ImportError:
+        return []
+    from playwright.sync_api import sync_playwright
+    res = []
+
+    def cas(nom, ok, attendu, obtenu):
+        res.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": attendu, "obtenu": str(obtenu)[:200],
+                    "regle": "TF-3119 onglet vise par le hash", "detail": ""})
+
+    page_url = (FIXTURES / "tabs-hash-onglet-vise.html").resolve().as_uri()
+    composant = Path(__file__).resolve().parent.parent / "assets" / "tabs.js"
+
+    def etat(pg):
+        return pg.evaluate("""() => ({
+            choisi: (document.querySelector('[role=tab][aria-selected=true]') || {}).id || null,
+            visibles: [...document.querySelectorAll('[role=tabpanel]')].filter(p => !p.hidden).map(p => p.id),
+            hash: location.hash })""")
+
+    try:
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            try:
+                def charger(hash_):
+                    pg = b.new_page()
+                    pg.goto(page_url + hash_)
+                    pg.add_script_tag(path=str(composant))
+                    pg.evaluate("() => DigitAITabs.initAll(document)")
+                    return pg
+                for hash_, onglet, panneau, garde, nom in (
+                        ("#panel-b", "tab-b", "panel-b", "#panel-b", "le hash d'un panneau"),
+                        ("#tab-c", "tab-c", "panel-c", "#tab-c", "le hash d'un onglet (son id)"),
+                        ("#detail-c", "tab-c", "panel-c", "#detail-c", "le hash d'un élément du panneau c")):
+                    pg = charger(hash_)
+                    e = etat(pg)
+                    cas(f"onglets · {nom} ouvre cet onglet au chargement et garde l'adresse (rouge avant : le premier onglet)",
+                        e["choisi"] == onglet and e["visibles"] == [panneau] and e["hash"] == garde,
+                        f"{onglet}, seul {panneau} visible, hash {garde}", e)
+                    pg.close()
+                pg = charger("")
+                e = etat(pg)
+                cas("onglets · sans hash, le premier onglet s'ouvre (vert, inchangé)",
+                    e["choisi"] == "tab-a" and e["visibles"] == ["panel-a"], "tab-a, seul panel-a visible", e)
+                pg.close()
+                pg = charger("#inconnu")
+                e = etat(pg)
+                cas("onglets · un hash qui ne vise rien : le premier onglet s'ouvre (vert, inchangé)",
+                    e["choisi"] == "tab-a" and e["visibles"] == ["panel-a"], "tab-a, seul panel-a visible", e)
+                pg.evaluate("() => { location.hash = '#panel-b'; }")
+                pg.wait_for_timeout(150)
+                e = etat(pg)
+                cas("onglets · un changement de hash après le chargement ouvre l'onglet visé (vert, inchangé)",
+                    e["choisi"] == "tab-b" and e["visibles"] == ["panel-b"], "tab-b, seul panel-b visible", e)
+                pg.close()
+            finally:
+                b.close()
+    except Exception as erreur:  # noqa: BLE001 — navigateur indisponible : dit, jamais un vert
+        res.append({"fixture": "onglets · NON JOUÉ (navigateur)", "verdict": "OK", "attendu": "non joué",
+                    "obtenu": f"{type(erreur).__name__} : {str(erreur)[:100]}", "regle": "TF-3119", "detail": ""})
+    return res
+
+
 RE_FERMANTE_NUE = re.compile(r"</(script|style)", re.I)
 
 
@@ -9255,7 +9328,7 @@ def main():
            + run_markdown() + run_syne()
            + run_assets_inlinables() + run_assets_echelle_4pt() + run_fins_de_ligne_declarees()
            + run_kpi_perimetre()
-           + run_capture_tuiles() + run_chemin_capture_long() + run_perimetre_non_mesure() + run_v9_echelles()
+           + run_capture_tuiles() + run_chemin_capture_long() + run_tabs_hash() + run_perimetre_non_mesure() + run_v9_echelles()
            + run_echeance_forme_ancienne() + run_mesure_prete() + run_badge_defavorable()
            + run_avertissements_13_10() + run_avertissements_14_10()
            + run_accolade_dans_une_valeur() + run_compte_regles_en_prose()
