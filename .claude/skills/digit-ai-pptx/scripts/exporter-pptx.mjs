@@ -23,6 +23,9 @@
 //   3 bis. MÉTADONNÉES PERSONNELLES (TF-1535) : créateur et dernier auteur (docProps/core.xml),
 //      société et responsable (docProps/app.xml) sont vidés, puis rejugés ; un champ encore rempli
 //      refuse la livraison ;
+//   3 ter. POLICES DES THÈMES (TF-3129) : tout thème du paquet autre que le principal (ppt/theme/theme1.xml),
+//      celui du masque des notes (theme2.xml) compris, reçoit les polices majeure et mineure du principal,
+//      puis le paquet est rejugé ; un thème encore hors marque refuse la livraison ;
 //   4. LIVRAISON tout ou rien : les sorties ne s'écrivent à leur chemin final que si tout est sain,
 //      et jamais par-dessus un fichier existant. Refus : rien n'est écrit, le motif est dit.
 //
@@ -301,30 +304,22 @@ export function metadonneesPersonnelles(fichier) {
   return trouves;
 }
 
-// Écrit `sortie` : le paquet `entree` dont les champs personnels sont vidés. Les autres entrées sont
-// recopiées octet pour octet ; seule une partie modifiée est recompressée (sans descripteur).
-export function viderMetadonnees(entree, sortie) {
+// Écrit `sortie` : le paquet `entree` dont les parties que `retient(nom)` désigne sont réécrites par
+// `transformer(nom, xml)` (le XML rendu). Les autres entrées sont recopiées octet pour octet ; seule une
+// partie modifiée est recompressée (sans descripteur). Rend { ok: true } ou { ok: false, motif }.
+function reecrireParties(entree, sortie, retient, transformer, motifIllisible) {
   const buf = fs.readFileSync(entree);
   const z = entreesDuPaquet(buf);
-  if (!z) return { ok: false, motif: 'paquet illisible ou en ZIP64 : métadonnées non nettoyées' };
+  if (!z) return { ok: false, motif: motifIllisible };
   const morceaux = [], centraux = new Map();
   let decalage = 0;
-  const vides = [];
   for (const e of [...z.entrees].sort((a, b) => a.local - b.local)) {
     let local = buf.subarray(e.local, e.finLocale);
     let central = Buffer.from(e.central);
-    if (CHAMPS_PERSONNELS[e.nom]) {
+    if (retient(e.nom)) {
       const data = lirePartie(buf, e);
       if (!data) return { ok: false, motif: `${e.nom} : méthode de compression ${e.methode} non lue` };
-      let xml = data.toString('utf8');
-      for (const balise of CHAMPS_PERSONNELS[e.nom]) {
-        xml = xml.replace(motifChamp(balise), (tout, attrs, valeur) => {
-          if (!valeur.trim()) return tout;
-          vides.push({ partie: e.nom, balise });
-          return `<${balise}${attrs || ''}></${balise}>`;
-        });
-      }
-      const neuf = Buffer.from(xml, 'utf8');
+      const neuf = Buffer.from(transformer(e.nom, data.toString('utf8')), 'utf8');
       if (!neuf.equals(data)) {
         const comp = zlib.deflateRawSync(neuf);
         const crc = zlib.crc32(neuf) >>> 0;
@@ -356,7 +351,73 @@ export function viderMetadonnees(entree, sortie) {
   eocd.writeUInt32LE(blocCentral.length, 12);
   eocd.writeUInt32LE(decalage, 16);
   fs.writeFileSync(sortie, Buffer.concat([...morceaux, blocCentral, eocd]));
-  return { ok: true, vides };
+  return { ok: true };
+}
+
+// Écrit `sortie` : le paquet `entree` dont les champs personnels sont vidés.
+export function viderMetadonnees(entree, sortie) {
+  const vides = [];
+  const r = reecrireParties(entree, sortie, (nom) => !!CHAMPS_PERSONNELS[nom], (nom, xml) => {
+    for (const balise of CHAMPS_PERSONNELS[nom]) {
+      xml = xml.replace(motifChamp(balise), (tout, attrs, valeur) => {
+        if (!valeur.trim()) return tout;
+        vides.push({ partie: nom, balise });
+        return `<${balise}${attrs || ''}></${balise}>`;
+      });
+    }
+    return xml;
+  }, 'paquet illisible ou en ZIP64 : métadonnées non nettoyées');
+  return r.ok ? { ok: true, vides } : r;
+}
+
+// TF-3129 — LES POLICES DES THÈMES. PowerPoint réécrit le paquet et y ajoute des thèmes qu'il remplit
+// de ses polices par défaut : `ppt/theme/theme2.xml`, celui du masque des notes, porte Calibri alors que
+// le deck est posé sur les polices de la marque. run-oracles refuse Calibri, un thème par thème. La
+// marque du deck est celle de son thème principal (`ppt/theme/theme1.xml`), que pptxgenjs pose depuis
+// les jetons de la marque ; tous les autres thèmes du paquet reçoivent ses polices, majeure et mineure,
+// dans le FORMAT du thème principal (l'élément `<a:latin …/>` y est recopié tel quel, parité de format).
+const THEME_PRINCIPAL = 'ppt/theme/theme1.xml';
+const estTheme = (nom) => /^ppt\/theme\/theme\d+\.xml$/.test(nom);
+const LATIN_THEME = { majeure: /(<a:majorFont>\s*)<a:latin\b[^>]*\/>/, mineure: /(<a:minorFont>\s*)<a:latin\b[^>]*\/>/ };
+const latinDe = (xml, genre) => { const m = LATIN_THEME[genre].exec(xml); return m ? m[0].slice(m[1].length) : null; };
+
+// Les polices de chaque thème du paquet : { source: { majeure, mineure } | null, themes: [{ partie, majeure, mineure }] } ;
+// null si le paquet est illisible. `source` est null quand le thème principal manque ou ne dit pas ses polices.
+export function policesDesThemes(fichier) {
+  let buf;
+  try { buf = fs.readFileSync(fichier); } catch { return null; }
+  const z = entreesDuPaquet(buf);
+  if (!z) return null;
+  const themes = [];
+  for (const e of z.entrees) {
+    if (!estTheme(e.nom)) continue;
+    const data = lirePartie(buf, e);
+    if (!data) return null;
+    const xml = data.toString('utf8');
+    themes.push({ partie: e.nom, majeure: latinDe(xml, 'majeure'), mineure: latinDe(xml, 'mineure') });
+  }
+  const p = themes.find((t) => t.partie === THEME_PRINCIPAL);
+  return { source: p && p.majeure && p.mineure ? { majeure: p.majeure, mineure: p.mineure } : null, themes };
+}
+
+/** Les thèmes dont une police diffère de celle du thème principal : [partie, …] ; [] sans source. */
+export function themesHorsMarque(etat) {
+  if (!etat || !etat.source) return [];
+  return etat.themes.filter((t) => t.partie !== THEME_PRINCIPAL && (t.majeure !== etat.source.majeure || t.mineure !== etat.source.mineure)).map((t) => t.partie);
+}
+
+// Écrit `sortie` : le paquet `entree` dont chaque thème autre que le principal porte les polices du principal.
+export function poserPolicesDeLaMarque(entree, sortie) {
+  const etat = policesDesThemes(entree);
+  if (!etat) return { ok: false, motif: 'paquet illisible ou en ZIP64 : polices des thèmes non posées' };
+  if (!etat.source) return { ok: false, motif: `${THEME_PRINCIPAL} absent ou sans police majeure et mineure : la marque du deck est inconnue` };
+  const poses = [];
+  const r = reecrireParties(entree, sortie, (nom) => estTheme(nom) && nom !== THEME_PRINCIPAL, (nom, xml) => {
+    const neuf = xml.replace(LATIN_THEME.majeure, (m, tete) => tete + etat.source.majeure).replace(LATIN_THEME.mineure, (m, tete) => tete + etat.source.mineure);
+    if (neuf !== xml) poses.push(nom);
+    return neuf;
+  }, 'paquet illisible ou en ZIP64 : polices des thèmes non posées');
+  return r.ok ? { ok: true, poses } : r;
 }
 
 // ---------------------------------------------------------------- export
@@ -386,7 +447,7 @@ export async function exporter(argv) {
   const o = lireArguments(argv);
   const rapport = {
     outil: 'exporter-pptx', version: VERSION, entree: o.entree, sorties: { pptx: o.pptx, pdf: o.pdf, png: o.png },
-    verdict: null, etat: null, motif: null, verrou: null, powerpoint: null, polices: null, metadonnees: null, pdf: null, non_juge: [...NON_JUGE],
+    verdict: null, etat: null, motif: null, verrou: null, powerpoint: null, polices: null, metadonnees: null, themes: null, pdf: null, non_juge: [...NON_JUGE],
   };
   const fin = (code, verdict, etat, motif) => {
     Object.assign(rapport, { verdict, etat, motif });
@@ -487,6 +548,24 @@ export async function exporter(argv) {
         }
         livrablePptx = propre;
         motif += ` ; ${avant.length} métadonnée(s) personnelle(s) vidée(s) (${avant.map((x) => x.balise).join(', ')})`;
+      }
+      // 3 ter. polices des thèmes (TF-3129) : PowerPoint ajoute des thèmes (celui des notes, theme2.xml) en Calibri ;
+      // ils reçoivent les polices du thème principal, puis le paquet est rejugé ; un thème encore hors marque refuse la livraison.
+      const etatThemes = policesDesThemes(livrablePptx);
+      if (etatThemes === null) return fin(1, 'REFUS', 'refus', 'thèmes du paquet illisibles (zip illisible ou ZIP64) : un deck non jugé ne se livre pas');
+      rapport.themes = { source: etatThemes.source, poses: [], controle: 'PASS' };
+      if (!etatThemes.source) rapport.non_juge.push(`les polices des thèmes, non jugées : ${THEME_PRINCIPAL} absent ou sans police majeure et mineure, la marque du deck est inconnue`);
+      const horsMarque = themesHorsMarque(etatThemes);
+      if (horsMarque.length) {
+        const themed = path.join(tmp, `themes-${crypto.randomBytes(4).toString('hex')}.pptx`);
+        const t = poserPolicesDeLaMarque(livrablePptx, themed);
+        const reste = t.ok ? themesHorsMarque(policesDesThemes(themed)) : null;
+        rapport.themes = { source: etatThemes.source, poses: t.poses || [], controle: reste && !reste.length ? 'PASS' : 'FAIL' };
+        if (!t.ok || !reste || reste.length) {
+          return fin(1, 'REFUS', 'refus', `thèmes encore hors marque après la pose des polices (${t.motif || (reste || []).join(', ')}) : rien ne se livre`);
+        }
+        livrablePptx = themed;
+        motif += ` ; polices de la marque posées sur ${horsMarque.length} thème(s) (${horsMarque.join(', ')})`;
       }
     }
     if (o.pdf) {
