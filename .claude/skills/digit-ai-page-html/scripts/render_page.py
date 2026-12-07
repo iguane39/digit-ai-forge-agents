@@ -20,6 +20,7 @@ Oracle mesuré de la checklist canonique references/zero-defaut-visuel.md :
   - V27 filtres de colonne masqués par le repli en cartes (bloquant, TF-1965)
   - V28 encre déséquilibrée : plus du quart du cadre vide à droite, par tranches de 40 px (avertissement depuis D-234 (a), TF-2691 ; TF-2679)
   - V1 : la bande de sommaire défilante de L25 n'est pas un débordement (TF-1992)
+  - V1 : une sous-navigation nommée (<nav aria-label>) qui défile par choix n'est pas un débordement (TF-3158)
 
 V5 (croisements de flèches) et V6 (images déformées) restent à l'inspection
 visuelle des PNG produits — ce script ne les juge pas.
@@ -568,8 +569,18 @@ MEASURE_JS = r"""
   // accuse ; un tableau, une grille ou une bande hors sommaire aussi. Ce qui est exclu se COMPTE et se
   // dit (`unmeasured`) : une exemption qui ne se voit pas est un angle mort.
   const SOMMAIRE_DECLARE = 'nav.toc, nav[aria-label^="Sommaire"], nav[aria-label^="sommaire"], [role="tablist"]';
-  const bandeDeSommaire = (el) => {
-    const nav = el.closest(SOMMAIRE_DECLARE);
+  // TF-3158 (campagne du 07/12/2026, constate a 390 px sur la fixture verte d'oracle-entete-balayage) — UNE SOUS-NAVIGATION
+  // QUI DEFILE PAR CHOIX N'EST PAS UN DEBORDEMENT NON PLUS. Ses liens sortent de la fenetre parce que la barre defile : V1
+  // les accusait un par un (8 sur 10 liens a 390 px). Decision du 07/12/2026 : V1 ecarte les descendants d'un conteneur a
+  // defilement horizontal DECLARE. « Declare » se lit ici comme les deux exceptions voisines le veulent : un <nav> qui porte
+  // un NOM (aria-label ou aria-labelledby) est un repere de navigation que l'auteur a decide, et son defilement avec lui ;
+  // le conteneur defilant tient dans la fenetre. Une bande d'ancres dans un <div> ordinaire (TF-1992) et une table dans un
+  // conteneur muet ou hors du clavier (TF-3066) restent accusees : leurs fixtures rouges le disent. Un debordement hors de
+  // tout conteneur defilant, ou un conteneur defilant qui sort lui-meme de la fenetre, reste accuse. Ce qui est ecarte se
+  // COMPTE et se dit (`unmeasured`).
+  const NAV_NOMMEE = 'nav[aria-label], nav[aria-labelledby]';
+  const bandeDansNav = (el, selecteur) => {
+    const nav = el.closest(selecteur);
     if (!nav) return null;
     for (let p = el.parentElement; p; p = p.parentElement) {
       const cs = getComputedStyle(p);
@@ -580,6 +591,7 @@ MEASURE_JS = r"""
     }
     return null;
   };
+  const bandeDeSommaire = (el) => bandeDansNav(el, SOMMAIRE_DECLARE);
   // TF-3066 (RT-135, lot Produit-82 20261205h, 05/12/2026) — LE CONTENEUR DEFILANT QUE LE SOCLE PRESCRIT POUR UNE TABLE
   // LARGE N'EST PAS UN DEBORDEMENT. A 1024 px, une table de 1052 px dans un conteneur de 911 px qui defile et prend le focus
   // ne fait pas deborder la page : le lecteur la parcourt au clavier et a la souris. V1 l'accusait pourtant (la table et ses
@@ -612,6 +624,7 @@ MEASURE_JS = r"""
   };
   const debordants = [];
   const bandesExclues = new Map();
+  const sousNavsExclues = new Map();
   const conteneursExclus = new Map();
   for (const el of document.body.querySelectorAll('*')) {
     if (!visible(el)) continue;
@@ -619,6 +632,8 @@ MEASURE_JS = r"""
     if (r.right > doc.clientWidth + 1 && getComputedStyle(el).position !== 'fixed') {
       const bande = bandeDeSommaire(el);
       if (bande) { bandesExclues.set(bande, (bandesExclues.get(bande) || 0) + 1); continue; }
+      const sousNav = bandeDansNav(el, NAV_NOMMEE);
+      if (sousNav) { sousNavsExclues.set(sousNav, (sousNavsExclues.get(sousNav) || 0) + 1); continue; }
       const hote = tableDansConteneurNomme(el);
       if (hote) { conteneursExclus.set(hote, (conteneursExclus.get(hote) || 0) + 1); continue; }
       debordants.push({ el, right: r.right });
@@ -635,6 +650,12 @@ MEASURE_JS = r"""
       `bande de sommaire a defilement horizontal (L25) : ${n} element(s) au-dela de la fenetre de ` +
       `${doc.clientWidth}px, contenus par le conteneur defilant — non comptes en V1 (TF-1992), mais ` +
       `comptes ici : la bande elle-meme tient dans la fenetre` });
+  }
+  for (const [sousNav, n] of sousNavsExclues) {
+    issues.unmeasured.push({ what: label(sousNav), detail:
+      `sous-navigation nommee a defilement horizontal : ${n} element(s) au-dela de la fenetre de ` +
+      `${doc.clientWidth}px, contenus par le conteneur defilant qui tient dans la fenetre — non comptes en V1 ` +
+      `(TF-3158), mais comptes ici` });
   }
   const ensemble = new Set(debordants.map(d => d.el));
   // La CAUSE est l'ancêtre débordant le plus extérieur : si le parent déborde, l'enfant déborde

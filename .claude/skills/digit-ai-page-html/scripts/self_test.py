@@ -8233,6 +8233,11 @@ CAS_LOT_A_RENDU = [
     ("v1-bande-sommaire-defilante.html", 390, "v1_overflow", 0, []),
     ("v1-bande-sommaire-defilante.html", 390, "unmeasured", ("min", 1), []),
     ("v1-bande-defilante-hors-sommaire.html", 390, "v1_overflow", ("min", 1), []),
+    # TF-3158 : une sous-navigation NOMMEE qui defile par choix n'est pas un debordement (rouge avant : 8 causes a 390 px, 0 apres,
+    # comptees en unmeasured) ; la meme barre sans overflow-x, dont les liens sortent vraiment, reste accusee (vert : >= 1 avant, >= 1 apres).
+    ("v1-sous-navigation-defilante.html", 390, "v1_overflow", 0, []),
+    ("v1-sous-navigation-defilante.html", 390, "unmeasured", ("min", 1), []),
+    ("v1-sous-navigation-sans-defilement.html", 390, "v1_overflow", ("min", 1), []),
     # TF-3066 (RT-135) : une table large dans le conteneur defilant que le socle prescrit (tient dans la fenetre, focalisable, nomme)
     # n'est pas un debordement ; sans nom, sans focus, ou un conteneur qui sort lui-meme de la fenetre, V1 l'accuse toujours.
     ("v1-table-conteneur-defilant-nomme.html", 1024, "v1_overflow", 0, []),
