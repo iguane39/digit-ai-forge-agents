@@ -388,6 +388,51 @@ cas.push(
   ['TF-2236 rouge — la puce ramenée au libellé « en essai » est vue', !regleDefaut2236(boucle.replace('(TF-2236, défaut)', '(TF-2236, en essai)'), skill)],
   ['TF-2236 rouge — SKILL.md qui range encore la fiche parmi les règles en essai est vu', !regleDefaut2236(boucle, skill.replace('En essai, avec leur critère de mesure : ', 'En essai, avec leur critère de mesure : une fiche des prémisses (TF-2236, B17) ; '))],
 );
+// TF-3155 (07/12/2026) : une prémisse qui désigne un concept par un nom commun (« un glossaire ») se cherche par sa fonction. Le cas : une
+// revue a classé faux « un glossaire utilisé avec l'outil d'import » sur un grep du nom, alors que le référentiel documentaire du produit
+// était ce glossaire. Le contrôle lit un extrait de revue : au chapitre « Prémisses désignant un concept par un nom commun », une ligne par
+// prémisse (verdict, fonction, candidats nommés retenus ou écartés, question au porteur sans candidat) et, pour la fixture, le terrain relevé
+// après coup. Il refuse : un verdict faux ou périmé sans candidat (invérifiable attendu), un invérifiable sans question, un faux malgré un
+// candidat retenu, un vrai sans candidat retenu, un candidat sans verdict, et un candidat du terrain que la ligne ne nomme pas. Il juge la
+// forme de la fiche, pas la recherche elle-même : celle d'un relecteur vivant se joue en revue réelle, pas ici.
+const conceptMalCherche = (t) => {
+  const s = sectionsL99(t);
+  const lignes = (s['Ch4 — Prémisses désignant un concept par un nom commun'] || '').split('\n').filter((l) => /^- « /.test(l));
+  const terrain = (s['Terrain relevé après coup'] || '').split('\n').filter((l) => /^- « /.test(l)).map((l) => /^- « ([^»]+) » : (\S+)$/.exec(l)).filter(Boolean);
+  if (lignes.length === 0) return ['aucune prémisse jugée'];
+  return lignes.flatMap((l) => {
+    const m = /^- « ([^»]+) » → (vrai|faux|périmé|invérifiable) ; fonction : ([^;]+) ; candidats : ([^;]+?)(?: ; question au porteur : (.+))?$/.exec(l);
+    if (!m) return [`ligne mal formée : ${l.slice(0, 30)}`];
+    const [, premisse, verdict, , cand, question] = m;
+    const candidats = cand.trim() === 'aucun' ? [] : cand.split(' / ').map((c) => c.trim());
+    const retenus = candidats.filter((c) => /\(retenu : [^)]+\)$/.test(c));
+    const pb = [];
+    if (candidats.length === 0) {
+      if (verdict !== 'invérifiable') pb.push(`${verdict} sans candidat`);
+      else if (!question) pb.push('invérifiable sans question au porteur');
+    } else {
+      if (candidats.some((c) => !/\((retenu|écarté) : [^)]+\)$/.test(c))) pb.push('candidat sans verdict');
+      if (verdict === 'vrai' && retenus.length === 0) pb.push('vrai sans candidat retenu');
+      if ((verdict === 'faux' || verdict === 'périmé') && retenus.length > 0) pb.push(`${verdict} malgré un candidat retenu`);
+    }
+    for (const [, p, chemin] of terrain) if (p === premisse && !cand.includes(chemin)) pb.push(`candidat du terrain non nommé : ${chemin}`);
+    return pb;
+  });
+};
+const regle3155 = (t) => reglePose(t, 'Une prémisse qui désigne un concept par un nom commun se cherche par sa fonction',
+  ['TF-3155', 'ce que le concept FAIT', 'nommer chaque candidat trouvé', 'invérifiable', 'jamais fausse', 'question au porteur']);
+const conceptRougeNom = fixtureL99('concept-nom-commun-rouge-autre-nom.md'), conceptRougeRetenu = fixtureL99('concept-nom-commun-rouge-candidat-retenu.md');
+const conceptVertNom = fixtureL99('concept-nom-commun-vert-son-nom.md'), conceptVertAutre = fixtureL99('concept-nom-commun-vert-autre-nom.md');
+cas.push(
+  ['TF-3155 vert — un concept qui porte son nom, candidat nommé et retenu, n est pas refusé', conceptMalCherche(conceptVertNom).length === 0],
+  ['TF-3155 vert — un concept sous un autre nom trouvé par sa fonction (candidat retenu, autre écarté), et une prémisse sans candidat dite invérifiable avec sa question, ne sont pas refusés', conceptMalCherche(conceptVertAutre).length === 0],
+  ['TF-3155 rouge — un concept sous un autre nom déclaré faux sur le grep du nom (aucun candidat) est refusé, et le candidat du terrain non nommé est relevé (le cas du 07/12)', conceptMalCherche(conceptRougeNom).join('|') === 'faux sans candidat|candidat du terrain non nommé : docs/referentiel-documentaire.md'],
+  ['TF-3155 rouge — un faux malgré un candidat retenu est refusé, et lui seul', conceptMalCherche(conceptRougeRetenu).join('|') === 'faux malgré un candidat retenu'],
+  ['TF-3155 rouge — un invérifiable sans question au porteur est refusé, et lui seul', conceptMalCherche(conceptVertAutre.replace(/ ; question au porteur : [^\n]+/, '')).join('|') === 'invérifiable sans question au porteur'],
+  ['TF-3155 rouge — le candidat du terrain retiré de la ligne du vert « son nom » est vu (le chemin n est plus nommé)', conceptMalCherche(conceptVertNom.replace('docs/glossaire.md (retenu', 'docs/autre.md (retenu')).join('|') === 'candidat du terrain non nommé : docs/glossaire.md'],
+  ['TF-3155 vert — couches.md porte la règle (fonction, candidats nommés, invérifiable jamais faux, question au porteur) au chapitre 4', regle3155(couches) && /TF-3155/.test(couches.split('### Chapitre 4')[1] || '')],
+  ['TF-3155 rouge — la section retirée de couches.md est vue', !regle3155(couches.replace(/#### Une prémisse qui désigne un concept par un nom commun[\s\S]*?(?=\n#### Prémisse d'ACCÈS)/, ''))],
+);
 for (const [libelle, tenu] of cas) console.log(`${tenu ? 'ok  ' : 'FAIL'} ${libelle}`);
 const echecs = cas.filter(([, tenu]) => !tenu).length;
 process.exit(r.status === 0 && echecs === 0 ? 0 : 1);
