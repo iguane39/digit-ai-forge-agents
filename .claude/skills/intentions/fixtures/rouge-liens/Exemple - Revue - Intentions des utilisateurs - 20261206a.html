@@ -1460,7 +1460,7 @@ tr[data-tf-empty] td {
 <!-- COMPOSANT-EMBARQUE:DEBUT tabs.js — copie du socle digit-ai-page-html/assets/tabs.js,
      posée par digit-ai-page-html/scripts/embarquer-composants.mjs. NE PAS ÉDITER ICI : la SOURCE fait foi.
      La copie se régénère (--ecrire) et sa dérive est refusée (--constat, oracle-parite-assets). -->
-<script data-composant="tabs.js" data-empreinte="sha256:a417bd44875229c75a641ce35cd81cd3b6624253c5b5584e9ff45479185b1c50">
+<script data-composant="tabs.js" data-empreinte="sha256:332d2379d1e4241b1b8a67e5c2241cd747a3a5625ac512174cf58eb5b772746b">
 /* Digit-AI — Onglets accessibles (TF-0425, lot Produit-05 20260820a, 21/08).
    Contrat de marquage :
      <div class="tabs" data-tabs>
@@ -1471,8 +1471,9 @@ tr[data-tf-empty] td {
        <section role="tabpanel" id="panel-a" aria-labelledby="tab-a">…</section>
        <section role="tabpanel" id="panel-b" aria-labelledby="tab-b" hidden>…</section>
      </div>
-   Comportement : fleches gauche/droite (cycle), Home/End, clic ; #hash qui vise un panneau OU
-   un element a l'interieur d'un panneau ouvre l'onglet (liens de sommaire inter-onglets) ; a
+   Comportement : fleches gauche/droite (cycle), Home/End, clic ; #hash qui vise un onglet, un panneau OU
+   un element a l'interieur d'un panneau ouvre l'onglet, au CHARGEMENT comme au changement de hash
+   (liens de sommaire inter-onglets, adresse partagee ; TF-3119) ; a
    l'impression, TOUS les panneaux sont visibles (regle @media print du livrable — L16 la juge).
    Viewer-only : sans JS (export WeasyPrint), la regle print affiche tout. */
 (function (root) {
@@ -1487,7 +1488,7 @@ tr[data-tf-empty] td {
 
     function panneauDe(tab) { return document.getElementById(tab.getAttribute('aria-controls') || ''); }
 
-    function activer(tab, focus) {
+    function activer(tab, focus, garderHash) {
       onglets.forEach(function (t) {
         var actif = t === tab;
         t.setAttribute('aria-selected', actif ? 'true' : 'false');
@@ -1496,7 +1497,7 @@ tr[data-tf-empty] td {
         if (p) p.hidden = !actif;
       });
       if (focus) tab.focus();
-      if (tab.id && history.replaceState) history.replaceState(null, '', '#' + (panneauDe(tab) || tab).id);
+      if (!garderHash && tab.id && history.replaceState) history.replaceState(null, '', '#' + (panneauDe(tab) || tab).id);
     }
 
     onglets.forEach(function (tab, i) {
@@ -1513,25 +1514,30 @@ tr[data-tf-empty] td {
       });
     });
 
-    /* Un #hash ouvre le bon onglet : cible = un panneau, ou un element dans un panneau. */
-    function ouvrirDepuisHash() {
+    /* Un #hash ouvre le bon onglet : cible = l'onglet lui-meme, un panneau, ou un element dans un panneau.
+       Au CHARGEMENT (garderHash), l'adresse reste telle que le lecteur l'a recue : TF-3119 — l'onglet initial
+       reecrivait le hash (replaceState) AVANT sa lecture, et l'onglet vise n'etait jamais ouvert. */
+    function ouvrirDepuisHash(garderHash) {
       var h = location.hash ? location.hash.slice(1) : '';
       if (!h) return false;
       var cible = document.getElementById(h);
       if (!cible) return false;
-      var panneau = cible.closest ? cible.closest('[role="tabpanel"]') : null;
-      if (!panneau || !conteneur.contains(panneau)) return false;
-      var tab = onglets.filter(function (t) { return panneauDe(t) === panneau; })[0];
-      if (!tab) return false;
-      activer(tab, false);
-      if (cible !== panneau && cible.scrollIntoView) cible.scrollIntoView();
+      var tab = onglets.filter(function (t) { return t === cible; })[0];
+      var panneau = null;
+      if (!tab) {
+        panneau = cible.closest ? cible.closest('[role="tabpanel"]') : null;
+        if (!panneau || !conteneur.contains(panneau)) return false;
+        tab = onglets.filter(function (t) { return panneauDe(t) === panneau; })[0];
+        if (!tab) return false;
+      }
+      activer(tab, false, garderHash === true);
+      if (panneau && cible !== panneau && cible.scrollIntoView) cible.scrollIntoView();
       return true;
     }
-    window.addEventListener('hashchange', ouvrirDepuisHash);
+    window.addEventListener('hashchange', function () { ouvrirDepuisHash(); });
 
     var initial = onglets.filter(function (t) { return t.getAttribute('aria-selected') === 'true'; })[0] || onglets[0];
-    activer(initial, false);
-    ouvrirDepuisHash();
+    if (!ouvrirDepuisHash(true)) activer(initial, false);
     conteneur.setAttribute('data-tabs-ready', '1');
     return { activer: activer, onglets: onglets };
   }

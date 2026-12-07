@@ -297,7 +297,7 @@ Calibrer l'effort à l'**enjeu** et à la **réversibilité** — mécanisé (v2
 - **Oracles délégués** (registre) : rendu HTML → `render_page.py` (digit-ai-page-html) ; données → `data-quality-auditor` ; prompts → `prompt-analyzer-l99` ; schémas → `digit-ai-schemas` ; kit RefAudit (externe, projet client). Skill/kit délégué absent de l'environnement → **jamais de substitution silencieuse** : contrôle manuel tracé (§2) et signalement (R6).
 - **Bibliothèque partagée** — `scripts/lib/` : `num.mjs` (parsing des nombres affichés, libellés de totaux), `tables.mjs`
   (extraction tables md/html), `claims-extract.mjs` (affirmations labellisées) — source unique consommée par calculs, claims et coherence.
-- **Utilitaires** — `self-test.mjs` (frontmatters, registre, **cohérence registre↔environnement des délégués**, profils et niveaux §6, compilation dont `lib/`, **rejeu des fixtures**) · `bootstrap.mjs
+- **Utilitaires** — `self-test.mjs` (frontmatters, registre, **cohérence registre↔environnement des délégués**, profils et niveaux §6, compilation dont `lib/`, **rejeu des fixtures** ; `--skill <nom>` joue en 2 s, sans la recette de 28 min, les seuls contrôles qui jugent tous les skills ensemble, restreints à ce skill : description, manifeste de livraison, chemins cités, parité des copies du socle, TF-3116) · `bootstrap.mjs
   [--install]` (outils externes, dégradations motivées) · `report-couverture.mjs <racine>` (verdicts, top FAIL/SKIP, exemptions, bilan cumulé).
 
 ## Ce que la campagne du 02/09/2026 a ajouté (registre v2.15.0)

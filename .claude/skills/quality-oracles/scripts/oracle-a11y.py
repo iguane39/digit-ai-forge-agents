@@ -64,8 +64,12 @@ JS = r"""() => {
   let empty=0; doc.querySelectorAll('a[href],button').forEach(b=>{ const t=(b.textContent||'').trim()
      || (b.getAttribute('aria-label')||'').trim() || (b.querySelector('img[alt]')?'img':''); if(!t) empty++; });
   if(empty) fail.push(empty+' lien(s)/bouton(s) sans intitule accessible (WCAG 2.4.4/4.1.2)');
-  const ids={}; let dup=0; doc.querySelectorAll('[id]').forEach(e=>{ ids[e.id]=(ids[e.id]||0)+1; });
-  Object.values(ids).forEach(n=>{ if(n>1) dup++; }); if(dup) fail.push(dup+' id(s) dupliques (WCAG 4.1.1)');
+  // TF-3113 : l'id se lit par getAttribute('id'), jamais par la propriete `e.id` — dans un <form>, un champ
+  // name="id" ou id="id" masque `form.id` (la propriete rend alors l'element du champ, pas la chaine), et le
+  // doublon du formulaire n'etait pas compte. Les doublons se NOMMENT : un compte seul ne dit pas ou chercher.
+  const ids=new Map(); doc.querySelectorAll('[id]').forEach(e=>{ const v=e.getAttribute('id'); ids.set(v,(ids.get(v)||0)+1); });
+  const dups=[...ids].filter(([,n])=>n>1);
+  if(dups.length) fail.push(dups.length+' id(s) dupliques (WCAG 4.1.1) : '+dups.slice(0,8).map(([v,n])=>'"'+v+'" x'+n).join(', ')+(dups.length>8?', ... ('+(dups.length-8)+' de plus)':''));
   const vp=doc.querySelector('meta[name=viewport]'); if(vp && /user-scalable\s*=\s*no|maximum-scale\s*=\s*1\b/.test(vp.content||'')) fail.push('zoom desactive dans le viewport (WCAG 1.4.4)');
   let last=0, skip=0; doc.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach(h=>{ const lv=+h.tagName[1]; if(last && lv>last+1) skip++; last=lv; });
   if(skip) warn.push(skip+' saut(s) de niveau de titre (WCAG 1.3.1)');

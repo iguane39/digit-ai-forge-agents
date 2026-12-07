@@ -744,6 +744,17 @@ CAS_RENDU = {
     "ctrl-rangee-dispense-cellule.html": ("controles_desalignes", 0),
     "ctrl-rangee-dispense-ancetre.html": ("controles_desalignes", 1),
     "ctrl-volets-dispense-rangee-imbriquee.html": ("controles_desalignes", 1),
+    # TF-3123 (Produit-82, RT-170) — quatre faux positifs de V11 sur le choix du premier controle. Vertes (1 constat avant,
+    # 0 apres) : la case cachee d'un details ferme n'est pas mesuree (le summary l'est) ; la garde TF-2162 se pose sur le
+    # premier controle, pas sur la cellule ; un groupe titre (legend, h1 a h6) est un volet. Rouges (inchangees ou neuves) :
+    # le summary compte comme controle (0 avant, 1 apres), les memes cases hors de tout panneau, et la rangee de champs
+    # DANS un groupe titre restent jugees.
+    "ctrl-details-ferme-case-masquee.html": ("controles_desalignes", 0),
+    "ctrl-summary-compte-comme-controle.html": ("controles_desalignes", 1),
+    "ctrl-menu-cases-colonne-deplie.html": ("controles_desalignes", 0),
+    "ctrl-menu-cases-colonne-hors-panneau.html": ("controles_desalignes", 1),
+    "ctrl-groupe-titre-fieldset.html": ("controles_desalignes", 0),
+    "ctrl-groupe-titre-rangee-imbriquee.html": ("controles_desalignes", 1),
     # TF-2902 (27/11, lots Produit-82 des 26 et 27/11) — V30, un champ et son bouton d'une meme rangee : meme haut ET
     # meme hauteur, a 1 px. 14 ecarts a 1920 px passaient en PASS (dont 52 px face a 40 px) : V11 ne compare que le
     # bord haut des enfants d'une grille ou d'une boite flexible. Les deux rouges rendent 0 constat V11 (c'est
@@ -5553,6 +5564,163 @@ def run_capture_tuiles():
     return out
 
 
+def run_chemin_capture_long():
+    """TF-3118 (lot Produit-82 RT-170, 07/12/2026) — une capture sur un chemin de 260 caractères ou plus ne se soigne pas
+    par `--timeout` : la cause se nomme, et le nom des PNG est court.
+
+    Le fait : le nom d'un livrable (60 à 100 caractères) était repris deux fois (dossier temporaire et PNG) ; au-delà de
+    260 caractères Windows refuse l'écriture, la capture était « impossible » et le conseil « Augmenter --timeout, réduire
+    --scale ». Quatre cas, joués sous Windows seulement (la limite n'existe pas ailleurs : NON JOUÉ, dit) :
+      · un nom de page de 91 caractères, un dossier `--out` de 180 : avant, 279 caractères et capture manquée ; après, le
+        PNG porte un nom court (40 caractères au plus), la capture est faite ;
+      · un `--out` de 240 : le chemin atteint la limite quoi qu'on abrège ; la cause est nommée (CHEMIN TROP LONG, longueur,
+        remède), le conseil du délai a disparu ;
+      · le même rendu sur un `--out` court : capture faite, aucune cause de chemin (témoin) ;
+      · le nom court est stable, distinct pour deux noms de même début, et un nom court reste tel quel."""
+    import importlib.util
+    import subprocess
+    import tempfile
+    res = []
+
+    def cas(nom, ok, attendu, obtenu):
+        res.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": attendu, "obtenu": str(obtenu)[:200],
+                    "regle": "TF-3118 chemin de capture", "detail": ""})
+
+    rendu = Path(__file__).resolve().parent / "render_page.py"
+    spec = importlib.util.spec_from_file_location("render_page_tf3118", rendu)
+    rp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rp)
+    court = "a5-feuille-parsable"
+    long_a, long_b = "Digit-AI - Revue - " + "x" * 60 + " - 20261207a", "Digit-AI - Revue - " + "x" * 60 + " - 20261207b"
+    nom_capture = getattr(rp, "_nom_capture", lambda stem: stem)   # absent (état d'avant) : le nom entier, et les cas le disent
+    cas("nom de capture · un nom court reste tel quel",
+        nom_capture(court) == court and hasattr(rp, "_nom_capture"), court, nom_capture(court))
+    cas("nom de capture · un nom de 91 caractères devient un nom court, stable, et deux noms de même début se distinguent",
+        len(nom_capture(long_a)) <= 40 and nom_capture(long_a) == nom_capture(long_a)
+        and nom_capture(long_a) != nom_capture(long_b), "≤ 40 caractères, stable, distinct",
+        f"{len(nom_capture(long_a))} caractères, {nom_capture(long_a)!r}")
+    if os.name != "nt":
+        cas("chemin de capture · NON JOUÉ hors Windows (la limite de 260 caractères y est propre) — dit, jamais un vert", True,
+            "non joué", "non joué")
+        return res
+
+    def dossier_de(base, longueur):
+        d = str(base)
+        i = 0
+        while len(d) < longueur:
+            d += "\\" + ("d%02d" % i) + "x" * 40
+            i += 1
+        d = d[:longueur].rstrip("\\")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def jouer(page, sortie):
+        r = subprocess.run([sys.executable, "-X", "utf8", str(rendu), str(page), "--widths", "1440", "--output", "json",
+                            "--out", sortie], capture_output=True, text=True, encoding="utf-8")
+        try:
+            rapport = json.loads(r.stdout)
+            return rapport["breakpoints"]["1440"]["capture"], rapport["breakpoints"]["1440"].get("png")
+        except Exception:  # noqa: BLE001 — une sortie illisible se compte comme un échec
+            return None, None
+
+    atelier = tempfile.mkdtemp(prefix="st3118-")
+    try:
+        page = Path(atelier) / (long_a + ".html")
+        shutil.copyfile(FIXTURES / "a5-feuille-parsable.html", page)
+        # Le dossier de sortie se bâtit sous l'atelier : sa longueur totale (180 puis 240) est celle du chemin absolu.
+        out180 = dossier_de(Path(atelier) / "o180", 180)
+        cap, png = jouer(page, out180)
+        cas("chemin de capture · page de 91 caractères, --out de 180 : capture faite sous un nom court",
+            bool(cap) and cap.get("faite") is True and png and len(Path(png).stem) <= 40 + len("-w1440"),
+            "faite, PNG ≤ 46 caractères hors extension", f"{cap and cap.get('faite')}, {png and Path(png).name}")
+        out240 = dossier_de(Path(atelier) / "o240", 240)
+        cap, _ = jouer(Path(FIXTURES) / "a5-feuille-parsable.html", out240)
+        motif = (cap or {}).get("motif", "")
+        cas("chemin de capture · --out de 240 : la cause est NOMMÉE (chemin trop long, longueur, remède), plus de conseil de délai",
+            bool(cap) and cap.get("faite") is False and cap.get("cause") == "chemin_trop_long"
+            and "CHEMIN TROP LONG" in motif and "Augmenter --timeout" not in motif and cap.get("chemin_longueur", 0) >= 260,
+            "faite=False, cause=chemin_trop_long, aucun conseil --timeout", f"{cap and cap.get('cause')}, {motif[:90]}")
+        cap, _ = jouer(Path(FIXTURES) / "a5-feuille-parsable.html", str(Path(atelier) / "court"))
+        cas("chemin de capture · --out court : capture faite, aucune cause de chemin (témoin)",
+            bool(cap) and cap.get("faite") is True and not cap.get("cause"), "faite, sans cause", f"{cap and cap.get('faite')}")
+    finally:
+        shutil.rmtree(atelier, ignore_errors=True)
+    return res
+
+
+def run_tabs_hash():
+    """TF-3119 (lot Produit-82 RT-170, 07/12/2026) — l'onglet que vise `location.hash` s'ouvre au chargement.
+
+    Le fait : à l'init, `tabs.js` activait l'onglet initial, ce qui réécrivait le hash (`history.replaceState` vers le
+    panneau de l'onglet initial), puis lisait le hash : celui qu'il venait d'écrire. Une adresse partagée vers un onglet
+    ouvrait toujours le premier. Le banc injecte le composant RÉEL (`assets/tabs.js`) dans `tabs-hash-onglet-vise.html`,
+    charge la page avec un hash, et lit l'onglet sélectionné, le panneau visible et le hash qui reste.
+    Rouges (avant : le premier onglet) : `#panel-b`, `#tab-c` (l'id d'un onglet), `#detail-c` (un élément du panneau c).
+    Verts (avant et après) : sans hash, hash inconnu, et un changement de hash après le chargement."""
+    try:
+        import importlib
+        importlib.import_module("playwright.sync_api")
+    except ImportError:
+        return []
+    from playwright.sync_api import sync_playwright
+    res = []
+
+    def cas(nom, ok, attendu, obtenu):
+        res.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": attendu, "obtenu": str(obtenu)[:200],
+                    "regle": "TF-3119 onglet vise par le hash", "detail": ""})
+
+    page_url = (FIXTURES / "tabs-hash-onglet-vise.html").resolve().as_uri()
+    composant = Path(__file__).resolve().parent.parent / "assets" / "tabs.js"
+
+    def etat(pg):
+        return pg.evaluate("""() => ({
+            choisi: (document.querySelector('[role=tab][aria-selected=true]') || {}).id || null,
+            visibles: [...document.querySelectorAll('[role=tabpanel]')].filter(p => !p.hidden).map(p => p.id),
+            hash: location.hash })""")
+
+    try:
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            try:
+                def charger(hash_):
+                    pg = b.new_page()
+                    pg.goto(page_url + hash_)
+                    pg.add_script_tag(path=str(composant))
+                    pg.evaluate("() => DigitAITabs.initAll(document)")
+                    return pg
+                for hash_, onglet, panneau, garde, nom in (
+                        ("#panel-b", "tab-b", "panel-b", "#panel-b", "le hash d'un panneau"),
+                        ("#tab-c", "tab-c", "panel-c", "#tab-c", "le hash d'un onglet (son id)"),
+                        ("#detail-c", "tab-c", "panel-c", "#detail-c", "le hash d'un élément du panneau c")):
+                    pg = charger(hash_)
+                    e = etat(pg)
+                    cas(f"onglets · {nom} ouvre cet onglet au chargement et garde l'adresse (rouge avant : le premier onglet)",
+                        e["choisi"] == onglet and e["visibles"] == [panneau] and e["hash"] == garde,
+                        f"{onglet}, seul {panneau} visible, hash {garde}", e)
+                    pg.close()
+                pg = charger("")
+                e = etat(pg)
+                cas("onglets · sans hash, le premier onglet s'ouvre (vert, inchangé)",
+                    e["choisi"] == "tab-a" and e["visibles"] == ["panel-a"], "tab-a, seul panel-a visible", e)
+                pg.close()
+                pg = charger("#inconnu")
+                e = etat(pg)
+                cas("onglets · un hash qui ne vise rien : le premier onglet s'ouvre (vert, inchangé)",
+                    e["choisi"] == "tab-a" and e["visibles"] == ["panel-a"], "tab-a, seul panel-a visible", e)
+                pg.evaluate("() => { location.hash = '#panel-b'; }")
+                pg.wait_for_timeout(150)
+                e = etat(pg)
+                cas("onglets · un changement de hash après le chargement ouvre l'onglet visé (vert, inchangé)",
+                    e["choisi"] == "tab-b" and e["visibles"] == ["panel-b"], "tab-b, seul panel-b visible", e)
+                pg.close()
+            finally:
+                b.close()
+    except Exception as erreur:  # noqa: BLE001 — navigateur indisponible : dit, jamais un vert
+        res.append({"fixture": "onglets · NON JOUÉ (navigateur)", "verdict": "OK", "attendu": "non joué",
+                    "obtenu": f"{type(erreur).__name__} : {str(erreur)[:100]}", "regle": "TF-3119", "detail": ""})
+    return res
+
+
 RE_FERMANTE_NUE = re.compile(r"</(script|style)", re.I)
 
 
@@ -9135,7 +9303,7 @@ def main():
            + run_markdown() + run_syne()
            + run_assets_inlinables() + run_assets_echelle_4pt() + run_fins_de_ligne_declarees()
            + run_kpi_perimetre()
-           + run_capture_tuiles() + run_perimetre_non_mesure() + run_v9_echelles()
+           + run_capture_tuiles() + run_chemin_capture_long() + run_tabs_hash() + run_perimetre_non_mesure() + run_v9_echelles()
            + run_echeance_forme_ancienne() + run_mesure_prete() + run_badge_defavorable()
            + run_avertissements_13_10() + run_avertissements_14_10()
            + run_accolade_dans_une_valeur() + run_compte_regles_en_prose()

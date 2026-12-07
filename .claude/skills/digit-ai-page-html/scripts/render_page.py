@@ -64,6 +64,7 @@ import signal
 import subprocess
 import sys
 import threading
+import zlib
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
@@ -2003,9 +2004,23 @@ MEASURE_JS = r"""
   // Elle dispense desormais la rangee dont la grille (ou la boite flexible) la porte, ou dont l'un des
   // enfants la porte ; une rangee plus bas dans le sous-arbre est jugee. (V30 garde sa dispense par
   // ancetre, documentee : un champ et son bouton se declarent sur l'un d'eux ou un ancetre.)
+  //
+  // TF-3123 (lot Produit-82 RT-170, 07/12/2026) — QUATRE FAUX POSITIFS, 8 VERDICTS FAIL SUR 5 ROLES, 42 MINUTES
+  // D'AGENT POUR EN PROUVER DEUX. Le premier controle d'une cellule etait mal choisi :
+  //   · la CASE cachee d'un `details` ferme (sans affichage, mais dotee d'une boite) etait retenue a la place
+  //     du `summary` que le lecteur voit : 62 px d'ecart mesure, 0 px pour le `summary`. Le `summary` est un
+  //     controle (il se focalise et s'active), et un controle sous un `details` ferme ne se mesure pas
+  //     (`dansDetailsFerme`, TF-2220) ;
+  //   · la garde TF-2162 (une case d'un menu ou d'un panneau deplie n'est pas une rangee) se posait sur la
+  //     CELLULE ; un menu un cran plus bas dans la cellule n'etait pas vu. Elle se pose sur le PREMIER CONTROLE ;
+  //   · un GROUPE TITRE (un `legend`, un `h1` a `h6`, un `role="heading"` de la cellule, place avant son premier
+  //     controle) pousse son champ sous son titre : 25,8 px de legende comparees a un bouton voisin. Il se
+  //     reconnait comme un volet, sans exiger de cadre ni de hauteur. Une rangee de champs DANS le groupe reste
+  //     jugee (grille imbriquee), et une simple `label` n'est pas un titre.
   {
-    const premierControle = (el) => el.matches('input, select, textarea, button')
-      ? el : el.querySelector('input, select, textarea, button');
+    const SEL_CONTROLE = 'input, select, textarea, button, summary';
+    const premierControle = (el) => el.matches(SEL_CONTROLE)
+      ? el : ([...el.querySelectorAll(SEL_CONTROLE)].find((x) => !dansDetailsFerme(x)) || null);
     const hauteurFenetre = window.innerHeight || 900;
     const cibles = [...document.querySelectorAll('[aria-expanded="true"][aria-controls]')]
       .flatMap((t) => t.getAttribute('aria-controls').split(/\s+/).filter(Boolean))
@@ -2022,6 +2037,12 @@ MEASURE_JS = r"""
         && cs['border' + cote + 'Color'] !== TRANSPARENT && cs['border' + cote + 'Color'] !== 'transparent');
       return encadre && c.getBoundingClientRect().height > 4 * premierControle(c).getBoundingClientRect().height;
     };
+    const estGroupeTitre = (c) => {
+      const x = premierControle(c);
+      return [...c.querySelectorAll('legend, h1, h2, h3, h4, h5, h6, [role="heading"]')].some((t) =>
+        visible(t) && !dansDetailsFerme(t) && !t.contains(x)
+        && !!(t.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING));
+    };
     for (const boite of document.body.querySelectorAll('*')) {
       const cs = getComputedStyle(boite);
       if (cs.display !== 'grid' && cs.display !== 'flex') continue;
@@ -2030,8 +2051,8 @@ MEASURE_JS = r"""
         .filter((c) => visible(c) && premierControle(c) && visible(premierControle(c)))
         .filter((c) => !premierControle(c).closest('nav')
                        && c.getBoundingClientRect().height <= hauteurFenetre)
-        .filter((c) => !(estCase(c) && dansPanneauDeplie(c)))
-        .filter((c) => !estVolet(c));
+        .filter((c) => !(estCase(c) && dansPanneauDeplie(premierControle(c))))
+        .filter((c) => !estVolet(c) && !estGroupeTitre(c));
       if (enfants.length < 2) continue;
       const boites = enfants.map((c) => ({ c, r: c.getBoundingClientRect(),
                                            ctrl: premierControle(c).getBoundingClientRect() }));
@@ -2056,7 +2077,8 @@ MEASURE_JS = r"""
           `pose SOUS le champ. Ecart voulu : data-alignement-ok, pose sur ${label(boite)} (la grille ou la ` +
           `boite flexible qui porte la rangee) ou sur l'un de ses enfants directs ; il ne couvre pas ce qui ` +
           `est imbrique plus bas. Des cadres hauts qui se font face sont des volets, pas une rangee : un ` +
-          `volet porte sa propre bordure et depasse quatre fois la hauteur de son premier controle` });
+          `volet porte sa propre bordure et depasse quatre fois la hauteur de son premier controle ; un groupe titre ` +
+          `(legend, h1 a h6) pousse son champ sous son titre et n'est pas compte` });
       }
     }
   }
@@ -4218,6 +4240,35 @@ CAPTURE_HAUTEUR_MAX = 50_000  # px CSS de scrollHeight, au-delà : constat nomm�
 class _SautDeCapture(Exception):
     """Sortie propre du bloc de capture quand la page est au-delà du seuil (TF-1139)."""
 
+
+# TF-3118 (lot Produit-82 RT-170, 07/12/2026) — UNE CAPTURE QUI ECHOUE SUR UN CHEMIN TROP LONG NE SE SOIGNE PAS PAR
+# `--timeout`. Le nom d'un livrable de la Factory (« Digit-AI - Revue - ... - 20261102d ») compte 60 a 100 caracteres, et la
+# capture le reprenait deux fois (dossier temporaire nomme d'apres la page, puis chaque PNG) : au-dela de 260 caracteres,
+# Windows refuse l'ecriture (`FileNotFoundError`, MAX_PATH), la capture etait declaree « impossible » et le conseil donne
+# etait « Augmenter --timeout, reduire --scale » : trois essais de plus, une cause jamais nommee.
+#   · les PNG et le dossier temporaire portent un NOM COURT : le nom de la page tel quel jusqu'a NOM_CAPTURE_MAX caracteres,
+#     au-dela ses 31 premiers caracteres et une empreinte CRC32 (8 hexadecimaux) de tout le nom, pour que deux livrables de meme
+#     debut ne s'ecrasent pas dans un meme `--out` ;
+#   · quand le chemin d'ecriture atteint tout de meme la limite (un `--out` profond), la cause est NOMMEE, avec la longueur
+#     mesuree, et le remede est de raccourcir le chemin, jamais le delai.
+NOM_CAPTURE_MAX = 40
+CHEMIN_WINDOWS_MAX = 260   # MAX_PATH : 259 caracteres et le zero final ; un chemin de 260 caracteres ou plus est refuse
+
+
+def _nom_capture(stem: str) -> str:
+    """Le nom court sous lequel les captures d'une page s'ecrivent (TF-3118)."""
+    if len(stem) <= NOM_CAPTURE_MAX:
+        return stem
+    return f"{stem[:31].rstrip(' -_.')}-{zlib.crc32(stem.encode('utf-8')) & 0xffffffff:08x}"
+
+
+def _chemin_trop_long(chemin) -> int:
+    """La longueur d'un chemin que Windows refuse (260 caracteres ou plus), ou 0 : sans objet hors Windows."""
+    if os.name != "nt" or not chemin:
+        return 0
+    n = len(str(Path(chemin).absolute()))
+    return n if n >= CHEMIN_WINDOWS_MAX else 0
+
 FAMILLES_SANS_IMAGE = "V1 debordement, V2 contraste, V4 chevauchement, V3, V7, L2"
 FAMILLES_AVEC_IMAGE = "V5 croisements, V6 images et V28 equilibre horizontal (aux largeurs de bureau)"
 
@@ -5163,7 +5214,16 @@ def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool
     js_large = mesure_large_js()
 
     png_dir = _dossier_captures(cible, out_dir)
-    png_dir.mkdir(parents=True, exist_ok=True)
+    nom_cap = _nom_capture(cible.stem)   # TF-3118 : le nom court de toutes les captures de cette page
+    try:
+        png_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        longueur = _chemin_trop_long(png_dir)
+        if not longueur:
+            raise
+        sys.exit(f"ERREUR : le dossier des captures ({longueur} caracteres) depasse la limite Windows de "
+                 f"{CHEMIN_WINDOWS_MAX} : {png_dir}\n  Ce n'est PAS un delai depasse. Raccourcir `--out` "
+                 "(un dossier court, par exemple C:\\tmp\\r).")
 
     report: dict = {"file": cible.url if cible.servie else str(cible.chemin),
                     "url": cible.url, "servie": cible.servie, "origine": cible.origine,
@@ -5346,7 +5406,7 @@ def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool
             mesurer_actifs_visuels(page, issues, capture_timeout, scale)
             # TF-1859 — les aplats d'un <canvas> : le bilan de CETTE largeur nourrit le non_juge.
             canvas_par_largeur[width] = mesurer_canvas(page, issues, capture_timeout)
-            png = png_dir / f"{cible.stem}-w{width}.png"
+            png = png_dir / f"{nom_cap}-w{width}.png"
             target = page.query_selector(selector) if selector != "body" else None
             # TF-1139 — LA HAUTEUR SE MESURE AVANT D'ESSAYER. Elle est publiée dans tous les cas :
             # un auteur doit pouvoir lire la marge qui lui reste avant de perdre le jugement
@@ -5378,21 +5438,41 @@ def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool
                 else:
                     capturer_pleine_page(page, png, capture_timeout)
                     # TF-1131 : au-delà de 4:1, des tuiles d'un écran, produites d'office.
-                    capture.update(produire_tuiles(page, png_dir, cible.stem, width,
+                    capture.update(produire_tuiles(page, png_dir, nom_cap, width,
                                                    capture_timeout))
             except _SautDeCapture:
                 pass                         # TF-1139 : `capture` porte déjà son motif nommé
             except Exception as erreur:  # noqa: BLE001 — toute panne, pas seulement le delai
                 hauteur = page.evaluate("() => document.documentElement.scrollHeight")
-                capture = {
-                    "faite": False,
-                    "hauteur_px": hauteur,
-                    "motif": (f"capture impossible a {width} px : {type(erreur).__name__} — "
-                              f"page haute de {hauteur} px, delai {capture_timeout} ms. Les "
-                              f"familles lues dans le DOM restent JUGEES ({FAMILLES_SANS_IMAGE}) ; "
-                              f"{FAMILLES_AVEC_IMAGE} ne sont PAS jugees faute d image. "
-                              "Augmenter --timeout, reduire --scale, ou assumer l ecart declare"),
-                }
+                # TF-3118 : un chemin d'ecriture de 260 caracteres ou plus est refuse par Windows ; la cause se nomme,
+                # et le conseil n'est plus d'augmenter le delai, qui n'y change rien.
+                fautif = getattr(erreur, "filename", None) or png
+                longueur = _chemin_trop_long(fautif)
+                if longueur:
+                    capture = {
+                        "faite": False,
+                        "hauteur_px": hauteur,
+                        "cause": "chemin_trop_long",
+                        "chemin_longueur": longueur,
+                        "motif": (f"capture impossible a {width} px : CHEMIN TROP LONG — {type(erreur).__name__} sur un "
+                                  f"chemin de {longueur} caracteres, au-dela de la limite Windows de "
+                                  f"{CHEMIN_WINDOWS_MAX} (MAX_PATH) : {fautif}. Ce n'est PAS un delai depasse : "
+                                  "augmenter --timeout ou reduire --scale n'y changerait rien. REMEDE : raccourcir le "
+                                  "chemin, `--out` vers un dossier court (par exemple C:\\tmp\\r). Le nom des PNG est deja "
+                                  f"abrege au-dela de {NOM_CAPTURE_MAX} caracteres. Les familles lues dans le DOM "
+                                  f"restent JUGEES ({FAMILLES_SANS_IMAGE}) ; {FAMILLES_AVEC_IMAGE} ne sont PAS jugees "
+                                  "faute d image"),
+                    }
+                else:
+                    capture = {
+                        "faite": False,
+                        "hauteur_px": hauteur,
+                        "motif": (f"capture impossible a {width} px : {type(erreur).__name__} — "
+                                  f"page haute de {hauteur} px, delai {capture_timeout} ms. Les "
+                                  f"familles lues dans le DOM restent JUGEES ({FAMILLES_SANS_IMAGE}) ; "
+                                  f"{FAMILLES_AVEC_IMAGE} ne sont PAS jugees faute d image. "
+                                  "Augmenter --timeout, reduire --scale, ou assumer l ecart declare"),
+                    }
                 captures_manquees.append(width)
 
             # TF-2679 — V28 : l'equilibre horizontal de l'encre se mesure sur la capture pleine page, aux
@@ -5455,7 +5535,7 @@ def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool
                             })
                             continue
                         handle.screenshot(
-                            path=str(png_dir / f"{cible.stem}-w{width}-section{i:02d}.png"),
+                            path=str(png_dir / f"{nom_cap}-w{width}-section{i:02d}.png"),
                             timeout=capture_timeout)
                     except Exception as erreur_section:  # noqa: BLE001
                         sections_echouees.append({
@@ -5525,7 +5605,7 @@ def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool
                         continue
                     page.wait_for_timeout(250)
                     iss_e = page.evaluate(js)
-                    png_e = png_dir / f"{cible.stem}-w{width}-etat-{nom}.png"
+                    png_e = png_dir / f"{nom_cap}-w{width}-etat-{nom}.png"
                     cap_e = {"faite": True, "motif": ""}
                     try:
                         capturer_pleine_page(page, png_e, capture_timeout)
@@ -5563,7 +5643,7 @@ def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool
             # `--matrice-toutes-largeurs`. Chaque croisement repart d'une page neuve.
             if matrice_paires and (matrice_toutes_largeurs or width == max(widths)):
                 paires = jouer_paires(page, cible.url, js, paires_max, capture_timeout,
-                                      png_dir, cible.stem, width)
+                                      png_dir, nom_cap, width)
                 blocking_total += paires["bloquants"]
                 report["breakpoints"][width]["paires"] = paires
                 if paires["motif"]:
@@ -5587,7 +5667,7 @@ def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool
                     "reste invisible ici — `--matrice-paires` l'enumere (TF-1093)")
             # TF-2299 — chaque scene declaree (`[data-scene]`) se joue a cette largeur, sur page
             # neuve, apres tout le reste : la page n'a plus besoin de son etat initial.
-            jeu_scenes = jouer_scenes(page, cible.url, js, js_large, width, png_dir, cible.stem,
+            jeu_scenes = jouer_scenes(page, cible.url, js, js_large, width, png_dir, nom_cap,
                                       capture_timeout, scale, hauteur_max)
             if jeu_scenes is not None:
                 blocking_total += jeu_scenes["bloquants"]
@@ -6153,12 +6233,12 @@ def _dossier_captures(cible: Cible, out_dir: Path | None) -> Path:
     # d'atelier, elles vont dans un temporaire nommé dont le chemin est imprimé.
     if cible.servie:
         import tempfile
-        return Path(tempfile.gettempdir()) / "digit-ai-render" / cible.stem
+        return Path(tempfile.gettempdir()) / "digit-ai-render" / _nom_capture(cible.stem)
     resolu = cible.chemin.resolve()
     parents = {p.name.lower() for p in resolu.parents}
     if parents & DOSSIERS_LIVRAISON:
         import tempfile
-        return Path(tempfile.gettempdir()) / "digit-ai-render" / resolu.stem
+        return Path(tempfile.gettempdir()) / "digit-ai-render" / _nom_capture(resolu.stem)
     return resolu.parent / ".oracles"
 
 

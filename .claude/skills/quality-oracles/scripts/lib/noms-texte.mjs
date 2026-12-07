@@ -13,7 +13,42 @@ import { fileURLToPath } from 'node:url';
 
 const PORTE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'oracle-nom-client-publie.mjs');
 
-export function jugerNoms(texte, { referentiel = null, produits = null } = {}) {
+// TF-3107 (lot Produit-68 RETOURS 20261207c, 07/12/2026) — LA FORMULE « DÉCISION DE <PRÉNOM> » SE REFUSE.
+// Le 07/12/2026, un prénom de personne réelle écrit dans des commentaires de code (« décision de <prénom> », 6 fichiers,
+// 10 occurrences) a passé l'anonymiseur du pilot, la liste des noms du produit et cette porte, puis atteint Codex et Gemini
+// par le geste « relire » : aucune table ne le connaissait, et la porte ne cherche que des noms CONNUS. La règle ajoutée ne
+// dépend d'aucune table : après « décision de », « demande de », « avis de », « accord de » ou « retour de » (singulier ou
+// pluriel, avec l'élision « d' »), un mot qui commence par une majuscule suivie d'au moins deux minuscules est refusé, sans
+// égard à la liste des noms. Ce qui reste permis : un mot en minuscules (« décision de la Factory »), un identifiant
+// (« décision de D-86 », « avis de R-58 ») et un sigle (« accord de CGU »). Un nom de produit ou d'entreprise capitalisé
+// y est refusé aussi (« décision de Digit-AI ») : le refus est voulu, la reformulation le lève (« la décision du pilot »).
+// Le refus ne reproduit PAS le mot : le constat va dans un journal, et y recopier un prénom serait le faire entrer dans un
+// second fichier. Il dit où : « <fichier>:<ligne> ».
+const RE_FORMULE_NOMMEE = /(?:[Dd][ée]cisions?|[Dd]emandes?|[Aa]vis|[Aa]ccords?|[Rr]etours?)(?:\s+de\s+|\s+d['’])([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{2,})/gu;
+
+/** @param {{ nom: string, texte: string }[]} sources  un texte par fichier : le refus dit « fichier:ligne ». */
+export function refusFormulesDeNommage(sources) {
+  const refus = [];
+  for (const { nom, texte } of sources) {
+    const t = String(texte || '');
+    for (const m of t.matchAll(RE_FORMULE_NOMMEE)) {
+      const debutMot = m.index + m[0].length - m[1].length;
+      const ligne = t.slice(0, debutMot).split('\n').length;
+      const formule = m[0].slice(0, m[0].length - m[1].length).replace(/\s+/g, ' ').trim();
+      refus.push(`${nom}:${ligne} — « ${formule} … » suivi d'un mot capitalisé de ${m[1].length} lettres : nom de personne probable (mot non reproduit ; reformuler sans nommer, ou retirer)`);
+    }
+  }
+  return refus;
+}
+
+export function jugerNoms(texte, { referentiel = null, produits = null, fichier = 'texte', sources = null } = {}) {
+  const formules = refusFormulesDeNommage(sources || [{ nom: fichier, texte }]);
+  const jugement = jugerNomsConnus(texte, { referentiel, produits });
+  if (!jugement.juge) return { ...jugement, constats: formules };
+  return { ...jugement, constats: [...jugement.constats, ...formules] };
+}
+
+function jugerNomsConnus(texte, { referentiel = null, produits = null } = {}) {
   const jetable = fs.mkdtempSync(path.join(os.tmpdir(), 'noms-texte-'));
   try {
     const env = { ...process.env };

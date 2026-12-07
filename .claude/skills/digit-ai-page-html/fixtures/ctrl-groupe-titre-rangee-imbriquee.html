@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — rangee de champs desalignes dans un groupe titre — 20261207a</title>
+<style>
+:root{--ink:#0F172A;--muted:#475569;--line:#CBD5E1;--surface:#FFFFFF;--bg:#FAFBFF;--blue:#2563EB;
+ --head:"Roboto",system-ui,sans-serif;--sans:"DM Sans",system-ui,sans-serif}
+body{margin:0;font-family:var(--sans);font-size:15px;color:var(--ink);background:var(--bg)}
+h1{font-family:var(--head);font-size:1.6rem;margin:0 0 12px}
+.wrap{max-width:1000px;margin:0 auto;padding:24px}
+fieldset{margin:0;padding:6px 10px 10px;border:1px solid var(--line);border-radius:8px}
+legend{padding:0 4px;color:var(--muted);font-size:.9rem}
+.rangee{display:flex;gap:16px;align-items:flex-start}
+.rangee > div{display:flex;flex-direction:column;width:220px}
+.rangee label{margin-bottom:4px;font-size:.85rem;color:var(--muted)}
+input[type=text]{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  Fixture ROUGE de la famille `controles_desalignes` (TF-3123, lot Produit-82 RT-170, 07/12/2026).
+
+  La contre-epreuve de `ctrl-groupe-titre-fieldset.html` : un groupe titre (`fieldset` et `legend`) qui
+  CONTIENT une vraie rangee de champs. L'un des deux champs a une etiquette sur deux lignes et descend
+  de 18 px. Reconnaitre le groupe titre comme un volet l'ecarte de la comparaison avec ses voisins ; la
+  rangee qu'il porte reste jugee, comme celle d'un volet (TF-3090).
+
+  Attendu a 1440 px : au moins 1 constat `controles_desalignes`.
+-->
+<body><main class="wrap"><h1>Empreinte du portefeuille</h1>
+<fieldset><legend>Hypotheses</legend>
+  <div class="rangee">
+    <div><label for="a">Volume annuel (hypothese a confirmer par le comite du 15/09 avant diffusion au client)</label><input id="a" type="text" value="1 000"></div>
+    <div><label for="b">Part de marche</label><input id="b" type="text" value="12 %"></div>
+  </div>
+</fieldset></main></body></html>

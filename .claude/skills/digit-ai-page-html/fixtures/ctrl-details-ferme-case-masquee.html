@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — filtre en details ferme, case masquee — 20261207a</title>
+<style>
+:root{--ink:#0F172A;--muted:#475569;--line:#CBD5E1;--surface:#FFFFFF;--bg:#FAFBFF;--blue:#2563EB;
+ --head:"Roboto",system-ui,sans-serif;--sans:"DM Sans",system-ui,sans-serif}
+body{margin:0;font-family:var(--sans);font-size:15px;color:var(--ink);background:var(--bg)}
+h1{font-family:var(--head);font-size:1.6rem;margin:0 0 12px}
+.wrap{max-width:1000px;margin:0 auto;padding:24px}
+.filtres{display:flex;gap:16px;align-items:flex-start}
+summary{padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);cursor:pointer;list-style:none}
+.liste{padding:60px 0 0}
+button{font:inherit;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  Fixture VERTE de la famille `controles_desalignes` (TF-3123, lot Produit-82 RT-170, 07/12/2026).
+
+  Le cas paye, reduit a sa forme : une barre de filtres dont un filtre est un `details` FERME, rendu dans une
+  cellule. Le premier controle que V11 retenait pour cette cellule etait la CASE cachee dans le details ferme
+  (non affichee, mais dotee d'une boite : 105 px plus bas que le bouton voisin), pas le `summary` que le lecteur
+  voit, a 0 px du bouton. Un contenu de details ferme ne se mesure pas, et le `summary` est un controle.
+
+  Avant la correction : « 2 controles d'une meme rangee sur 2 hauteurs ». Attendu a 1440 px : 0 constat
+  `controles_desalignes`. Contre-epreuve : `ctrl-summary-compte-comme-controle.html`.
+-->
+<body><main class="wrap"><h1>Filtres du portefeuille</h1>
+<div class="filtres">
+  <div class="cellule"><details><summary>Statut</summary><div class="liste"><label><input type="checkbox"> Ouvert</label></div></details></div>
+  <div class="cellule"><button type="button">Appliquer</button></div>
+</div></main></body></html>

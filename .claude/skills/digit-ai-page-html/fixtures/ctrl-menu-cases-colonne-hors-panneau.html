@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — cases de deux colonnes, hors de tout panneau — 20261207a</title>
+<style>
+:root{--ink:#0F172A;--muted:#475569;--line:#E6EAF2;--surface:#FFFFFF;--bg:#FAFBFF;--blue:#2563EB;
+ --head:"Roboto",system-ui,sans-serif;--sans:"DM Sans",system-ui,sans-serif}
+body{margin:0;font-family:var(--sans);font-size:15px;color:var(--ink);background:var(--bg)}
+h1{font-family:var(--head);font-size:1.6rem;margin:0 0 12px}
+.wrap{max-width:700px;margin:0 auto;padding:24px}
+.colonnes{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;align-items:start}
+.menu{padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.menu label{display:flex;align-items:center;gap:8px}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  Fixture ROUGE de la famille `controles_desalignes` (TF-3123, lot Produit-82 RT-170, 07/12/2026).
+
+  La contre-epreuve de `ctrl-menu-cases-colonne-deplie.html` : la MEME grille de deux colonnes, mais les
+  cadres ne portent aucun marqueur de menu ou de panneau (ni `role`, ni `details`, ni `aria-expanded`). Rien
+  n'est deplie : ce sont deux cases de formulaire d'une meme rangee, a deux hauteurs. Etendre la garde au
+  premier controle ne doit pas faire taire une rangee de cases hors de tout panneau.
+
+  Attendu a 1440 px : au moins 1 constat `controles_desalignes`.
+-->
+<body><main class="wrap"><h1>Colonnes a afficher</h1>
+<div class="colonnes">
+  <div class="colonne"><div class="menu">
+    <label><input type="checkbox" checked> Etat du dossier au dernier point de controle du comite de pilotage mensuel et de son referent</label>
+  </div></div>
+  <div class="colonne"><div class="menu">
+    <label><input type="checkbox" checked> Echeance</label>
+  </div></div>
+</div></main></body></html>
