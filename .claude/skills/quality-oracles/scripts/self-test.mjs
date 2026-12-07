@@ -5729,6 +5729,34 @@ else {
   }
 }
 
+// TF-3107 (lot Produit-68 RETOURS 20261207c, 07/12/2026) — la porte des noms refuse « décision de <mot capitalisé> » (et
+// demande, avis, accord, retour) sans table, liste « fichier:ligne » et ne reproduit pas le mot. Rouge : des prénoms
+// fictifs derrière les cinq formules, dont l'élision « d' » et un début de phrase en majuscule (avant : 0 constat, la
+// fonction n'existait pas et `jugerNoms` ne cherchait que des noms de table). Verte : minuscules, identifiants, sigle et
+// chiffres derrière les mêmes formules (0 constat avant et après).
+{
+  const { jugerNoms, refusFormulesDeNommage } = await import('./lib/noms-texte.mjs');
+  const sources = [
+    { nom: 'src/a.mjs', texte: 'const x = 1;\n// decision de Zorglub, validee en comite\n' },
+    { nom: 'docs/b.md', texte: 'Titre\n\nDemande d\'Ysolde sur le cadrage.\nL\'avis de Quentin est joint, le retour de Xavier aussi.\nAccord de Mélusine ; décision de Brünhild.' },
+  ];
+  const attendus = ['src/a.mjs:2', 'docs/b.md:3', 'docs/b.md:4', 'docs/b.md:4', 'docs/b.md:5', 'docs/b.md:5'];
+  const refus = refusFormulesDeNommage(sources);
+  const lieux = refus.map((r) => r.split(' — ')[0]);
+  const mots = ['Zorglub', 'Ysolde', 'Quentin', 'Xavier', 'Mélusine', 'Brünhild'];
+  const verte = refusFormulesDeNommage([{ nom: 'v.md', texte: [
+    'la décision de la Factory', 'une décision de l\'humain', 'décision de D-86', 'avis de R-58', 'accord de CGU',
+    'retour de 3 jours', 'demande de renseignements', 'Avis de passage', 'accord de principe', 'décision de' ].join('\n') }]);
+  const jugee = jugerNoms(sources.map((s) => s.texte).join('\n'), { sources });
+  if (JSON.stringify(lieux) !== JSON.stringify(attendus))
+    ko('TF-3107 (rouge) : les refus doivent dire fichier et ligne ' + JSON.stringify(attendus) + ' — obtenu ' + JSON.stringify(lieux));
+  else if (refus.some((r) => mots.some((m) => r.includes(m)))) ko('TF-3107 : un refus reproduit le mot capitalisé : ' + JSON.stringify(refus));
+  else if (verte.length) ko('TF-3107 (verte) : minuscules, identifiants, sigle et chiffres derrière les formules ne se refusent pas — obtenu ' + JSON.stringify(verte));
+  else if (jugee.constats.filter((c) => /^(src|docs)\/\S+:\d+ — « /.test(c)).length !== attendus.length)
+    ko('TF-3107 : jugerNoms doit rendre ces refus dans ses constats, table des noms lue ou non — obtenu ' + JSON.stringify(jugee.constats));
+  else ok('TF-3107 : « décision/demande/avis/accord/retour de » + mot capitalisé = 6 refus sur 2 fichiers, dits « fichier:ligne » sans reproduire le mot ; 10 formules à minuscule, identifiant, sigle ou chiffre : 0 refus ; jugerNoms les rend');
+}
+
 // TF-2363 — oracle-visual-diff range références et historique sous le .oracles/ commun aux journaux, au-dessus du segment
 // de livraison, comme le veut TF-0501 ; hors livraison rien ne change ; des références d'avant restent lues, et le disent.
 {

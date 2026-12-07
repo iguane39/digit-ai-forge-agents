@@ -22,13 +22,18 @@ import { lireNomsProduit } from './preparer-dossier.mjs';
 const ajouter = (journal, ligne) => fs.appendFileSync(journal, JSON.stringify({ ts: new Date().toISOString(), ...ligne }) + '\n', 'utf8');
 
 export async function controler({ dossier, consigne, nomsProduit = [] }) {
-  const { jugerNoms } = await import('../../quality-oracles/scripts/lib/noms-texte.mjs');
+  const { jugerNoms, refusFormulesDeNommage } = await import('../../quality-oracles/scripts/lib/noms-texte.mjs');
   const fichiers = fichiersDe(dossier);
-  const texte = [fichiers.join('\n'), ...fichiers.map((f) => { try { return fs.readFileSync(path.join(dossier, f), 'utf8'); } catch { return ''; } }), consigne ? fs.readFileSync(consigne, 'utf8') : ''].join('\n');
-  const j = jugerNoms(texte);
+  const lire = (f) => { try { return fs.readFileSync(path.join(dossier, f), 'utf8'); } catch { return ''; } };
+  const texte = [fichiers.join('\n'), ...fichiers.map(lire), consigne ? fs.readFileSync(consigne, 'utf8') : ''].join('\n');
+  // TF-3107 : « décision de <mot capitalisé> » se refuse, et le refus dit « fichier:ligne » (sans reproduire le mot).
+  const sources = [{ nom: '(noms de fichiers)', texte: fichiers.join('\n') }, ...fichiers.map((f) => ({ nom: f, texte: lire(f) })),
+    ...(consigne ? [{ nom: path.basename(consigne), texte: fs.readFileSync(consigne, 'utf8') }] : [])];
+  const j = jugerNoms(texte, { sources });
+  const formules = refusFormulesDeNommage(sources);
   let noms;
-  if (!j.juge) noms = { verdict: 'REFUS', motif: `table des noms non lue : ${j.motif}` };
-  else if (j.constats.length) noms = { verdict: 'FAIL', constats: j.constats.length };
+  if (!j.juge) noms = { verdict: 'REFUS', motif: `table des noms non lue : ${j.motif}`, ...(formules.length ? { refus_formules: formules } : {}) };
+  else if (j.constats.length) noms = { verdict: 'FAIL', constats: j.constats.length, ...(formules.length ? { refus_formules: formules } : {}) };
   else noms = { verdict: 'PASS' };
   if (noms.verdict === 'PASS') {
     const plie = texte.toLowerCase();
