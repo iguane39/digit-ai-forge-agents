@@ -638,7 +638,7 @@
   }
   .count, .find-count { color: var(--ink-muted); font-size: .85rem; min-height: 1em; }
   .find-count.zero { color: var(--c-coral-fg); }
-  mark.find-hit { background: var(--c-amber-bg); color: inherit; display: inline; padding: 0; margin: 0; }
+  mark.find-hit { background: var(--c-amber-bg); color: var(--ink); display: inline; padding: 0; margin: 0; }
   @media print { .toolbar { display: none; } }
   /* Recherche d'un tableau (TF-3026, composant table-search.js du socle) : elle masque les lignes, a la difference de la recherche de page. */
   .recherche-tableau { margin: 12px 0 8px; }
@@ -818,7 +818,7 @@ tr[data-tf-empty] td {
        Latéral et collant sur bureau (top: var(--hh)), bande normale sur mobile. -->
   <div class="corps">
     <nav class="toc colle" aria-label="Sommaire">
-      <p class="toc-titre">Plan du document</p>
+      <p class="toc-titre" role="heading" aria-level="2">Plan du document</p>
       <a href="#sec-00"><span class="toc-t">00 · Hypothèses prises</span><span class="toc-d">douze hypothèses structurantes, et leur origine</span></a>
       <a href="#sec-01"><span class="toc-t">01 · Vue d'ensemble</span><span class="toc-d">les 7 missions projetées sur les composants Azure</span></a>
       <a href="#sec-02"><span class="toc-t">02 · Topologie Azure</span><span class="toc-d">management groups, subscriptions, RG, hub-and-spoke</span></a>
