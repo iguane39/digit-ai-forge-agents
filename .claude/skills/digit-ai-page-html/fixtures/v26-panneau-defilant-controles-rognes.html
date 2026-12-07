@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — Panneau de filtre défilant — 20261207a</title>
+<style>
+:root{--ink:#0F172A;--line:#E6EAF2;--surface:#FFFFFF;
+ --head:"Montserrat",system-ui,sans-serif;--sans:"Inter",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans);color:var(--ink);background:var(--surface)}
+.wrap{max-width:var(--w);margin:0 auto;padding:16px;position:relative}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line)}
+/* Le panneau de filtre, deplie, opaque, et BORNE EN HAUTEUR : sa liste de valeurs defile dans le panneau. */
+.tf-panel{position:absolute;z-index:30;top:84px;left:16px;width:260px;padding:12px;
+ max-height:140px;overflow:auto;
+ background-color:var(--surface);border:1px solid var(--line);font-size:.85rem}
+.tf-panel label{display:flex;gap:8px;padding:4px}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  TF-3157, sens VERT (rendu a 1440 px, etats ouverts). Un panneau de filtre DEPLIE, opaque, borne a 140 px et defilant (overflow:
+  auto) : douze valeurs, dont les dernieres ne sont atteintes qu'en faisant defiler le panneau. Le tableau continue sous le
+  panneau : a la place ou la liste TOMBERAIT sans defilement, il y a une cellule. V26 mesurait le dernier controle a sa
+  position sans defilement, voyait la cellule au centre, et accusait « panneau deplie RECOUVERT » : un controle que le
+  panneau ROGNE n'est pas recouvert, il se lit en faisant defiler. Attendu : aucun constat V26.
+-->
+<body><main class="wrap">
+<h1>Volumes par marche</h1>
+<table>
+<thead><tr><th>Marche</th><th>Statut</th><th>Volume annuel</th></tr></thead>
+<tbody>
+<tr><td>Nord</td><td>Ouvert depuis le premier trimestre</td><td>1 000</td></tr>
+<tr><td>Centre</td><td>Ouvert depuis le deuxieme trimestre</td><td>12 500</td></tr>
+<tr><td>Sud</td><td>Suspendu en attente de decision</td><td>250</td></tr>
+<tr><td>Est</td><td>Ouvert depuis le troisieme trimestre</td><td>4 800</td></tr>
+<tr><td>Ouest</td><td>Clos apres la derniere revue</td><td>2 100</td></tr>
+<tr><td>Nord-Est</td><td>Ouvert depuis le premier trimestre</td><td>900</td></tr>
+<tr><td>Nord-Ouest</td><td>Ouvert depuis le deuxieme trimestre</td><td>1 700</td></tr>
+<tr><td>Sud-Est</td><td>Suspendu en attente de decision</td><td>640</td></tr>
+<tr><td>Sud-Ouest</td><td>Ouvert depuis le troisieme trimestre</td><td>3 100</td></tr>
+<tr><td>Corse</td><td>Clos apres la derniere revue</td><td>180</td></tr>
+<tr><td>Outre-mer</td><td>Ouvert depuis le premier trimestre</td><td>2 400</td></tr>
+<tr><td>Frontalier</td><td>Suspendu en attente de decision</td><td>75</td></tr>
+<tr><td>Export</td><td>Ouvert depuis le deuxieme trimestre</td><td>8 800</td></tr>
+<tr><td>Interne</td><td>Clos apres la derniere revue</td><td>40</td></tr>
+</tbody></table>
+<div class="tf-panel" role="listbox" aria-label="Valeurs de la colonne Statut">
+<label><input type="checkbox" checked> Ouvert</label>
+<label><input type="checkbox" checked> Suspendu</label>
+<label><input type="checkbox" checked> Clos</label>
+<label><input type="checkbox" checked> En revue</label>
+<label><input type="checkbox" checked> En attente</label>
+<label><input type="checkbox" checked> Planifié</label>
+<label><input type="checkbox" checked> Reporté</label>
+<label><input type="checkbox" checked> Annulé</label>
+<label><input type="checkbox" checked> Archivé</label>
+<label><input type="checkbox" checked> Brouillon</label>
+<label><input type="checkbox" checked> Validé</label>
+<label><input type="checkbox" checked> Refusé</label>
+</div>
+</main></body></html>

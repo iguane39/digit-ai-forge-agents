@@ -990,6 +990,18 @@ MEASURE_JS = r"""
         }
         // TF-1369 — un connecteur se juge par son TRACE (passe dediee plus bas), plus par sa boite.
         if (estConnecteurV4(a.el) || estConnecteurV4(b.el)) continue;
+        // TF-3157 (07/12/2026) — DEUX <tspan> QUI SE SUIVENT DANS LE FLUX D'UN MEME <text> NE SE RECOUVRENT PAS. Le moteur
+        // de texte pose l'un apres l'autre les morceaux d'un <text> que rien ne positionne : leurs boites sont contigues par
+        // construction. Mesure sur l'exemple de reference de digit-ai-schemas a 390 px : « PaaS », dont les deux « a » sont
+        // surlignes par find-in-page.js (un <tspan class="find-hit"> chacun), rendait « tspan « a » × tspan « a », intersection
+        // 2×3 px (56 % du plus petit) » : les deux boites mesuraient 3×3 px, posees a 1,3 px l'une de l'autre, soit plus
+        // large que l'avance d'une lettre du schema reduit a la largeur du telephone. Une lettre doublee dans le texte
+        // cherche suffit a le produire. Seul un tspan SANS position
+        // propre est exempte : x, y, dx, dy ou rotate le sortent du flux, et deux tspans positionnes qui tombent l'un sur
+        // l'autre restent un constat (fixture v4-tspans-recouverts-par-position.html).
+        const tspanEnFlux = (el) => el.namespaceURI === SVGNS && el.tagName.toLowerCase() === 'tspan'
+          && !['x', 'y', 'dx', 'dy', 'rotate'].some((n) => el.hasAttribute(n));
+        if (tspanEnFlux(a.el) && tspanEnFlux(b.el)) continue;
         // TF-1146 (16/09, lot Produit-64 20260916a, retour RD-6) — L EXEMPTION S APPLIQUAIT A L
         // ELEMENT, PAS A LA PAIRE, ET COUVRAIT DONC AUSSI LE RECOUVREMENT NON VOULU. Dans le
         // schema des trois couches, le libelle de fleche « expose ses sorties a » etait imprime
@@ -1109,15 +1121,25 @@ MEASURE_JS = r"""
         // horizontal, et tout chevauchement entre elements de NIVEAU BLOC.
         if (inter > 0 && a.el.parentElement && a.el.parentElement === b.el.parentElement
             && sa.display.startsWith('inline') && sb.display.startsWith('inline')) {
-          const marge = (el, s) => {
+          const marge = (el, s, rects) => {
             const em = parseFloat(s.fontSize) || 0;
             let lh = parseFloat(s.lineHeight);
             if (!isFinite(lh) || lh <= 0) lh = em * 1.2;
             // La boite d'em depasse l'interligne de cette difference : au-dela, c'est un vrai
             // chevauchement ; en dessous, c'est de la geometrie de police.
-            return Math.max(0, em * 1.15 - lh);
+            //
+            // TF-3157 (07/12/2026) — LA BOITE REELLE, PAS 1,15 em. Le facteur 1,15 supposait une police dont la boite de
+            // contenu vaut 1,15 em ; celle du titre de l'exemple de reference de digit-ai-schemas en mesure 52 px a 42 px
+            // (1,24 em) pour un interligne de 46,2 px : 5,8 px de recouvrement de boites, tolerance 3,1 px, et un bloquant
+            // « span.accent × mark.find-hit » a 1024 px. Mesure par pixels : sur la bande recouverte, 0 pixel d'encre de la
+            // ligne du dessus (« construire » n'a pas de jambage) ; le fond du <mark> ne couvrait que du vide. La tolerance
+            // prend donc la HAUTEUR MESUREE des boites de l'element (une par ligne), au plus 1,5 em : au-dela, la boite
+            // n'est plus une geometrie de police (image en ligne, bloc), et le recouvrement reste un constat. Le plancher
+            // 1,15 em est conserve : la tolerance ne baisse jamais.
+            const haute = Math.min(Math.max(...rects.map((r) => r.height)), em * 1.5);
+            return Math.max(0, em * 1.15 - lh, haute - lh);
           };
-          const toleree = Math.max(marge(a.el, sa), marge(b.el, sb)) + 1;
+          const toleree = Math.max(marge(a.el, sa, ba), marge(b.el, sb, bb)) + 1;
           if (iy <= toleree) continue;
         }
         let boiteRelevee = false;
@@ -2581,13 +2603,30 @@ MEASURE_JS = r"""
       const choisis = controles.length ? [controles[0], controles[Math.floor(controles.length / 2)],
         controles[controles.length - 1]] : [];
       const recouverts = [];
+      // TF-3157 (07/12/2026) — UN CONTROLE QUE LE PANNEAU ROGNE N'EST PAS RECOUVERT. Un panneau borne en hauteur
+      // (`max-height` + `overflow: auto`) fait defiler sa liste : ses derniers controles sont, au repos, hors de sa zone
+      // visible, et le navigateur peint a leur place ce qui vit dessous. Mesure sur l'exemple de reference de digit-ai-schemas
+      // a 1440 px : panneau de 320 px de haut (scrollHeight 502), dernier controle a y = 887 px pour un bas de panneau a
+      // 737 px, `td « ITSM »` au centre : « RECOUVERT » a tort, le lecteur l'atteint en faisant defiler. Le controle est donc
+      // ramene dans la zone visible du panneau (defilement instantane du panneau seul, remis a sa place avant de rendre la
+      // main) AVANT la mesure : un controle qu'un bandeau couvre y reste recouvert (fixture
+      // v26-panneau-defilant-recouvert.html). Un panneau qui ne defile pas n'est pas touche.
+      const defile = /^(auto|scroll)$/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1;
+      const hautDepart = el.scrollTop;
       for (const c of new Set(choisis)) {
+        if (defile) {
+          const pr = el.getBoundingClientRect(), c0 = c.getBoundingClientRect();
+          if (c0.top < pr.top || c0.bottom > pr.bottom) {
+            el.scrollTo({ top: el.scrollTop + (c0.top + c0.height / 2) - (pr.top + pr.height / 2), behavior: 'instant' });
+          }
+        }
         const cr = c.getBoundingClientRect();
         const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2;
         if (cx < 0 || cy < 0 || cx > window.innerWidth || cy > window.innerHeight) continue;
         const haut = document.elementFromPoint(cx, cy);
         if (haut && !el.contains(haut) && !haut.contains(c)) recouverts.push([c, haut]);
       }
+      if (defile) el.scrollTo({ top: hautDepart, behavior: 'instant' });
       if (recouverts.length) {
         issues.panneau_deplie.push({ what: label(el), detail:
           `panneau deplie RECOUVERT : ${recouverts.length} controle(s) sur ${new Set(choisis).size} mesures ` +

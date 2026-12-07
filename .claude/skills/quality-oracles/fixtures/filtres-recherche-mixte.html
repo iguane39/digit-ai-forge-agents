@@ -993,7 +993,7 @@ tr[data-tf-empty] td {
 <!-- COMPOSANT-EMBARQUE:DEBUT find-in-page.js — copie du socle digit-ai-page-html/assets/find-in-page.js,
      posée par digit-ai-page-html/scripts/embarquer-composants.mjs. NE PAS ÉDITER ICI : la SOURCE fait foi.
      La copie se régénère (--ecrire) et sa dérive est refusée (--constat, oracle-parite-assets). -->
-<script data-composant="find-in-page.js" data-empreinte="sha256:93fa9cb86fa088755963bc8297b51d4a88c0bbbe34b365acb332abff316b269c">
+<script data-composant="find-in-page.js" data-empreinte="sha256:45b64eb9afb8f82de770664340ff552f24479f79531784f9d0f8ca3c4f374c5e">
 /* find-in-page.js — Recherche dans un conteneur + compteur d'occurrences · socle Digit-AI
  *
  * Surligne les correspondances (<mark class="find-hit">) dans un conteneur et affiche
@@ -1065,7 +1065,9 @@ tr[data-tf-empty] td {
  *   <\/script>
  *
  * CSS attendu (à adapter aux tokens du livrable) :
- *   mark.find-hit { background: #fde9c8; color: inherit; display: inline; padding: 0; margin: 0; }
+ *   mark.find-hit { background: #fde9c8; color: var(--ink, #1a1a1a); display: inline; padding: 0; margin: 0; }
+ *   (TF-3157 : `color: inherit` donnait au <mark> la couleur du texte qui l'entoure, posée sur le fond
+ *   ambre : cause du V2 levé par TF-3148. L'encre fixe est celle de references/composant-recherche.md.)
  *   tspan.find-hit { fill: #9a3412; text-decoration: underline; }   (texte d'un schéma SVG)
  *   .find-count { margin-top: 4px; font-size: .72rem; color: var(--muted); min-height: 1em; }
  *   .find-count.zero { color: #c0392b; }
