@@ -166,6 +166,19 @@ PASS (67 en-têtes glosés). Ce que l'exemple porte désormais, et que tout sch�
 Un gabarit ou un exemple qui ne tient pas ses propres règles enseigne le défaut : la recette du
 skill les rejoue avant toute livraison.
 
+### L'exemple tient sous le seuil de capture, chapitres 03 à 08 en onglets (TF-3114, TF-3139, 07/12/2026)
+
+`render_page.py` rend FAIL et un constat `CAP-1` quand une page dépasse `--hauteur-max` (50 000 px) : sans
+capture, V5 et V6 n'ont pas lieu. Mesuré le 07/12/2026, l'exemple dépassait le seuil à 390 px seulement
+(71 642 px ; 14 021 px à 3840, 15 290 px à 1920). Les chapitres 03 à 08 se lisent désormais un à la fois, par le
+composant 9 du socle (`tabs.js`, posé par `embarquer-composants.mjs --poser`), le chapitre 03 ouvert par défaut ;
+les liens du sommaire et un `#sec-NN` ouvrent le bon onglet, et l'impression affiche tous les chapitres. Aucun
+contenu n'est retiré : la page mesure 41 934 px à 390 px. **Ce que le rendu juge par défaut en est réduit** : les
+chapitres 04 à 08 (dont le schéma du chapitre 05) restent masqués jusqu'au clic, `render_page.py` ne juge que
+l'onglet ouvert, et `--sections "[role=tabpanel]"` les capture sans les juger. Une page de schéma produite sur
+cet exemple dépasse le seuil à 390 px dès qu'elle atteint ~50 000 px : la découper en onglets ou en pages liées,
+jamais relever `--hauteur-max`.
+
 ### Le gabarit multi-bandes et l'exemple passent les trois jeux d'oracles, et la recette les joue (TF-1890, 19/10/2026)
 
 Retour du lot Produit-84 20261019a (RT-9) : une page instanciée fidèlement depuis
