@@ -29,6 +29,18 @@ const FORGES = resolveForges(SKILLDIR);
 const fails = [], oks = [];
 const ok = m => oks.push(m);
 const ko = m => fails.push(m);
+// TF-3116 (lot Produit-82 RT-170, 07/12/2026) — LE MODE CIBLÉ SUR UN SKILL. La recette entière dure 28 minutes (mesure du
+// 07/12/2026, rapportée) parce qu'elle joue chaque oracle sur ses fixtures ; or ce que `AGENT-CAMPAGNE.md` exige d'un agent qui
+// touche un skill, après le self-test de CE skill, est ce que la recette juge de tous les skills ensemble : la longueur des
+// descriptions, le manifeste de livraison, les chemins cités, la parité des copies du socle (octet par octet, donc les fins de
+// ligne). `--skill <nom>` joue ces seuls contrôles, restreints à ce skill (ou, pour le socle `digit-ai-page-html`, à toutes les
+// copies qui en dérivent), en quelques secondes, puis s'arrête avec un exit propre et DIT ce qu'il n'a pas joué. Il ne remplace
+// pas la recette entière, qui reste due une fois avant la fusion.
+const CIBLE = (() => {
+  const i = process.argv.findIndex((a) => a === '--skill' || a.startsWith('--skill='));
+  if (i < 0) return null;
+  return process.argv[i].includes('=') ? process.argv[i].slice('--skill='.length) : (process.argv[i + 1] || '');
+})();
 // TF-3022 : la recette ne lance JAMAIS de conteneur réel (oracle-sast a une voie conteneur depuis TF-3022) : docker y est
 // déclaré absent pour tous les cas, sauf ceux qui éprouvent la voie avec leur outil simulé (bloc « TF-3022 », plus bas).
 process.env.QO_SAST_DOCKER = process.env.QO_SAST_DOCKER || path.join(os.tmpdir(), 'qo-sast-docker-absent');
@@ -78,8 +90,13 @@ function retirerVerifie(chemin, voies = VOIES_DE_RETRAIT) {
 // skills de l'index (frontmatter-skills-index.mjs) l'importe aussi — les deux jugent avec le MÊME lecteur.
 
 // (1) frontmatter de tous les skills installés
+if (CIBLE !== null && (!CIBLE || !fs.existsSync(path.join(SKILLSROOT, CIBLE, 'SKILL.md')))) {
+  console.error(`self-test --skill : « ${CIBLE} » n'est pas un skill de ${SKILLSROOT} (SKILL.md introuvable). Usage : node scripts/self-test.mjs --skill <nom>`);
+  process.exit(2);
+}
 for (const d of fs.readdirSync(SKILLSROOT, { withFileTypes: true })) {
   if (!d.isDirectory()) continue;
+  if (CIBLE && d.name !== CIBLE) continue;   // TF-3116 : le mode ciblé ne juge que le skill nommé
   const sf = path.join(SKILLSROOT, d.name, 'SKILL.md');
   if (!fs.existsSync(sf)) continue;
   const fm = frontmatter(fs.readFileSync(sf, 'utf8'));
@@ -151,7 +168,7 @@ for (const d of fs.readdirSync(SKILLSROOT, { withFileTypes: true })) {
 // l'enregistrement. `frontmatter-skills-index.mjs` le joue sur les seuls skills de l'index, avec le
 // lecteur ci-dessus. Sur le dépôt qui porte ces skills, `--tous` doit refuser EXACTEMENT les skills
 // que (1) vient de refuser — ni plus, ni moins.
-{
+if (!CIBLE) {   // TF-3116 : le mode ciblé ne rejoue pas la comparaison de l'index (elle suppose le décompte de TOUS les skills)
   const depotSkills = spawnSync('git', ['-C', SKILLSROOT, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
   if (depotSkills.status !== 0) ok('TF-1337 : les skills jugés ne sont pas dans un dépôt git (copie installée) — le contrôle de l index est sans objet ici, et c est dit');
   else {
@@ -180,6 +197,7 @@ const citesAbsents = (dir, txt) => [...new Set([...txt.matchAll(RE_CHEMIN_CITE)]
     && !(PILOT && fs.existsSync(path.join(PILOT, rel))));
 let citesJuges = 0;
 for (const v of voisins) {
+  if (CIBLE && path.basename(v) !== CIBLE) continue;   // TF-3116
   const sf = path.join(v, 'SKILL.md');
   if (!fs.existsSync(sf)) continue;
   const absents = citesAbsents(v, fs.readFileSync(sf, 'utf8'));
@@ -208,6 +226,55 @@ if (fs.existsSync(AGENTS)) {
     ? ok(`TF-1021 : skills cités par ${n} agent(s) présents, et un skill fantôme est bien vu (sens rouge)`)
     : ko('TF-1021 : le skill fantôme n est pas vu — le contrôle agents → skills est aveugle');
 } else ok('TF-1021 : aucun dossier agents/ à côté des skills — contrôle agents → skills non applicable ici');
+
+// (1d) TF-3116 — FIN DU MODE CIBLÉ. Après la description, le manifeste de livraison, les chemins cités et les agents, il reste ce
+// que la recette entière joue plus loin pour tous les skills ensemble : la PARITÉ des copies du socle (TF-0784, comparée octet
+// par octet, donc fins de ligne comprises). Elle se joue ici, restreinte aux copies qui vivent dans le skill nommé ; pour le socle
+// `digit-ai-page-html`, toutes les copies qui en dérivent comptent (une retouche d'un asset périme les copies des AUTRES skills).
+// Sens rouge joué par le banc « TF-3116 » plus bas : une copie périmée dans le skill nommé fait échouer le mode ciblé.
+if (CIBLE) {
+  const r = spawnSync(process.execPath, [path.join(SKILLDIR, 'scripts', 'oracle-parite-assets.mjs'), SKILLSROOT], { encoding: 'utf8', timeout: 180000 });
+  let j = null; try { j = JSON.parse((r.stdout || '').trim()); } catch { /* dit ci-dessous */ }
+  const socle = CIBLE === 'digit-ai-page-html';
+  const dansLeSkill = (f) => socle || String(f.where || '').replace(/\\/g, '/').startsWith(CIBLE + '/');
+  if (!j) ko('TF-0784 (ciblé) : oracle-parite-assets inexploitable sur l arborescence des skills');
+  else if (j.verdict === 'SKIP') ko('TF-0784 (ciblé) : oracle-parite-assets rend SKIP — le socle digit-ai-page-html/assets est introuvable, rien n est mesuré');
+  else {
+    const ecarts = (j.findings || []).filter((f) => f.sev !== 'info');
+    const miens = ecarts.filter(dansLeSkill);
+    for (const f of miens) ko(`TF-0784 (ciblé) parité d une copie du socle · ${f.regle} ${f.where} : ${String(f.msg).slice(0, 140)}`);
+    if (!miens.length) ok(`TF-0784 (ciblé) : aucune copie d asset en écart ${socle ? 'dans les skills qui dérivent du socle' : 'dans ' + CIBLE}` + (ecarts.length ? ` (${ecarts.length} écart(s) hors de ce périmètre, non jugés ici)` : ''));
+  }
+  console.log(`SELF-TEST quality-oracles — MODE CIBLÉ sur « ${CIBLE} » (TF-3116)`);
+  oks.forEach((m) => console.log('  ✅ ' + m));
+  fails.forEach((m) => console.log('  ❌ ' + m));
+  console.log('  NON JOUÉ dans ce mode : les ~6 000 lignes de contrôles par oracle (fixtures rouge/verte), le registre, les profils, les délégués. La recette ENTIÈRE reste due une fois avant la fusion : `node scripts/self-test.mjs` sans option.');
+  console.log(fails.length ? `\n❌ ${fails.length} échec(s) (mode ciblé).` : `\n✅ PASS ciblé (${oks.length} contrôles, skill « ${CIBLE} »).`);
+  process.exit(fails.length ? 1 : 0);
+}
+
+// (1e) TF-3116 — BANC DU MODE CIBLÉ, dans les deux sens, sur une racine de skills jetable (la copie des scripts de ce skill, le
+// socle `digit-ai-page-html/assets`, un skill à description de 1 100 caractères et un skill sain). Rouge : le mode ciblé sur le
+// skill fautif échoue (exit 1) et NOMME la description ; un skill inconnu est refusé (exit 2). Vert : le mode ciblé sur le skill
+// sain passe (exit 0) alors que le skill fautif est à côté, sans le juger, et dit ce qu'il n'a pas joué ; et il tient en secondes.
+{
+  const jet = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-3116-'));
+  try {
+    const racine = path.join(jet, 'skills');
+    fs.cpSync(path.join(SKILLDIR, 'scripts'), path.join(racine, 'quality-oracles', 'scripts'), { recursive: true });
+    fs.copyFileSync(path.join(SKILLDIR, 'SKILL.md'), path.join(racine, 'quality-oracles', 'SKILL.md'));
+    fs.cpSync(path.join(SKILLSROOT, 'digit-ai-page-html', 'assets'), path.join(racine, 'digit-ai-page-html', 'assets'), { recursive: true });
+    const skill = (nom, description) => { fs.mkdirSync(path.join(racine, nom), { recursive: true }); fs.writeFileSync(path.join(racine, nom, 'SKILL.md'), `---\nname: ${nom}\ndescription: ${description}\n---\n# ${nom}\n`); };
+    skill('jouet-long', 'x'.repeat(1100));
+    skill('jouet-sain', 'Skill jetable de la recette, description courte.');
+    const jouer = (cible) => { const t0 = Date.now(); const r = spawnSync(process.execPath, [path.join(racine, 'quality-oracles', 'scripts', 'self-test.mjs'), '--skill', cible], { encoding: 'utf8', timeout: 240000, cwd: racine }); return { r, ms: Date.now() - t0, sortie: String(r.stdout || '') + String(r.stderr || '') }; };
+    const fautif = jouer('jouet-long'), sain = jouer('jouet-sain'), inconnu = jouer('skill-qui-n-existe-pas');
+    if (fautif.r.status !== 1 || !/jouet-long : description 1100 > 1024 caractères/.test(fautif.sortie)) ko(`TF-3116 sens rouge : le mode ciblé sur un skill à description de 1 100 caractères doit échouer (exit 1) en NOMMANT la description — exit ${fautif.r.status} : ${fautif.sortie.slice(-300)}`);
+    else if (sain.r.status !== 0 || /jouet-long/.test(sain.sortie) || !/NON JOUÉ dans ce mode/.test(sain.sortie) || !/PASS ciblé/.test(sain.sortie)) ko(`TF-3116 sens vert : le mode ciblé sur le skill sain doit passer (exit 0) sans juger son voisin fautif, et dire ce qu'il n'a pas joué — exit ${sain.r.status} : ${sain.sortie.slice(-300)}`);
+    else if (inconnu.r.status !== 2 || !/n'est pas un skill/.test(inconnu.sortie)) ko(`TF-3116 : un skill inconnu doit être refusé (exit 2, « n'est pas un skill ») — exit ${inconnu.r.status} : ${inconnu.sortie.slice(-200)}`);
+    else ok(`TF-3116 : le mode ciblé --skill échoue sur le skill fautif (description de 1 100 caractères nommée), passe sur le skill sain à côté du fautif en ${(sain.ms / 1000).toFixed(1)} s (la recette entière : 28 min), dit ce qu'il n'a pas joué, et refuse un skill inconnu (exit 2)`);
+  } finally { fs.rmSync(jet, { recursive: true, force: true }); }
+}
 
 // (2) registre JSON
 let reg = null;
