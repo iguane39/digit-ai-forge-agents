@@ -5819,6 +5819,69 @@ def run_echeance_forme_ancienne():
     cas("sens unique : une echeance n ADOUCIT jamais un bloquant", "bloquant", severites["famille_bloquante"])
     return out
 
+def declarations_mark_find_hit(texte):
+    """Les déclarations de la règle `mark.find-hit { … }` d'un texte (CSS, ou commentaire qui la cite)
+    sous forme {propriété: valeur}, ou None si la règle est absente. Une ligne de commentaire ` * `
+    en tête est ignorée ; la règle peut s'étendre sur plusieurs lignes."""
+    m = re.search(r"mark\.find-hit\s*\{([^}]*)\}", texte)
+    if not m:
+        return None
+    corps = re.sub(r"^\s*\*\s?", "", m.group(1), flags=re.M)
+    decl = {}
+    for d in corps.split(";"):
+        if ":" in d:
+            k, v = d.split(":", 1)
+            decl[k.strip()] = " ".join(v.split())
+    return decl
+
+
+def derive_css_mark_find_hit(asset, reference):
+    """TF-3161 — le CSS de `mark.find-hit` cité dans le commentaire de assets/find-in-page.js doit égaler
+    celui de references/composant-recherche.md. Le 07/12/2026 le commentaire disait `color: inherit` et la
+    référence `color: var(--ink, …)` : le <mark> prenait la couleur du texte voisin sur le fond ambre (V2,
+    TF-3148, TF-3157), et rien ne comparait les deux. Retourne la liste des écarts (vide = pas de dérive).
+    Une propriété du commentaire égale celle de la référence, ou égale au repli d'un `var(--jeton, repli)`
+    que la référence pose autour (le commentaire cite la valeur, la référence nomme le jeton). `color` est
+    exigée : l'absence de la déclaration est elle-même une dérive."""
+    a, r = declarations_mark_find_hit(asset), declarations_mark_find_hit(reference)
+    if a is None or r is None:
+        return ["règle mark.find-hit absente du " + ("commentaire de l'asset" if a is None else "composant-recherche.md")]
+    ecarts = [] if "color" in a else ["color absente du commentaire de l'asset"]
+    for prop, val in a.items():
+        ref = r.get(prop)
+        if ref is None:
+            ecarts.append(f"{prop}: {val} absente de composant-recherche.md")
+        elif ref != val and not re.fullmatch(r"var\(--[\w-]+,\s*" + re.escape(val) + r"\)", ref):
+            ecarts.append(f"{prop}: asset « {val} » ≠ référence « {ref} »")
+    return ecarts
+
+
+def run_css_mark_find_hit():
+    """TF-3161 — la dérive du CSS cité de `mark.find-hit` est jugée, avec son cas rouge.
+    Vert : les deux fichiers réels concordent. Rouge : une copie du commentaire qui redit `color: inherit`
+    (la forme d'avant TF-3157) est refusée sur `color`, et une copie sans `color` aussi."""
+    out = []
+    racine = FIXTURES.parent
+    asset = (racine / "assets" / "find-in-page.js").read_text(encoding="utf-8")
+    reference = (racine / "references" / "composant-recherche.md").read_text(encoding="utf-8")
+    ecarts = derive_css_mark_find_hit(asset, reference)
+    out.append({"fixture": "assets/find-in-page.js vs references/composant-recherche.md", "verdict": "OK" if not ecarts else "ECHEC",
+                "attendu": "aucun écart", "obtenu": "aucun" if not ecarts else "; ".join(ecarts),
+                "regle": "TF-3161 mark.find-hit cité = référence", "detail": ""})
+    derive = asset.replace("color: var(--ink, #1a1a1a); display: inline", "color: inherit; display: inline")
+    sans_color = asset.replace("color: var(--ink, #1a1a1a); display: inline", "display: inline")
+    ref_derive = reference.replace("color: var(--ink, #1a1a1a);", "color: inherit;")
+    for nom, copie, ref, motif in (("copie qui dérive (color: inherit)", derive, reference, "asset « inherit »"),
+                                   ("copie sans color", sans_color, reference, "color absente"),
+                                   ("référence qui dérive (color: inherit)", asset, ref_derive, "référence « inherit »")):
+        refus = derive_css_mark_find_hit(copie, ref) if (copie != asset or ref != reference) else []
+        vu = bool(refus) and any(motif in e for e in refus)
+        out.append({"fixture": f"rouge — {nom}", "verdict": "OK" if vu else "ECHEC",
+                    "attendu": "dérive refusée", "obtenu": "; ".join(refus) if refus else "acceptée (ou copie inchangée)",
+                    "regle": "TF-3161 contre-épreuve", "detail": ""})
+    return out
+
+
 def run_assets_inlinables():
     """TF-1062 (11/09) — un asset qui s'inline ne porte aucune balise fermante EN CLAIR.
 
@@ -9338,7 +9401,7 @@ def main():
     res = (run() + run_l40_budget_de_mots() + run_exemptions() + run_h1_ecrans() + run_structure() + run_couverture() + run_l29_ter()
            + run_glyphes_du_socle() + run_completude() + run_structure_completude()
            + run_markdown() + run_syne()
-           + run_assets_inlinables() + run_assets_echelle_4pt() + run_fins_de_ligne_declarees()
+           + run_assets_inlinables() + run_css_mark_find_hit() + run_assets_echelle_4pt() + run_fins_de_ligne_declarees()
            + run_kpi_perimetre()
            + run_capture_tuiles() + run_chemin_capture_long() + run_tabs_hash() + run_perimetre_non_mesure() + run_v9_echelles()
            + run_echeance_forme_ancienne() + run_mesure_prete() + run_badge_defavorable()
