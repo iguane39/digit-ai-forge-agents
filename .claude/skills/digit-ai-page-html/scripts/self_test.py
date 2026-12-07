@@ -5487,6 +5487,7 @@ def run_capture_tuiles():
     import tempfile
     rendu = str(Path(__file__).resolve().parent / "render_page.py")
     out = []
+    rapports = {}   # TF-3114 : le rapport entier de chaque page jouée (verdict, cap1, code de sortie)
 
     def jouer(nom):
         dossier = tempfile.mkdtemp(prefix="self-test-tuiles-")
@@ -5494,7 +5495,9 @@ def run_capture_tuiles():
                             "--output", "json", "--out", dossier],
                            capture_output=True, text=True, encoding="utf-8")
         try:
-            cap = json.loads(r.stdout)["breakpoints"]["1280"]["capture"]
+            rapport = json.loads(r.stdout)
+            cap = rapport["breakpoints"]["1280"]["capture"]
+            rapports[nom] = (rapport, r.returncode)
         except Exception:  # noqa: BLE001 — une sortie illisible se compte comme un échec
             cap = None
         return cap, dossier
@@ -5561,6 +5564,28 @@ def run_capture_tuiles():
         "capture produite sous le seuil",
         f"{cap.get('hauteur_css')} px, {len(cap.get('tuiles') or [])} tuile(s)",
         "TF-1139 seuil non abaissif")
+
+    # TF-3114 (lot Produit-82 RT-170, 07/12/2026) — UNE PAGE AU-DELÀ DU SEUIL DE CAPTURE N'EST PAS UN PASS. Avant : verdict
+    # PASS, exit 0, le seuil dépassé dit seulement au non_juge. Après : verdict FAIL, exit 1, un constat CAP-1 par largeur
+    # (cap1 du JSON, ligne `[BLOQUANT] CAP-1` du texte), comme `run-oracles-design.mjs`. Sens vert : la page très haute sous le
+    # seuil n'a aucun CAP-1.
+    rapport_h, code_h = rapports.get("capture-page-au-dela-du-seuil.html", ({}, None))
+    cap1 = rapport_h.get("cap1") or []
+    cas("capture au-delà du seuil · verdict FAIL, exit 1 et un constat CAP-1 nommé à la largeur (TF-3114, sens rouge)",
+        rapport_h.get("verdict") == "FAIL" and code_h == 1 and len(cap1) == 1 and cap1[0].get("regle") == "CAP-1"
+        and cap1[0].get("largeur") == 1280 and cap1[0].get("hauteur_css", 0) > 50_000 and "DECOUPER" in cap1[0].get("msg", ""),
+        "FAIL, exit 1, 1 constat CAP-1 (1280 px, hauteur > 50000, remède DECOUPER)",
+        f"{rapport_h.get('verdict')}, exit {code_h}, {[(c.get('regle'), c.get('largeur')) for c in cap1]}", "TF-3114 CAP-1")
+    texte_h = subprocess.run([sys.executable, "-X", "utf8", rendu, str(FIXTURES / "capture-page-au-dela-du-seuil.html"),
+                              "--widths", "1280", "--out", tempfile.mkdtemp(prefix="self-test-cap1-")],
+                             capture_output=True, text=True, encoding="utf-8").stdout
+    cas("capture au-delà du seuil · la sortie texte porte la ligne `[BLOQUANT] CAP-1` avant « Verdict : FAIL »",
+        "[BLOQUANT] CAP-1 : capture MANQUANTE a 1280 px" in texte_h and "Verdict : FAIL" in texte_h
+        and texte_h.index("[BLOQUANT] CAP-1") < texte_h.index("Verdict : FAIL"),
+        "ligne CAP-1 puis Verdict : FAIL", "ligne présente" if "[BLOQUANT] CAP-1" in texte_h else "absente", "TF-3114 CAP-1 texte")
+    rapport_b, _ = rapports.get("capture-page-tres-haute.html", ({}, None))
+    cas("page très haute SOUS le seuil · aucun constat CAP-1 (TF-3114, sens vert)",
+        rapport_b.get("cap1") == [], "cap1 vide", rapport_b.get("cap1"), "TF-3114 CAP-1 vert")
     return out
 
 
