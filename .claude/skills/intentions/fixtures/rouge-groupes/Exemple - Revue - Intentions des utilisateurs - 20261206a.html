@@ -85,6 +85,8 @@
       table.repli-cartes td::before { content: attr(data-label); font-weight: 700; color: var(--muted); }
       table.repli-cartes td:not([data-label])::before { content: none; }
       table.repli-cartes td.case { width: auto; }
+      /* TF-3109 : sous 900 px, le recompte (une carte par défaut) défile dans sa région au lieu d'allonger la page. */
+      #recompte .table-hote { max-height: 70vh; overflow-y: auto; }
     }
     h1, h2, h3, h4 { font-family: var(--head); font-weight: 800; color: var(--ink); line-height: 1.2; }
     h1 { font-size: 2rem; margin: 0 0 .25em; }
@@ -99,7 +101,7 @@
     .eyebrow { color: var(--muted); font-size: .85rem; letter-spacing: .04em; text-transform: uppercase; margin: 0 0 4px; }
     .chapeau { font-size: 1.05rem; }
     .contenu, .ch-apprend { margin: .2em 0 .8em; color: var(--muted); }
-    .exemple-lecture { margin: 0 0 .8em; font-style: italic; color: var(--muted); }
+    .exemple-lecture { margin: 0 0 .8em; font-style: italic; color: var(--muted); overflow-wrap: break-word; word-break: break-word; }
     .theme-toggle { appearance: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; width: 36px; height: 36px; flex: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
     .theme-toggle:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible { outline: var(--focus-anneau); outline-offset: var(--focus-decalage); }
     .theme-toggle .icon-sun { display: none; }
@@ -114,7 +116,8 @@
     .badge.P1 { background: var(--red-solid); }
     .badge.P2 { background: var(--teal-solid); }
     .badge.P3 { background: var(--slate-solid); }
-    .preuve { margin: 0 0 8px; }
+    /* TF-3109 : un chemin ou une commande sans espace se coupe (break-word) au lieu d'élargir la colonne Preuve du tableau. */
+    .preuve { margin: 0 0 8px; overflow-wrap: break-word; word-break: break-word; }
     .preuve blockquote { margin: 4px 0 0; padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); color: var(--muted); font-family: var(--mono); font-size: .85em; overflow-wrap: anywhere; white-space: pre-wrap; }
     .modeles { color: var(--muted); font-size: .9em; }
     .commandes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 12px; }
@@ -135,6 +138,10 @@
     .etat-copie { color: var(--muted); min-height: 1.5em; margin: 0; }
     .tf-count { margin-top: 4px; font-size: .78rem; color: var(--muted); min-height: 1em; }
     ul.serre { padding-left: 1.2em; }
+    /* TF-3109 : la liste du dossier de lecture défile (60 fichiers ou plus sur une grosse revue) ; la région se prend au clavier. */
+    .liste-defilante { max-height: 18rem; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 12px; margin: 0 0 1em; }
+    .liste-defilante ul { margin: 0; }
+    .liste-defilante li:last-child { margin-bottom: 0; }
     .visuellement-cache { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
     .ligne-grave { display: inline-flex; align-items: center; gap: 8px; }
     .repere { border-bottom: 1px dotted var(--muted); }
@@ -198,6 +205,7 @@
       [role="tabpanel"][hidden] { display: block !important; }
       .mise-en-page { display: block; }
       tr[hidden], tr[data-rech-cache], tr[data-tf-hidden] { display: table-row !important; }
+      .liste-defilante, #recompte .table-hote { max-height: none; overflow: visible; }
     }
   </style>
 <!-- COMPOSANT-EMBARQUE:DEBUT table-filters.css — copie du socle digit-ai-page-html/assets/table-filters.css,
@@ -360,7 +368,7 @@ tr[data-tf-empty] td {
 <p class="ch-apprend contenu">Ce chapitre dit ce qui a été lu, par qui, et sur quelle échelle. Commit figé : <code>a1b2c3d</code>, revue du 2026-12-06.</p>
 <ul class="serre"><li>Dossier pseudonymisé : les tenants sont client-a et client-b.</li></ul>
 <div class="table-hote"><table class="repli-cartes"><caption>Modèles et sorties</caption><thead><tr><th scope="col" data-definition="le modèle qui a relu le dossier figé">Modèle</th><th scope="col" data-definition="ce que le modèle a rendu, et si sa sortie a passé la validation">Sortie</th><th scope="col" data-definition="durée du geste du modèle, en secondes" class="num">Durée</th></tr></thead><tbody><tr><td data-label="Modèle">Claude</td><td data-label="Sortie">notes écrites avant lecture des tiers</td><td data-label="Durée" class="num">—</td></tr><tr><td data-label="Modèle">Codex</td><td data-label="Sortie">sortie valide</td><td data-label="Durée" class="num">180 s</td></tr><tr><td data-label="Modèle">Gemini</td><td data-label="Sortie">sortie valide</td><td data-label="Durée" class="num">240 s</td></tr></tbody></table></div>
-<p>Dossier de lecture, copié depuis le commit figé :</p><ul class="serre"><li><code>app/routes.py</code></li><li><code>app/droits.py</code></li><li><code>docs/FONCTIONNEL.md</code></li></ul>
+<p id="def-dossier">Dossier de lecture, copié depuis le commit figé :</p><div class="liste-defilante" role="region" tabindex="0" aria-labelledby="def-dossier"><ul class="serre"><li><code>app/routes.py</code></li><li><code>app/droits.py</code></li><li><code>docs/FONCTIONNEL.md</code></li></ul></div>
 <p id="def-echelle">Échelle des notes, la même pour chaque modèle :</p><div class="table-hote"><table class="repli-cartes"><caption>Échelle des notes</caption><thead><tr><th scope="col" data-definition="tranche de note sur 10" aria-describedby="def-echelle">Note</th><th scope="col" data-definition="ce que la tranche dit de l&#39;intention principale du rôle">Sens</th></tr></thead><tbody><tr><td data-label="Note">0 à 2</td><td data-label="Sens">l&#39;intention principale ne peut pas être accomplie</td></tr><tr><td data-label="Note">3 à 4</td><td data-label="Sens">accomplie en partie, avec un contournement</td></tr><tr><td data-label="Note">5 à 6</td><td data-label="Sens">accomplie, avec des frictions majeures</td></tr><tr><td data-label="Note">7 à 8</td><td data-label="Sens">accomplie, frictions mineures seulement</td></tr><tr><td data-label="Note">9 à 10</td><td data-label="Sens">accomplie sans friction</td></tr></tbody></table></div></section>
 <section id="notes"><h2>2. Les notes</h2><p class="ch-apprend contenu" id="def-note-retenue">La note retenue est la médiane des notes données au rôle ; le tableau dit quels modèles ont noté chaque rôle.</p><p class="exemple-lecture">Exemple de lecture : le rôle « Administrateur » a reçu 6 de Claude, 5 de Codex, 6 de Gemini ; sa note retenue est 6.</p>
 <div class="table-hote"><table class="repli-cartes"><caption>Notes par rôle et par modèle</caption><thead><tr><th scope="col" data-definition="rôle réel du produit, ou rôle à créer">Rôle</th><th scope="col" data-definition="existant dans le code, ou à créer">Statut</th><th scope="col" data-definition="ce que le rôle veut accomplir avant tout">Intention principale</th><th scope="col" data-definition="note sur 10 de Claude, après recompte ; celle d&#39;avant entre parenthèses">Claude</th><th scope="col" data-definition="note sur 10 de Codex">Codex</th><th scope="col" data-definition="note sur 10 de Gemini">Gemini</th><th scope="col" data-definition="médiane des notes du rôle, sur 10" aria-describedby="def-note-retenue">Note retenue</th><th scope="col" data-definition="les modèles qui ont noté le rôle">Noté par</th></tr></thead><tbody><tr><td data-label="Rôle"><a href="#role-1-titre">Administrateur</a></td><td data-label="Statut">existant</td><td data-label="Intention principale">Donner aux bonnes personnes l&#39;accès dont elles ont besoin.</td><td data-label="Claude">6 (7 avant recompte)</td><td data-label="Codex">5</td><td data-label="Gemini">6</td><td data-label="Note retenue"><strong>6</strong></td><td data-label="Noté par">Claude, Codex, Gemini</td></tr><tr><td data-label="Rôle"><a href="#role-2-titre">Utilisateur</a></td><td data-label="Statut">existant</td><td data-label="Intention principale">Obtenir une réponse utile sans connaître la technique.</td><td data-label="Claude">7</td><td data-label="Codex">—</td><td data-label="Gemini">6</td><td data-label="Note retenue"><strong>6,5</strong></td><td data-label="Noté par">Claude, Gemini</td></tr><tr><td data-label="Rôle"><a href="#role-3-titre">Auditeur</a></td><td data-label="Statut">à créer</td><td data-label="Intention principale">Revoir les accès sans droit d&#39;administration.</td><td data-label="Claude">—</td><td data-label="Codex">—</td><td data-label="Gemini">2</td><td data-label="Note retenue"><strong>2</strong></td><td data-label="Noté par">Gemini</td></tr></tbody></table></div></section>
@@ -444,7 +452,7 @@ tr[data-tf-empty] td {
 </div></section>
 <section id="recompte"><h2>6. Recompte à la source</h2><p class="ch-apprend contenu">Chaque défaut grave et chaque défaut vu par un seul modèle se vérifie au commit figé, commande et résultat à l'appui.</p>
 <p class="exemple-lecture">Exemple de lecture : le défaut <span class="repere" title="D-01 : Révoquer une personne laisse sa seconde clé active pendant la bascule.">D-01</span> s&#39;est vérifié par « git show a1b2c3d:app/routes.py » ; verdict : confirmé.</p>
-<div class="table-hote"><table class="repli-cartes"><caption>Recompte des défauts</caption><thead><tr><th scope="col" data-definition="le défaut recompté">Défaut</th><th scope="col" data-definition="la commande rejouée au commit figé">Commande</th><th scope="col" data-definition="ce que la commande a rendu">Résultat</th><th scope="col" data-definition="confirmé, démenti, ou confirmé à une autre gravité">Verdict</th></tr></thead><tbody><tr><td data-label="Défaut" class="cellule-code"><span class="repere" title="D-01 : Révoquer une personne laisse sa seconde clé active pendant la bascule.">D-01</span></td><td data-label="Commande" class="cellule-code">git show a1b2c3d:app/routes.py</td><td data-label="Résultat">lignes 120 à 124 : seule la première clé est révoquée</td><td data-label="Verdict">confirmé</td></tr><tr><td data-label="Défaut" class="cellule-code"><span class="repere" title="D-02 : La révocation ne journalise pas son auteur.">D-02</span></td><td data-label="Commande" class="cellule-code">git grep -n journaliser_revocation a1b2c3d -- app/routes.py app/droits.py</td><td data-label="Résultat">aucune ligne</td><td data-label="Verdict">confirmé</td></tr></tbody></table></div>
+<div class="table-hote" role="region" tabindex="0" aria-label="Recompte des défauts, tableau défilant"><table class="repli-cartes"><caption>Recompte des défauts</caption><thead><tr><th scope="col" data-definition="le défaut recompté">Défaut</th><th scope="col" data-definition="la commande rejouée au commit figé">Commande</th><th scope="col" data-definition="ce que la commande a rendu">Résultat</th><th scope="col" data-definition="confirmé, démenti, ou confirmé à une autre gravité">Verdict</th></tr></thead><tbody><tr><td data-label="Défaut" class="cellule-code"><span class="repere" title="D-01 : Révoquer une personne laisse sa seconde clé active pendant la bascule.">D-01</span></td><td data-label="Commande" class="cellule-code">git show a1b2c3d:app/routes.py</td><td data-label="Résultat">lignes 120 à 124 : seule la première clé est révoquée</td><td data-label="Verdict">confirmé</td></tr><tr><td data-label="Défaut" class="cellule-code"><span class="repere" title="D-02 : La révocation ne journalise pas son auteur.">D-02</span></td><td data-label="Commande" class="cellule-code">git grep -n journaliser_revocation a1b2c3d -- app/routes.py app/droits.py</td><td data-label="Résultat">aucune ligne</td><td data-label="Verdict">confirmé</td></tr></tbody></table></div>
 </section>
 <section id="desaccords"><h2>7. Désaccords et constats écartés</h2><p class="ch-apprend contenu">Ce chapitre nomme les arbitrages entre modèles et les défauts que la source a démentis.</p><ul><li><span class="repere" title="D-01 : Révoquer une personne laisse sa seconde clé active pendant la bascule.">D-01</span> : Codex le classe grave, Gemini majeur ; retenu grave après lecture des lignes 120 à 124.</li></ul></section>
 <section id="hors-jugement"><h2>8. Hors du jugement</h2><p class="ch-apprend contenu">Ce que la revue n'a pas jugé, dit pour que personne ne le croie couvert.</p><ul><li>Aucun parcours rejoué sur une pile : les notes portent sur le code lu.</li></ul></section>

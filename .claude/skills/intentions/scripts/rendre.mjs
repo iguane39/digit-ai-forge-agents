@@ -314,7 +314,7 @@ export function rendreContenuHtml(revue) {
     + revue.methode.agents.map((a) => `<tr><td data-label="Modèle">${esc(a.modele)}</td><td data-label="Sortie">${enLigne(a.sortie)}</td><td data-label="Durée" class="num">${a.duree_s === null || a.duree_s === undefined ? '—' : esc(a.duree_s) + ' s'}</td></tr>`).join('')
     + '</tbody></table></div>');
   if (revue.commits) H.push('<p>Dépôts lus, chacun à son commit figé :</p><ul class="serre">' + Object.entries(revue.commits).map(([depot, sha]) => `<li><code>${esc(depot)}</code> : <code>${esc(sha)}</code></li>`).join('') + '</ul>');
-  H.push('<p>Dossier de lecture, copié depuis le commit figé :</p><ul class="serre">' + revue.methode.dossier_lecture.map((f) => `<li><code>${esc(f)}</code></li>`).join('') + '</ul>');
+  H.push('<p id="def-dossier">Dossier de lecture, copié depuis le commit figé :</p><div class="liste-defilante" role="region" tabindex="0" aria-labelledby="def-dossier"><ul class="serre">' + revue.methode.dossier_lecture.map((f) => `<li><code>${esc(f)}</code></li>`).join('') + '</ul></div>');
   H.push('<p id="def-echelle">Échelle des notes, la même pour chaque modèle :</p><div class="table-hote"><table class="repli-cartes"><caption>Échelle des notes</caption><thead><tr>'
     + th('Note', 'tranche de note sur 10', ' aria-describedby="def-echelle"') + th('Sens', 'ce que la tranche dit de l\'intention principale du rôle')
     + '</tr></thead><tbody>'
@@ -390,7 +390,7 @@ export function rendreContenuHtml(revue) {
   else {
     H.push(`<p class="exemple-lecture">${enLigne(exemplesLecture(revue).recompte)}</p>`);
     const exemption = revue.recomptes.length >= SEUIL_FILTRES ? ' data-filterable="off" data-filterable-reason="journal de vérification lu en entier, jamais filtré"' : '';
-    H.push(`<div class="table-hote"><table class="repli-cartes"${exemption}><caption>Recompte des défauts</caption><thead><tr>`
+    H.push(`<div class="table-hote" role="region" tabindex="0" aria-label="Recompte des défauts, tableau défilant"><table class="repli-cartes"${exemption}><caption>Recompte des défauts</caption><thead><tr>`
       + th('Défaut', 'le défaut recompté') + th('Commande', 'la commande rejouée au commit figé') + th('Résultat', 'ce que la commande a rendu') + th('Verdict', 'confirmé, démenti, ou confirmé à une autre gravité')
       + '</tr></thead><tbody>'
       + revue.recomptes.map((r) => `<tr><td data-label="Défaut" class="cellule-code">${enLigne(r.defaut)}</td><td data-label="Commande" class="cellule-code">${esc(r.commande)}</td><td data-label="Résultat">${enLigne(r.resultat)}</td><td data-label="Verdict">${esc(r.verdict)}</td></tr>`).join('') + '</tbody></table></div>');

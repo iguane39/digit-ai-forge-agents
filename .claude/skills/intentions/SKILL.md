@@ -66,7 +66,7 @@ Le détail de chaque pas, avec ses règles, vit dans [references/procedure.md](r
   Markdown et la page, données de propagation, séquence des coches dans un navigateur de banc (`banc-coches.py`).
 - Socle : `check_html.py`, `render_page.py --widths 3840,2560,1920,1440,1024,768,390` en clair et en sombre,
   `oracle-filtres-tableau.mjs`, `run-oracles-design.mjs` ; sur le Markdown, `check_markdown.py` et `oracle-ecriture.mjs`.
-- Recette : `node {skilldir}/scripts/self-test.mjs` (13 cas).
+- Recette : `node {skilldir}/scripts/self-test.mjs` (14 cas).
 
 ## Ne jamais
 

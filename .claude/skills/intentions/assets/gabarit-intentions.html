@@ -85,6 +85,8 @@
       table.repli-cartes td::before { content: attr(data-label); font-weight: 700; color: var(--muted); }
       table.repli-cartes td:not([data-label])::before { content: none; }
       table.repli-cartes td.case { width: auto; }
+      /* TF-3109 : sous 900 px, le recompte (une carte par défaut) défile dans sa région au lieu d'allonger la page. */
+      #recompte .table-hote { max-height: 70vh; overflow-y: auto; }
     }
     h1, h2, h3, h4 { font-family: var(--head); font-weight: 800; color: var(--ink); line-height: 1.2; }
     h1 { font-size: 2rem; margin: 0 0 .25em; }
@@ -99,7 +101,7 @@
     .eyebrow { color: var(--muted); font-size: .85rem; letter-spacing: .04em; text-transform: uppercase; margin: 0 0 4px; }
     .chapeau { font-size: 1.05rem; }
     .contenu, .ch-apprend { margin: .2em 0 .8em; color: var(--muted); }
-    .exemple-lecture { margin: 0 0 .8em; font-style: italic; color: var(--muted); }
+    .exemple-lecture { margin: 0 0 .8em; font-style: italic; color: var(--muted); overflow-wrap: break-word; word-break: break-word; }
     .theme-toggle { appearance: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; width: 36px; height: 36px; flex: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
     .theme-toggle:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible { outline: var(--focus-anneau); outline-offset: var(--focus-decalage); }
     .theme-toggle .icon-sun { display: none; }
@@ -114,7 +116,8 @@
     .badge.P1 { background: var(--red-solid); }
     .badge.P2 { background: var(--teal-solid); }
     .badge.P3 { background: var(--slate-solid); }
-    .preuve { margin: 0 0 8px; }
+    /* TF-3109 : un chemin ou une commande sans espace se coupe (break-word) au lieu d'élargir la colonne Preuve du tableau. */
+    .preuve { margin: 0 0 8px; overflow-wrap: break-word; word-break: break-word; }
     .preuve blockquote { margin: 4px 0 0; padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); color: var(--muted); font-family: var(--mono); font-size: .85em; overflow-wrap: anywhere; white-space: pre-wrap; }
     .modeles { color: var(--muted); font-size: .9em; }
     .commandes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 12px; }
@@ -135,6 +138,10 @@
     .etat-copie { color: var(--muted); min-height: 1.5em; margin: 0; }
     .tf-count { margin-top: 4px; font-size: .78rem; color: var(--muted); min-height: 1em; }
     ul.serre { padding-left: 1.2em; }
+    /* TF-3109 : la liste du dossier de lecture défile (60 fichiers ou plus sur une grosse revue) ; la région se prend au clavier. */
+    .liste-defilante { max-height: 18rem; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 12px; margin: 0 0 1em; }
+    .liste-defilante ul { margin: 0; }
+    .liste-defilante li:last-child { margin-bottom: 0; }
     .visuellement-cache { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
     .ligne-grave { display: inline-flex; align-items: center; gap: 8px; }
     .repere { border-bottom: 1px dotted var(--muted); }
@@ -198,6 +205,7 @@
       [role="tabpanel"][hidden] { display: block !important; }
       .mise-en-page { display: block; }
       tr[hidden], tr[data-rech-cache], tr[data-tf-hidden] { display: table-row !important; }
+      .liste-defilante, #recompte .table-hote { max-height: none; overflow: visible; }
     }
   </style>
 @@COMPOSANTS_CSS@@

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// self-test.mjs — la recette du skill intentions : 13 cas nommés (section D du skill).
+// self-test.mjs — la recette du skill intentions : 14 cas nommés (section D du skill).
 //
 //   node self-test.mjs [--json]
 //
-// Exit 0 : les 13 cas PASS. 1 : un cas FAIL. 3 : aucun FAIL mais un cas n'a pas pu se jouer (navigateur de banc
+// Exit 0 : les 14 cas PASS. 1 : un cas FAIL. 3 : aucun FAIL mais un cas n'a pas pu se jouer (navigateur de banc
 // ou table des noms absents du poste), dit cas par cas. Aucun nom réel n'est écrit dans le dépôt ni affiché :
 // le cas des noms lit son nom dans la table du poste à l'exécution, l'écrit dans un dossier jetable, puis l'efface.
 import fs from 'node:fs';
@@ -11,8 +11,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { SKILLDIR, lireJson, ecrireJson, resoudrePilot } from './lib.mjs';
-import { revueVerte, RADICAL, CAS } from './fixtures.mjs';
+import { SKILLDIR, SKILLSROOT, lireJson, ecrireJson, resoudrePilot } from './lib.mjs';
+import { revueVerte, revueGrosse, RADICAL, CAS } from './fixtures.mjs';
 import { rendreMarkdown, rendreHtml, CONSIGNE_FINALE } from './rendre.mjs';
 import { decider } from './garde-page.mjs';
 
@@ -236,6 +236,46 @@ cas('13. revue à plusieurs dépôts : le champ commits suit le schéma et se li
   if (premierBloquant(refuse.j) !== 'I0') faux.push(`un commit qui n'est pas un sha : règle ${premierBloquant(refuse.j)}, I0 attendue`);
   return faux.length ? ['FAIL', faux.join(' ; ')] : ['PASS', 'commits à 2 dépôts : aucun bloquant ; sha absent de la page : I4 ; sha mal formé : I0'];
 });
+cas('14. une grosse revue (44 défauts, 33 sujets) : render_page PASS aux 7 largeurs en clair et en sombre, la mutation qui retire la coupure break-word FAIL (TF-3109)', async () => {
+  const LARGEURS = '3840,2560,1920,1440,1024,768,390';
+  const rp = path.join(SKILLSROOT, 'digit-ai-page-html', 'scripts', 'render_page.py');
+  const jouer = (html, largeurs, theme) => {
+    for (const py of ['python', 'python3', 'py']) {
+      const r = spawnSync(py, [rp, html, '--widths', largeurs, '--output', 'json', '--scale', '0.2', '--out', path.dirname(html), ...(theme ? ['--theme', theme] : [])], { encoding: 'utf8', env: { ...process.env, PYTHONUTF8: '1' }, maxBuffer: 128e6, timeout: 480000 });
+      if (r.error && r.error.code === 'ENOENT') continue;
+      try { return JSON.parse(String(r.stdout).slice(String(r.stdout).indexOf('{'))); } catch { return { illisible: String(r.stderr).slice(-200) }; }
+    }
+    return { illisible: 'aucun Python' };
+  };
+  const bloquants = (j) => Object.entries(j.breakpoints || {}).map(([w, b]) => [w, b.blocking, b.capture && b.capture.faite]);
+  const revue = revueGrosse();
+  const dossier = jetable('grosse-revue');
+  const json = await rendreDans(dossier, revue);
+  const o = oracle(json, ['--sans-navigateur']);
+  if ((o.j?.findings || []).some((f) => f.sev === 'bloquant')) return ['FAIL', `la grosse revue est refusée par l'oracle : ${premierBloquant(o.j)}`];
+  const html = json.replace(/\.json$/, '.html');
+  const page = fs.readFileSync(html, 'utf8');
+  if (!/class="liste-defilante" role="region" tabindex="0"/.test(page) || !/id="recompte"[\s\S]*?class="table-hote" role="region" tabindex="0"/.test(page)) return ['FAIL', 'la liste du dossier et le recompte ne sont pas des régions défilantes prises au clavier'];
+  if (!/\.liste-defilante \{[^}]*max-height[^}]*overflow-y: auto/.test(page) || !/#recompte \.table-hote \{ max-height[^}]*overflow-y: auto/.test(page)) return ['FAIL', 'les règles de défilement de la liste du dossier et du recompte manquent à la page'];
+  const clair = jouer(html, LARGEURS, null);
+  if (clair.illisible || !clair.breakpoints) return ['SKIP', `render_page.py non jouable ici : ${clair.illisible || 'sortie sans largeurs'}`];
+  const sombre = jouer(html, LARGEURS, 'sombre');
+  const faux = [];
+  for (const [nom, j] of [['clair', clair], ['sombre', sombre]]) {
+    const b = bloquants(j);
+    if (b.length !== 7 || j.verdict !== 'PASS' || b.some(([, n, faite]) => n !== 0 || !faite)) faux.push(`${nom} : verdict ${j.verdict}, bloquants par largeur ${JSON.stringify(b)}`);
+  }
+  if (faux.length) return ['FAIL', faux.join(' ; ')];
+  // Le cas rouge : la même page sans la coupure break-word des preuves et de l'exemple de lecture déborde à 1440 et à 390 px.
+  const sansCoupure = page.split(' overflow-wrap: break-word; word-break: break-word; }').join(' }');
+  if (sansCoupure === page) return ['FAIL', 'la mutation n\'a rien changé : la règle break-word n\'est plus dans le gabarit, le cas rouge ne prouverait rien'];
+  const rouge = path.join(dossier, 'sans-coupure.html'); fs.writeFileSync(rouge, sansCoupure, 'utf8');
+  const r = jouer(rouge, '1440,390', null);
+  const br = bloquants(r);
+  if (r.verdict !== 'FAIL' || !br.every(([, n]) => n > 0)) return ['FAIL', `la page sans la coupure devrait déborder aux 2 largeurs : verdict ${r.verdict}, ${JSON.stringify(br)}`];
+  return ['PASS', `${revue.defauts.length} défauts, ${revue.sujets.length} sujets : render_page PASS aux 7 largeurs en clair et en sombre (captures à l'échelle 0,2) ; sans break-word : FAIL à 1440 et 390 px`];
+});
+
 const resultats = [];
 for (const [nom, f] of CAS_RECETTE) {
   const t0 = Date.now();
