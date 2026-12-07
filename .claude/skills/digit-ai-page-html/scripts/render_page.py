@@ -5616,7 +5616,26 @@ def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool
                 report["breakpoints"][width]["scenes"] = jeu_scenes
             page.close()
 
-    report["verdict"] = "PASS" if blocking_total == 0 else "FAIL"
+    # TF-3114 (lot Produit-82 RT-170, 07/12/2026) — UNE PAGE AU-DELA DU SEUIL DE CAPTURE N'EST PAS UN PASS. Au-dela de
+    # `--hauteur-max` (TF-1139), aucune capture n'est tentee et le constat de hauteur sortait au `non_juge`, verdict PASS, exit 0 :
+    # V5, V6 et V28 n'avaient pas lieu, et rien ne le disait a la ligne du verdict. `run-oracles-design.mjs` rend FAIL, regle CAP-1
+    # (D-108 (b)), pour toute largeur de la grille sans capture ; cet oracle, qui rend le verdict que ses appelants lisent, le dit
+    # de la meme facon : verdict FAIL, un constat nomme CAP-1 par largeur (cle `cap1` du JSON, ligne `[BLOQUANT] CAP-1` du texte),
+    # avec la hauteur, le seuil et le remede (decouper la page). Les familles lues dans le DOM restent jugees et comptees.
+    # Une capture ratee pour une autre cause (navigateur, delai, chemin) reste dite au `non_juge`, comme avant.
+    cap1 = []
+    for w, d in report["breakpoints"].items():
+        c = d.get("capture") or {}
+        if c.get("trop_haute"):
+            cap1.append({"regle": "CAP-1", "largeur": int(w), "hauteur_css": c.get("hauteur_css"),
+                         "hauteur_max": c.get("hauteur_max"),
+                         "msg": (f"capture MANQUANTE a {w} px : page trop haute pour etre jugee visuellement "
+                                 f"({c.get('hauteur_css')} px de haut, seuil {c.get('hauteur_max')} px). Sans capture, ni V5 "
+                                 "ni V6 ni V28 ni la lecture a l'oeil ne peuvent avoir lieu a cette largeur : un rendu non vu "
+                                 "n'est pas un rendu conforme. REMEDE : DECOUPER la page (un document par chapitre ou par "
+                                 "vue) ; `--hauteur-max` deplace la borne pour tenter quand meme — jamais la requalifier en PASS")})
+    report["cap1"] = cap1
+    report["verdict"] = "PASS" if blocking_total == 0 and not cap1 else "FAIL"
 
     # TF-1093 — CE QUI A ETE OUVERT SE DIT. Un verdict pris sur `file://` et un verdict pris sur
     # une instance servie ne portent pas sur la meme page : l'un ne voit pas les actifs en chemin
@@ -6001,6 +6020,8 @@ def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool
                         kind = {"bloquant": "BLOQUANT", "avertissement": "avertissement"}.get(sev, "info")
                         for item in s["issues"].get(key, []) or []:
                             print(f"          [{kind}] {title} : {item['what']} — {item['detail']}")
+        for c1 in report.get("cap1") or []:
+            print(f"\n  [BLOQUANT] CAP-1 : {c1['msg']}")
         print(f"\nVerdict : {report['verdict']}")
         for note in report["non_juge"]:
             print(f"  non jugé — {note}")
