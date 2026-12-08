@@ -13,7 +13,7 @@ description: >
   or shipping any deliverable. Ne pas déclencher pour créer un oracle (→ write-an-oracle) ni
   auditer un skill (→ ameliore-un-skill).
 metadata:
-  version: "2.53.0"
+  version: "2.54.0"
 ---
 
 # SKILL — Oracles de qualité (loi transversale)
@@ -261,6 +261,15 @@ Calibrer l'effort à l'**enjeu** et à la **réversibilité** — mécanisé (v2
   absent, « NON JOUÉ » (pas de python), délai de 600 s dépassé : SKIP, exit 2, et SKIP refuse aussi. Variables de banc :
   `PORTE_LEDGER_REF`, `PORTE_LEDGER_SANS_FETCH`, `PORTE_LEDGER_DELAI_S`. Recette `self-test-hamecon-publication.mjs`, cas 20 (a à h).
   Les hooks posés se mettent à jour par une repose de l'installeur (`--seul=pre-push`), décidée par le pilot.
+- **Géométries et paragraphes d'un PPTX dans oracle-pptx (2.54.0, TF-3164, TF-3165)** — deux règles bloquantes sous tout profil.
+  PG1 refuse toute valeur `prst` d'un `prstGeom` hors de `ST_ShapeType` (ECMA-376), lue dans la donnée datée et sourcée
+  `references/geometries-ooxml.json` (187 valeurs, plus les constantes fautives de pptxgenjs 4.0.1 et leur remède) : un
+  `prst="folderCorner"`, que la constante `FOLDED_CORNER` écrit, fait refuser le fichier par PowerPoint (rapporté par le lot
+  digit-ai-marketing 20261208a, non rejoué ici). PP1 refuse tout `<a:pPr>` qui n'est pas le premier enfant d'un paragraphe :
+  pptxgenjs en écrit un par passage, au milieu du paragraphe. Une liste de géométries illisible rend exit 2, jamais une liste
+  vide. Paires rouge/verte écrites par un vrai pptxgenjs 4.0.1 (`fixtures/gen-pptx-geometrie-ppr-fixtures.mjs`), manifest
+  `pptx-geometrie` et `pptx-ppr-intermediaire` ; les remèdes sont ceux de digit-ai-pptx 2.11.0
+  (`scripts/garde-pptxgenjs.mjs`, `scripts/retirer-ppr-intermediaires.py`).
 - **Profils** — `profils/digit-ai.json` · `generique.json` (défaut : digit-ai, env `QO_PROFIL`) : budgets perf,
   politique pptx, convention de nommage, marqueurs de sources et motifs additionnels (claims : `motifs_bloquants` / `motifs_warn`),
   niveaux d'exigence (§6), seuils `visual_diff` (seuil_ratio, breakpoints, tolerance_pixel), rubrique du juge, `ignore_patterns`. Un contexte client = un JSON, zéro code.

@@ -14,13 +14,22 @@ description: >
   proposition commerciale (→ digit-ai-propale), pour l'auditer avant envoi
   (→ digit-ai-propale-review), ni pour un livrable hors charte Digit-AI (→ systeme-de-marque).
 metadata:
-  version: "2.10.1"
+  version: "2.11.0"
 ---
 
 # Digit-AI PowerPoint Skill
 
 Encode les **règles de composition** des livrables PPTX Digit-AI (charte v2) et **consomme** les
 **valeurs** de marque là où elles vivent : chez l'émetteur.
+
+> **Journal du 2026-12-08 — v2.11.0 (TF-3164 et TF-3165, retours RP-246 et RP-247 du lot digit-ai-marketing 20261208a).**
+> Deux défauts de pptxgenjs 4.0.1 que ni `oracle-pptx` ni ce skill ne voyaient. 1) La constante `FOLDED_CORNER` écrit
+> `prst="folderCorner"`, absent de `ST_ShapeType` : le lot rapporte que PowerPoint refuse d'ouvrir le fichier entier. Mesure du
+> 08/12/2026 : 5 des 184 constantes de `pptx.shapes` écrivent un `prst` hors liste. `scripts/garde-pptxgenjs.mjs` les arrête avant
+> l'écriture (étape 6) et la règle PG1 d'`oracle-pptx` les refuse sur le fichier (étape 8) ; la liste est une donnée datée de
+> quality-oracles. Self-test : contrôle C23. 2) Un paragraphe à plusieurs passages reçoit un `<a:pPr>` par passage, au milieu du
+> paragraphe : `scripts/retirer-ppr-intermediaires.py` les retire (étape 6 quinquies), la règle PP1 d'`oracle-pptx` les refuse.
+> Self-test : contrôle C24.
 
 > **Journal du 2026-12-01 — v2.10.1 (TF-2981, décision R-58 du 01/12/2026).** `scripts/accessibilite-deck.py`, règle D :
 > toute zone au texte non vide, chiffres compris, compte comme une forme avec texte. Le numéro « 01 » d'un intercalaire,
@@ -201,6 +210,15 @@ jetons** et l'**usage** qu'il en fait sur une diapositive.
    prennent un masque sans objet `placeholder` (`defineSlideMaster({ title: 'I', objects: [] })`), ou le titre
    remplit l'espace réservé (`addText(…, { placeholder: 'titre' })`). La règle PH1 d'`oracle-pptx` refuse tout
    espace réservé vide sur une diapositive, hors pied de page, numéro et date.
+   **Poser le garde des géométries** (TF-3164) : pptxgenjs 4.0.1 écrit `prst="folderCorner"` pour sa constante
+   `FOLDED_CORNER`, une géométrie que `ST_ShapeType` ne contient pas, et PowerPoint refuse alors d'ouvrir le fichier entier
+   (rapporté par le lot du 08/12/2026, non rejoué ici). 4 autres constantes écrivent un `prst` hors liste
+   (`LINE_CALLOUT_4*`, mesuré le 08/12/2026). Le script de construction enveloppe son instance :
+   `import { poserGarde } from '<skill>/scripts/garde-pptxgenjs.mjs'; const pptx = poserGarde(new PptxGenJS());`.
+   Le garde remplace `FOLDED_CORNER` par `foldedCorner` en le disant sur stderr, et refuse avec son motif toute géométrie hors
+   liste sans équivalent. Sans l'import, `node scripts/garde-pptxgenjs.mjs <script de construction>` cherche ces noms dans le
+   texte (exit 1 s'il en trouve). Les valeurs vivent chez quality-oracles, `../quality-oracles/references/geometries-ooxml.json` : sans ce
+   fichier, le garde refuse de juger.
 6 bis. **Poser les espaces réservés de pied de page** (TF-1382), sur tout deck construit par pptxgenjs :
 
    ```bash
@@ -239,6 +257,18 @@ jetons** et l'**usage** qu'il en fait sur une diapositive.
    sans texte (bandeaux, filets). `--out` pose fr-FR, `firstRow="1"` et la marque décorative, jamais sur le deck
    d'entrée ; une **image sans texte alternatif** reste un constat : c'est un choix de l'auteur. Un passage
    volontairement étranger se remet à la main après `--out`.
+6 quinquies. **Retirer les `<a:pPr>` intermédiaires** (TF-3165), sur le fichier produit :
+
+   ```bash
+   python scripts/retirer-ppr-intermediaires.py <deck>.pptx --out <deck sans pPr intermédiaire>.pptx
+   ```
+
+   pptxgenjs 4.0.1 écrit un `<a:pPr>` par passage de texte, au milieu du paragraphe (un texte et son code en ligne, un titre
+   sur deux lignes) ; le schéma n'en admet qu'un, en tête, et l'alignement et l'interligne hérités sont cassés (61 retirés d'un
+   même deck par la post-passe d'un produit, RP-247). Le script garde le premier `<a:pPr>` d'un paragraphe, retire les autres,
+   ne touche à rien d'autre, ne modifie jamais le deck d'entrée et n'écrase jamais une sortie. **Passer les options de
+   paragraphe (`align`, `lineSpacing`, `bullet`…) au premier passage de chaque paragraphe** : c'est lui qui fait foi. La règle
+   PP1 d'`oracle-pptx` refuse un deck qui en garde, à l'étape 8.
 7. **Exporter par PowerPoint**, jamais par un script maison : le PPTX ressort avec ses polices
    embarquées, et le PDF sert la passe QA et la remise.
 
@@ -268,7 +298,11 @@ jetons** et l'**usage** qu'il en fait sur une diapositive.
    ```bash
    python scripts/controler-grilles.py <deck.pptx> --familles '{"<famille>": [<n° des diapositives sœurs>]}'
    node ../quality-oracles/scripts/oracle-charte-pptx-semantique.mjs <deck.pptx> --mesurer
+   node ../quality-oracles/scripts/oracle-pptx.mjs <deck.pptx> --profil <profil>
    ```
+
+   `../quality-oracles/scripts/oracle-pptx.mjs` juge le paquet : PG1 refuse une géométrie hors `ST_ShapeType` (celle que PowerPoint refuse d'ouvrir,
+   TF-3164), PP1 un `<a:pPr>` intermédiaire (TF-3165), PH1 un espace réservé vide, X1 un XML mal formé.
 
    `controler-grilles.py` (TF-2374) refuse une barre latérale accolée à un bloc, et une page sœur qui
    suit une autre grille que sa famille (`references/layouts.md`) ; sans `--familles`, il ne joue que les
@@ -379,6 +413,13 @@ moment exact où le charger — charger tout d'avance coûte du contexte pour ri
 - `scripts/prepare_images.py` — prépare pour embarquement PPTX : transcodage webp/gif→PNG, coins arrondis (masque alpha, **sans cadre**), calcul contain-fit, manifest JSON. **Requiert Pillow.** Rend un **SVG** par un navigateur (dégradés appliqués, facteur 3, rognage à la boîte non transparente ; Playwright et Chrome, Edge ou Chromium) et **refuse avec un message** (exit 2) tout format qu'il ne rend pas fidèlement : `references/drive-assets.md` § 4 (TF-2377). Fixtures : `fixtures/svg/`.
 - `scripts/poser-insecables.py` — **l'étape 6 ter** (TF-2328) : pose U+00A0 sur le fichier produit selon la table de S8 ; idempotent, le deck d'entrée n'est jamais modifié. Python standard, sans dépendance. Exit 0 traité, 2 usage ou sortie existante.
 - `scripts/accessibilite-deck.py` — **l'étape 6 quater** (TF-2368) : langue fr-FR de chaque passage, première ligne de tableau déclarée en-tête, formes sans texte marquées décoratives ; contrôle seul, ou `--out` pour corriger. Une image sans texte alternatif reste un constat. Python standard. Fixture : `fixtures/accessibilite/`.
+- `scripts/garde-pptxgenjs.mjs` — **le garde des géométries de l'étape 6** (TF-3164) : `poserGarde(new PptxGenJS())`
+  remplace `FOLDED_CORNER` par `foldedCorner` (dit sur stderr) et refuse toute géométrie hors `ST_ShapeType` sans équivalent ;
+  en ligne de commande, cherche ces noms dans le texte d'un script de construction. Lit la liste chez quality-oracles et
+  refuse de juger sans elle. Node, sans dépendance. Fixtures : les decks `pptx-geometrie-*` de quality-oracles.
+- `scripts/retirer-ppr-intermediaires.py` — **l'étape 6 quinquies** (TF-3165) : retire les `<a:pPr>` que pptxgenjs écrit au
+  milieu d'un paragraphe ; idempotent, le deck d'entrée n'est jamais modifié. Python standard, sans dépendance. Exit 0 traité,
+  2 usage ou sortie existante. Fixtures : les decks `pptx-ppr-*` de quality-oracles.
 - `scripts/controler-grilles.py` — **la passe QA de l'étape 8** (TF-2374) : barre latérale accolée à un bloc, grille unique par famille de pages sœurs (`--familles`). Python standard. Fixtures : `fixtures/grilles/`.
 - `scripts/poser-pieds-de-page.py` — **l'étape 6 bis** : pose les espaces réservés `ftr` et `sldNum`
   que pptxgenjs n'émet pas, sur les formes nommées « Pied de page » et « Pagination ». Python
@@ -404,7 +445,8 @@ moment exact où le charger — charger tout d'avance coûte du contexte pour ri
   sur un dossier existant (C11), documentation de `lire-marque.mjs` égale à sa sortie (C12), prérequis
   pptxgenjs (C13), polices du poste et mots doublés du PDF (C14), espaces insécables (C15), langue, en-tête de
   tableau et formes décoratives (C16), style de tableau de la charte (C17), grilles et barres latérales (C18),
-  rendu ou refus d'un SVG (C19), fichier de cadrage exigé avant de générer (C20). Les
+  rendu ou refus d'un SVG (C19), fichier de cadrage exigé avant de générer (C20), géométrie hors `ST_ShapeType` (C23),
+  `<a:pPr>` intermédiaires (C24). Les
   deux polices sources fausses de C7 sortent de `fixtures/export/gen-source-defectueuse.py`.
 
 ## Non livré (constat daté du 2026-09-11, TF-1022)
