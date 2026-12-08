@@ -68,7 +68,11 @@ const mesurer = argv.includes('--mesurer');
 // depuis le deck (donnees/marque/MARQUE.md).
 const iMarque = argv.indexOf('--marque');
 const marqueChemin = iMarque >= 0 ? argv[iMarque + 1] : null;
-const file = argv.find((a, i) => !a.startsWith('--') && !(iProfil >= 0 && i === iProfil + 1) && !(iMes >= 0 && i === iMes + 1) && !(iMarque >= 0 && i === iMarque + 1));
+// TF-3167 : `--produit <dossier>` nomme le produit dont S5 lit le lexique, quand le deck et le dossier de lancement
+// vivent hors de tout produit (dossier temporaire d'un agent). Même option que `oracle-ecriture` du pilot.
+const iProduit = argv.indexOf('--produit');
+const produitChemin = iProduit >= 0 ? argv[iProduit + 1] : null;
+const file = argv.find((a, i) => !a.startsWith('--') && !(iProfil >= 0 && i === iProfil + 1) && !(iMes >= 0 && i === iMes + 1) && !(iMarque >= 0 && i === iMarque + 1) && !(iProduit >= 0 && i === iProduit + 1));
 const DOM = 'Charte PPTX sémantique (sommaire, kicker, logos, footer)';
 const findings = [];
 const non_juge = [
@@ -350,9 +354,13 @@ const dejaProscrits = new Set(); // TF-2373 : les mots déjà relevés par le le
     }
   }
   if (lexmod) {
-    const lex = lexmod.chargerLexique({ cheminJuge: file });
+    const lex = lexmod.chargerLexique({ cheminJuge: file, ...(produitChemin ? { produit: produitChemin } : {}) });
     if (lex.trouve) s5LexiqueChemin = lex.chemin;
-    if (!lex.trouve) non_juge.push('S5 — aucun lexique du destinataire dans le socle du projet de ce deck (forge\\LEXIQUE.json, docs\\projet\\LEXIQUE.json ou references\\LEXIQUE.json) : vocabulaire non jugé');
+    // TF-3167 : trois absences distinctes. `lex.produit` n'existe que depuis le lib-lexique du pilot qui le porte ;
+    // un pilot plus ancien retombe sur le message d'origine.
+    if (!lex.trouve && lex.produit && lex.produit.introuvable) non_juge.push(`S5 — vocabulaire du destinataire NON jugé : le dossier du produit nommé par --produit est introuvable (${produitChemin})`);
+    else if (!lex.trouve && lex.produit && !lex.produit.racine) non_juge.push(`S5 — vocabulaire du destinataire NON jugé : aucun produit trouvé depuis ${(lex.produit.cherche_depuis || []).join(' ni depuis ')} ; nommer le produit par --produit <dossier>`);
+    else if (!lex.trouve) non_juge.push(`S5 — aucun lexique du destinataire dans le socle du ${lex.produit && lex.produit.racine ? 'produit ' + lex.produit.racine : 'projet de ce deck'} (forge\\LEXIQUE.json, docs\\projet\\LEXIQUE.json ou references\\LEXIQUE.json) : vocabulaire non jugé`);
     else if (lex.illisible) non_juge.push(`S5 — lexique ILLISIBLE (${lex.chemin}) : ${lex.illisible} — ce n'est pas un constat sur le deck`);
     else if (!lex.termes.length) non_juge.push(`S5 — lexique présent et VIDE (${lex.chemin}) : aucun terme n'a encore coûté d'aller-retour`);
     else {
