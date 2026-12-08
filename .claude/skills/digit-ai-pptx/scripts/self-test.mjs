@@ -90,6 +90,15 @@
 //        l'écrit (masque, titre en zone libre, ce que l'invite fait voir, règle PH1), et PH1 d'oracle-pptx refuse le
 //        deck de jeu à espaces réservés de titre vides et laisse passer le même deck rempli ; le SKILL.md amputé de la
 //        règle est refusé.
+//   C23 — une géométrie hors ST_ShapeType est arrêtée avant l'écriture et refusée sur le fichier (TF-3164) : SKILL.md
+//        nomme le garde, la constante FOLDED_CORNER, le remède « foldedCorner » et PG1 ; `scripts/garde-pptxgenjs.mjs`
+//        refuse un script fautif et laisse passer le remède (texte et ligne de commande), remplace ou refuse à
+//        l'exécution sur un faux pptxgenjs, et refuse une liste introuvable ; PG1 d'oracle-pptx refuse le deck de jeu
+//        écrit par un vrai pptxgenjs et laisse passer le même deck bâti à travers le garde.
+//   C24 — les <a:pPr> intermédiaires de pptxgenjs sont retirés, et PP1 les refuse (TF-3165) : SKILL.md nomme le
+//        script et PP1 ; PP1 refuse le deck de jeu rouge (3 <a:pPr> dans 2 paragraphes) et laisse passer un deck
+//        propre ; `scripts/retirer-ppr-intermediaires.py` rend un deck sans constat PP1, au contenu identique, égal à
+//        la fixture verte, idempotent, sans toucher l'entrée, sans écraser une sortie ; un mutant est refusé puis réparé.
 //   C8 — sur demande (--essai-powerpoint) : l'essai réel par PowerPoint, joué seulement si AUCUN
 //        processus PowerPoint ne tourne, et avec --instance-neuve. L'instance lancée doit être
 //        quittée, le PPTX et le PDF écrits. Sans l'option, ou si PowerPoint tourne : non joué, dit.
@@ -154,6 +163,8 @@ const NON_JUGE = [
   "C20 prouve que la commande prescrite distingue un cadrage complet d'un gabarit vide ; que l'agent le remplisse avec les faits du cas, et qu'ils soient justes, n'est jugé par aucun contrôle",
   "C21 juge la phrase des deux fichiers et le comportement de S1 sur deux decks de jeu ; que le gabarit B de digit-ai-propale prescrive bien un sommaire sans intercalaire se lit chez ce skill, pas ici",
   "C22 juge la phrase de SKILL.md et PH1 sur une paire de decks de jeu ; qu'un script de construction réel définisse le masque sans espace réservé de titre se lit chez le produit, pas ici",
+  "C23 prouve le garde sur le texte d'un script, sur un faux pptxgenjs et sur des decks de jeu écrits par un vrai pptxgenjs 4.0.1 (fixtures/gen-pptx-geometrie-ppr-fixtures.mjs, chez quality-oracles) : que PowerPoint refuse « folderCorner » est rapporté par le lot du 08/12/2026, non rejoué ; que le garde s'applique dans le script de construction d'un produit se lit chez ce produit, pas ici ; la liste des géométries est recoupée de deux sources du poste, la norme n'a pas été relue",
+  "C24 prouve la post-passe et la règle PP1 sur des decks de jeu ; que PowerPoint rende l'alignement et l'interligne hérités comme attendu une fois les <a:pPr> intermédiaires retirés est une mesure de rendu, non rejouée ici",
   "C8 n'est joué que sur demande, et jamais quand PowerPoint tourne : sans lui, le chemin COM réel n'est prouvé par aucun contrôle de ce self-test",
   "ne juge ni la qualité rédactionnelle, ni le déclenchement, ni la conformité à la charte du parc",
 ];
@@ -1479,6 +1490,169 @@ function verifierMasquePh() {
   return { joue: true, findings };
 }
 
+// ------------- C23 : une géométrie hors ST_ShapeType est arrêtée avant l'écriture et refusée sur le fichier (TF-3164)
+// Le fait (08/12/2026, RP-246) : la constante FOLDED_CORNER de pptxgenjs 4.0.1 écrit prst="folderCorner", que ST_ShapeType ne contient
+// pas ; le lot du produit marketing rapporte que PowerPoint refuse d'ouvrir le fichier entier, et oracle-pptx le jugeait PASS. Le
+// contrôle joue : (a) le texte de SKILL.md (le garde, la constante, le remède, la règle PG1) ; (b) le garde sur le texte d'un script
+// de construction, rouge puis le remède, par le module et par la ligne de commande ; (c) le garde à l'exécution sur un faux
+// pptxgenjs (remplacement annoncé, refus sans équivalent, refus sans remplacement, liste introuvable refusée) ; (d) la règle PG1 sur
+// les decks de jeu de quality-oracles, produits par un vrai pptxgenjs 4.0.1.
+async function verifierGeometries() {
+  const findings = [];
+  const skillMd = fs.readFileSync(path.join(SKILL_DIR, 'SKILL.md'), 'utf8');
+  for (const [motif, dit] of [[/scripts\/garde-pptxgenjs\.mjs/, 'le garde `scripts/garde-pptxgenjs.mjs`'], [/FOLDED_CORNER/, 'la constante FOLDED_CORNER'], [/foldedCorner/, 'le remède « foldedCorner »'], [/PG1/, 'la règle PG1 d\'oracle-pptx']]) {
+    if (!motif.test(skillMd)) findings.push(`C23 SKILL.md — la règle ne nomme pas ${dit}`);
+  }
+  const garde = path.join(SKILL_DIR, 'scripts', 'garde-pptxgenjs.mjs');
+  const liste = path.join(SKILL_DIR, '..', 'quality-oracles', 'references', 'geometries-ooxml.json');
+  const oracle = path.join(SKILL_DIR, '..', 'quality-oracles', 'scripts', 'oracle-pptx.mjs');
+  const fx = path.join(SKILL_DIR, '..', 'quality-oracles', 'fixtures');
+  const rouge = path.join(fx, 'pptx-geometrie-red.pptx'), vert = path.join(fx, 'pptx-geometrie-green.pptx');
+  const absents = [['garde-pptxgenjs.mjs', fs.existsSync(garde)], ['geometries-ooxml.json (quality-oracles)', fs.existsSync(liste)], ['oracle-pptx.mjs', fs.existsSync(oracle)], ['decks de jeu pptx-geometrie', fs.existsSync(rouge) && fs.existsSync(vert)]].filter(([, v]) => !v).map(([k]) => k);
+  if (absents.length) return { joue: false, findings, motif: `C23 jouée sur le texte seul, garde et PG1 NON rejoués : ${absents.join(', ')} introuvable(s)` };
+  const m = await import(pathToFileURL(garde).href);
+  const donnee = m.chargerGeometries(liste);
+  // (b) le texte d'un script de construction
+  const rougeSrc = "s.addShape(pptx.shapes.FOLDED_CORNER, { x: 1, y: 1 });\ns.addShape('borderCallout4', { x: 1 });\n";
+  const remedeSrc = "s.addShape('foldedCorner', { x: 1, y: 1 });\ns.addShape(pptx.shapes.RECTANGLE, { x: 1 });\n// FOLDED_CORNER écrit folderCorner : à ne pas faire\n * LINE_CALLOUT_4 dans un commentaire\n";
+  const vuRouge = m.verifierSource(rougeSrc, donnee, 'rouge.mjs'), vuRemede = m.verifierSource(remedeSrc, donnee, 'remede.mjs');
+  if (vuRouge.length !== 2 || !vuRouge.some((x) => /foldedCorner/.test(x.message) && /PowerPoint refuse/.test(x.message) && /FOLDED_CORNER/.test(x.message))) findings.push(`C23 sens rouge : un script qui écrit FOLDED_CORNER et borderCallout4 doit rendre 2 constats, dont un qui dit pourquoi et propose « foldedCorner » (reçu ${vuRouge.length})`);
+  if (vuRemede.length) findings.push(`C23 sens vert : le remède (chaîne « foldedCorner », constante valide, mentions en commentaire) ne doit rien rendre (reçu ${vuRemede.map((x) => x.ou).join(', ')})`);
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'garde-geometries-'));
+  try {
+    const f1 = path.join(dossier, 'rouge.mjs'), f2 = path.join(dossier, 'remede.mjs');
+    fs.writeFileSync(f1, rougeSrc); fs.writeFileSync(f2, remedeSrc);
+    const cli = (...a) => spawnSync(process.execPath, [garde, ...a], { encoding: 'utf8', timeout: 30000 });
+    const c1 = cli(f1), c2 = cli(f2), c3 = cli(f1, '--liste', path.join(dossier, 'absente.json')), c4 = cli();
+    if (c1.status !== 1) findings.push(`C23 ligne de commande, sens rouge : un script fautif doit rendre exit 1 (reçu ${c1.status})`);
+    if (c2.status !== 0) findings.push(`C23 ligne de commande, sens vert : le remède doit rendre exit 0 (reçu ${c2.status})`);
+    if (c3.status !== 2 || !/ne retombe sur aucune liste/.test(c3.stderr)) findings.push(`C23 ligne de commande : une liste introuvable doit rendre exit 2 sans liste de repli (reçu ${c3.status})`);
+    if (c4.status !== 2) findings.push(`C23 ligne de commande : sans fichier, usage et exit 2 (reçu ${c4.status})`);
+  } finally { try { fs.rmSync(dossier, { recursive: true, force: true }); } catch { /* rien */ } }
+  // (c) le garde à l'exécution, sur un faux pptxgenjs
+  const faux = () => { const vus = []; return { vus, addSlide() { return { addShape(n) { vus.push(n); } }; } }; };
+  const journal = [];
+  const a = m.poserGarde(faux(), { journal: (x) => journal.push(x) });
+  const sa = a.addSlide(); sa.addShape('folderCorner', {}); sa.addShape('rect', {}); sa.addShape(42, {});
+  if (JSON.stringify(a.vus) !== JSON.stringify(['foldedCorner', 'rect', 42])) findings.push(`C23 exécution : « folderCorner » doit devenir « foldedCorner », une valeur valide et une valeur non textuelle passer telles quelles (reçu ${JSON.stringify(a.vus)})`);
+  if (journal.length !== 1 || !/FOLDED_CORNER/.test(journal[0]) || !/Remplacée par « foldedCorner »/.test(journal[0])) findings.push('C23 exécution : le remplacement doit s\'annoncer, avec la constante et le remède — jamais en silence');
+  let refus = null; try { m.poserGarde(faux(), { journal: () => {} }).addSlide().addShape('callout4', {}); } catch (e) { refus = e.message; }
+  if (!refus || !/callout4/.test(refus) || !/PowerPoint refuse/.test(refus)) findings.push('C23 exécution : une géométrie hors liste sans équivalent doit lever une erreur qui dit pourquoi');
+  let refus2 = null; try { m.poserGarde(faux(), { remplacer: false, journal: () => {} }).addSlide().addShape('folderCorner', {}); } catch (e) { refus2 = e.message; }
+  if (!refus2 || !/foldedCorner/.test(refus2)) findings.push('C23 exécution : avec remplacer:false, « folderCorner » doit être refusée, et l\'erreur proposer « foldedCorner »');
+  let refus3 = null; try { m.poserGarde(faux(), { liste: path.join(os.tmpdir(), 'geometries-introuvable.json') }); } catch (e) { refus3 = e.message; }
+  if (!refus3 || !/ne retombe sur aucune liste/.test(refus3)) findings.push('C23 exécution : une liste introuvable doit être refusée, sans liste de repli écrite en dur');
+  // (d) la règle PG1 sur les decks de jeu (vrai pptxgenjs 4.0.1)
+  const juger = (f) => {
+    const r = spawnSync(process.execPath, [oracle, f, '--profil', path.join(SKILL_DIR, '..', 'quality-oracles', 'profils', 'generique.json')], { encoding: 'utf8', timeout: 120000 });
+    try { return JSON.parse(r.stdout); } catch { return { verdict: '?', findings: [] }; }
+  };
+  const pg1 = (j) => (j.findings || []).filter((x) => x.regle === 'PG1');
+  const jr = juger(rouge), jv = juger(vert);
+  if (jr.verdict !== 'FAIL' || pg1(jr).length !== 2 || !pg1(jr).some((x) => /folderCorner/.test(x.msg) && /foldedCorner/.test(x.msg))) findings.push(`C23 sens rouge : le deck écrit par FOLDED_CORNER et LINE_CALLOUT_4 doit rendre FAIL avec 2 constats PG1 (reçu ${jr.verdict}, ${pg1(jr).length})`);
+  if (jv.verdict !== 'PASS' || pg1(jv).length) findings.push(`C23 sens vert : le même deck bâti à travers le garde doit rendre PASS sans constat PG1 (reçu ${jv.verdict}, ${pg1(jv).length})`);
+  return { joue: true, findings };
+}
+
+// ------------- C24 : les <a:pPr> intermédiaires de pptxgenjs sont retirés, et la règle PP1 les refuse (TF-3165)
+// Le fait (08/12/2026, RP-247) : un paragraphe à plusieurs passages reçoit de pptxgenjs 4.0.1 un <a:pPr> par passage, au milieu du
+// paragraphe ; le schéma n'en admet qu'un, en tête, et l'alignement et l'interligne hérités sont cassés (61 retirés d'un même deck par
+// la post-passe du produit). Le contrôle joue : (a) le texte de SKILL.md (l'étape, le script, la règle PP1) ; (b) PP1 sur le deck
+// rouge (vrai pptxgenjs 4.0.1) et sur le deck propre ; (c) le remède `retirer-ppr-intermediaires.py`, joué sur le deck rouge : même
+// contenu, aucun constat PP1, sortie identique à la fixture verte du dépôt, idempotent, entrée intacte, sortie existante refusée ;
+// (d) un mutant (un <a:pPr> posé après le premier passage d'un deck propre) refusé, puis réparé par le même script ; (e) le
+// <a:pPr> d'un champ <a:fld>, à sa place dans le schéma, ni compté ni retiré.
+function verifierPprIntermediaires() {
+  const findings = [];
+  const skillMd = fs.readFileSync(path.join(SKILL_DIR, 'SKILL.md'), 'utf8');
+  for (const [motif, dit] of [[/scripts\/retirer-ppr-intermediaires\.py/, 'le script `scripts/retirer-ppr-intermediaires.py`'], [/PP1/, 'la règle PP1 d\'oracle-pptx'], [/TF-3165/, 'TF-3165']]) {
+    if (!motif.test(skillMd)) findings.push(`C24 SKILL.md — la règle ne nomme pas ${dit}`);
+  }
+  const py = pythonQuiRepond();
+  const script = path.join(SKILL_DIR, 'scripts', 'retirer-ppr-intermediaires.py');
+  const oracle = path.join(SKILL_DIR, '..', 'quality-oracles', 'scripts', 'oracle-pptx.mjs');
+  const fx = path.join(SKILL_DIR, '..', 'quality-oracles', 'fixtures');
+  const rouge = path.join(fx, 'pptx-ppr-red.pptx'), vert = path.join(fx, 'pptx-ppr-green.pptx'), propre = path.join(fx, 'pptx-green.pptx'), champ = path.join(fx, 'pptx-ppr-champ-green.pptx');
+  const absents = [['python', py], ['retirer-ppr-intermediaires.py', fs.existsSync(script)], ['oracle-pptx.mjs', fs.existsSync(oracle)], ['decks de jeu pptx-ppr', fs.existsSync(rouge) && fs.existsSync(vert) && fs.existsSync(propre) && fs.existsSync(champ)]].filter(([, v]) => !v).map(([k]) => k);
+  if (absents.length) return { joue: false, findings, motif: `C24 jouée sur le texte seul, post-passe et PP1 NON rejouées : ${absents.join(', ')} introuvable(s)` };
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'ppr-'));
+  try {
+    const jouer = (...a) => {
+      const r = spawnSync(py[0], [...py.slice(1), script, ...a], { encoding: 'utf8', timeout: 60000, env: { ...process.env, PYTHONUTF8: '1' } });
+      let j = null; try { j = JSON.parse(r.stdout); } catch { /* le code le dit */ }
+      return { code: r.status, j };
+    };
+    const juger = (f) => {
+      const r = spawnSync(process.execPath, [oracle, f, '--profil', path.join(SKILL_DIR, '..', 'quality-oracles', 'profils', 'generique.json')], { encoding: 'utf8', timeout: 120000 });
+      try { return JSON.parse(r.stdout); } catch { return { verdict: '?', findings: [] }; }
+    };
+    const pp1 = (j) => (j.findings || []).filter((x) => x.regle === 'PP1');
+    // (b) la règle sur le deck rouge et sur un deck propre
+    const jr = juger(rouge), jp = juger(propre);
+    if (jr.verdict !== 'FAIL' || pp1(jr).length !== 1 || !/3 <a:pPr> intermédiaire\(s\) dans 2 paragraphe\(s\)/.test((pp1(jr)[0] || {}).msg || '')) findings.push(`C24 sens rouge : le deck de pptxgenjs à passages multiples doit rendre FAIL avec 1 constat PP1 de 3 <a:pPr> dans 2 paragraphes (reçu ${jr.verdict}, ${pp1(jr).map((x) => x.msg.slice(0, 60)).join(' / ')})`);
+    if (jp.verdict !== 'PASS' || pp1(jp).length) findings.push(`C24 sens vert : un deck propre doit rendre PASS sans constat PP1 (reçu ${jp.verdict}, ${pp1(jp).length})`);
+    // (c) le remède, joué
+    const avant = fs.readFileSync(rouge);
+    const sortie = path.join(dossier, 'corrige.pptx');
+    const r1 = jouer(rouge, '--out', sortie);
+    if (r1.code !== 0 || !r1.j || r1.j.ppr_retires !== 3 || r1.j.paragraphes_touches !== 2) findings.push(`C24 remède : le script doit retirer 3 <a:pPr> dans 2 paragraphes du deck rouge (code ${r1.code}, reçu ${JSON.stringify(r1.j)})`);
+    else {
+      const jc = juger(sortie);
+      if (jc.verdict !== 'PASS' || pp1(jc).length) findings.push(`C24 remède : le deck corrigé doit rendre PASS sans constat PP1 (reçu ${jc.verdict}, ${pp1(jc).length})`);
+      const lire = (zip) => {
+        const r = spawnSync(py[0], [...py.slice(1), '-c', [
+          'import re, sys, zipfile',
+          'x = zipfile.ZipFile(sys.argv[1]).read("ppt/slides/slide1.xml").decode("utf-8")',
+          'print(len(re.findall(r"<a:r>", x)), "|".join(re.findall(r"<a:t>([^<]*)</a:t>", x)), len(re.findall(r"<a:p>", x)))',
+        ].join('\n'), zip], { encoding: 'utf8', timeout: 30000, env: { ...process.env, PYTHONUTF8: '1' } });
+        return (r.stdout || '').trim();
+      };
+      const tR = lire(rouge), tC = lire(sortie);
+      if (!tR || tR !== tC) findings.push(`C24 remède : les passages, leur texte et le nombre de paragraphes doivent rester identiques (avant « ${tR} », après « ${tC} »)`);
+      const zv = lire(vert);
+      if (zv !== tC) findings.push('C24 : la fixture verte du dépôt (pptx-ppr-green.pptx) ne porte plus le contenu que le script produit');
+      const r2 = jouer(sortie, '--out', path.join(dossier, 'second.pptx'));
+      if (r2.code !== 0 || !r2.j || r2.j.ppr_retires !== 0) findings.push(`C24 remède : un second passage ne doit rien retirer (code ${r2.code}, retirés ${r2.j && r2.j.ppr_retires})`);
+    }
+    if (!avant.equals(fs.readFileSync(rouge))) findings.push("C24 : le deck d'entrée a été modifié — le script doit écrire ailleurs");
+    const r3 = jouer(rouge, '--out', sortie);
+    if (r3.code !== 2) findings.push(`C24 : une sortie existante est écrasée ou mal refusée (code ${r3.code}, attendu 2)`);
+    // (d) un mutant : un <a:pPr> posé après le premier passage d'un deck propre
+    const mutant = path.join(dossier, 'mutant.pptx');
+    const rm = spawnSync(py[0], [...py.slice(1), '-c', [
+      'import sys, zipfile',
+      'src, dst = sys.argv[1:3]',
+      'with zipfile.ZipFile(src) as zi, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zo:',
+      '    for info in zi.infolist():',
+      '        d = zi.read(info.filename)',
+      '        if info.filename == "ppt/slides/slide1.xml":',
+      '            t = d.decode("utf-8")',
+      '            assert t.count("</a:r>") >= 1, "aucun passage"',
+      '            t = t.replace("</a:r>", "</a:r><a:pPr algn=\\"l\\"/>", 1)',
+      '            d = t.encode("utf-8")',
+      '        zo.writestr(info, d)',
+    ].join('\n'), vert, mutant], { encoding: 'utf8', timeout: 30000, env: { ...process.env, PYTHONUTF8: '1' } });
+    if (rm.status !== 0) findings.push(`C24 : le mutant n'a pas pu s'écrire — ${(rm.stderr || '').trim().split('\n').pop()}`);
+    else {
+      const jm = juger(mutant);
+      if (jm.verdict !== 'FAIL' || pp1(jm).length !== 1 || !/1 <a:pPr> intermédiaire\(s\)/.test((pp1(jm)[0] || {}).msg || '')) findings.push(`C24 sens rouge : un <a:pPr> posé après le premier passage doit rendre FAIL avec 1 constat PP1 (reçu ${jm.verdict}, ${pp1(jm).length}) — la règle est aveugle`);
+      const rr = jouer(mutant, '--out', path.join(dossier, 'mutant-corrige.pptx'));
+      const jmc = rr.code === 0 ? juger(path.join(dossier, 'mutant-corrige.pptx')) : null;
+      if (!jmc || jmc.verdict !== 'PASS' || pp1(jmc).length) findings.push(`C24 remède sur le mutant : le script doit réparer le deck muté (code ${rr.code}, ${jmc ? jmc.verdict : 'non jugé'})`);
+    }
+    // (e) un <a:pPr> porté par un champ <a:fld> est à sa place (CT_TextField) : PP1 ne le compte pas et le script le laisse. Mesuré le
+    // 08/12/2026 : la page de notes d'un deck réenregistré par PowerPoint (numéro de page) en porte un, et la première version de la règle
+    // refusait 2 decks réels sur 7 à tort.
+    const jch = juger(champ);
+    if (jch.verdict !== 'PASS' || pp1(jch).length) findings.push(`C24 champ : un <a:pPr> dans un champ <a:fld> ne doit pas être compté (reçu ${jch.verdict}, ${pp1(jch).length} constat(s) PP1)`);
+    const rch = jouer(champ, '--out', path.join(dossier, 'champ.pptx'));
+    if (rch.code !== 0 || !rch.j || rch.j.ppr_retires !== 0) findings.push(`C24 champ : le script ne doit pas retirer le <a:pPr> d'un champ (code ${rch.code}, retirés ${rch.j && rch.j.ppr_retires})`);
+  } finally {
+    try { fs.rmSync(dossier, { recursive: true, force: true }); } catch { /* rien */ }
+  }
+  return { joue: true, findings };
+}
+
 // ---------------------------------------------------------------- exécution
 const findings = [];
 const nonJuge = [...NON_JUGE];
@@ -1605,6 +1779,12 @@ if (!c21.joue) nonJuge.push(c21.motif);
 const c22 = verifierMasquePh();
 findings.push(...c22.findings);
 if (!c22.joue) nonJuge.push(c22.motif);
+const c23 = await verifierGeometries();
+findings.push(...c23.findings);
+if (!c23.joue) nonJuge.push(c23.motif);
+const c24 = verifierPprIntermediaires();
+findings.push(...c24.findings);
+if (!c24.joue) nonJuge.push(c24.motif);
 // C8 — l'essai réel, sur demande seulement, et jamais quand PowerPoint tourne
 let c8 = { joue: false, motif: "C8 NON JOUÉE : l'essai réel par PowerPoint ne se joue que sur demande (--essai-powerpoint)" };
 if (args.includes('--essai-powerpoint')) c8 = await essaiPowerPoint();
@@ -1641,6 +1821,8 @@ process.stdout.write(JSON.stringify({
     C20_cadrage_exige_avant_de_generer: c20.joue ? 'jouée' : 'texte seul (skill voisin introuvable)',
     C21_regle_des_intercalaires_egale_s1: c21.joue ? 'jouée' : 'texte seul (oracle ou decks de jeu introuvables)',
     C22_masque_sans_espace_reserve_de_titre: c22.joue ? 'jouée' : 'texte seul (oracle ou decks de jeu introuvables)',
+    C23_geometrie_hors_st_shapetype: c23.joue ? 'jouée' : 'texte seul (garde, liste, oracle ou decks de jeu introuvables)',
+    C24_ppr_intermediaires_retires: c24.joue ? 'jouée' : 'texte seul (python, post-passe, oracle ou decks de jeu introuvables)',
     C8_essai_reel_powerpoint: c8.joue ? 'jouée' : 'NON jouée',
   },
   ...(c8.bilan ? { essai_powerpoint: c8.bilan } : {}),

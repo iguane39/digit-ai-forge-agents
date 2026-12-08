@@ -223,6 +223,82 @@
    "provenance": "TF-2064 (mesuré le 02/11/2026) : une diapositive dont </a:t> devient </a:x> rendait exit 0 et PASS sous le profil générique quand LibreOffice est absent ; l'oracle parse désormais chaque partie XML du paquet (règle X1)"
   },
   {
+   "nom": "pptx-geometrie",
+   "cmd": [
+    "node",
+    "{skilldir}/scripts/oracle-pptx.mjs",
+    "{fixture}",
+    "--profil",
+    "{skilldir}/profils/generique.json"
+   ],
+   "red": "pptx-geometrie-red.pptx",
+   "green": "pptx-geometrie-green.pptx",
+   "attendu_red": [
+    "FAIL"
+   ],
+   "attendu_green": [
+    "PASS"
+   ],
+   "attendu_messages_red": [
+    "PG1",
+    "folderCorner",
+    "foldedCorner",
+    "borderCallout4",
+    "ppt/slides/slide2.xml"
+   ],
+   "commentaire": "La rouge est un VRAI deck de pptxgenjs 4.0.1 : sa constante FOLDED_CORNER écrit prst=\"folderCorner\" (diapositive 1) et LINE_CALLOUT_4 écrit prst=\"borderCallout4\" (diapositive 2), deux valeurs hors ST_ShapeType. La verte est le même deck bâti à travers le garde de digit-ai-pptx (scripts/garde-pptxgenjs.mjs) : FOLDED_CORNER devient « foldedCorner » et la bulle « borderCallout3 », le remède que le message propose, joué (TF-1013). Régénération : fixtures/gen-pptx-geometrie-ppr-fixtures.mjs.",
+   "provenance": "TF-3164 (RP-246, lot digit-ai-marketing 20261208a) : PowerPoint refuse d'ouvrir tout le fichier sur prst=\"folderCorner\" (rapporté par le lot, non rejoué ici) et oracle-pptx le jugeait PASS ; la liste des géométries vit en donnée, references/geometries-ooxml.json. Decks FICTIFS."
+  },
+  {
+   "nom": "pptx-ppr-intermediaire",
+   "cmd": [
+    "node",
+    "{skilldir}/scripts/oracle-pptx.mjs",
+    "{fixture}",
+    "--profil",
+    "{skilldir}/profils/generique.json"
+   ],
+   "red": "pptx-ppr-red.pptx",
+   "green": "pptx-ppr-green.pptx",
+   "attendu_red": [
+    "FAIL"
+   ],
+   "attendu_green": [
+    "PASS"
+   ],
+   "attendu_messages_red": [
+    "PP1",
+    "3 <a:pPr> intermédiaire(s) dans 2 paragraphe(s)",
+    "retirer-ppr-intermediaires.py",
+    "ppt/slides/slide1.xml"
+   ],
+   "commentaire": "La rouge est un VRAI deck de pptxgenjs 4.0.1 : un titre à deux passages et un paragraphe à trois passages reçoivent un <a:pPr> par passage, 3 au milieu d'un paragraphe en tout. La verte est la rouge passée par digit-ai-pptx/scripts/retirer-ppr-intermediaires.py, le remède que le message propose, joué (TF-1013). Régénération : fixtures/gen-pptx-geometrie-ppr-fixtures.mjs.",
+   "provenance": "TF-3165 (RP-247, lot digit-ai-marketing 20261208a) : la post-passe d'un produit a retiré 61 <a:pPr> intermédiaires d'un même deck, qui cassent l'alignement et l'interligne hérités ; oracle-pptx ne les voyait pas. Decks FICTIFS."
+  },
+  {
+   "nom": "pptx-ppr-champ",
+   "cmd": [
+    "node",
+    "{skilldir}/scripts/oracle-pptx.mjs",
+    "{fixture}",
+    "--profil",
+    "{skilldir}/profils/generique.json"
+   ],
+   "red": "pptx-ppr-red.pptx",
+   "green": "pptx-ppr-champ-green.pptx",
+   "attendu_red": [
+    "FAIL"
+   ],
+   "attendu_green": [
+    "PASS"
+   ],
+   "attendu_messages_red": [
+    "PP1"
+   ],
+   "commentaire": "Le sens vert que la première version de PP1 aurait refusé : un <a:pPr> porté par un champ <a:fld> (CT_TextField : rPr, pPr, t) est à sa place. Le deck vert est le deck propre auquel un champ de numéro de page est ajouté dans un paragraphe, avec son <a:pPr> ; le rouge est le deck à passages multiples. Le PASS montre que PP1 refuse les <a:pPr> posés entre les passages, pas ceux d'un champ.",
+   "provenance": "TF-3165, constat de l'agent du 08/12/2026 : la règle, rejouée en lecture seule sur 40 decks du poste, refusait 7 decks ; 2 l'étaient à tort, par le <a:pPr> du champ de numéro de page d'une page de notes réenregistrée par PowerPoint (une propale, notesSlide1.xml, position 786 ; un second deck de même nature). Les 5 autres portent bien le défaut de pptxgenjs, un <a:pPr> entre deux passages d'un même paragraphe, relevé par une lecture directe des octets de l'un d'eux (une autre propale, slide6.xml)."
+  },
+  {
    "nom": "pptx-placeholder-vide",
    "cmd": [
     "node",

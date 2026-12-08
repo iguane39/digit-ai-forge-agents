@@ -14,6 +14,12 @@
 //   6. (TF-2064) bonne formation XML de CHAQUE partie du paquet (.xml et .rels), sans LibreOffice :
 //      une balise cassée (`</a:x>` pour `</a:t>`) rendait exit 0 sous le profil générique, et le seul
 //      non_juge disait « smoke-test non exécuté ». Un XML mal formé = FAIL, avec la partie et la position.
+//   7. (TF-3164, PG1) toute géométrie prédéfinie (`prst` d'un `prstGeom`) hors de ST_ShapeType (ECMA-376) = FAIL : pptxgenjs 4.0.1
+//      écrit `folderCorner` pour sa constante FOLDED_CORNER, et PowerPoint refuse d'ouvrir le fichier entier (lot digit-ai-marketing
+//      20261208a, RP-246, rapporté et non rejoué ici). La liste vit en donnée datée et sourcée, `references/geometries-ooxml.json` ;
+//   8. (TF-3165, PP1) aucun `<a:pPr>` après le premier enfant d'un paragraphe `<a:p>` : pptxgenjs 4.0.1 en écrit un par passage de
+//      texte, au milieu du paragraphe, où le schéma n'en admet qu'un, en tête ; l'alignement et l'interligne hérités sont cassés
+//      (61 retirés d'un même deck, RP-247). Remède joué : digit-ai-pptx/scripts/retirer-ppr-intermediaires.py.
 // `--profil` illisible, introuvable ou sans objet JSON = erreur d'usage (exit 2), jamais les règles par défaut tues.
 // non_juge : charte sémantique (kicker, logos, bijection sommaire↔intercalaires) et rendu
 // visuel slide par slide → gate digit-ai-pptx. Contrat JSON commun · exit 0/1/2.
@@ -73,12 +79,24 @@ if (!/\.(pptx|potx)$/i.test(file)) skip('extension non gérée');
 const py = resolvePython(); // portable Windows/Unix, esquive l'alias Store (cf. lib/python.mjs)
 if (!py) skip('python indisponible (lecture zip impossible)');
 
+// TF-3164 : la liste des géométries prédéfinies est une donnée (loi n° 4), lue à côté du script. Une liste illisible n'est pas
+// une liste vide : l'oracle ne juge pas PG1 sous une liste qu'il n'a pas, il rend la main (exit 2), comme pour un profil illisible.
+let GEO = null;
+try {
+  GEO = JSON.parse(fs.readFileSync(path.join(SKILLDIR, 'references', 'geometries-ooxml.json'), 'utf8'));
+  if (!Array.isArray(GEO.geometries) || !GEO.geometries.length || GEO.geometries.some((g) => typeof g !== 'string')) throw new Error('la clé « geometries » n\'est pas une liste de chaînes non vide');
+} catch (e) {
+  console.error('oracle-pptx : erreur d\'usage — liste des géométries OOXML illisible (references/geometries-ooxml.json) : ' + e.message);
+  skip('liste des géométries OOXML illisible (references/geometries-ooxml.json) : ' + e.message + ' — rien n\'a été jugé');
+}
+
 // 1-4 : inspection de l'archive via zipfile (ordre réel des entrées + contenu des slides)
 const script = `
 import sys, zipfile, json, re
 import xml.parsers.expat as ex
 p = sys.argv[1]
-r = {"ok": True, "bad": None, "transitions": [], "jpegs": [], "sldsz": None, "polices": {}, "couleurs": {}, "xml": [], "ph_vides": []}
+r = {"ok": True, "bad": None, "transitions": [], "jpegs": [], "sldsz": None, "polices": {}, "couleurs": {}, "xml": [], "ph_vides": [], "prst": [], "ppr": []}
+valides = set(json.loads(sys.argv[2]))
 try:
     z = zipfile.ZipFile(p)
     r["bad"] = z.testzip()
@@ -99,6 +117,24 @@ try:
                     ex.ParserCreate().Parse(brut, True)
                 except ex.ExpatError as e:
                     r["xml"].append({"part": n, "ligne": e.lineno, "col": e.offset, "msg": ex.ErrorString(e.code)})
+        if low.startswith("ppt/") and low.endswith(".xml"):
+            brut_ppt = z.read(n)
+            # TF-3164 : une géométrie prédéfinie hors ST_ShapeType (pptxgenjs écrit « folderCorner » pour FOLDED_CORNER) :
+            # PowerPoint refuse d'ouvrir le fichier. Un prstGeom sans attribut prst est refusé de même (attribut obligatoire).
+            for m in re.finditer(rb"<(?:\\w+:)?prstGeom\\b([^>]*)>", brut_ppt):
+                attr = re.search(rb'\\bprst="([^"]*)"', m.group(1))
+                val = attr.group(1).decode("utf-8", "replace") if attr else None
+                if val is None or val not in valides: r["prst"].append({"part": n, "prst": val})
+            # TF-3165 : un <a:pPr> qui n'est pas le premier enfant de son paragraphe (pptxgenjs en écrit un par passage).
+            # Un <a:pPr> DANS un champ <a:fld> est à sa place (CT_TextField : rPr, pPr, t) : mesuré le 08/12/2026 sur la page de notes
+            # d'un deck réenregistré par PowerPoint, il serait compté à tort ; les champs sont donc retirés avant le compte.
+            exces = 0; para = 0
+            for mp in re.finditer(rb"<a:p(?:\\s[^>]*)?>(.*?)</a:p>", brut_ppt, re.S):
+                corps = re.sub(rb"<a:fld\\b[^>]*?(?<!/)>.*?</a:fld>", b"", mp.group(1), flags=re.S)
+                pos = [q.start() for q in re.finditer(rb"<a:pPr\\b", corps)]
+                en_trop = len(pos) - (1 if pos and pos[0] == len(corps) - len(corps.lstrip()) else 0)
+                if en_trop: exces += en_trop; para += 1
+            if exces: r["ppr"].append({"part": n, "exces": exces, "paragraphes": para})
         # TF-2599 : un espace réservé VIDE sur une diapositive (hors pied de page, numéro, date) : PowerPoint y affiche
         # son texte d invite (« Cliquez pour ajouter un titre ») par-dessus ce qui est posé en zone libre
         if low.startswith("ppt/slides/slide") and low.endswith(".xml"):
@@ -127,7 +163,7 @@ except Exception as e:
     r["ok"] = False; r["err"] = str(e)
 print(json.dumps(r))
 `;
-const insp = spawnSync(py[0], [...py.slice(1), '-c', script, file], { encoding: 'utf8', timeout: 60000, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
+const insp = spawnSync(py[0], [...py.slice(1), '-c', script, file, JSON.stringify(GEO.geometries)], { encoding: 'utf8', timeout: 60000, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
 let z = null; try { z = JSON.parse((insp.stdout || '').trim()); } catch {}
 if (!z) skip('inspection zip inexécutable');
 const base = path.basename(file);
@@ -143,6 +179,23 @@ else {
   for (const x of z.xml) findings.push({ sev: 'bloquant', regle: 'X1', msg: `XML mal formé : ${x.msg} (ligne ${x.ligne}, colonne ${x.col})`, where: `${base}:${x.part}:${x.ligne}:${x.col}` });
   // TF-2599 : bloquant sous TOUT profil — l'invite « Cliquez pour ajouter un titre » s'affiche à l'ouverture, quelle que soit la charte.
   for (const p of z.ph_vides) findings.push({ sev: 'bloquant', regle: 'PH1', msg: `espace réservé « ${p.type} » VIDE sur la diapositive : PowerPoint y affiche son texte d'invite (« Cliquez pour ajouter un titre ») par-dessus le contenu posé en zone libre. Correction : y écrire le texte, ou retirer cet espace réservé de la diapositive (et du masque qui le crée)`, where: `${base}:${p.part}` });
+  // TF-3164 : bloquant sous TOUT profil — une géométrie que PowerPoint ne connaît pas fait refuser le fichier entier, quelle que soit la charte.
+  const fautives = (GEO.constantes_pptxgenjs_fautives || {}).valeurs || {};
+  const vuesPrst = new Map();
+  for (const g of z.prst) { const k = `${g.part}\u0000${g.prst}`; vuesPrst.set(k, { ...g, n: (vuesPrst.get(k)?.n || 0) + 1 }); }
+  for (const g of vuesPrst.values()) {
+    if (g.prst === null) { findings.push({ sev: 'bloquant', regle: 'PG1', msg: `prstGeom sans attribut prst (obligatoire) — ${g.n} occurrence(s) : PowerPoint refuse d'ouvrir un fichier dont la géométrie est illisible`, where: `${base}:${g.part}` }); continue; }
+    const connue = fautives[g.prst];
+    const proche = GEO.geometries.find((v) => v.toLowerCase() === g.prst.toLowerCase());
+    const remede = connue
+      ? ` Écrite par la constante ${connue.constante} de pptxgenjs ${GEO.constantes_pptxgenjs_fautives.version_de_pptxgenjs}.` + (connue.remplacement ? ` Correction : passer la chaîne « ${connue.remplacement} » à addShape.` : ` ${connue.note}.`)
+      : proche ? ` Correction : « ${proche} » (la casse compte).` : ' Correction : une valeur de references/geometries-ooxml.json (ST_ShapeType, ECMA-376).';
+    findings.push({ sev: 'bloquant', regle: 'PG1', msg: `géométrie prédéfinie « ${g.prst} » absente de ST_ShapeType (ECMA-376), ${g.n} occurrence(s) : PowerPoint refuse d'ouvrir le fichier entier (RP-246, rapporté par le lot du 08/12/2026).${remede}`, where: `${base}:${g.part}` });
+  }
+  // TF-3165 : bloquant sous TOUT profil — le schéma n'admet qu'un <a:pPr> par paragraphe, en tête ; les suivants cassent l'alignement et l'interligne hérités.
+  for (const q of z.ppr) findings.push({ sev: 'bloquant', regle: 'PP1', msg: `${q.exces} <a:pPr> intermédiaire(s) dans ${q.paragraphes} paragraphe(s) : un paragraphe n'en porte qu'un, en tête (CT_TextParagraph) ; pptxgenjs 4.0.1 en écrit un par passage de texte, et l'alignement et l'interligne hérités sont cassés (RP-247). Correction : digit-ai-pptx/scripts/retirer-ppr-intermediaires.py <deck> --out <deck corrigé>, ou ne passer les options de paragraphe qu'au premier passage`, where: `${base}:${q.part}` });
+  non_juge.push('PG1 juge la valeur de `prst` des `prstGeom` (ST_ShapeType) : les autres énumérations de géométrie, `prstTxWarp` (ST_TextShapeType), `prstDash` et `custGeom` (tracé libre, sans `prst`), ne le sont pas ; la liste est recoupée de deux sources du poste, la norme n\'a pas été relue (references/geometries-ooxml.json, champ `source`) ; que PowerPoint refuse `folderCorner` est rapporté par le lot du 08/12/2026, non rejoué par cet oracle');
+  non_juge.push('PP1 compte les `<a:pPr>` qui ne sont pas le premier enfant d\'un `<a:p>`, hors des champs `<a:fld>` (un `<a:pPr>` y est à sa place, CT_TextField) : l\'ordre des autres enfants (r, br, fld, endParaRPr) et la validité des attributs de `<a:pPr>` ne sont pas jugés');
   non_juge.push('espaces réservés des MASQUES et des MISES EN PAGE (ppt/slideLayouts, ppt/slideMasters) : non jugés, seul l\'espace réservé posé sur une diapositive l\'est (PH1) ; pied de page (ftr), numéro (sldNum) et date (dt) sont exemptés, un espace réservé image ou graphique non rempli n\'est vu que s\'il reste un `p:sp` sans texte');
   non_juge.push('validité des parties XML contre les schémas OOXML (XSD) : non jugée — seule la BONNE FORMATION de chaque partie .xml/.rels est contrôlée (balises équilibrées, une racine), par un analyseur XML de la bibliothèque standard');
 }
