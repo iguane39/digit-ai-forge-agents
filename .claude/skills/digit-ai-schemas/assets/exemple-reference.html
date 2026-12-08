@@ -1479,8 +1479,8 @@ tr[data-tf-empty] td {
         <!-- Chaque intégration est précédée d'un cercle numéroté repris dans la bande pipelines -->
         <g data-overlap-ok="" class="svg-c-amber">
           <title>Intégration 1 · Cosign / sigstore | Service de signature d'image cryptographique via OIDC | Authentification : Workload Identity Federation depuis Azure DevOps (pas de clé long-terme) | Signature : attachée au digest de l'image, préservée lors des manifest copy ultérieurs | Vérification : admission policy Container Apps bloque le déploiement d'image non signée | Pipelines référents : M3 (signe à la création de l'image MVP), M7 (vérifie à la mise en production)</title>
-          <circle cx="50" cy="945" r="14" stroke-width="1.5" style="fill:var(--c-amber-bg);stroke:var(--c-amber-fg)"/>
-          <text data-overlap-ok="" x="50" y="950" text-anchor="middle" class="svg-th" style="font-size:13px;fill:var(--c-amber-fg)">1</text>
+          <circle cx="50" cy="945" r="14" stroke-width="1.5" style="fill:var(--c-amber-fg);stroke:var(--c-amber-fg)"/>
+          <text data-overlap-ok="" x="50" y="950" text-anchor="middle" class="svg-th" style="font-size:13px;fill:var(--bg)">1</text>
           <rect data-overlap-ok="" x="74" y="918" width="170" height="54" rx="8"/>
           <text data-overlap-ok="" x="159" y="938" text-anchor="middle" class="svg-th" style="font-size:11.5px">Cosign / sigstore</text>
           <text data-overlap-ok="" x="159" y="954" text-anchor="middle" class="svg-ts">Signature OIDC · WIF</text>
@@ -1489,8 +1489,8 @@ tr[data-tf-empty] td {
 
         <g data-overlap-ok="" class="svg-c-gray">
           <title>Intégration 2 · Storage Account TF state | Backend distant du state Terraform | Container : `tfstate` dans le Storage Account du RG Platform | Lock : blob lease (un pipeline à la fois sur un même state) | Accès : Managed Identity `mi-tf-state` avec rôle Storage Blob Data Contributor scope-limité | Pipelines référents : M3 (state DEV MVP), M6 (state STAGING), M7 (state PROD)</title>
-          <circle cx="280" cy="945" r="14" stroke-width="1.5" style="fill:var(--c-gray-bg);stroke:var(--c-gray-fg)"/>
-          <text data-overlap-ok="" x="280" y="950" text-anchor="middle" class="svg-th" style="font-size:13px;fill:var(--c-gray-fg)">2</text>
+          <circle cx="280" cy="945" r="14" stroke-width="1.5" style="fill:var(--c-gray-fg);stroke:var(--c-gray-fg)"/>
+          <text data-overlap-ok="" x="280" y="950" text-anchor="middle" class="svg-th" style="font-size:13px;fill:var(--bg)">2</text>
           <rect data-overlap-ok="" x="304" y="918" width="170" height="54" rx="8"/>
           <text data-overlap-ok="" x="389" y="938" text-anchor="middle" class="svg-th" style="font-size:11.5px">Storage TF state</text>
           <text data-overlap-ok="" x="389" y="954" text-anchor="middle" class="svg-ts">Backend Terraform</text>
@@ -1499,8 +1499,8 @@ tr[data-tf-empty] td {
 
         <g data-overlap-ok="" class="svg-c-purple">
           <title>Intégration 3 · Azure AI Foundry | Workspace hébergeant le LLM utilisé par M4 (Palier 3 uniquement) | Modèle : Claude ou GPT-4 selon contrat | Accès : Managed Identity `mi-aifoundry-remediate` (rôle Cognitive Services User) | Sécurité : content safety natif activé, quota dédié par use case, audit trail OIDC complet | Usage : génération de patches code et TF non-triviaux pour la remédiation | Pipeline référent : M4 au Palier 3 seulement</title>
-          <circle cx="510" cy="945" r="14" stroke-width="1.5" style="fill:var(--c-purple-bg);stroke:var(--c-purple-fg)"/>
-          <text data-overlap-ok="" x="510" y="950" text-anchor="middle" class="svg-th" style="font-size:13px;fill:var(--c-purple-fg)">3</text>
+          <circle cx="510" cy="945" r="14" stroke-width="1.5" style="fill:var(--c-purple-fg);stroke:var(--c-purple-fg)"/>
+          <text data-overlap-ok="" x="510" y="950" text-anchor="middle" class="svg-th" style="font-size:13px;fill:var(--bg)">3</text>
           <rect data-overlap-ok="" x="534" y="918" width="170" height="54" rx="8"/>
           <text data-overlap-ok="" x="619" y="938" text-anchor="middle" class="svg-th" style="font-size:11.5px">Azure AI Foundry</text>
           <text data-overlap-ok="" x="619" y="954" text-anchor="middle" class="svg-ts">LLM remédiation · MI</text>
@@ -1509,8 +1509,8 @@ tr[data-tf-empty] td {
 
         <g data-overlap-ok="" class="svg-c-amber">
           <title>Intégration 4 · EasyVista ITSM | ITSM unique Digit-AI pour la gestion des changements en production | Création ticket : POST API REST par M6 avec champs pré-remplis (application, version RC, fenêtre proposée, dossier MEP, contact escalade) | Approbation : Triple Approbation hors Azure DevOps (sponsor métier, CAB DPMSI, exploitation) | Webhook retour : statut `Approved` déclenche M7 automatiquement | Authentification : token API stocké dans `kv-platform`, lu par MI `mi-easyvista-integration` | Pipelines référents : M6 (création) et M7 (déclenchement via webhook)</title>
-          <circle cx="740" cy="945" r="14" stroke-width="1.5" style="fill:var(--c-amber-bg);stroke:var(--c-amber-fg)"/>
-          <text data-overlap-ok="" x="740" y="950" text-anchor="middle" class="svg-th" style="font-size:13px;fill:var(--c-amber-fg)">4</text>
+          <circle cx="740" cy="945" r="14" stroke-width="1.5" style="fill:var(--c-amber-fg);stroke:var(--c-amber-fg)"/>
+          <text data-overlap-ok="" x="740" y="950" text-anchor="middle" class="svg-th" style="font-size:13px;fill:var(--bg)">4</text>
           <rect data-overlap-ok="" x="764" y="918" width="170" height="54" rx="8"/>
           <text data-overlap-ok="" x="849" y="938" text-anchor="middle" class="svg-th" style="font-size:11.5px">EasyVista ITSM</text>
           <text data-overlap-ok="" x="849" y="954" text-anchor="middle" class="svg-ts">Ticket MEP · API REST</text>
@@ -1519,8 +1519,8 @@ tr[data-tf-empty] td {
 
         <g data-overlap-ok="" class="svg-c-amber">
           <title>Intégration 5 · Storage Account da-dossiers | Container blob hébergeant les dossiers Design Authority | Versioning : activé (historique complet des dossiers par POC) | Accès lecture : groupe Entra ID `grp-digitai-da` | Rétention : 5 ans (conformité audit) | Notification : email + Teams aux membres DA quand un nouveau dossier est déposé | Pipeline référent : M5 (upload via MI du pipeline)</title>
-          <circle cx="970" cy="945" r="14" stroke-width="1.5" style="fill:var(--c-amber-bg);stroke:var(--c-amber-fg)"/>
-          <text data-overlap-ok="" x="970" y="950" text-anchor="middle" class="svg-th" style="font-size:13px;fill:var(--c-amber-fg)">5</text>
+          <circle cx="970" cy="945" r="14" stroke-width="1.5" style="fill:var(--c-amber-fg);stroke:var(--c-amber-fg)"/>
+          <text data-overlap-ok="" x="970" y="950" text-anchor="middle" class="svg-th" style="font-size:13px;fill:var(--bg)">5</text>
           <rect data-overlap-ok="" x="994" y="918" width="170" height="54" rx="8"/>
           <text data-overlap-ok="" x="1079" y="938" text-anchor="middle" class="svg-th" style="font-size:11.5px">Storage da-dossiers</text>
           <text data-overlap-ok="" x="1079" y="954" text-anchor="middle" class="svg-ts">Dossiers DA · 5 ans</text>
@@ -1529,8 +1529,8 @@ tr[data-tf-empty] td {
 
         <g data-overlap-ok="" class="svg-c-amber">
           <title>Intégration 6 · CMDB Digit-AI | Source de vérité des applications en production | Inscription : POST API REST automatique par M7 une fois la bascule 100% confirmée | Mise à jour : PUT incrémental à chaque déploiement ultérieur | Champs : nom application, RG cible, owner Squad, owner Run, criticité, version, dossier MEP | Authentification : token API stocké dans `kv-platform`, lu par MI `mi-cmdb-integration` | Pipeline référent : M7</title>
-          <circle cx="1200" cy="945" r="14" stroke-width="1.5" style="fill:var(--c-amber-bg);stroke:var(--c-amber-fg)"/>
-          <text data-overlap-ok="" x="1200" y="950" text-anchor="middle" class="svg-th" style="font-size:13px;fill:var(--c-amber-fg)">6</text>
+          <circle cx="1200" cy="945" r="14" stroke-width="1.5" style="fill:var(--c-amber-fg);stroke:var(--c-amber-fg)"/>
+          <text data-overlap-ok="" x="1200" y="950" text-anchor="middle" class="svg-th" style="font-size:13px;fill:var(--bg)">6</text>
           <rect data-overlap-ok="" x="1224" y="918" width="170" height="54" rx="8"/>
           <text data-overlap-ok="" x="1309" y="938" text-anchor="middle" class="svg-th" style="font-size:11.5px">CMDB Digit-AI</text>
           <text data-overlap-ok="" x="1309" y="954" text-anchor="middle" class="svg-ts">Inscription post-MEP</text>
@@ -1573,22 +1573,22 @@ tr[data-tf-empty] td {
         <text data-overlap-ok="" x="30" y="1090" class="svg-tband" style="fill:var(--c-slate-fg)">Légende</text>
 
         <g data-overlap-ok="" transform="translate(30, 1108)">
-          <rect data-overlap-ok="" x="0" y="0" width="14" height="14" rx="3" style="fill:var(--c-purple-bg);stroke:var(--c-purple-fg)"/>
+          <rect data-overlap-ok="" x="0" y="0" width="14" height="14" rx="3" style="fill:var(--c-purple-fg);stroke:var(--c-purple-fg)"/>
           <text data-overlap-ok="" x="22" y="11" class="svg-ts" style="font-size:11px">Pipelines Agent IA</text>
 
-          <rect data-overlap-ok="" x="180" y="0" width="14" height="14" rx="3" style="fill:var(--c-blue-bg);stroke:var(--c-blue-fg)"/>
+          <rect data-overlap-ok="" x="180" y="0" width="14" height="14" rx="3" style="fill:var(--c-blue-fg);stroke:var(--c-blue-fg)"/>
           <text data-overlap-ok="" x="202" y="11" class="svg-ts" style="font-size:11px">Environnements DEV</text>
 
-          <rect data-overlap-ok="" x="370" y="0" width="14" height="14" rx="3" style="fill:var(--c-teal-bg);stroke:var(--c-teal-fg)"/>
+          <rect data-overlap-ok="" x="370" y="0" width="14" height="14" rx="3" style="fill:var(--c-teal-fg);stroke:var(--c-teal-fg)"/>
           <text data-overlap-ok="" x="392" y="11" class="svg-ts" style="font-size:11px">STAGING · observabilité</text>
 
-          <rect data-overlap-ok="" x="560" y="0" width="14" height="14" rx="3" style="fill:var(--c-coral-bg);stroke:var(--c-coral-fg)"/>
+          <rect data-overlap-ok="" x="560" y="0" width="14" height="14" rx="3" style="fill:var(--c-coral-fg);stroke:var(--c-coral-fg)"/>
           <text data-overlap-ok="" x="582" y="11" class="svg-ts" style="font-size:11px">PROD · sécurité</text>
 
-          <rect data-overlap-ok="" x="710" y="0" width="14" height="14" rx="3" style="fill:var(--c-amber-bg);stroke:var(--c-amber-fg)"/>
+          <rect data-overlap-ok="" x="710" y="0" width="14" height="14" rx="3" style="fill:var(--c-amber-fg);stroke:var(--c-amber-fg)"/>
           <text data-overlap-ok="" x="732" y="11" class="svg-ts" style="font-size:11px">Acteurs · intégrations</text>
 
-          <rect data-overlap-ok="" x="890" y="0" width="14" height="14" rx="3" style="fill:var(--c-gray-bg);stroke:var(--c-gray-fg)"/>
+          <rect data-overlap-ok="" x="890" y="0" width="14" height="14" rx="3" style="fill:var(--c-gray-fg);stroke:var(--c-gray-fg)"/>
           <text data-overlap-ok="" x="912" y="11" class="svg-ts" style="font-size:11px">Sources · services transverses</text>
         </g>
 
@@ -1605,8 +1605,8 @@ tr[data-tf-empty] td {
           <line x1="680" y1="7" x2="720" y2="7" class="svg-arr-dashed"/>
           <text data-overlap-ok="" x="728" y="11" class="svg-ts" style="font-size:11px">Télémétrie</text>
 
-          <circle cx="850" cy="7" r="9" stroke-width="1.2" style="fill:var(--c-amber-bg);stroke:var(--c-amber-fg)"/>
-          <text data-overlap-ok="" x="850" y="11" text-anchor="middle" class="svg-th" style="font-size:10px;fill:var(--c-amber-fg)">N</text>
+          <circle cx="850" cy="7" r="9" stroke-width="1.2" style="fill:var(--c-amber-fg);stroke:var(--c-amber-fg)"/>
+          <text data-overlap-ok="" x="850" y="11" text-anchor="middle" class="svg-th" style="font-size:10px;fill:var(--bg)">N</text>
           <text data-overlap-ok="" x="868" y="11" class="svg-ts" style="font-size:11px">Référence intégration externe N (cf. bande 5)</text>
         </g>
 
@@ -1912,7 +1912,7 @@ tr[data-tf-empty] td {
           <line x1="0" y1="7" x2="40" y2="7" stroke-width="1.5" marker-end="url(#arrNet)" style="stroke:var(--c-slate-fg)"/>
           <text data-overlap-ok="" x="48" y="11" class="svg-ts" style="font-size:11px">Peering VNet bidirectionnel</text>
 
-          <rect data-overlap-ok="" x="240" y="0" width="14" height="14" rx="3" stroke-dasharray="4 4" style="fill:var(--bg);stroke:var(--c-slate-stroke)"/>
+          <rect data-overlap-ok="" x="240" y="0" width="14" height="14" rx="3" stroke-dasharray="4 4" style="fill:none;stroke:var(--c-slate-mid)"/>
           <text data-overlap-ok="" x="262" y="11" class="svg-ts" style="font-size:11px">Spoke isolé (sans peering hub)</text>
 
           <text data-overlap-ok="" x="470" y="11" class="svg-tlabel" style="font-size:10px;letter-spacing:0.04em">Tous les services PaaS (Key Vault, ACR, AI Foundry, Storage) passent par un Private Endpoint du subnet PE du spoke</text>
@@ -2878,7 +2878,7 @@ stages:
           <line x1="460" y1="7" x2="500" y2="7" class="svg-arr-deliv" marker-end="url(#arrArt)"/>
           <text data-overlap-ok="" x="508" y="11" class="svg-ts" style="font-size:11px">Artefact · intégration</text>
 
-          <rect data-overlap-ok="" x="700" y="0" width="14" height="14" rx="3" stroke-dasharray="4 4" style="fill:var(--bg);stroke:var(--line-strong)"/>
+          <rect data-overlap-ok="" x="700" y="0" width="14" height="14" rx="3" stroke-dasharray="4 4" style="fill:none;stroke:var(--c-slate-mid)"/>
           <text data-overlap-ok="" x="722" y="11" class="svg-ts" style="font-size:11px">Cadre organisation Azure DevOps</text>
         </g>
 

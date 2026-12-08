@@ -179,7 +179,8 @@ l'onglet ouvert, et `--sections "[role=tabpanel]"` les capture sans les juger. L
 (TF-3148) : elle rend l'exemple une fois par onglet, par son ancre (`exemple-reference.html#sec-04`), à 390 et 1280 px,
 et exige 0 bloquant. Sur états ouverts (`--etats-ouverts`), elle ne juge que V2 (le surlignage de la recherche reste
 lisible) : V4 sur le texte SVG surligné et V26 sur le panneau de filtre du tableau du chapitre 00 restent ouverts, et
-`oracle-contraste-series` (CS1, fonds pâles des nœuds) n'est pas joué sur l'exemple, dit à chaque recette. Une page de schéma produite sur
+`oracle-contraste-series` (CS1) est joué sur l'exemple depuis TF-3156 : 0 constat, les pastilles de légende et les cercles de
+numérotation y portent un remplissage à 3:1 contre la page (`--c-*-fg`, chiffre en `--bg`), sens rouge une pastille remise à son fond pâle. Une page de schéma produite sur
 cet exemple dépasse le seuil à 390 px dès qu'elle atteint ~50 000 px : la découper en onglets ou en pages liées,
 jamais relever `--hauteur-max`.
 

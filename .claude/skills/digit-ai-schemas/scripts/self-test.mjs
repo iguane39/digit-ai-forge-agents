@@ -20,8 +20,9 @@
 //   4. `exemple-reference.html` passe `check_html.py`, le lanceur de forge-design et `render_page.py`.
 //   7. (TF-3148, 07/12/2026) LES CHAPITRES MASQUÉS DE L'EXEMPLE SE JUGENT : `render_page.py` ne rend que l'onglet ouvert ; l'exemple est
 //      rendu une fois par onglet (`#sec-NN`, 390 et 1280 px, 0 bloquant) ; `oracle-navigation-servie` le passe (NS1, sens rouge : le titre
-//      du sommaire sans rôle heading) ; V2 sur `mark.find-hit` en états ouverts est à 0 (sens rouge : `color: inherit`). CS1 (fonds pâles
-//      des nœuds) n'est pas joué, dit en SKIP ; V4 et V26 des états ouverts restent ouverts (SKILL.md).
+//      du sommaire sans rôle heading) ; V2 sur `mark.find-hit` en états ouverts est à 0 (sens rouge : `color: inherit`). CS1 est joué
+//      depuis TF-3156 : 0 constat sur l'exemple, dont les pastilles de légende et les cercles de numérotation sont recolorés (sens rouge :
+//      une pastille remise à son remplissage pâle) ; V4 et V26 des états ouverts restent ouverts (SKILL.md).
 //
 //   6. (TF-2350, 10/11/2026) LA SIGNATURE DE L'ÉMETTEUR SE LIT : `lire-signature.mjs` rend le pied de page et l'année de
 //      l'émetteur (fictif en fixture, réel quand il est joignable), refuse avec exit 2 un dossier ou une ligne absents ;
@@ -376,9 +377,24 @@ try {
             ? ok('sens rouge · le titre du sommaire redevenu un <p> nu est refusé par oracle-navigation-servie (NS1)')
             : ko('sens rouge · le titre du sommaire sans rôle n\'est pas refusé pour NS1 (verdict ' + (nr ? nr.verdict : 'absent') + ')');
         }
-        // TF-3148 · CS1 : non joué, dit. Les fonds pâles des nœuds du schéma (remplissage --c-*-bg contre la page, 1,05 à 1,15:1) sont lus comme des
-        // séries par oracle-contraste-series ; le lever demande de changer la règle de contraste ou les jetons du socle, il reste donc ouvert.
-        skip('exemple de référence · oracle-contraste-series (CS1) non joué : 7 constats majeurs sur les fonds pâles des nœuds du schéma, reste de TF-3148 (règle de contraste, hors de ce dépôt)');
+        // TF-3156 (D-280 (a)) · CS1 joué. Les pastilles de légende et les cercles de numérotation du schéma avaient un remplissage pâle
+        // (--c-*-bg, 1,05 à 1,15:1 contre la page) lu comme une série : 7 constats avant correction. Ils sont recolorés (remplissage --c-*-fg,
+        // chiffre en --bg ; cadres en pointillés sans remplissage, trait --c-slate-mid) ; la règle CS1 ne change pas. Sens rouge : une pastille
+        // de légende remise à son ancien remplissage pâle est refusée pour CS1.
+        const cs = jouerDesign(EXEMPLE, ['--oracle', 'contraste-series']).de('oracle-contraste-series');
+        const csFautes = cs ? (cs.findings || []).filter((f) => f.regle === 'CS1') : [];
+        (cs && cs.verdict === 'PASS' && csFautes.length === 0)
+          ? ok('exemple de référence · oracle-contraste-series : PASS, 0 constat CS1 (pastilles de légende et cercles de numérotation à 3:1 contre la page)')
+          : ko('exemple de référence · oracle-contraste-series : ' + (cs ? cs.verdict + ' — ' + csFautes.length + ' constat(s) CS1 ' + csFautes.slice(0, 2).map((f) => String(f.msg).slice(0, 90)).join(' | ') : 'oracle absent de la sortie'));
+        const PASTILLE_VERTE = 'x="0" y="0" width="14" height="14" rx="3" style="fill:var(--c-purple-fg);stroke:var(--c-purple-fg)"';
+        const pastillePale = htmlE.replace(PASTILLE_VERTE, 'x="0" y="0" width="14" height="14" rx="3" style="fill:var(--c-purple-bg);stroke:var(--c-purple-fg)"');
+        if (pastillePale === htmlE) ko('sens rouge · la pastille de légende « Pipelines Agent IA » de l\'exemple ne porte plus fill:var(--c-purple-fg) : la mutation ne s\'applique plus');
+        else {
+          const csr = jouerDesign(ecrire('rouge-exemple-pastille-pale.html', pastillePale), ['--oracle', 'contraste-series']).de('oracle-contraste-series');
+          (csr && csr.verdict === 'FAIL' && (csr.findings || []).some((f) => f.regle === 'CS1' && /#EDE9FE/i.test(f.msg)))
+            ? ok('sens rouge · une pastille de légende remise à son remplissage pâle (#EDE9FE, 1,12:1) est refusée par oracle-contraste-series (CS1)')
+            : ko('sens rouge · la pastille de légende pâle n\'est pas refusée pour CS1 (verdict ' + (csr ? csr.verdict : 'absent') + ')');
+        }
       }
       if (!playwrightPresent) { /* déjà dit plus haut */ }
       else if (rapide) skip('exemple de référence · render_page.py non joué (--rapide) : à jouer sans l\'option avant toute livraison');
