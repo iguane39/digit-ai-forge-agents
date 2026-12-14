@@ -395,6 +395,10 @@ const dejaProscrits = new Set(); // TF-2373 : les mots déjà relevés par le le
 // interne) ») dépend d'un contexte que l'oracle ne juge pas : avertissement, réserve citée. Un terme sans réserve,
 // ou réservé au livrable (« propale (dans un livrable) », un deck en est un), est bloquant. Un mot déjà relevé par
 // le lexique du destinataire n'est pas relevé deux fois.
+// TF-3199 (14/12/2026) : une réserve « (visant une personne) » ou « (désignant une personne) » est une réserve de SENS, pas de
+// contexte : le terme reste bloquant, sauf dans une expression composée « <nom> de <terme> » (« groupe de ressources », nom
+// officiel d'Azure), exemptée et comptée. Le fait : « interlocuteur | ressource, profil » vise une personne, et S5 a rendu 4
+// bloquants sur un deck de formation Azure qui emploie 11 fois « groupe de ressources », demandé mot pour mot par le porteur.
 let s5MarqueEtat = null, s5MarqueChemin = null;
 {
   const decoupeHorsParentheses = (t) => { const morceaux = []; let prof = 0, cur = ''; for (const c of t) { if (c === '(') prof++; if (c === ')') prof = Math.max(0, prof - 1); if (c === ',' && prof === 0) { morceaux.push(cur); cur = ''; } else cur += c; } morceaux.push(cur); return morceaux.map(m => m.trim()).filter(Boolean); };
@@ -444,23 +448,35 @@ let s5MarqueEtat = null, s5MarqueChemin = null;
     else if (!termes.length) non_juge.push(`S5 (marque) : le tableau « On dit / On ne dit pas » de ${chemin} est vide`);
     else {
       const echappe = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      let emplois = 0;
+      let emplois = 0, composees = 0;
+      // TF-3199 : une réserve « visant une personne » (ou « désignant une personne ») dit que la marque proscrit le terme
+      // pour une PERSONNE, pas dans une expression technique composée (« groupe de ressources »). Le terme reste bloquant
+      // (il n'est pas réservé à un contexte que l'oracle ne juge pas), sauf dans la forme « <nom> de <terme> » / « <nom> d'<terme> »,
+      // exemptée et comptée. La forme est une heuristique : « besoin de ressources » y passe, « ressources Azure » n'y passe pas.
+      const sensPersonne = r => !!r && /\b(?:visant|désignant)\s+(?:une|des)\s+personnes?\b/i.test(r);
       for (const s of slides) {
         const texte = [...s.shapes.map(x => x.text || ''), s.notes || ''].join('\n');
         const vus = [];
         for (const t of termes) {
           if (dejaProscrits.has(t.proscrit.toLowerCase())) continue;
-          const n = (texte.match(new RegExp(`(?<![\\p{L}\\p{N}_])${echappe(t.proscrit)}s?(?![\\p{L}\\p{N}_])`, 'giu')) || []).length;
-          if (n) vus.push({ ...t, occurrences: n });
+          const corps = `${echappe(t.proscrit)}s?(?![\\p{L}\\p{N}_])`;
+          const n = (texte.match(new RegExp(`(?<![\\p{L}\\p{N}_])${corps}`, 'giu')) || []).length;
+          if (!n) continue;
+          const personne = sensPersonne(t.reserve);
+          const exemptees = personne ? (texte.match(new RegExp(`(?<=(?<![\\p{L}\\p{N}_])[\\p{L}\\p{N}_-]{2,}(?:[ \\u00a0]+de[ \\u00a0]+|[ \\u00a0]+d['’]))${corps}`, 'giu')) || []).length : 0;
+          composees += exemptees;
+          if (n - exemptees) vus.push({ ...t, occurrences: n - exemptees, personne, exemptees });
         }
         if (!vus.length) continue;
-        const bloquants = vus.filter(t => !t.reserve || /livrable/i.test(t.reserve)), reserves = vus.filter(t => !bloquants.includes(t));
-        const dit = l => l.map(t => `« ${t.proscrit} » (${t.occurrences}) → « ${t.remplacer_par} »${t.reserve && !bloquants.includes(t) ? ` [réserve de la marque : ${t.reserve}]` : ''}`).join(' · ');
+        const bloquants = vus.filter(t => t.personne || !t.reserve || /livrable/i.test(t.reserve)), reserves = vus.filter(t => !bloquants.includes(t));
+        const dit = l => l.map(t => `« ${t.proscrit} » (${t.occurrences}) → « ${t.remplacer_par} »${t.reserve && !bloquants.includes(t) ? ` [réserve de la marque : ${t.reserve}]` : ''}${t.exemptees ? ` [${t.exemptees} expression(s) composée(s) « <nom> de ${t.proscrit} » exemptée(s) par la réserve « ${t.reserve} »]` : ''}`).join(' · ');
         if (bloquants.length) findings.push({ sev: 'bloquant', msg: `S5 — ${bloquants.length} terme(s) proscrit(s) par la marque de l'émetteur (${chemin}, tableau « On dit / On ne dit pas ») : ${dit(bloquants)}`, where: s.file });
         if (reserves.length) findings.push({ sev: 'avertissement', msg: `S5 — ${reserves.length} terme(s) proscrit(s) sous réserve par la marque de l'émetteur (${chemin}), contexte non jugé : ${dit(reserves)}`, where: s.file });
         emplois += vus.length;
       }
       s5MarqueEtat = emplois ? `${emplois} emploi(s) proscrit(s) par la marque` : `aucun des ${termes.length} terme(s) proscrit(s) de ${path.basename(chemin)} employé`;
+      if (composees) s5MarqueEtat += ` ; ${composees} expression(s) composée(s) « <nom> de <terme> » exemptée(s) par une réserve « visant une personne »`;
+      if (termes.some(t => sensPersonne(t.reserve))) non_juge.push('S5 (marque) : un terme réservé « visant une personne » n\'est exempté que dans la forme « <nom> de <terme> » ou « <nom> d\'<terme> » (« groupe de ressources ») ; la forme ne dit pas le sens : « besoin de ressources » (une personne) est exempté à tort, « ressources Azure » (un terme technique) reste relevé');
     }
   }
 }

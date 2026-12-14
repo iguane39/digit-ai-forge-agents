@@ -14,7 +14,7 @@ description: >
   proposition commerciale (→ digit-ai-propale), pour l'auditer avant envoi
   (→ digit-ai-propale-review), ni pour un livrable hors charte Digit-AI (→ systeme-de-marque).
 metadata:
-  version: "2.11.0"
+  version: "2.11.1"
 ---
 
 # Digit-AI PowerPoint Skill
@@ -320,6 +320,13 @@ jetons** et l'**usage** qu'il en fait sur une diapositive.
    désaxement d'un repère est alors à chercher à l'œil sur le rendu. Verdict FAIL ⇒ corriger à la source et re-générer, jamais livrer. S5 lit le
    fichier LEXIQUE.json du socle du projet où vit le deck : si le `non_juge` déclare l'avoir
    cherché en vain, le vocabulaire du client n'a été jugé par personne — le dire, pas conclure.
+   S5 lit aussi le tableau « On dit / On ne dit pas » du dossier de marque de l'émetteur : un terme proscrit suivi d'une
+   parenthèse dans sa cellule porte une **réserve** (TF-2373, TF-3199). « risque (dans une proposition) » est une
+   réserve de contexte que l'oracle ne juge pas : avertissement. « ressource (visant une personne) » (ou « désignant une
+   personne ») est une réserve de sens : le terme reste bloquant, sauf dans une expression composée « <nom> de <terme> »
+   ou « <nom> d'<terme> » (« groupe de ressources », nom officiel d'Azure), exemptée et comptée au constat « conforme ».
+   La forme ne dit pas le sens : « besoin de ressources » passe, « ressources Azure » reste relevé (dit au `non_juge`).
+   La réserve s'écrit chez l'émetteur, dans la cellule de son tableau ; ce skill n'en porte aucune.
    Puis tirer les images (`--png` de l'étape 7, ou le PDF de l'étape 7 passé à pdftoppm si le poste l'a) et inspecter **chaque** slide — aucune image
    déformée / hors zone / encadrée, aucun texte qui déborde d'un encart ou de la slide.
    Détail : `references/drive-assets.md` §8.

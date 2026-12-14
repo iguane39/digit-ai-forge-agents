@@ -23,6 +23,10 @@
 #       deck.pptx + donnees/marque/MARQUE.md  donnees/marque/ au-dessus du deck. La rouge emploie « limite » (3 fois, dont une
 #                                             dans les notes), « risque » (réservé à une proposition) et « Phase » ; la verte
 #                                             emploie les termes de la colonne « On dit ».
+#   charte-pptx-marque-sens-{green,red}/      TF-3199 : la cellule « On ne dit pas » de « interlocuteur » porte la réserve de sens
+#       deck.pptx + donnees/marque/MARQUE.md  « ressource (visant une personne) ». La verte emploie « groupe de ressources » (3 fois,
+#                                             dont une dans les notes), « fournisseur de ressources » et « types de ressource » ; la
+#                                             rouge y ajoute « Nos ressources seront présentes » (des personnes), seule refusée.
 import os
 import zipfile
 
@@ -162,9 +166,40 @@ def marque(rouge):
     ecrire_deck(os.path.join(dossier, "deck.pptx"), diapos, notes=notes)
 
 
+# ---- S5 : une réserve « visant une personne » exempte les expressions composées (TF-3199) ---------------------------
+# La marque proscrit « ressource » pour une PERSONNE (« interlocuteur » : une personne a un rôle et un nom). Un deck de formation
+# Azure emploie le nom officiel « groupe de ressources » : la réserve « (visant une personne) » de la cellule l'exempte, et
+# n'exempte pas « nos ressources seront présentes », qui désigne des personnes.
+MARQUE_SENS_MD = """# Marque fictive (sens)
+
+Fixture de recette : la cellule « On ne dit pas » de « interlocuteur » porte la réserve « (visant une personne) ».
+
+| On dit | On ne dit pas | Pourquoi |
+|---|---|---|
+| interlocuteur | ressource (visant une personne), profil | une personne a un rôle et un nom ; une ressource se remplace |
+| lot | phase, sprint | un lot est utile, utilisable, utilisé |
+"""
+
+
+def marque_sens(rouge):
+    dossier = os.path.join(ICI, f"charte-pptx-marque-sens-{'red' if rouge else 'green'}")
+    os.makedirs(os.path.join(dossier, "donnees", "marque"), exist_ok=True)
+    with open(os.path.join(dossier, "donnees", "marque", "MARQUE.md"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(MARQUE_SENS_MD)
+    corps = [["Créer un groupe de ressources pour le lot de formation"],
+             ["Un fournisseur de ressources déclare ses types de ressource"],
+             ["Supprimer le groupe de ressources en fin de lot"]]
+    notes = {2: "Montrer comment nommer le groupe de ressources avant de continuer."}
+    if rouge:
+        corps.append(["Nos ressources seront présentes dès le premier lot"])
+    diapos = [couverture("Formation Azure"), contenu("Cadrage du lot", corps, 2)]
+    ecrire_deck(os.path.join(dossier, "deck.pptx"), diapos, notes=notes)
+
+
 for rouge in (False, True):
     pastille(rouge)
     gabarit_b(rouge)
     entites(rouge)
     kicker(rouge)
     marque(rouge)
+    marque_sens(rouge)

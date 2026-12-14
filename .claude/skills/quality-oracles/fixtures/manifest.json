@@ -3525,6 +3525,28 @@
    "provenance": "TF-2373 (retour du produit marketing du 09/11/2026 c, seq 443) : S5 ne lisait que LEXIQUE.json et LEXIQUE-TRANSVERSE.json ; le tableau « On dit / On ne dit pas » du dossier de marque n'était joué par aucun oracle, et un deck portant « Limite » sur 3 pages passait S5. Decks FICTIFS et MARQUE.md fictif (fixtures/gen-charte-pptx-sommaire-marque-fixtures.py) : « limite » vit aussi dans les notes du présentateur ; « risque », réservé à une proposition, n'est qu'un avertissement."
   },
   {
+   "nom": "charte-pptx-marque-sens",
+   "cmd": [
+    "node",
+    "{skilldir}/scripts/oracle-charte-pptx-semantique.mjs",
+    "{fixture}"
+   ],
+   "red": "charte-pptx-marque-sens-red/deck.pptx",
+   "green": "charte-pptx-marque-sens-green/deck.pptx",
+   "attendu_red": [
+    "FAIL"
+   ],
+   "attendu_green": [
+    "PASS"
+   ],
+   "attendu_messages_red": [
+    "S5 — 1 terme(s) proscrit(s) par la marque de l'émetteur",
+    "« ressource » (1) → « interlocuteur »",
+    "expression(s) composée(s) « <nom> de ressource » exemptée(s) par la réserve « visant une personne »"
+   ],
+   "provenance": "TF-3199 (décision R-58 du 14/12/2026, classe oracle-faux-positif) : le tableau de marque du produit marketing porte « interlocuteur | ressource, profil », qui vise une PERSONNE ; S5 l'a lu sans contexte et a rendu 4 bloquants sur un deck de formation Azure qui emploie 11 fois le nom officiel « groupe de ressources ». Decks FICTIFS et MARQUE.md fictif (fixtures/gen-charte-pptx-sommaire-marque-fixtures.py) : la cellule porte la réserve de sens « (visant une personne) » ; la verte n'emploie « ressource » que dans des expressions « <nom> de ressource(s) » (groupe, fournisseur, type), la rouge y ajoute « Nos ressources seront présentes », seule refusée. Avant la règle, la rouge rendait PASS (la réserve n'était qu'un avertissement)."
+  },
+  {
    "nom": "pptx-profil-digit-ai",
    "cmd": [
     "node",

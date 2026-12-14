@@ -6108,6 +6108,45 @@ else {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
+// TF-3199 (14/12/2026, décision R-58) — UNE RÉSERVE « VISANT UNE PERSONNE » EXEMPTE LES EXPRESSIONS COMPOSÉES, PAS LES PERSONNES.
+// LE FAIT. Le tableau de marque du produit marketing porte « interlocuteur | ressource, profil » : « ressource » y vise une personne. S5
+// (marque) l'a lu sans contexte et a rendu 4 bloquants sur un deck de formation Azure qui emploie 11 fois « groupe de ressources », le nom
+// officiel. La réserve entre parenthèses de la cellule existait (« risque (dans une proposition) »), mais elle ne dit qu'un contexte non
+// jugé (avertissement) : « ressource (visant une personne) » est une réserve de SENS, le terme reste bloquant sauf dans « <nom> de <terme> ».
+//   (A) deck vert, tableau avec la réserve : PASS, aucun constat S5, les 5 expressions composées sont comptées au constat « conforme » ;
+//   (B) deck rouge (le même, plus « Nos ressources seront présentes ») : FAIL, UN bloquant sur « ressource » (1), les 5 expressions exemptées dites ;
+//   (C) le MÊME deck vert avec le tableau SANS la réserve (le tableau réel du produit) : FAIL — la réserve est ce qui exempte, rien ne s'assouplit
+//       tout seul ; le tableau d'un produit se corrige chez lui ;
+//   (D) la réserve de contexte d'avant (« risque (dans une proposition) ») reste un avertissement : le remède n'a pas changé son effet ;
+//   (E) le non_juge dit la limite de la forme (« besoin de ressources » exempté, « ressources Azure » relevé).
+{
+  const FX = path.join(SKILLDIR, 'fixtures');
+  const O = path.join(SKILLDIR, 'scripts', 'oracle-charte-pptx-semantique.mjs');
+  const jouer = (deck) => { const r = spawnSync(process.execPath, [O, deck], { encoding: 'utf8', timeout: 120000 }); try { return JSON.parse(r.stdout); } catch { return { verdict: '?', findings: [], non_juge: [(r.stderr || '').slice(0, 160)] }; } };
+  const s5 = (j, sev) => (j.findings || []).filter((f) => f.sev === sev && /^S5 /.test(f.msg) && !/référentiels de vocabulaire/.test(f.msg));
+  const vert = path.join(FX, 'charte-pptx-marque-sens-green', 'deck.pptx'), rouge = path.join(FX, 'charte-pptx-marque-sens-red', 'deck.pptx');
+  const jv = jouer(vert), jr = jouer(rouge);
+  const composees = (j) => (((j.findings || []).find((f) => /^conforme/.test(f.msg)) || {}).msg || '').match(/(\d+) expression\(s\) composée\(s\)/);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-3199-'));
+  try {
+    fs.cpSync(path.join(FX, 'charte-pptx-marque-sens-green'), tmp, { recursive: true });
+    const md = path.join(tmp, 'donnees', 'marque', 'MARQUE.md');
+    const source = fs.readFileSync(md, 'utf8');
+    fs.writeFileSync(md, source.replace('ressource (visant une personne)', 'ressource'));
+    const sansReserve = jouer(path.join(tmp, 'deck.pptx'));
+    fs.writeFileSync(md, source.replace('ressource (visant une personne)', 'ressource (dans une proposition)'));
+    const reserveContexte = jouer(path.join(tmp, 'deck.pptx'));
+    if (source.indexOf('ressource (visant une personne)') < 0) ko('TF-3199 : la fixture verte ne porte plus la réserve « (visant une personne) » — le banc ne prouve plus rien');
+    else if (jv.verdict !== 'PASS' || s5(jv, 'bloquant').length || s5(jv, 'avertissement').length) ko(`TF-3199 (A) : un deck qui emploie « groupe de ressources » sous la réserve « visant une personne » ne doit rendre aucun constat S5 — ${jv.verdict}, ${s5(jv, 'bloquant').length} bloquant(s), ${s5(jv, 'avertissement').length} avertissement(s)`);
+    else if (!composees(jv) || composees(jv)[1] !== '5') ko(`TF-3199 (A) : les 5 expressions composées exemptées doivent être comptées au constat « conforme » (${composees(jv) ? composees(jv)[1] : 'aucune'})`);
+    else if (jr.verdict !== 'FAIL' || s5(jr, 'bloquant').length !== 1 || !/« ressource » \(1\) → « interlocuteur »/.test(s5(jr, 'bloquant')[0].msg) || !/5 expression\(s\) composée\(s\)/.test(s5(jr, 'bloquant')[0].msg)) ko(`TF-3199 (B) : « Nos ressources seront présentes » (des personnes) doit rester bloquant, seul, avec les 5 expressions composées exemptées dites — ${jr.verdict}, ${s5(jr, 'bloquant').length} bloquant(s)`);
+    else if (sansReserve.verdict !== 'FAIL' || s5(sansReserve, 'bloquant').length !== 1 || !/« ressource » \(5\) → « interlocuteur »/.test(s5(sansReserve, 'bloquant')[0].msg)) ko(`TF-3199 (C) : sans la réserve dans la cellule, « groupe de ressources » doit rester accusé (le tableau du produit ne s'assouplit pas seul) — ${sansReserve.verdict}, ${s5(sansReserve, 'bloquant').length} bloquant(s)`);
+    else if (reserveContexte.verdict !== 'PASS' || s5(reserveContexte, 'bloquant').length || s5(reserveContexte, 'avertissement').length !== 1) ko(`TF-3199 (D) : une réserve de contexte (« dans une proposition ») doit rester un avertissement non bloquant — ${reserveContexte.verdict}, ${s5(reserveContexte, 'bloquant').length} bloquant(s), ${s5(reserveContexte, 'avertissement').length} avertissement(s)`);
+    else if (!(jv.non_juge || []).some((x) => /« visant une personne » n'est exempté que dans la forme « <nom> de <terme> »/.test(x))) ko('TF-3199 (E) : le non_juge doit dire que la forme « <nom> de <terme> » ne dit pas le sens (« besoin de ressources », « ressources Azure »)');
+    else ok('TF-3199 : sous la réserve « (visant une personne) », « groupe de ressources » (5 expressions « <nom> de ressource(s) » dont une dans les notes) ne rend plus aucun constat S5 (PASS) et « Nos ressources seront présentes » reste le seul bloquant (FAIL) ; sans la réserve dans la cellule le même deck reste refusé (5 emplois) ; une réserve de contexte reste un avertissement ; la limite de la forme est dite au non_juge');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
 // TF-2607 (16/11/2026, RA-24 du lot marketing du 12/11/2026, seq 717) — UN NOM DE RÔLE DEMANDÉ PAR UNE CONSIGNE DÉSIGNE UN ORACLE.
 // LE FAIT. Une consigne exigeait `quality-oracles/scripts/oracle-langue.py --client` ; le fichier n'a jamais existé et le registre
 // n'en disait rien : le produit a joué un substitut sans savoir s'il était le bon. Le registre décide que `oracle-langue` est un
