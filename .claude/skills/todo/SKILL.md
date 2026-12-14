@@ -12,7 +12,7 @@ description: >
   sujet (→ todo/journaliser.mjs), pour la revue hebdomadaire (→ todo/revue-hebdo.mjs), ni pour une liste de
   tâches de code sans rapport avec la Factory.
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
 ---
 
 # TODO — traiter les retours et le registre jusqu'à la file vide
@@ -42,7 +42,8 @@ node <skill>/scripts/etat-file.mjs --json    # tout, en une ligne JSON
 4. **Corriger par vagues** : sujets indépendants confiés en parallèle à des agents `campagne` (Sonnet), `constructeur` (Opus) sur complexité manifeste, sous `gabarits/AGENT-CAMPAGNE.md`. Cinq agents par vague au plus ; deux sujets qui touchent un même fichier vont au même agent.
 5. **Clore sur preuve** : la session rejoue elle-même la recette que l'agent annonce. Clôture par `node todo/journaliser.mjs --fichier <evenements.json>`, avec `descente` (R12), puis `oracle-todo` PASS et vues régénérées.
 6. **Publier** : forges et pilot sous mandat permanent (R-38 §6). `git commit --only -- <chemins>`, push sans filtre de sortie, envoi vérifié par `git rev-list @{u}..HEAD` à 0. Un skill modifié se propage par `node <pilot>/bootstrap.mjs --pull`.
-7. **Re-mesurer** (§1).
+7. **Retirer les arbres de la vague**, une fois la publication vérifiée : `node <pilot>/scripts/retirer-arbres-campagne.mjs --retirer --age-min 0 --arbre <copie>` pour chaque arbre `_wt-*` créé par la vague (D-281 (a) du 14/12/2026, R-29 point 6). L'outil garde, en le nommant, un arbre qui porte une modification, un commit non publié ou l'occupation d'une autre session vivante.
+8. **Re-mesurer** (§1).
 
 ## 4. Un tour chez un produit
 
