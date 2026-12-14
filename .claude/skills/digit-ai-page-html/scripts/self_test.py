@@ -2751,6 +2751,147 @@ def run_lot_v6_page():
     return out
 
 
+def run_lot_v7_onglets():
+    """Lot v7-onglets du 14/12/2026 (RETOURS digit-ai-marketing 20261214f, RA-243, TF-3220) : L42, un lien qui change
+    d'onglet alors que l'onglet qui le porte a une cible de même suffixe, en avertissement (règle neuve).
+
+    Les fixtures (rouge, verte, cas légitime) et les jouets qui bornent la règle : la jumelle, la ligne qui nomme
+    son parcours, l'onglet nommé dans le lien, les séparateurs, la tête de hasard, les groupes d'onglets.
+    """
+    out = []
+
+    def cas(nom, ok, attendu, obtenu, detail=""):
+        out.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": attendu, "obtenu": obtenu,
+                    "regle": "L42", "detail": "" if ok else str(detail)[:300]})
+
+    def l42(html):
+        fails, warns = check(html, regles="L")
+        return [w for w in warns if w.startswith("L42 ")], [f for f in fails if f.startswith("L42")]
+
+    def lire(nom):
+        return (FIXTURES / nom).read_text(encoding="utf-8")
+
+    # --- les fixtures -----------------------------------------------------------------------------------
+    nom = "l42-lien-change-d-onglet.html"
+    vus, echecs = l42(lire(nom))
+    ok = (len(vus) == 1 and "2 lien(s)" in vus[0] and "dans la ligne qui nomme « P2 — Revue de code »" in vus[0]
+          and "qui porte #p2-g19" in vus[0] and "dans l'onglet « P4 — Tests »" in vus[0] and "qui porte #p4-g19" in vus[0]
+          and "(onglet « P1 — Relecture »)" in vus[0] and not echecs)
+    cas(nom, ok, "TF-3220 un avertissement : 2 liens (la ligne P2 vers #p1-g19, la fiche G21 de P4 vers #p1-g19), "
+        "onglets et jumelles nommés, 0 échec", f"{len(vus)} avertissement(s), {len(echecs)} échec(s)", " | ".join(vus))
+    for nom, attendu in (("l42-lien-vers-son-onglet.html", "le remède joué (chaque lien vise la fiche de son onglet) et 3 "
+                                                           "renvois qui changent d'onglet sans accusation"),
+                         ("l42-renvoi-vers-cible-unique.html", "des liens qui changent d'onglet vers une cible qui n'existe "
+                                                               "que là")):
+        vus, echecs = l42(lire(nom))
+        cas(nom, not vus and not echecs, f"TF-3220 0 avertissement, 0 échec : {attendu}",
+            f"{len(vus)} avertissement(s), {len(echecs)} échec(s)", " | ".join(vus))
+
+    # --- les jouets -------------------------------------------------------------------------------------
+    def page(panneaux, avant="", tablist_label="Parcours"):
+        """Une page à onglets : `panneaux` = liste de (id du panneau, libellé de l'onglet, corps). Le premier est ouvert."""
+        onglets = "".join(
+            f'<button type="button" role="tab" id="t-{pid}" aria-controls="{pid}" aria-selected="{"true" if i == 0 else "false"}">{lib}</button>'
+            for i, (pid, lib, _) in enumerate(panneaux))
+        corps = "".join(
+            f'<section role="tabpanel" id="{pid}" aria-labelledby="t-{pid}"{"" if i == 0 else " hidden"}>{c}</section>'
+            for i, (pid, _, c) in enumerate(panneaux))
+        return ('<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Jouet - v7</title>'
+                '<style>@media print{[role="tabpanel"][hidden]{display:block}}</style></head><body><main>'
+                f'{avant}<div data-tabs><div role="tablist" aria-label="{tablist_label}">{onglets}</div>{corps}</div>'
+                '</main></body></html>')
+
+    def lien(href, texte="Fiche G19", extra=""):
+        return f'<a href="{href}" title="Le point de départ du parcours"{extra}>{texte}</a>'
+
+    def fiches(pre, *noms):
+        return "".join(f'<p id="{pre}-{n}">Fiche {n.upper()}.</p>' for n in noms)
+
+    p1 = ("p1", "P1 — Relecture", fiches("p1", "g19", "g20", "g3"))
+    p2 = ("p2", "P2 — Revue", fiches("p2", "g19", "g20"))
+
+    def dans(panneau, ajout):
+        return (panneau[0], panneau[1], panneau[2] + ajout)
+
+    jouets = [
+        ("un lien d'un onglet vers la jumelle de l'autre : accusé",
+         page([p1, dans(p2, f"<p>{lien('#p1-g19')}</p>")]), 1),
+        ("un lien vers la jumelle de son propre onglet : pas accusé",
+         page([p1, dans(p2, f"<p>{lien('#p2-g19')}</p>")]), 0),
+        ("un lien vers une cible sans jumelle dans son onglet : pas accusé",
+         page([p1, dans(p2, f"<p>{lien('#p1-g3', 'Fiche G3')}</p>")]), 0),
+        ("une ligne qui nomme P2, dans un onglet qui n'a pas de fiche, vers la jumelle de P1 : accusée",
+         page([("choix", "Choisir", "<table><tr><th>P2 — Revue</th><td>" + lien("#p1-g19") + "</td></tr></table>"), p1, p2]), 1),
+        ("la même ligne vers la fiche de P2 : le remède, pas accusé",
+         page([("choix", "Choisir", "<table><tr><th>P2 — Revue</th><td>" + lien("#p2-g19") + "</td></tr></table>"), p1, p2]), 0),
+        ("une ligne qui nomme deux onglets ne dit pas qui la porte : le panneau décide, pas accusé",
+         page([("choix", "Choisir", "<table><tr><th>P1 et P2</th><td>" + lien("#p1-g19") + "</td></tr></table>"), p1, p2]), 0),
+        ("une ligne qui ne nomme aucun onglet : le panneau décide, pas accusé",
+         page([("choix", "Choisir", "<table><tr><th>Débutant</th><td>" + lien("#p1-g19") + "</td></tr></table>"), p1, p2]), 0),
+        ("une ligne de planning dont la prose cite P2 (première cellule : une heure) ne devient pas la ligne de P2 : "
+         "le lien vers la fiche de son propre onglet P1 n'est pas accusé",
+         page([dans(p1, "<table><tr><td>9:45-10:30</td><td>Une idée différente de celle de P2, voir " + lien("#p1-g19") + "</td></tr></table>"), p2]), 0),
+        ("la ligne qui nomme P2 est dans l'onglet P1 et vise sa propre fiche : la ligne décide, accusé",
+         page([dans(p1, "<table><tr><th>P2 — Revue</th><td>" + lien("#p1-g19") + "</td></tr></table>"), p2]), 1),
+        ("le code de l'onglet est un mot entier : une ligne « P12 » ne nomme pas P1, le panneau P2 décide, accusé",
+         page([p1, dans(p2, "<table><tr><th>P12</th><td>" + lien("#p1-g19") + "</td></tr></table>")]), 1),
+        ("le lien nomme l'onglet visé dans son texte : le renvoi est voulu",
+         page([p1, dans(p2, f"<p>{lien('#p1-g19', 'Fiche G19 du parcours P1')}</p>")]), 0),
+        ("le lien nomme l'onglet visé dans son title : le renvoi est voulu",
+         page([p1, dans(p2, '<p><a href="#p1-g19" title="La fiche G19 du parcours P1, qui ouvre l\'autre onglet">Fiche G19</a></p>')]), 0),
+        ("le lien nomme l'onglet visé dans son aria-label : le renvoi est voulu",
+         page([p1, dans(p2, '<p><a href="#p1-g19" aria-label="Fiche G19, parcours P1">Fiche G19</a></p>')]), 0),
+        ("le title liste tous les parcours de la fiche, celui du porteur compris : il ne dit pas où le lien mène, accusé",
+         page([p1, dans(p2, '<p><a href="#p1-g19" title="G19, durée 25 min, parcours : P1, P2">Fiche G19</a></p>')]), 1),
+        ("le lien nomme un AUTRE onglet que celui qu'il vise : accusé",
+         page([p1, dans(p2, f"<p>{lien('#p1-g19', 'Fiche G19 du parcours P2')}</p>")]), 1),
+        ("un lien vers l'onglet lui-même (sommaire) : pas accusé",
+         page([p1, dans(p2, f"<p>{lien('#p1', 'Le parcours P1')}</p>")]), 0),
+        ("un lien vers un titre sans jumelle : pas accusé",
+         page([p1, dans(p2, f"<p>{lien('#p1-titre', 'Titre du parcours')}</p>"), ]), 0),
+        ("séparateur `_` : accusé",
+         page([("p1", "P1 — Relecture", '<p id="p1_g19">A</p><p id="p1_g20">B</p>'),
+               ("p2", "P2 — Revue", '<p id="p2_g19">A</p><p id="p2_g20">B</p>' + lien("#p1_g19"))]), 1),
+        ("suffixe de plusieurs jetons (`p1-fiche-g19`, `p2-fiche-g19`) : accusé",
+         page([("p1", "P1 — Relecture", '<p id="p1-fiche-g19">A</p><p id="p1-fiche-g20">B</p>'),
+               ("p2", "P2 — Revue", '<p id="p2-fiche-g19">A</p><p id="p2-fiche-g20">B</p>' + lien("#p1-fiche-g19"))]), 1),
+        ("une tête qui ne sert qu'un seul identifiant n'est pas un préfixe d'onglet : pas accusé",
+         page([("p1", "P1 — Relecture", '<p id="notes-1">A</p><p id="autre">B</p>'),
+               ("p2", "P2 — Revue", '<p id="faq-1">A</p><p id="autre-chose">B</p>' + lien("#notes-1", "Les notes"))]), 0),
+        ("la tête de la cible ne sert qu'un identifiant de son onglet, celle du porteur en sert deux : pas accusé",
+         page([("p1", "P1 — Relecture", '<p id="notes-1">A</p><p id="autre">B</p>'),
+               ("p2", "P2 — Revue", '<p id="faq-1">A</p><p id="faq-2">B</p>' + lien("#notes-1", "Les notes"))]), 0),
+        ("la tête du porteur ne sert qu'un identifiant de son onglet, celle de la cible en sert deux : pas accusé",
+         page([("p1", "P1 — Relecture", '<p id="notes-1">A</p><p id="notes-2">B</p>'),
+               ("p2", "P2 — Revue", '<p id="faq-1">A</p><p id="autre">B</p>' + lien("#notes-1", "Les notes"))]), 0),
+        ("les deux têtes servent chacune deux identifiants et le suffixe est le même : accusé",
+         page([("p1", "P1 — Relecture", '<p id="notes-1">A</p><p id="notes-2">B</p>'),
+               ("p2", "P2 — Revue", '<p id="faq-1">A</p><p id="faq-2">B</p>' + lien("#notes-1", "Les notes"))]), 1),
+        ("une cible dont tout l'identifiant est le suffixe (`fiche-g19`) n'a pas de tête : pas de jumelle, pas accusé",
+         page([("p1", "P1 — Relecture", '<p id="fiche-g19">A</p><p id="fiche-g20">B</p>'),
+               ("p2", "P2 — Revue", '<p id="p2-fiche-g19">A</p><p id="p2-fiche-g20">B</p>' + lien("#fiche-g19"))]), 0),
+        ("deux onglets sans fiche en commun : pas accusé",
+         page([("p1", "P1 — Relecture", fiches("p1", "g1", "g2")), ("p2", "P2 — Revue", fiches("p2", "g8", "g9") + lien("#p1-g1", "Fiche G1"))]), 0),
+        ("une page sans onglets : pas jugée",
+         '<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Jouet - v7</title></head><body><main>'
+         '<p id="p1-g19">A</p><p id="p1-g20">B</p><p id="p2-g19">A</p><p id="p2-g20">B</p>' + lien("#p1-g19") + '</main></body></html>', 0),
+        ("un lien d'un groupe d'onglets à un autre groupe : pas accusé",
+         page([p1, dans(p2, "<p>" + lien("#q1-g19") + "</p>")],
+              avant='<div data-tabs><div role="tablist" aria-label="Autres"><button type="button" role="tab" id="t-q1" aria-controls="q1" aria-selected="true">Q1 — Autre</button>'
+                    '<button type="button" role="tab" id="t-q2" aria-controls="q2" aria-selected="false">Q2 — Suite</button></div>'
+                    '<section role="tabpanel" id="q1" aria-labelledby="t-q1"><p id="q1-g19">A</p><p id="q1-g20">B</p></section>'
+                    '<section role="tabpanel" id="q2" aria-labelledby="t-q2" hidden><p id="q2-g19">A</p><p id="q2-g20">B</p></section></div>'), 0),
+        ("quatre liens accusés : le compte est dit",
+         page([p1, dans(p2, "".join(f"<p>{lien('#p1-' + n, 'Fiche ' + n.upper())}</p>" for n in ("g19", "g20", "g19", "g20")))]), 4),
+    ]
+    for libelle, html, attendu in jouets:
+        vus, echecs = l42(html)
+        obtenu = int(re.search(r"(\d+) lien\(s\)", vus[0]).group(1)) if vus else 0
+        cas(f"TF-3220 · jouet · {libelle}", obtenu == attendu and not echecs and len(vus) <= 1,
+            f"{attendu} lien(s) accusé(s), 0 échec", f"{obtenu} lien(s), {len(echecs)} échec(s)", " | ".join(vus))
+    return out
+
+
 def run_l39_graphique_maison():
     """TF-1857 (RA-12, lot Produit-79 20261017c) : L39, une rangée de chiffres clés ou un graphique en
     barres que le socle couvre par un composant, réalisés à la main — avertissement (règle neuve).
@@ -9594,7 +9735,7 @@ def main():
            + run_avertissements_13_10() + run_avertissements_14_10()
            + run_accolade_dans_une_valeur() + run_compte_regles_en_prose()
            + run_classe_source_machine() + run_avertissements_15_10()
-           + run_lot_v6_page()
+           + run_lot_v6_page() + run_lot_v7_onglets()
            + run_sections_lisibilite_publiees()
            + run_l39_graphique_maison() + run_dates_jjmm()
            + run_kpi_hors_page_conteneur() + run_lot_a_check_html()

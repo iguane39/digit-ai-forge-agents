@@ -1233,6 +1233,172 @@ def _cibles_onglets(barres) -> set:
     return cibles
 
 
+# L42 (TF-3220, RA-243, lot digit-ai-marketing 20261214f, 14/12/2026) — UN LIEN MÈNE D'ABORD À LA CIBLE DE SON PROPRE ONGLET.
+#
+# LE FAIT. Un guide à onglets (`tabs.js`) portait un tableau de choix : la ligne P2 renvoyait vers des fiches de
+# l'onglet P1, la ligne P5 vers P1, P2 et P3, et la fiche G21 de l'onglet P4 vers `#p1-g19`, alors que CHAQUE onglet
+# portait sa propre fiche G19. Le lecteur cliquait et changeait d'onglet au lieu de lire la fiche de son parcours.
+# check_html, render_page et 17 oracles de design rendaient PASS ; une relectrice humaine l'a vu.
+#
+# CE QUE `tabs.js` MARQUE, ET CE QU'IL NE MARQUE PAS. Un panneau est un élément `role="tabpanel"` que son onglet
+# (`role="tab"`, `aria-controls`) contrôle ; un `#hash` qui vise un élément à l'INTÉRIEUR d'un panneau ouvre cet onglet
+# (`ouvrirDepuisHash`). Le composant ne préfixe AUCUN identifiant : le préfixe d'un onglet (`p1-g19`, `p2-g19`) est une
+# convention de l'auteur de la page, que le socle ne voit que dans les `id` eux-mêmes. « Même suffixe » se définit donc
+# sur les `id`, sans nommer aucun préfixe d'avance : deux `id` ont le même suffixe quand ils ne diffèrent que par leur
+# TÊTE, c'est-à-dire que leurs jetons (séparés par `-` ou `_`) finissent par la même suite d'au moins un jeton et que
+# les deux têtes restantes sont non vides et différentes (`p1-g19` et `p2-g19` : tête `p1` et `p2`, suffixe `g19`).
+# Une tête n'est un préfixe d'onglet que si elle sert au moins deux `id` de son panneau : une rencontre de hasard
+# (`faq-1` dans un onglet, `notes-1` dans l'autre) n'en est pas une.
+#
+# QUI PORTE LE LIEN. Le panneau qui contient le lien, SAUF quand le lien est dans une ligne de tableau (`tr`) qui nomme
+# son parcours : le tableau de choix du fait n'est pas dans l'onglet P2, il en a une ligne. Une ligne nomme un onglet
+# quand sa PREMIÈRE CELLULE (l'en-tête de ligne) contient, comme mot entier, le code de son libellé (`P2` de « P2 — Parcours
+# Admin », casse comprise) ou son libellé (avec ou sans le code), et qu'un seul onglet du groupe est nommé : une ligne qui
+# en nomme deux ou aucun ne dit pas qui la porte, et le panneau contenant décide. La ligne entière ne sert pas : mesuré le
+# 14/12/2026 sur le guide du fait, une ligne de planning (« 9:45-10:30 … une idée différente de celle de P5 ») cite un autre
+# parcours en prose, et la lire comme « la ligne de P5 » accusait ses liens vers la fiche de son propre onglet.
+#
+# CE QUI N'EST PAS ACCUSÉ. (1) Un lien vers une cible qui n'a pas de jumelle dans l'onglet qui le porte : changer
+# d'onglet y est le seul chemin. (2) Un lien qui NOMME l'onglet visé dans son texte, son `title` ou son `aria-label`
+# (« G19 du parcours P1 ») : le renvoi est annoncé, donc voulu. (3) Un lien vers un onglet ou un panneau lui-même (le
+# sommaire de la page), un lien d'un groupe d'onglets à un autre, un panneau qui en contient un autre.
+#
+# SÉVÉRITÉ : AVERTISSEMENT (règle neuve, D-70 (b)) : le porteur d'un lien est INFÉRÉ par le nom de sa ligne, et un renvoi
+# voulu vers la même fiche d'un autre parcours existe sans que le texte du lien le dise. Le bruit est mesuré au rapport
+# de TF-3220 ; la bascule en échec est une décision à prendre sur cette mesure.
+LIEU_L42 = {"ligne": "dans la ligne qui nomme", "panneau": "dans l'onglet"}
+RE_CODE_ONGLET = re.compile(r"^[A-Za-zÀ-ÿ]{1,4}\d{1,3}(?![\w])")
+
+
+def _jetons_id(identifiant: str) -> list:
+    return [j for j in re.split(r"[-_]", identifiant) if j]
+
+
+def _meme_suffixe(x: str, y: str):
+    """`(tête de x, tête de y, suffixe)` quand les id x et y ne diffèrent que par leur tête, sinon None."""
+    tx, ty = _jetons_id(x), _jetons_id(y)
+    k = 0
+    while k < len(tx) and k < len(ty) and tx[-1 - k] == ty[-1 - k]:
+        k += 1
+    if k == 0 or k >= len(tx) or k >= len(ty):
+        return None
+    tete_x, tete_y = "-".join(tx[:-k]), "-".join(ty[:-k])
+    return None if tete_x == tete_y else (tete_x, tete_y, "-".join(tx[-k:]))
+
+
+def _tete_sert_deux_id(tete: str, identifiants) -> bool:
+    return sum(1 for i in identifiants if i.startswith(tete + "-") or i.startswith(tete + "_")) >= 2
+
+
+def _noms_d_onglet(onglet) -> tuple:
+    """`(code, libellé, libellé sans le code)` d'un onglet ; chaque entrée est une chaîne ou ''."""
+    libelle = onglet.texte_propre()
+    m = RE_CODE_ONGLET.match(libelle)
+    code = m.group(0) if m else ""
+    reste = re.sub(r"^[\s\-–—:·.]+", "", libelle[len(code):]) if code else ""
+    return code, libelle, reste
+
+
+def _onglet_nomme(texte: str, noms: tuple) -> bool:
+    code, libelle, reste = noms
+    if code and re.search(r"(?<![\w])" + re.escape(code) + r"(?![\w])", texte):
+        return True
+    bas = texte.casefold()
+    return any(len(n) >= 4 and n.casefold() in bas for n in (libelle, reste) if n)
+
+
+def liens_vers_un_autre_onglet(a: Arbre, ids: dict) -> list:
+    """Les liens internes que L42 accuse : chacun mène à un autre onglet alors que l'onglet qui le porte a un
+    élément de même suffixe. Voir le bloc de commentaires de L42 pour les définitions."""
+    groupes = []     # par barre d'onglets : liste de (onglet, panneau)
+    groupe_de = {}   # id(panneau) -> numéro de groupe
+    for _, onglets in _barres_onglets(a):
+        paires = []
+        for o in onglets:
+            p = ids.get((o.att("aria-controls") or "").strip())
+            if p is not None and (p.att("role") or "").strip().lower() == "tabpanel" and id(p) not in groupe_de:
+                paires.append((o, p))
+        if len(paires) >= 2:
+            for _, p in paires:
+                groupe_de[id(p)] = len(groupes)
+            groupes.append(paires)
+    if not groupes:
+        return []
+    contenu = {}     # id(panneau) -> {id: noeud} des éléments à identifiant qu'il contient
+    for paires in groupes:
+        for _, p in paires:
+            contenu[id(p)] = {n.attrs["id"]: n for n in p.descendants() if n.attrs.get("id")}
+    noms = {id(p): _noms_d_onglet(o) for paires in groupes for o, p in paires}
+    onglet_de = {id(p): o for paires in groupes for o, p in paires}
+    # Les id d'un panneau rangés par dernier jeton : seuls ceux-là peuvent avoir le même suffixe qu'une cible.
+    par_fin = {}
+    for cle, identifiants in contenu.items():
+        rangement = {}
+        for i in identifiants:
+            jt = _jetons_id(i)
+            if jt:
+                rangement.setdefault(jt[-1], []).append(i)
+        par_fin[cle] = rangement
+    comptes = {}     # (panneau, tête) -> la tête sert-elle deux id du panneau ?
+
+    def _tete_sert(tete, panneau):
+        cle = (id(panneau), tete)
+        if cle not in comptes:
+            comptes[cle] = _tete_sert_deux_id(tete, contenu[id(panneau)])
+        return comptes[cle]
+
+    def panneau_contenant(noeud, g):
+        for anc in noeud.ancetres():
+            if groupe_de.get(id(anc)) == g:
+                return anc
+        return None
+
+    accusations = []
+    for lien in [n for n in a.racine.descendants() if n.tag == "a"]:
+        href = (lien.att("href") or "").strip()
+        cible = ids.get(href[1:]) if href.startswith("#") and len(href) > 1 else None
+        if cible is None or id(cible) in groupe_de:
+            continue
+        cote = None
+        for anc in cible.ancetres():
+            if id(anc) in groupe_de:
+                cote = anc
+                break
+        if cote is None:
+            continue
+        g = groupe_de[id(cote)]
+        # Le porteur du lien : la ligne qui nomme UN onglet du groupe, sinon le panneau qui contient le lien.
+        porteur, via = None, "panneau"
+        ligne = next((anc for anc in [lien, *lien.ancetres()] if anc.tag == "tr"), None)
+        if ligne is not None:
+            cellules = [c for c in ligne.enfants if isinstance(c, Noeud) and c.tag in ("td", "th")]
+            nommes = [p for _, p in groupes[g] if cellules and _onglet_nomme(cellules[0].texte_propre(), noms[id(p)])]
+            if len(nommes) == 1:
+                porteur, via = nommes[0], "ligne"
+        if porteur is None:
+            porteur = panneau_contenant(lien, g)
+        if porteur is None or porteur is cote:
+            continue
+        if any(x is porteur for x in cote.ancetres()) or any(x is cote for x in porteur.ancetres()):
+            continue
+        annonce = " ".join([lien.texte_propre(), lien.att("title") or "", lien.att("aria-label") or ""])
+        # Annoncé : le lien nomme l'onglet visé SANS nommer celui qui le porte. Une infobulle qui liste tous les
+        # parcours de la fiche (« parcours : P1, P2, P3 ») nomme aussi l'onglet porteur : elle ne dit pas où le lien mène.
+        if _onglet_nomme(annonce, noms[id(cote)]) and not _onglet_nomme(annonce, noms[id(porteur)]):
+            continue
+        jetons = _jetons_id(href[1:])
+        candidats = par_fin[id(porteur)].get(jetons[-1], []) if jetons else []
+        jumelle = next(((j, m) for j in candidats
+                        for m in [_meme_suffixe(href[1:], j)]
+                        if m and _tete_sert(m[0], cote) and _tete_sert(m[1], porteur)), None)
+        if jumelle is None:
+            continue
+        accusations.append({"lien": lien, "href": href, "jumelle": jumelle[0], "suffixe": jumelle[1][2], "via": via,
+                            "onglet_porteur": onglet_de[id(porteur)].texte_propre(),
+                            "onglet_vise": onglet_de[id(cote)].texte_propre()})
+    return accusations
+
+
 def _sommaire(a: Arbre):
     """Le premier nav candidat — conservé pour les règles qui désignent UN sommaire (L7, L10)."""
     tous = _sommaires(a)
@@ -4590,6 +4756,24 @@ def check_lisibilite(html: str, a: Arbre):
                      "réaffiche — à l'impression, TOUS les panneaux se lisent "
                      "([role=\"tabpanel\"][hidden] { display: block } sous @media print).")
 
+    # --- L42 : un lien mène d'abord à la cible de son propre onglet (TF-3220, RA-243) -----------
+    # Voir `RE_CODE_ONGLET` pour le fait, les définitions et la sévérité. AVERTISSEMENT.
+    vers_autre_onglet = liens_vers_un_autre_onglet(a, ids)
+    if vers_autre_onglet:
+        exemples = " ; ".join(
+            f"« {(x['lien'].texte_propre() or '(sans texte)')[:30]} » → {x['href']} (onglet « {x['onglet_vise'][:30]} ») "
+            f"{LIEU_L42[x['via']]} « {x['onglet_porteur'][:30]} », "
+            f"qui porte #{x['jumelle']}" for x in vers_autre_onglet[:3])
+        warns.append(
+            f"L42 lien qui change d'onglet alors que son onglet porte la même cible (avertissement) : "
+            f"{len(vers_autre_onglet)} lien(s) — {exemples}{' …' if len(vers_autre_onglet) > 3 else ''}. "
+            "Le lecteur clique et quitte son parcours pour lire la fiche d'un autre : un lien mène d'abord à la "
+            "cible de son propre onglet. Remède : viser l'identifiant de l'onglet qui porte le lien "
+            "(#<préfixe de cet onglet>-<suffixe>). Si le renvoi vers l'autre onglet est voulu, nommer cet onglet "
+            "dans le texte, le `title` ou l'`aria-label` du lien (« G19 du parcours P1 ») : il n'est plus accusé. "
+            "Ne sont pas accusés : un lien vers une cible sans jumelle dans son onglet, un lien d'un groupe d'onglets "
+            "à un autre, un lien vers un onglet ou un panneau lui-même.")
+
     # --- L17 : ligne de tableau dépliable (composant table-detail.js) ---------
     # TF-0432 (lot Produit-05 20260820b) : toute ligne tr[data-detail] a un id et un bouton qui la
     # vise, sa cellule couvre toutes les colonnes, et elle s'imprime dépliée.
@@ -6742,6 +6926,13 @@ def non_juge(classe: str = CLASSE_PAR_DEFAUT, origine: str = "", feuilles=None) 
         "porte `data-budget-mots` (ou `data-budget-mots-total`), hors table, pre, nav, svg et sous-sections. Une page "
         "qui ne déclare rien n'est pas jugée, un texte hors de toute <section> n'est compté que dans le total, et la "
         "pertinence du budget (250 mots par défaut, 90e centile des documents types du pilot) reste à la revue de lecture",
+        # TF-3220 (14/12/2026) — ce que L42 ne voit pas, publié.
+        "UN LIEN QUI CHANGE D'ONGLET n'est accusé (L42) que si l'onglet qui le porte a un élément de même suffixe "
+        "d'identifiant (`p1-g19`, `p2-g19`) : le préfixe d'un onglet est une convention de la page, que `tabs.js` ne pose pas, "
+        "et L42 ne le reconnaît qu'à une tête partagée par deux identifiants de l'onglet. Le porteur d'un lien dans une ligne "
+        "de tableau est INFÉRÉ par sa première cellule (code ou libellé d'un seul onglet) ; une ligne qui ne le nomme pas, ou "
+        "qui en nomme deux, laisse décider le panneau qui la contient. Un renvoi voulu vers l'autre parcours que le lien ne "
+        "nomme pas (ni texte, ni title, ni aria-label) est accusé : la revue de lecture le juge",
         "UNE INFOBULLE QUI PARAPHRASE n'est pas jugée. L3 bis voit la redite exacte de la cible et "
         "de son voisinage, la recopie d'une cible de lien ou d'une légende, et, ligne par ligne, "
         "la recopie du texte de SON groupe SVG ou de SA ligne de tableau, préfixe de code retiré "

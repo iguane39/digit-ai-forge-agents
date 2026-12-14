@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L42 renvoi vers une cible unique — 20261214j</title>
+<style>
+[hidden]{display:none !important}
+:root{--ink:#0F172A;--mark:#FEF08A;--head:"Roboto",system-ui,sans-serif;
+ --sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans);color:var(--ink)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+mark.find{background:var(--mark);color:inherit;padding:0;margin:0;display:inline}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff} [role="tabpanel"][hidden]{display:block}}
+</style></head>
+<!--
+  Fixture L42 LÉGITIME (TF-3220, 14/12/2026) : un lien qui change d'onglet et que L42 n'accuse pas.
+
+  Trois liens quittent l'onglet qui les porte. Aucun n'a de jumelle dans son onglet : la fiche `#p1-g3` (méthode de
+  relecture) n'existe que dans l'onglet P1, et `#p4-g21` que dans l'onglet P4. Le lecteur de l'onglet P2 qui
+  veut la méthode n'a pas d'autre chemin que d'y aller. Les deux onglets portent chacun des fiches de suffixes
+  différents (`g19`, `g20` pour P2 ; `g3`, `g7` pour P1 ; `g21`, `g22` pour P4) : aucun suffixe ne se recoupe.
+
+  Attendu : 0 avertissement L42, 0 échec.
+-->
+<body><main class="wrap">
+<h1>Guide de l'apprenant</h1>
+<div class="tabs" data-tabs><div role="tablist" aria-label="Parcours">
+<button type="button" role="tab" id="tab-p1" aria-controls="p1" aria-selected="true">P1 — Relecture</button>
+<button type="button" role="tab" id="tab-p2" aria-controls="p2" aria-selected="false" tabindex="-1">P2 — Revue de code</button>
+<button type="button" role="tab" id="tab-p4" aria-controls="p4" aria-selected="false" tabindex="-1">P4 — Tests</button>
+</div>
+<section role="tabpanel" id="p1" aria-labelledby="tab-p1">
+<h2 id="p1-titre">Parcours P1</h2>
+<p id="p1-g3">Fiche G3&nbsp;: la méthode de relecture en trois passes.</p>
+<p id="p1-g7">Fiche G7&nbsp;: relire une note de cadrage.</p>
+</section>
+<section role="tabpanel" id="p2" aria-labelledby="tab-p2" hidden>
+<h2 id="p2-titre">Parcours P2</h2>
+<p id="p2-g19">Fiche G19&nbsp;: revoir une demande de fusion courte, avec la <a href="#p1-g3" title="Les trois passes, avec un exemple court">méthode de relecture</a>.</p>
+<p id="p2-g20">Fiche G20&nbsp;: revoir une demande de fusion longue, puis <a href="#p4-g21" title="Un cas de non-régression à reproduire">tester la correction</a>.</p>
+</section>
+<section role="tabpanel" id="p4" aria-labelledby="tab-p4" hidden>
+<h2 id="p4-titre">Parcours P4</h2>
+<p id="p4-g21">Fiche G21&nbsp;: écrire un test de non-régression.</p>
+<p id="p4-g22">Fiche G22&nbsp;: lancer la suite et lire son verdict, après la <a href="#p1-g7" title="Le cadrage des notes, à lire avant la suite de tests">fiche G7</a>.</p>
+</section>
+</div></main></body></html>

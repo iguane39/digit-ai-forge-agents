@@ -1,4 +1,4 @@
-# Lisibilité — règles L1 à L41
+# Lisibilité — règles L1 à L42
 
 Une page peut être **exacte, chartée, accessible et illisible**. La charte règle la forme,
 `zero-defaut-visuel.md` règle le rendu ; ce document règle ce que le lecteur peut
@@ -2074,11 +2074,62 @@ dotés d'une infobulle.
 Fixtures : `l41-liens-sans-infobulle.html` (rouge : quatre liens dont deux ancres, et quatre liens exemptés), `l41-liens-avec-infobulle.html`
 (verte : le remède joué, `title` et `aria-describedby` résolu, les mêmes liens exemptés).
 
+## L42 — Un lien mène d'abord à la cible de son propre onglet (TF-3220, RA-243, 14/12/2026)
+
+**Le fait.** Retour du 14/12/2026 : dans un guide à onglets (`assets/tabs.js`), le tableau de choix renvoyait ses lignes P2 à P5 vers
+des fiches de l'onglet P1 (la ligne P5 vers P1, P2 et P3), alors que chaque parcours portait sa propre fiche du même numéro. Le
+lecteur cliquait, changeait d'onglet et perdait son parcours. `check_html`, `render_page` et 17 oracles de design rendaient PASS ;
+une relectrice humaine l'a vu.
+
+**Ce que `tabs.js` marque, et ce qu'il ne marque pas.** Un panneau est un élément `role="tabpanel"` que son onglet (`role="tab"`,
+`aria-controls`) contrôle ; un `#hash` qui vise un élément à l'intérieur d'un panneau ouvre cet onglet. Le composant ne préfixe
+aucun identifiant : `p1-g19` et `p2-g19` sont une convention de la page. « Même suffixe » se définit donc sur les `id`, sans
+nommer de préfixe d'avance : deux `id` ont le même suffixe quand leurs jetons (séparés par `-` ou `_`) finissent par la même suite
+et que les deux têtes restantes sont non vides et différentes (`p1-g19` et `p2-g19` : têtes `p1` et `p2`, suffixe `g19` ; un `id`
+sans tête, `fiche-g19`, n'a pas de jumelle préfixée). **Une tête n'est un préfixe d'onglet que si elle sert au moins deux `id` de
+son onglet** : `faq-1` dans un onglet et `notes-1` dans l'autre ne sont pas des jumelles.
+
+**La règle.** Un lien interne dont la cible est dans un onglet autre que celui qui le porte est signalé quand l'onglet qui le porte
+contient un élément de même suffixe que la cible. L'onglet qui porte le lien est celui qui le contient, **sauf** quand le lien est dans une ligne de
+tableau qui nomme son parcours : le tableau de choix du fait est posé dans un onglet « Choisir », et c'est sa ligne « P2 » qui porte
+le lien de P2. Une ligne nomme un onglet quand sa première cellule (l'en-tête de ligne, jamais la ligne entière : une ligne de
+planning qui cite « celle de P5 » en prose n'est pas la ligne de P5) contient, comme mot entier et casse comprise, le code du libellé de l'onglet (`P2` de « P2 · Une évolution ») ou son libellé, avec ou sans le code, et qu'un seul onglet
+du groupe est nommé. Une ligne qui en nomme deux ou aucun ne dit pas qui la porte : le panneau qui la contient décide. Le constat
+compte les liens, en cite trois (texte, cible, onglet visé, onglet porteur, jumelle) et donne le remède : viser l'identifiant de
+l'onglet qui porte le lien.
+
+**Ce qui n'est pas accusé.** (1) Un lien vers une cible sans jumelle dans l'onglet qui le porte : changer d'onglet y est le seul
+chemin. (2) Un lien qui nomme l'onglet visé dans son texte, son `title` ou son `aria-label` (« G19 du parcours P1 ») : le renvoi est
+annoncé, donc voulu, à la condition de ne pas nommer aussi l'onglet qui le porte : un `title` qui liste tous les parcours de la fiche
+(« parcours : P1, P2, P3 ») ne dit pas où le lien mène. (3) Un lien vers un onglet ou un panneau lui-même
+(sommaire), un lien d'un groupe d'onglets à un autre, un panneau qui en contient un autre. **Limites dites** : le porteur d'une ligne
+est inféré par son nom ; un renvoi voulu que le lien ne nomme pas est accusé, la revue de lecture le juge ; un onglet dont les `id` ne
+suivent aucune convention de tête n'est pas lu.
+
+**Sévérité : avertissement** (règle neuve, D-70 (b)). Bruit mesuré le 14/12/2026 : **0 page avertie sur 1 035 pages HTML versionnées**
+des forges et du pilot (dont 30 portent des onglets, `role="tabpanel"`), 0 changement de verdict (échecs) et 0 changement des autres
+avertissements. Sur 1 915 pages versionnées de 15 dépôts de produits (49 portent des onglets) : **0 page avertie**. Les 49 pages à onglets
+sont comparées en entier avant et après (0 changement de verdict, 0 autre avertissement modifié) ; les 1 866 autres n'ont aucun
+`role="tabpanel"`, la règle n'y lit rien, et la comparaison complète n'y a pas été rejouée (heures de rendu pour des pages de 15 à 80 s
+chacune). Sur les 7 versions du guide du fait présentes sur le disque (6 à onglets), **2 pages averties,
+35 liens chacune**, les deux versions qui portent le défaut ; la version corrigée et les quatre autres versions à onglets : 0 ; aucun
+verdict ni autre avertissement ne change sur ces 7 pages. **Ce que ce zéro vaut** : sur les 79 pages à onglets des deux populations
+(30 des forges et du pilot, 49 des produits), 36 portent des identifiants de même suffixe entre deux de leurs onglets (tableaux de bord
+de tests, audits, maquettes : des identifiants numérotés par onglet) et aucune n'est avertie, faute de lien qui change d'onglet vers une
+jumelle de l'onglet porteur. Le zéro prouve que la règle ne s'accroche pas à ces identifiants numérotés ; il ne chiffre pas le taux de
+faux positifs sur des guides à tableau de choix, dont le parc ne porte qu'un exemplaire (le guide du fait).
+L'avertissement garde l'inférence du porteur d'une ligne et le renvoi voulu non nommé hors de l'échec ; la bascule en échec est une décision sur
+cette mesure, quand des pages à onglets auront porté la règle assez longtemps pour en juger le bruit.
+
+Fixtures : `l42-lien-change-d-onglet.html` (rouge : la ligne P2 vers `#p1-g19` et la fiche G21 de P4 vers `#p1-g19`, avec deux liens
+non accusés), `l42-lien-vers-son-onglet.html` (verte : le remède joué, un renvoi à cible unique, un renvoi qui nomme l'onglet visé, un
+lien vers un onglet), `l42-renvoi-vers-cible-unique.html` (légitime : des liens qui changent d'onglet vers une cible qui n'existe que là).
+
 ## Lancer le contrôle
 
 ```bash
-python scripts/check_html.py page.html                 # charte + a11y + print + L1-L41
-python scripts/check_html.py page.html --regles L      # lisibilité seule (L1-L41)
+python scripts/check_html.py page.html                 # charte + a11y + print + L1-L42
+python scripts/check_html.py page.html --regles L      # lisibilité seule (L1-L42)
 python scripts/check_html.py page.html --output json
 python scripts/check_html.py page.html --classe=source-machine   # page lue par une machine (TF-1589)
 python scripts/check_html.py page.html --classe=page-servie      # page servie avec ses fichiers : feuilles liées lues (TF-2543)
