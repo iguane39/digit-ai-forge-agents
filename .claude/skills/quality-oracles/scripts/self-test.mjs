@@ -4270,7 +4270,9 @@ else {
       const j1bis = jouer(rompu, '2026-10-01');
       const j2 = jouer(poser('t2-ko/main.tf', 'variable "x" {\n  type = string\n}\n\noutput "y" {\n  value = var.z\n}\n'), '2026-10-01');
       const j2ok = jouer(poser('t2-ok/main.tf', 'variable "x" {\n  type = string\n}\n\noutput "y" {\n  value = var.x\n}\n'), '2026-10-01');
-      const j2init = jouer(poser('t2-init/main.tf', 'terraform {\n  required_providers {\n    azurerm = {\n      source = "hashicorp/azurerm"\n    }\n  }\n}\n'), '2026-10-01');
+      // TF-3210 : un fournisseur non installé se rejoue en conteneur quand docker répond ; ce cas prouve la forme SANS conteneur
+      // (T2 non jouée, dite, jamais imputée à la configuration), docker est donc rendu injoignable pour lui. Assertion inchangée.
+      const j2init = jouer(poser('t2-init/main.tf', 'terraform {\n  required_providers {\n    azurerm = {\n      source = "hashicorp/azurerm"\n    }\n  }\n}\n'), '2026-10-01', { ...process.env, DOCKER_HOST: 'tcp://127.0.0.1:9' });
       const t1Ligne = (j1.findings || []).find((f) => f.regle === 'T1');
       if (j1.verdict !== 'FAIL' || !t1Ligne || !/:4$/.test(t1Ligne.where)) ko(`TF-1492 (C) : le format rompu rend ${j1.verdict} (${t1Ligne ? t1Ligne.where : 'sans T1'}) — attendu FAIL par T1 à la ligne 4`);
       else if (j1bis.verdict !== 'PASS') ko(`TF-1492 (C) : après terraform fmt, le remède que T1 prescrit, la configuration rend ${j1bis.verdict}`);
@@ -6409,6 +6411,122 @@ else {
       E: 'un dossier : .github et YAML sans les clés écartés et dits, gabarit cité jugé sans ces clés, chaîne de gabarits, cycle et doublon jugés une fois, faute dans le second pipeline',
       F: 'SKIP motivé (exit 2) sur un fichier sans les clés, une extension non gérée, un dossier sans pipeline, un fichier absent ; une option inconnue est refusée (exit 2, stdout vide)' };
     for (const g of Object.keys(E)) E[g].length ? ko(`TF-3209 (${g}) : ` + E[g].join(' ; ')) : ok(`TF-3209 (${g}) : ${compte[g]}`);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+// TF-3210 (14/12/2026) — UNE T2 QUE LE POSTE NE PEUT PAS JOUER SE REJOUE EN CONTENEUR, ET LE VERDICT LE DIT.
+//
+// LE FAIT (retour de Produit-90, 14/12/2026) : le fournisseur microsoft/azuredevops 1.16.0 est bloqué sur le poste par la
+// stratégie de contrôle d'application ; oracle-terraform rendait PASS avec T2 (validate) « non jouée », alors que
+// `terraform validate` dans l'image hashicorp/terraform:1.12.2 rendait « valide ». CE BLOC, qui joue DOCKER POUR DE VRAI quand
+// il répond et saute avec sa raison sinon :
+//   (A) un module dont le poste ne peut pas jouer validate (module non installé) : T2 jouée en conteneur de l'image de même
+//       version que le Terraform du poste, PASS, le verdict dit « T2 jouée en conteneur <image> », la cible reste intacte
+//       (aucun .terraform, mêmes fichiers) et aucun conteneur ne reste ;
+//   (B) le cas rouge : la même configuration avec une variable non déclarée rend FAIL par T2 localisé, jouée en conteneur ;
+//       le remède (la variable déclarée) rend PASS ;
+//   (C) la copie n'emporte ni fichier d'environnement, ni état, ni fichier de variables : trois file() qui les lisent
+//       échouent dans le conteneur ;
+//   (D) docker injoignable : le comportement d'avant, PASS, T2 « non jouée » au non_juge avec la raison docker ;
+//   (E) un init impossible dans le conteneur (module hors de la copie) : T2 « non jouée » avec sa cause, jamais FAIL ;
+//   (F) la version exigée par required_version, quand le poste n'y satisfait pas, fixe l'image ;
+//   (G) un fournisseur à télécharger (cas du fait) : joué pour de vrai ; sans réseau, T2 est dite non jouée et le bloc le dit.
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-3210-'));
+  try {
+    const O = path.join(SKILLDIR, 'scripts', 'oracle-terraform.mjs');
+    const tfPoste = spawnSync('terraform', ['version', '-json'], { encoding: 'utf8', timeout: 30000 });
+    let versionTf = null; try { versionTf = JSON.parse(tfPoste.stdout).terraform_version; } catch { /* terraform absent */ }
+    const dockerPoste = spawnSync('docker', ['version', '--format', '{{.Server.Version}}'], { encoding: 'utf8', timeout: 20000 });
+    const dockerRepond = !dockerPoste.error && dockerPoste.status === 0 && String(dockerPoste.stdout || '').trim() !== '';
+    const SANS_DOCKER = { ...process.env, DOCKER_HOST: 'tcp://127.0.0.1:9' };
+    const jouer = (cible, env = process.env) => {
+      const r = spawnSync(process.execPath, [O, cible, '--date-application', '2026-10-01'], { encoding: 'utf8', timeout: 900000, env });
+      try { return JSON.parse(r.stdout); } catch { return { verdict: '?', findings: [], non_juge: [], motif: (r.stderr || '').slice(0, 160) }; }
+    };
+    let n = 0;
+    const poser = (fichiers) => {
+      const d = path.join(tmp, 'c' + (n++));
+      for (const [rel, texte] of Object.entries(fichiers)) { const p = path.join(d, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, texte, 'utf8'); }
+      return d;
+    };
+    const T = (...lignes) => lignes.join('\n') + '\n';
+    const arbre = (d) => { const l = []; const m = (x) => { for (const e of fs.readdirSync(x, { withFileTypes: true })) { const p = path.join(x, e.name); if (e.isDirectory()) { l.push(path.relative(d, p) + '/'); m(p); } else l.push(path.relative(d, p) + ':' + fs.statSync(p).size); } }; m(d); return l.sort().join('|'); };
+    const regles = (j) => [...new Set((j.findings || []).filter((f) => f.sev === 'bloquant').map((f) => f.regle))].sort().join('+');
+    const nj = (j, re) => (j.non_juge || []).some((x) => re.test(x));
+    const RACINE = T('module "s" {', '  source = "./sub"', '  nom    = "x"', '}', '', 'output "n" {', '  value = module.s.nom', '}');
+    const SUB = T('variable "nom" {', '  type = string', '}', '', 'output "nom" {', '  value = var.nom', '}');
+    const SUB_ROUGE = T('variable "nom" {', '  type = string', '}', '', 'output "nom" {', '  value = var.inconnue', '}');
+    const echecs = [];
+    const conteneursRestants = () => { const r = spawnSync('docker', ['ps', '-a', '--filter', 'name=oracle-terraform-t2', '--format', '{{.Names}}'], { encoding: 'utf8', timeout: 30000 }); return String(r.stdout || '').trim(); };
+    if (!versionTf) ok('TF-3210 : NON JOUÉ — terraform introuvable sur ce poste : T2, sur le poste comme en conteneur, ne peut pas se montrer ici, et c est dit');
+    else {
+      // (D) docker injoignable : le comportement d'avant.
+      {
+        const d = poser({ 'main.tf': RACINE, 'sub/main.tf': SUB });
+        const j = jouer(d, SANS_DOCKER);
+        if (j.verdict !== 'PASS' || !nj(j, /^T2 non jouée : Module not installed/) || !nj(j, /T2 en conteneur impossible : docker/) || (j.etapes.standard.t2 || '') !== 'non jouée sur le poste') echecs.push(`(D) docker injoignable : ${j.verdict}, T2 ${j.etapes && j.etapes.standard && j.etapes.standard.t2} — attendu PASS, T2 non jouée sur le poste, raison docker dite`);
+      }
+      if (!dockerRepond) ok('TF-3210 : NON JOUÉ — docker ne répond pas sur ce poste (' + String(dockerPoste.error ? dockerPoste.error.code : (dockerPoste.stderr || '').split(/\r?\n/)[0]).slice(0, 80) + ') : T2 en conteneur ne peut pas se montrer ici, et c est dit ; le comportement sans docker (D) est prouvé' + (echecs.length ? ' — mais ' + echecs.join(' ; ') : ''));
+      else {
+        const image = `hashicorp/terraform:${versionTf}`;
+        // (A) module non installé : jouée en conteneur, cible intacte.
+        {
+          const d = poser({ 'main.tf': RACINE, 'sub/main.tf': SUB });
+          const avant = arbre(d);
+          const j = jouer(d);
+          if (j.verdict !== 'PASS') echecs.push(`(A) ${j.verdict} (${regles(j)} ${j.motif || ''}) au lieu de PASS`);
+          else if (j.etapes.standard.t2 !== `jouée en conteneur ${image}`) echecs.push(`(A) T2 « ${j.etapes.standard.t2} » au lieu de « jouée en conteneur ${image} »`);
+          else if (!(j.findings || []).some((f) => f.regle === 'T2' && f.sev === 'info' && f.msg.startsWith(`T2 jouée en conteneur ${image}`))) echecs.push('(A) le verdict ne dit pas « T2 jouée en conteneur <image> » dans un constat');
+          else if (!(j.findings || []).some((f) => /T2 jouée en conteneur/.test(f.msg) && f.where)) echecs.push('(A) le constat de T2 en conteneur n est pas localisé');
+          else if (nj(j, /^T2 non jouée/)) echecs.push('(A) T2 est dite jouée en conteneur ET non jouée');
+          else if (arbre(d) !== avant) echecs.push('(A) la cible a changé : ' + avant + ' → ' + arbre(d));
+        }
+        // (B) le cas rouge, et son remède.
+        {
+          const j = jouer(poser({ 'main.tf': RACINE, 'sub/main.tf': SUB_ROUGE }));
+          const t2 = (j.findings || []).filter((f) => f.regle === 'T2' && f.sev === 'bloquant');
+          if (j.verdict !== 'FAIL' || regles(j) !== 'T2' || t2.length !== 1) echecs.push(`(B) la variable non déclarée rend ${j.verdict} (${regles(j)}, ${t2.length} T2) au lieu de FAIL par un T2`);
+          else if (t2[0].where !== 'sub/main.tf:6' || !t2[0].msg.includes(`conteneur ${image}`)) echecs.push(`(B) T2 localisé « ${t2[0].where} », « ${t2[0].msg.slice(0, 80)} » au lieu de sub/main.tf:6 jouée en conteneur`);
+          const remede = jouer(poser({ 'main.tf': RACINE, 'sub/main.tf': SUB }));
+          if (remede.verdict !== 'PASS') echecs.push(`(B) le remède (la variable déclarée) rend ${remede.verdict}`);
+        }
+        // (C) la copie n'emporte ni .env, ni état, ni .tfvars : trois file() échouent dans le conteneur.
+        {
+          const j = jouer(poser({ 'main.tf': T('module "s" {', '  source = "./sub"', '  nom    = "x"', '}', '', 'output "e" {', '  value = file("${path.module}/.env")', '}', '', 'output "t" {', '  value = file("${path.module}/terraform.tfstate")', '}', '', 'output "v" {', '  value = file("${path.module}/prd.tfvars")', '}'), 'sub/main.tf': SUB, '.env': 'FAUX=essai\n', 'terraform.tfstate': '{}\n', 'prd.tfvars': 'nom = "x"\n' }));
+          const t2 = (j.findings || []).filter((f) => f.regle === 'T2' && f.sev === 'bloquant');
+          if (j.verdict !== 'FAIL' || t2.length !== 3 || !t2.every((f) => /no file exists/.test(f.msg))) echecs.push(`(C) .env, état et .tfvars lus dans le conteneur : ${j.verdict}, ${t2.length} T2 (attendu FAIL par 3 « no file exists » : rien n a été copié)`);
+        }
+        // (E) init impossible dans le conteneur : un module situé hors du dossier jugé.
+        {
+          const j = jouer(poser({ 'dossier/main.tf': T('module "s" {', '  source = "../hors"', '}') }) + path.sep + 'dossier');
+          if (j.verdict !== 'PASS' || !nj(j, /T2 en conteneur .* non jouée : terraform init a échoué dans le conteneur/) || (j.etapes.standard.t2 || '') !== 'non jouée sur le poste') echecs.push(`(E) init impossible : ${j.verdict}, T2 « ${j.etapes && j.etapes.standard && j.etapes.standard.t2} » — attendu PASS (jamais FAIL) avec la cause d init dite`);
+        }
+        // (F) required_version que le poste ne tient pas : l'image est celle que la configuration exige (l'image locale 1.9.8, sinon elle est tirée).
+        {
+          const exige = versionTf === '1.9.8' ? '1.12.2' : '1.9.8';
+          const j = jouer(poser({ 'main.tf': T('terraform {', `  required_version = "= ${exige}"`, '}', '', 'module "s" {', '  source = "./sub"', '  nom    = "x"', '}'), 'sub/main.tf': SUB }));
+          if (j.verdict === 'PASS' && j.etapes.standard.t2 === `jouée en conteneur hashicorp/terraform:${exige}`) { /* tenu */ }
+          else if (j.verdict === 'PASS' && nj(j, new RegExp(`T2 en conteneur hashicorp/terraform:${exige.replace(/\./g, '\\.')} non jouée : (terraform init a échoué|sortie illisible)`))) ok(`TF-3210 (F) : NON JOUÉ en conteneur — l image hashicorp/terraform:${exige} n a pas pu être obtenue ou lancée (réseau ?), T2 dite non jouée avec sa cause`);
+          else echecs.push(`(F) required_version = ${exige} : ${j.verdict}, T2 « ${j.etapes && j.etapes.standard && j.etapes.standard.t2} » — attendu l image hashicorp/terraform:${exige}`);
+        }
+        // (G) le fournisseur à télécharger, cas du fait : joué pour de vrai, réseau requis.
+        {
+          const PROJET = (corps) => T('terraform {', '  required_providers {', '    azuredevops = {', '      source  = "microsoft/azuredevops"', '      version = "1.16.0"', '    }', '  }', '}', '', 'provider "azuredevops" {}', '', 'resource "azuredevops_project" "p" {', ...corps, '}');
+          const vert = jouer(poser({ 'main.tf': PROJET(['  name = "exemple"']) }));
+          const rouge = jouer(poser({ 'main.tf': PROJET(['  name    = "exemple"', '  inconnu = true']) }));
+          const reseau = vert.verdict === 'PASS' && nj(vert, /T2 en conteneur .* non jouée : terraform init a échoué/);
+          if (reseau) ok('TF-3210 (G) : NON JOUÉ — l init du fournisseur microsoft/azuredevops a échoué dans le conteneur (pas de réseau vers le registre ?) : T2 dite non jouée avec sa cause, PASS conservé, jamais FAIL');
+          else if (vert.verdict !== 'PASS' || vert.etapes.standard.t2 !== `jouée en conteneur ${image}`) echecs.push(`(G) fournisseur à télécharger, configuration valide : ${vert.verdict}, T2 « ${vert.etapes && vert.etapes.standard && vert.etapes.standard.t2} » — attendu PASS, jouée en conteneur ${image}`);
+          else if (rouge.verdict !== 'FAIL' || regles(rouge) !== 'T2' || !(rouge.findings || []).some((f) => /Unsupported argument/.test(f.msg))) echecs.push(`(G) argument inconnu du fournisseur : ${rouge.verdict} (${regles(rouge)}) — attendu FAIL par T2 « Unsupported argument » (le schéma du fournisseur a été lu dans le conteneur)`);
+        }
+        const restants = conteneursRestants();
+        if (restants) echecs.push('des conteneurs restent après le bloc : ' + restants);
+      }
+      if (echecs.length) ko('TF-3210 : ' + echecs.join(' ; '));
+      else if (dockerRepond) ok(`TF-3210 : docker répond (${String(dockerPoste.stdout).trim()}) et T2 se joue en conteneur ${`hashicorp/terraform:${versionTf}`} — module non installé PASS « T2 jouée en conteneur <image> », cible intacte, variable non déclarée FAIL localisé en sub/main.tf:6 puis remède PASS, ni .env ni état ni .tfvars dans la copie, init impossible dit non jouée (jamais FAIL), required_version fixe l image, aucun conteneur restant ; docker injoignable garde le comportement d avant (T2 non jouée, raison docker dite)`);
+      else ok('TF-3210 (D) : docker injoignable : PASS, T2 non jouée au non_juge, raison docker dite');
+    }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 

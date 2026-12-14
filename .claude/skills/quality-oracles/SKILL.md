@@ -13,7 +13,7 @@ description: >
   or shipping any deliverable. Ne pas déclencher pour créer un oracle (→ write-an-oracle) ni
   auditer un skill (→ ameliore-un-skill).
 metadata:
-  version: "2.56.0"
+  version: "2.57.0"
 ---
 
 # SKILL — Oracles de qualité (loi transversale)
@@ -297,7 +297,8 @@ Calibrer l'effort à l'**enjeu** et à la **réversibilité** — mécanisé (v2
   installée, E2 boîte englobante ; Python + fontTools, pypdf pour le PDF, brotli pour le WOFF2, Windows pour le MTX d'un PPTX
   — TF-1501, TF-1504) ·
   secrets · sca · sast · a11y (WCAG structurel) · llm (schéma JSON) · **terraform** (`oracle-terraform.mjs` : fmt -check et validate
-  sans init, puis D1 une date d'effet écrite en dur jugée contre le mois d'application — TF-1492) ·
+  sans init sur le poste, rejoué en conteneur quand le poste ne peut pas valider et que docker répond — TF-3210 ; puis D1 une
+  date d'effet écrite en dur jugée contre le mois d'application — TF-1492) ·
   **image de conteneur** (`oracle-image-conteneur.mjs` : C1 aucune couche reprise du cache du poste, C2 trivy HIGH/CRITICAL sur
   une image construite --no-cache — invocation explicite, TF-1499) ·
   **gabarits Azure Pipelines** (`oracle-azure-pipelines.mjs` : Y1 YAML lisible, Y2 gabarit présent, Y3 paramètre passé et déclaré,

@@ -1,6 +1,6 @@
 # Registre des oracles de qualité par domaine
 
-> **Vue humaine** (v2.77.0, alignée sur le JSON le 14/12/2026). Source machine (orchestrateur `scripts/run-oracles.mjs`) : `registre-oracles.json`.
+> **Vue humaine** (v2.78.0, alignée sur le JSON le 14/12/2026). Source machine (orchestrateur `scripts/run-oracles.mjs`) : `registre-oracles.json`.
 > Un oracle = un contrôle **déterministe, exécuté, à verdict PASS/FAIL** (standard §3 du SKILL).
 > Ce registre **grandit** : tout domaine sans oracle reçoit un oracle (standard §3) **remonté ici** (règle §4).
 >
@@ -41,7 +41,7 @@
 | Banc ou recette : un serveur local lancé en arrière-plan s'arrête dans la même commande | `scripts/oracle-serveur-de-banc.mjs <script>` (.mjs .js .cjs .py .sh .bash .ps1 .cmd .bat) — **SB1** un serveur de développement ou de fichiers statiques (wrangler dev, npm run dev, vite, next, http-server, `python -m http.server`, uvicorn…) lancé en arrière-plan (`&`, nohup, Start-Process, spawn, Popen…) est suivi, plus bas dans le même fichier, d'un arrêt (kill, terminate, Stop-Process, trap … EXIT…) ; exemption `serveur-banc-ok: <raison>` ; contrôle statique par lignes, un serveur lancé hors de tout fichier n'est pas vu (TF-2414, 14/11/2026) | cli | ✅ |
 | Sécurité : SAST (injection/exécution) | `scripts/oracle-sast.mjs` — injection SQL/commande, eval/exec, désérialisation (semgrep/bandit + repli) ; **TF-1349 (13/10/2026)** : semgrep se résout par le PATH puis par `uvx semgrep`, une voie injoignable est dite au non_juge ; **TF-1729 (15/10/2026)** : `--versionne` (ou `QO_PERIMETRE=versionne`) ne juge que le code que git suit ou suivrait, constats de semgrep et de bandit compris, le code ignoré nommé au non jugé ; par défaut, le disque ; **TF-3022 (05/12/2026)** : l'échelle de semgrep passe par un barreau conteneur après `uvx` (image épinglée `semgrep/semgrep:1.140.0`, cible montée en lecture seule, tentée seulement si l'image est déjà sur le poste), chaque voie en échec nommée au non_juge | cli | ✅ |
 | Image de conteneur, vulnérabilités de la couche système | `scripts/oracle-image-conteneur.mjs <journal.txt\|rapport-trivy.json [--journal <log>]\|Dockerfile>` — **C1** la construction ne reprend aucune couche du cache du poste (`#N CACHED`, `---> Using cache`, l'image de base `FROM` dite sans être accusée) · **C2** `trivy image --severity HIGH,CRITICAL --exit-code 1` sans constat, sur une image construite avec `docker build --no-cache`, jamais sur une image issue du cache. Sur un Dockerfile, l'oracle construit (`--no-cache --pull`), scanne et retire l'image ; docker ou trivy absents → SKIP motivé. **Invocation explicite** (TF-1499) | cli | ✅ |
-| Configuration d'infrastructure (Terraform) | `scripts/oracle-terraform.mjs <fichier.tf\|.tfvars\|dossier> [--date-application AAAA-MM-JJ]` — étape **standard** : **T1** `terraform fmt -check` (première ligne réécrite), **T2** `terraform validate -json`, sans `terraform init`, rien d'écrit dans la cible ; Terraform absent → l'étape rend SKIP motivé. Étape **maison** : **D1** une valeur datée écrite en dur dont le mois précède le mois d'application est refusée (banc du lot rejoué) ; remède : la date calculée à la création (TF-1492) | cli | ✅ |
+| Configuration d'infrastructure (Terraform) | `scripts/oracle-terraform.mjs <fichier.tf\|.tfvars\|dossier> [--date-application AAAA-MM-JJ]` — étape **standard** : **T1** `terraform fmt -check` (première ligne réécrite), **T2** `terraform validate -json`, sans `terraform init` sur le poste, rien d'écrit dans la cible ; quand le poste ne peut pas la jouer et que docker répond, T2 est **jouée en conteneur** `hashicorp/terraform:<version du poste>` sur une copie du module en lecture seule, et le verdict le dit (TF-3210) ; Terraform absent → l'étape rend SKIP motivé. Étape **maison** : **D1** une valeur datée écrite en dur dont le mois précède le mois d'application est refusée (banc du lot rejoué) ; remède : la date calculée à la création (TF-1492) | cli | ✅ |
 | Gabarits Azure Pipelines (YAML) | `scripts/oracle-azure-pipelines.mjs <fichier.yml\|.yaml\|dossier>` — un fichier portant `stages:`, `jobs:` ou `steps:`, ou un dossier (gabarits cités jugés à leur tour). **Y1** YAML lisible (tabulation, indentation, bloc `\|` ou `>` mal aligné, clé en double, chaîne ou flux non fermé, « : » dans une valeur non guillemetée) · **Y2** gabarit référencé présent (chemin relatif au fichier qui le cite, ou en `/` depuis la racine du dépôt) · **Y3** paramètre passé à un gabarit et déclaré par lui (le cas du fait : gabarit sans `parameters:` qui en reçoit) · **Y4** paramètre déclaré sans `default` et passé. Analyseur YAML de sous-ensemble sans dépendance. **Invocation explicite** (TF-3209) | cli | ✅ |
 | Sortie LLM / IA générative | `scripts/oracle-llm.mjs` — schéma JSON (auto) + checklist véracité | cli | ⚙️ |
 | Sortie automatisée de tri, de classement ou de rédaction | `scripts/oracle-compteurs-synthese.mjs <declaration.json>` — **invocation explicite** (ext vide), R-63 du pilot, **TF-1727 (15/10/2026)**. Principes : **PC-1** une part traitée porte sa justesse mesurée sur un échantillon étiqueté hors du système, ou « justesse non mesurée » · **PC-2** l'échantillon n'est pas choisi par la sortie jugée · **PC-3** une gravité par sortie relue, la plus forte bloque la remise · **PC-4** une entité déduite se recoupe avec une seconde source · **PC-5** une règle s'évalue par ses cas d'échec · **PC-6** tout compteur de synthèse se recalcule depuis la table qu'il résume. **Seul PC-6 est outillé** : K1 compteur recalculable, K2 compte, K3 part, sur la déclaration de compteurs que le producteur écrit à côté de la synthèse (table CSV ou JSON). PC-1 à PC-5 demandent le métier et ne sont pas jugés ; la mention de PC-1 dans une restitution l'est au pilot (S73 d'`oracle-synthese`) | cli | ⚙️ |
@@ -912,3 +912,28 @@ méthode n'a encore été exercée par aucune mission réelle, et ses fixtures s
   illisibles à leur ligne, le remède par guillemets), Y2, Y3, Y4 dans leurs deux sens, un dossier et les SKIP.
 - **Non jugé** : voir le champ `non_juge` du registre machine (schéma Azure, expressions, gabarits d'un autre dépôt, types
   et valeurs des paramètres).
+
+## Correction du 14/12/2026 — T2 d'oracle-terraform se rejoue en conteneur (TF-3210, v2.78.0)
+
+- **Le fait** : le 14/12/2026, sur le poste d'un produit de déploiement (Produit-90), le fournisseur
+  `microsoft/azuredevops` 1.16.0 est bloqué par la stratégie de contrôle d'application. `terraform validate` n'y pouvait
+  pas se jouer, `oracle-terraform` rendait PASS avec T2 « non jouée », et la même configuration, validée dans l'image
+  `hashicorp/terraform:1.12.2`, était valide.
+- **Ce qui change** : quand T2 ne peut pas se jouer sur le poste (fournisseur ou module non installé, version hors de
+  `required_version`, sortie illisible) et que `docker version` répond, l'oracle la joue dans un conteneur de l'image de même
+  version que le Terraform du poste (celle que `required_version` exige quand le poste n'y satisfait pas), sur une copie du
+  module montée en lecture seule. Le conteneur en tire sa copie de travail, joue `terraform init -backend=false` puis
+  `terraform validate -json`, et disparaît ; la cible n'est jamais écrite. La copie exclut `.terraform`, `.git`,
+  `node_modules`, les fichiers d'environnement, les états et les fichiers de variables. Le verdict dit « T2 jouée en
+  conteneur <image> » (constat `info` de règle T2, clé `etapes.standard.t2`).
+- **Docker absent ou arrêté** : le comportement d'avant, PASS avec T2 « non jouée » au `non_juge`, et la raison docker s'y
+  ajoute. Un init qui échoue dans le conteneur (réseau, registre, module situé hors du dossier jugé) est dit non jouée avec
+  sa cause, jamais imputé à la configuration.
+- **Coût** : un init en conteneur télécharge les fournisseurs. Mesuré le 14/12/2026 sur un module réel à 4 fournisseurs :
+  moins de 76 s. Le timeout du registre passe de 3 à 20 minutes.
+- **Preuve** : le bloc TF-3210 de la recette joue docker pour de vrai quand il répond et saute avec sa raison sinon : module
+  non installé PASS en conteneur, variable non déclarée FAIL localisé puis remède PASS, aucun fichier d'environnement, état
+  ni fichier de variables dans la copie, init impossible dit non jouée, `required_version` qui fixe l'image, fournisseur
+  téléchargé (valide, puis argument inconnu rattrapé par le schéma du fournisseur), docker injoignable, cible intacte, aucun
+  conteneur restant. Le cas TF-1492 (C) du fournisseur non installé rend docker injoignable pour garder la forme sans
+  conteneur : son assertion n'a pas changé.
