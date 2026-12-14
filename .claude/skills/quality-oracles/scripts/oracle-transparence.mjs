@@ -52,6 +52,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ecrivainDeContrat } from './lib/contrat.mjs';
+import { argumentsOuRefus } from './lib/arguments.mjs';
 // TF-1447 : le motif d'un SKIP a une place fixe, le champ `motif` (lib/contrat.mjs) ; ici, son domicile.
 const contratJSON = ecrivainDeContrat({ premier: true });
 
@@ -60,14 +61,11 @@ const ECHEANCES_DEFAUT = path.join(SCRIPT_DIR, '..', 'references', 'echeances.js
 const CLE_ECHEANCE = 'marquage_machine_absent';
 const DOM = "Transparence des contenus publics générés par IA (article 50 du règlement européen sur l'IA)";
 
-const args = process.argv.slice(2);
-const file = args.find(a => !a.startsWith('--'));
-const flag = n => args.includes('--' + n);
-const opt = n => {
-  const i = args.findIndex(a => a === '--' + n || a.startsWith('--' + n + '='));
-  if (i < 0) return null;
-  return args[i].includes('=') ? args[i].slice(args[i].indexOf('=') + 1) : (args[i + 1] || null);
-};
+// TF-3183 : la valeur de `--date`, `--mentions` ou `--echeances` n'est jamais prise pour le fichier ; option inconnue ou valeur absente = refus d'usage (exit 2).
+const A = argumentsOuRefus(process.argv.slice(2), { valeurs: ['--date', '--mentions', '--echeances'], drapeaux: ['--non-genere'] }, 'node oracle-transparence.mjs <fichier> [--mentions <fichier.json>] [--date AAAA-MM-JJ] [--echeances <fichier.json>] [--non-genere]');
+const file = A.positionnels[0];
+const flag = n => A.drapeau('--' + n);
+const opt = n => A.valeur('--' + n);
 
 const findings = [];
 const non_juge = [

@@ -17,11 +17,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { ecrivainDeContrat } from './lib/contrat.mjs';
+import { argumentsOuRefus } from './lib/arguments.mjs';
 // TF-1447 : le motif d'un SKIP a une place fixe, le champ `motif` (lib/contrat.mjs) ; ici, son domicile.
 const contratJSON = ecrivainDeContrat({ premier: true });
-const args = process.argv.slice(2);
-const file = args.find(a => !a.startsWith('--'));
-const opt = n => args.includes('--' + n) ? args[args.indexOf('--' + n) + 1] : null;
+// TF-3183 : la valeur de `--attendus` n'est jamais prise pour le fichier ; option inconnue ou valeur absente = refus d'usage (exit 2).
+const A = argumentsOuRefus(process.argv.slice(2), { valeurs: ['--attendus'] }, 'node oracle-simulateur-js.mjs <simulateur.html> --attendus <attendus.json>');
+const file = A.positionnels[0];
+const opt = n => A.valeur('--' + n);
 const DOM = 'Simulateur JS (KPI vs modèle de référence)';
 const findings = [];
 const non_juge = [

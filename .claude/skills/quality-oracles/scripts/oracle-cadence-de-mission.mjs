@@ -42,12 +42,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ecrivainDeContrat } from './lib/contrat.mjs';
+import { argumentsOuRefus } from './lib/arguments.mjs';
 // TF-1447 : le motif d'un SKIP a une place fixe, le champ `motif` (lib/contrat.mjs) ; ici, son domicile.
 const contratJSON = ecrivainDeContrat({ premier: true });
 
-const args = process.argv.slice(2);
-const file = args.find(a => !a.startsWith('--'));
-const iJour = args.indexOf('--aujourdhui');
+// TF-3183 : la valeur de `--aujourdhui` n'est jamais prise pour le fichier ; option inconnue ou valeur absente = refus d'usage (exit 2).
+const A = argumentsOuRefus(process.argv.slice(2), { valeurs: ['--aujourdhui'] }, 'node oracle-cadence-de-mission.mjs <fichier> [--aujourdhui AAAA-MM-JJ]');
+const file = A.positionnels[0];
 const DOM = 'Cadence de mission (artefacts périodiques)';
 const findings = [];
 const non_juge = [
@@ -69,7 +70,7 @@ const skip = m => { non_juge.unshift(m); out('SKIP', 2); };
 if (!file || !fs.existsSync(file)) skip('fichier absent');
 if (path.extname(file).toLowerCase() !== '.md') skip('extension non gérée');
 
-const jour = iJour >= 0 ? args[iJour + 1] : new Date().toISOString().slice(0, 10);
+const jour = A.valeur('--aujourdhui') ?? new Date().toISOString().slice(0, 10);
 if (!/^\d{4}-\d{2}-\d{2}$/.test(jour || '')) skip(`--aujourdhui « ${jour} » n'est pas une date AAAA-MM-JJ`);
 
 const txt = fs.readFileSync(file, 'utf8');

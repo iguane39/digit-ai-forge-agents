@@ -15,12 +15,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ecrivainDeContrat } from './lib/contrat.mjs';
+import { argumentsOuRefus } from './lib/arguments.mjs';
 // TF-1447 : le motif d'un SKIP a une place fixe, le champ `motif` (lib/contrat.mjs) ; ici, son domicile.
 const contratJSON = ecrivainDeContrat({ dernier: true });
 
-const args = process.argv.slice(2);
-const file = args.find(a => !a.startsWith('--'));
-const pArg = args.includes('--profil') ? args[args.indexOf('--profil') + 1] : null;
+// TF-3183 : la valeur de `--profil` n'est jamais prise pour le fichier, quel que soit l'ordre ; option inconnue ou valeur absente = refus d'usage (exit 2).
+const A = argumentsOuRefus(process.argv.slice(2), { valeurs: ['--profil'] }, 'node oracle-nommage.mjs <fichier> [--profil <nom|chemin>]');
+const file = A.positionnels[0];
+const pArg = A.valeur('--profil');
 const DOM = 'Nommage / convention de livraison';
 const NJ = ['fichiers hors préfixe de convention (non couverts par la règle)', 'pertinence métier du TypeDoc/Scope choisis'];
 const out = (verdict, findings, nj, code) => { process.stdout.write(contratJSON({ oracle: 'oracle-nommage', domaine: DOM, artefact: file || null, verdict, findings, non_juge: nj })); process.exit(code); };

@@ -10,12 +10,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ecrivainDeContrat } from './lib/contrat.mjs';
+import { argumentsOuRefus } from './lib/arguments.mjs';
 // TF-1447 : le motif d'un SKIP a une place fixe, le champ `motif` (lib/contrat.mjs) ; ici, son domicile.
 const contratJSON = ecrivainDeContrat({ limites: () => NJ });
 
-const args = process.argv.slice(2);
-const file = args.find(a => !a.startsWith('--'));
-const schemaPath = args.includes('--schema') ? args[args.indexOf('--schema') + 1] : null;
+// TF-3183 : la valeur de `--schema` n'est jamais prise pour le fichier ; option inconnue ou valeur absente = refus d'usage (exit 2).
+const A = argumentsOuRefus(process.argv.slice(2), { valeurs: ['--schema'] }, 'node oracle-llm.mjs <fichier> [--schema <schema.json>]');
+const file = A.positionnels[0];
+const schemaPath = A.valeur('--schema');
 const DOM = 'Sortie LLM / IA générative';
 const NJ = ['véracité factuelle (revue humaine sourcée / recompute — cf. loi §5)', 'qualité rédactionnelle', 'non-régression sans jeu de golden outputs'];
 function emit(verdict, findings = [], non_juge = NJ) {

@@ -23,13 +23,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { ecrivainDeContrat } from './lib/contrat.mjs';
+import { argumentsOuRefus } from './lib/arguments.mjs';
 // TF-1447 : le motif d'un SKIP a une place fixe, le champ `motif` (lib/contrat.mjs) ; ici, son domicile.
 const contratJSON = ecrivainDeContrat({ dernier: true });
 
-const args = process.argv.slice(2);
-const file = args.find(a => !a.startsWith('--'));
-const depotArg = (() => { const i = args.indexOf('--depot'); return i >= 0 ? args[i + 1] : null; })();
-const couleurArg = (() => { const i = args.indexOf('--couleur-titres'); return i >= 0 ? args[i + 1] : null; })();
+// TF-3183 : la valeur de `--depot` ou de `--couleur-titres` n'est jamais prise pour le fichier ; option inconnue ou valeur absente = refus d'usage (exit 2).
+const A = argumentsOuRefus(process.argv.slice(2), { valeurs: ['--depot', '--couleur-titres'] }, 'node oracle-dossier-cab.mjs <fichier.docx> [--depot <dossier>] [--couleur-titres <RRGGBB>]');
+const file = A.positionnels[0];
+const depotArg = A.valeur('--depot');
+const couleurArg = A.valeur('--couleur-titres');
 const COULEUR_TITRES = (couleurArg || '77C043').toUpperCase();
 const DOM = 'Dossier CAB (DOCX, template Client-A)';
 const NJ = [

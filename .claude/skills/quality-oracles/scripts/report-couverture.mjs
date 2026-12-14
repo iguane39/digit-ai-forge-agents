@@ -7,10 +7,12 @@
 //   node report-couverture.mjs <racine> [--md <sortie.md>]   · exit 0 (rapport) / 2 (aucune donnée)
 import fs from 'node:fs';
 import path from 'node:path';
+import { argumentsOuRefus } from './lib/arguments.mjs';
 
-const args = process.argv.slice(2);
-const root = args.find(a => !a.startsWith('--'));
-const mdOut = args.includes('--md') ? args[args.indexOf('--md') + 1] : null;
+// TF-3183 : la valeur de `--md` n'est jamais prise pour la racine ; option inconnue ou valeur absente = refus d'usage (exit 2).
+const A = argumentsOuRefus(process.argv.slice(2), { valeurs: ['--md'] }, 'node report-couverture.mjs <racine> [--md <sortie.md>]');
+const root = A.positionnels[0];
+const mdOut = A.valeur('--md');
 if (!root || !fs.existsSync(root)) { console.error('usage: node report-couverture.mjs <racine> [--md <sortie.md>]'); process.exit(2); }
 
 const IGNORE = new Set(['node_modules', '.git', '.venv', 'dist', 'build', '__pycache__']);

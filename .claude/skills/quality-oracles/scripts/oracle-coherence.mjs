@@ -28,12 +28,14 @@ import { parseNum, uniteOf, isTotalLabel, isGrandTotalLabel } from './lib/num.mj
 import { extractTables } from './lib/tables.mjs';
 import { jugerFond, NON_JUGE_FOND } from './lib/coherence-fond.mjs';
 import { ecrivainDeContrat } from './lib/contrat.mjs';
+import { argumentsOuRefus } from './lib/arguments.mjs';
 // TF-1447 : le motif d'un SKIP a une place fixe, le champ `motif` (lib/contrat.mjs) ; ici, son domicile.
 const contratJSON = ecrivainDeContrat({ dernier: true });
 
-const args = process.argv.slice(2);
-const target = args.find(a => !a.startsWith('--'));
-const pArg = args.includes('--profil') ? args[args.indexOf('--profil') + 1] : null;
+// TF-3183 : la valeur de `--profil` n'est jamais prise pour la cible ; option inconnue ou valeur absente = refus d'usage (exit 2).
+const A = argumentsOuRefus(process.argv.slice(2), { valeurs: ['--profil'] }, 'node oracle-coherence.mjs <fichier|dossier> [--profil <nom|chemin>]');
+const target = A.positionnels[0];
+const pArg = A.valeur('--profil');
 const DOM = 'Cohérence inter-documents';
 const NJ_BASE = [
   'cohérence des binaires (pptx, xlsx) — extension possible après couverture des tables OOXML',

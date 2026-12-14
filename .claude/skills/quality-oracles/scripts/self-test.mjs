@@ -6148,6 +6148,73 @@ else {
   else ok(`TF-2607 : le rôle « oracle-langue » est tenu par ${tenants.length} oracle(s) existant(s) (${tenants.map(t => t.support).join(', ')}), l'option --client est dite, la vue le nomme${PILOT ? '' : ' ; oracles du pilot NON vérifiés (pilot introuvable)'} ; un registre sans la clé, un oracle désigné absent et une vue muette sont refusés`);
 }
 
+// TF-3183 (14/12/2026, récidive de TF-1830 du pilot) — LA VALEUR D'UNE OPTION N'EST JAMAIS PRISE POUR LE FICHIER.
+// LE FAIT. `oracle-nommage.mjs --profil digit-ai <fichier>` rendait SKIP « fichier absent », `oracle-nommage.mjs <fichier> --profil digit-ai` rendait PASS : `args.find(a => !a.startsWith('--'))`
+// prend le premier argument sans tiret, donc la valeur de l'option quand elle précède le fichier. Onze oracles du dossier portaient ce motif et une option à valeur ; ils lisent
+// désormais leurs arguments par `lib/arguments.mjs` (options déclarées, valeur lue par la déclaration). Décision du 14/12/2026 : option inconnue ou valeur absente = refus d'usage, exit 2.
+// Sens rouge, joué par le CLI réel de chaque oracle : l'option placée AVANT le fichier juge le même fichier que l'option placée après ; sens vert (refus) : une option inconnue et une option sans valeur
+// rendent exit 2, sortie standard vide et message « refus d'usage » ; `--option=valeur` est admis. Aucune assertion n'est assouplie : les autres blocs de nommage (TF-2325, TF-2815) restent joués tels quels.
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-3183-'));
+  try {
+    const jouerCli = (script, argv) => {
+      const r = spawnSync(process.execPath, [path.join(SKILLDIR, 'scripts', script), ...argv], { encoding: 'utf8', timeout: 60000 });
+      let json = null; try { json = JSON.parse(r.stdout); } catch { /* sortie non JSON : lue par status et stderr */ }
+      return { status: r.status, stdout: r.stdout, stderr: r.stderr || '', json };
+    };
+    // Un livrable factice par oracle : seul compte ici QUEL fichier l'oracle déclare avoir jugé (champ `artefact`), pas son verdict.
+    const cas = [
+      ['oracle-nommage.mjs', 'Digit-AI - Note Client - Cadrage - 20260720a.md', [['--profil', 'digit-ai']]],
+      ['oracle-cadence-de-mission.mjs', 'mission.json', [['--aujourdhui', '2026-12-14']]],
+      ['oracle-coherence.mjs', 'dossier.md', [['--profil', 'digit-ai']]],
+      ['oracle-dossier-cab.mjs', 'cab.docx', [['--depot', tmp], ['--couleur-titres', '77C043']]],
+      ['oracle-etat-forge.mjs', 'etat.md', [['--restitution', path.join(tmp, 'resti.md')], ['--ledger', path.join(tmp, 'ledger.jsonl')]]],
+      ['oracle-exigences-ao.mjs', 'reponse.md', [['--exigences', path.join(tmp, 'referentiel.md')]]],
+      ['oracle-llm.mjs', 'sortie.txt', [['--schema', path.join(tmp, 'schema.json')]]],
+      ['oracle-post-linkedin.mjs', 'post.txt', [['--fenetre', '210']]],
+      ['oracle-simulateur-js.mjs', 'simulateur.html', [['--attendus', path.join(tmp, 'attendus.json')]]],
+      ['oracle-transparence.mjs', 'page.html', [['--date', '2026-12-14'], ['--mentions', path.join(tmp, 'mentions.json')], ['--echeances', path.join(tmp, 'echeances.json')]]],
+    ];
+    const ordre = [], refus = [];
+    for (const [script, nomFichier, options] of cas) {
+      const fichier = path.join(tmp, nomFichier); fs.writeFileSync(fichier, 'x\n');
+      for (const [opt, val] of options) {
+        const avant = jouerCli(script, [opt, val, fichier]);
+        const apres = jouerCli(script, [fichier, opt, val]);
+        const egal = jouerCli(script, [fichier, opt + '=' + val]);
+        if (!avant.json || avant.json.artefact !== fichier) ordre.push(`${script} ${opt} avant le fichier : artefact « ${avant.json ? avant.json.artefact : '?'} » au lieu du fichier`);
+        else if (!apres.json || apres.json.artefact !== fichier) ordre.push(`${script} ${opt} après le fichier : artefact « ${apres.json ? apres.json.artefact : '?'} »`);
+        else if (JSON.stringify(avant.json) !== JSON.stringify(apres.json)) ordre.push(`${script} ${opt} : le verdict dépend de l'ordre (${avant.json.verdict} contre ${apres.json.verdict})`);
+        else if (!egal.json || egal.json.artefact !== fichier) ordre.push(`${script} ${opt}=valeur : artefact « ${egal.json ? egal.json.artefact : '?'} »`);
+      }
+      const inconnue = jouerCli(script, [fichier, '--option-inconnue-3183']);
+      const sansValeur = jouerCli(script, [fichier, options[0][0]]);
+      if (inconnue.status !== 2 || inconnue.stdout.trim() !== '' || !/refus d'usage/.test(inconnue.stderr)) refus.push(`${script} : une option inconnue donne exit ${inconnue.status}, stdout ${inconnue.stdout.trim() ? 'non vide' : 'vide'}, stderr « ${inconnue.stderr.trim().slice(0, 60)} » (attendu : exit 2, stdout vide, « refus d'usage »)`);
+      else if (sansValeur.status !== 2 || sansValeur.stdout.trim() !== '' || !/attend une valeur/.test(sansValeur.stderr)) refus.push(`${script} : ${options[0][0]} sans valeur donne exit ${sansValeur.status}, stderr « ${sansValeur.stderr.trim().slice(0, 60)} » (attendu : exit 2, « attend une valeur »)`);
+    }
+    ordre.length ? ko('TF-3183 rouge : la valeur d\'une option est prise pour le fichier ou le verdict dépend de l\'ordre — ' + ordre.join(' ; '))
+      : ok(`TF-3183 : sur ${cas.length} oracles (${cas.map(c => c[0].replace(/^oracle-|\.mjs$/g, '')).join(', ')}), chaque option à valeur placée avant le fichier juge le même fichier que placée après, et la forme --option=valeur aussi`);
+    refus.length ? ko('TF-3183 refus d\'usage : ' + refus.join(' ; '))
+      : ok(`TF-3183 : sur ${cas.length} oracles, une option inconnue et une option sans valeur sont refusées (exit 2, sortie standard vide, message « refus d'usage »)`);
+    // Le cas d'origine, mot pour mot : le fichier conforme et le fichier fautif sont jugés pareil dans les deux ordres, par le nom du profil.
+    const bon = path.join(SKILLDIR, 'fixtures', 'Digit-AI - Note Client - Cadrage - 20260720a.md'), mauvais = path.join(SKILLDIR, 'fixtures', 'Digit-AI - Note_Client - 2026.md');
+    const v = (argv) => (jouerCli('oracle-nommage.mjs', argv).json || {}).verdict;
+    const r1 = v(['--profil', 'digit-ai', bon]), r2 = v(['--profil', 'digit-ai', mauvais]), r3 = v([bon, '--profil', 'digit-ai']), r4 = v([mauvais, '--profil', 'digit-ai']);
+    (r1 === 'PASS' && r2 === 'FAIL' && r3 === 'PASS' && r4 === 'FAIL')
+      ? ok('TF-3183 : oracle-nommage --profil digit-ai <fichier> juge comme <fichier> --profil digit-ai (nom conforme PASS, nom fautif FAIL), au lieu du SKIP « fichier absent »')
+      : ko(`TF-3183 : oracle-nommage — profil avant : conforme ${r1} (attendu PASS), fautif ${r2} (attendu FAIL) ; profil après : conforme ${r3}, fautif ${r4}`);
+    // La racine de report-couverture : `--md <sortie> <racine>` rend la même racine que `<racine> --md <sortie>`.
+    const racine = path.join(tmp, 'racine'); fs.mkdirSync(racine);
+    fs.writeFileSync(path.join(racine, 'livrable.md.oracles.json'), JSON.stringify({ verdict: 'PASS', resume: { PASS: 1, FAIL: 0, SKIP: 0 }, resultats: [] }));
+    const sortie1 = path.join(tmp, 'rapport-avant.md'), sortie2 = path.join(tmp, 'rapport-apres.md');
+    const c1 = jouerCli('report-couverture.mjs', ['--md', sortie1, racine]), c2 = jouerCli('report-couverture.mjs', [racine, '--md', sortie2]);
+    const sortieInconnue = jouerCli('report-couverture.mjs', [racine, '--option-inconnue-3183']);
+    (c1.status === c2.status && c1.status !== 2 && fs.existsSync(sortie1) && fs.existsSync(sortie2) && fs.readFileSync(sortie1, 'utf8') === fs.readFileSync(sortie2, 'utf8') && sortieInconnue.status === 2 && /refus d'usage/.test(sortieInconnue.stderr))
+      ? ok('TF-3183 : report-couverture --md <sortie> <racine> rend le même rapport que <racine> --md <sortie> ; une option inconnue est refusée (exit 2)')
+      : ko(`TF-3183 : report-couverture — --md avant exit ${c1.status}, après exit ${c2.status}, rapports ${fs.existsSync(sortie1) && fs.existsSync(sortie2) ? 'identiques ? ' + (fs.readFileSync(sortie1, 'utf8') === fs.readFileSync(sortie2, 'utf8')) : 'manquants'}, option inconnue exit ${sortieInconnue.status}`);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
 console.log('SELF-TEST quality-oracles');
 oks.forEach(m => console.log('  ✅ ' + m));
 fails.forEach(m => console.log('  ❌ ' + m));
