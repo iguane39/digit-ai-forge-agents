@@ -1,0 +1,4 @@
+# Modèle fictif d'étape : aucune section de paramètres.
+steps:
+  - script: echo "Modèle appliqué"
+    displayName: Appliquer le modèle

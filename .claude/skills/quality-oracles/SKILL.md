@@ -13,7 +13,7 @@ description: >
   or shipping any deliverable. Ne pas déclencher pour créer un oracle (→ write-an-oracle) ni
   auditer un skill (→ ameliore-un-skill).
 metadata:
-  version: "2.55.0"
+  version: "2.56.0"
 ---
 
 # SKILL — Oracles de qualité (loi transversale)
@@ -300,6 +300,8 @@ Calibrer l'effort à l'**enjeu** et à la **réversibilité** — mécanisé (v2
   sans init, puis D1 une date d'effet écrite en dur jugée contre le mois d'application — TF-1492) ·
   **image de conteneur** (`oracle-image-conteneur.mjs` : C1 aucune couche reprise du cache du poste, C2 trivy HIGH/CRITICAL sur
   une image construite --no-cache — invocation explicite, TF-1499) ·
+  **gabarits Azure Pipelines** (`oracle-azure-pipelines.mjs` : Y1 YAML lisible, Y2 gabarit présent, Y3 paramètre passé et déclaré,
+  Y4 paramètre requis passé — invocation explicite, TF-3209) ·
   **judge** (LLM-juge externe `claude -p`, rubrique figée — avis outillé, invocation explicite ; rubrique **lecteur visé** par
   `--lecteur-vise` : 2 relecteurs jouent le lecteur de la fiche, constat retenu seulement s'ils s'accordent, question répétée
   remontée à l'humain, suites dans `REVUE.md`, SIGNALEMENT jamais bloquant — mode d'emploi [`references/lecteur-vise.md`](references/lecteur-vise.md), TF-1392, TF-1394).

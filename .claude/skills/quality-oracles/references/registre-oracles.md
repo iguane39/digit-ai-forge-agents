@@ -1,6 +1,6 @@
 # Registre des oracles de qualité par domaine
 
-> **Vue humaine** (v2.76.0, alignée sur le JSON le 14/12/2026). Source machine (orchestrateur `scripts/run-oracles.mjs`) : `registre-oracles.json`.
+> **Vue humaine** (v2.77.0, alignée sur le JSON le 14/12/2026). Source machine (orchestrateur `scripts/run-oracles.mjs`) : `registre-oracles.json`.
 > Un oracle = un contrôle **déterministe, exécuté, à verdict PASS/FAIL** (standard §3 du SKILL).
 > Ce registre **grandit** : tout domaine sans oracle reçoit un oracle (standard §3) **remonté ici** (règle §4).
 >
@@ -42,6 +42,7 @@
 | Sécurité : SAST (injection/exécution) | `scripts/oracle-sast.mjs` — injection SQL/commande, eval/exec, désérialisation (semgrep/bandit + repli) ; **TF-1349 (13/10/2026)** : semgrep se résout par le PATH puis par `uvx semgrep`, une voie injoignable est dite au non_juge ; **TF-1729 (15/10/2026)** : `--versionne` (ou `QO_PERIMETRE=versionne`) ne juge que le code que git suit ou suivrait, constats de semgrep et de bandit compris, le code ignoré nommé au non jugé ; par défaut, le disque ; **TF-3022 (05/12/2026)** : l'échelle de semgrep passe par un barreau conteneur après `uvx` (image épinglée `semgrep/semgrep:1.140.0`, cible montée en lecture seule, tentée seulement si l'image est déjà sur le poste), chaque voie en échec nommée au non_juge | cli | ✅ |
 | Image de conteneur, vulnérabilités de la couche système | `scripts/oracle-image-conteneur.mjs <journal.txt\|rapport-trivy.json [--journal <log>]\|Dockerfile>` — **C1** la construction ne reprend aucune couche du cache du poste (`#N CACHED`, `---> Using cache`, l'image de base `FROM` dite sans être accusée) · **C2** `trivy image --severity HIGH,CRITICAL --exit-code 1` sans constat, sur une image construite avec `docker build --no-cache`, jamais sur une image issue du cache. Sur un Dockerfile, l'oracle construit (`--no-cache --pull`), scanne et retire l'image ; docker ou trivy absents → SKIP motivé. **Invocation explicite** (TF-1499) | cli | ✅ |
 | Configuration d'infrastructure (Terraform) | `scripts/oracle-terraform.mjs <fichier.tf\|.tfvars\|dossier> [--date-application AAAA-MM-JJ]` — étape **standard** : **T1** `terraform fmt -check` (première ligne réécrite), **T2** `terraform validate -json`, sans `terraform init`, rien d'écrit dans la cible ; Terraform absent → l'étape rend SKIP motivé. Étape **maison** : **D1** une valeur datée écrite en dur dont le mois précède le mois d'application est refusée (banc du lot rejoué) ; remède : la date calculée à la création (TF-1492) | cli | ✅ |
+| Gabarits Azure Pipelines (YAML) | `scripts/oracle-azure-pipelines.mjs <fichier.yml\|.yaml\|dossier>` — un fichier portant `stages:`, `jobs:` ou `steps:`, ou un dossier (gabarits cités jugés à leur tour). **Y1** YAML lisible (tabulation, indentation, bloc `\|` ou `>` mal aligné, clé en double, chaîne ou flux non fermé, « : » dans une valeur non guillemetée) · **Y2** gabarit référencé présent (chemin relatif au fichier qui le cite, ou en `/` depuis la racine du dépôt) · **Y3** paramètre passé à un gabarit et déclaré par lui (le cas du fait : gabarit sans `parameters:` qui en reçoit) · **Y4** paramètre déclaré sans `default` et passé. Analyseur YAML de sous-ensemble sans dépendance. **Invocation explicite** (TF-3209) | cli | ✅ |
 | Sortie LLM / IA générative | `scripts/oracle-llm.mjs` — schéma JSON (auto) + checklist véracité | cli | ⚙️ |
 | Sortie automatisée de tri, de classement ou de rédaction | `scripts/oracle-compteurs-synthese.mjs <declaration.json>` — **invocation explicite** (ext vide), R-63 du pilot, **TF-1727 (15/10/2026)**. Principes : **PC-1** une part traitée porte sa justesse mesurée sur un échantillon étiqueté hors du système, ou « justesse non mesurée » · **PC-2** l'échantillon n'est pas choisi par la sortie jugée · **PC-3** une gravité par sortie relue, la plus forte bloque la remise · **PC-4** une entité déduite se recoupe avec une seconde source · **PC-5** une règle s'évalue par ses cas d'échec · **PC-6** tout compteur de synthèse se recalcule depuis la table qu'il résume. **Seul PC-6 est outillé** : K1 compteur recalculable, K2 compte, K3 part, sur la déclaration de compteurs que le producteur écrit à côté de la synthèse (table CSV ou JSON). PC-1 à PC-5 demandent le métier et ne sont pas jugés ; la mention de PC-1 dans une restitution l'est au pilot (S73 d'`oracle-synthese`) | cli | ⚙️ |
 | Astuces « Le saviez-vous ? » : référentiel des astuces servies sous la boussole | `node {pilot}/oracles/oracle-astuces.mjs <catalogue.jsonl> [--aujourd-hui AAAA-MM-JJ]` (oracle du pilot) — **invocation explicite** : la cible est `catalogues/astuces.jsonl`, aucune extension ne le déclenche. **AS1** schéma (id, texte, domaine, niveaux 1 à 5, signal `toujours` ou `jalon_absent:J-NN`, preuve typée, source, verifie_le) · **AS2** 30 mots au plus, geste nommé · **AS3** une astuce `jalon_absent` par famille de jalons · **AS4** une astuce `toujours` éligible à chaque niveau · **AS5** preuve résolue hors ligne (chemin, skill installé, documentation avec version) · **AS6** date de vérification réelle, avertissement au-delà de 90 jours · **AS7** aucun nom des tables de la porte de publication, compté, jamais affiché. Mandat du 30/11/2026, D-249 (a) | cli | ✅ |
@@ -893,3 +894,21 @@ méthode n'a encore été exercée par aucune mission réelle, et ses fixtures s
   vérifié pour eux ; un besoin réel passe par `write-an-oracle`.
 - **Preuve** : le bloc TF-2607 de la recette lit la clé `roles`, vérifie que chaque oracle désigné existe (ceux du pilot
   seulement quand le pilot se résout) et que cette section nomme le rôle, puis refuse un registre sans la clé.
+
+## Inscription du 14/12/2026 — les gabarits Azure Pipelines (TF-3209, v2.77.0)
+
+- **Le fait** : le 14/12/2026, 7 fichiers YAML Azure Pipelines d'un produit de déploiement (Produit-90) sont partis sans
+  oracle au registre. La session du produit a écrit un contrôle maison, qui a trouvé un gabarit ne déclarant aucun des
+  3 paramètres que le pipeline lui passait : Azure Pipelines refuse un tel pipeline à la compilation, avant tout agent.
+- **L'oracle** : `scripts/oracle-azure-pipelines.mjs`, scaffoldé par `write-an-oracle` puis durci. Y1 à Y4 (ligne du
+  tableau ci-dessus). Invocation explicite (`ext` vide) : une extension `.yml` le ferait jouer sur tout YAML, comme le
+  contrôle des workflows GitHub (TF-2001). Un fichier sans `stages:`, `jobs:` ni `steps:` rend SKIP motivé.
+- **Analyseur** : aucun analyseur YAML dans le dépôt, aucun `package.json`. Un analyseur de sous-ensemble sans dépendance
+  est écrit dans l'oracle ; PyYAML ne sert qu'à l'étalonner (480 fichiers du poste, 0 désaccord ; 6 503 variantes
+  fautives, 16 écarts dont 15 où l'oracle est plus strict). L'oracle n'a besoin ni de Python ni de PyYAML.
+- **Preuve** : trois fixtures au manifest (`azure-pipelines-red` : le cas réel, un gabarit sans `parameters:` qui reçoit
+  3 paramètres ; `azure-pipelines-green` : le même appel, paramètres déclarés ; `azure-pipelines-autre-categorie` : le même
+  défaut dans un gabarit d'étapes rangé ailleurs, R11) et le bloc TF-3209 de la recette, qui joue Y1 (9 formes
+  illisibles à leur ligne, le remède par guillemets), Y2, Y3, Y4 dans leurs deux sens, un dossier et les SKIP.
+- **Non jugé** : voir le champ `non_juge` du registre machine (schéma Azure, expressions, gabarits d'un autre dépôt, types
+  et valeurs des paramètres).

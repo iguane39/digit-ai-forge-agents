@@ -1,0 +1,16 @@
+# Pipeline fictif, même appel que la rouge : le gabarit déclare maintenant les 3 paramètres qu'il reçoit.
+trigger:
+  - main
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: Deploiement
+    displayName: Déploiement de l'application
+    jobs:
+      - template: gabarits/deploiement.yml
+        parameters:
+          environnement: dev
+          groupeDeRessources: rg-exemple-dev
+          imageTag: $(Build.BuildId)

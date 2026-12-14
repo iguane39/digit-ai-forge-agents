@@ -1,0 +1,7 @@
+# Gabarit fictif de déploiement : aucune section de paramètres, alors que le pipeline lui en passe 3.
+jobs:
+  - job: Deployer
+    displayName: Déployer sur l'environnement
+    steps:
+      - script: echo "Déploiement en cours"
+        displayName: Déployer

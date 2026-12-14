@@ -1,0 +1,17 @@
+# Pipeline fictif. Le gabarit de déploiement ne déclare aucun des 3 paramètres que ce pipeline lui passe :
+# Azure Pipelines refuse un tel pipeline à la compilation (Y3).
+trigger:
+  - main
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: Deploiement
+    displayName: Déploiement de l'application
+    jobs:
+      - template: gabarits/deploiement.yml
+        parameters:
+          environnement: dev
+          groupeDeRessources: rg-exemple-dev
+          imageTag: $(Build.BuildId)

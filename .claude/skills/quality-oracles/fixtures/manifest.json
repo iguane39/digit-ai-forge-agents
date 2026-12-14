@@ -3840,6 +3840,31 @@
    ],
    "dependant_outil": "python, Playwright et Chromium pour I6 (banc-coches.py) : sans eux l oracle rend SKIP motivé (exit 2), jamais PASS.",
    "provenance": "Skill intentions (06/12/2026) : fixtures fictives tenues par le skill (aucune copie ici, le chemin remonte au skill voisin) ; la rouge porte un seul défaut de sa famille."
+  },
+  {
+   "nom": "azure-pipelines",
+   "cmd": [
+    "node",
+    "{skilldir}/scripts/oracle-azure-pipelines.mjs",
+    "{fixture}"
+   ],
+   "red": "azure-pipelines-red/pipeline.yml",
+   "green": "azure-pipelines-green/pipeline.yml",
+   "attendu_red": [
+    "FAIL"
+   ],
+   "attendu_green": [
+    "PASS"
+   ],
+   "attendu_messages_red": [
+    "Y3 — le paramètre « environnement » est passé au gabarit « gabarits/deploiement.yml » qui ne le déclare pas",
+    "ce gabarit ne déclare aucun paramètre"
+   ],
+   "autre_categorie": "azure-pipelines-autre-categorie/pipeline.yml",
+   "attendu_autre_categorie": [
+    "FAIL"
+   ],
+   "provenance": "TF-3209, retour de Produit-90 du 14/12/2026 : un gabarit Azure Pipelines qui ne déclarait aucun des 3 paramètres que le pipeline lui passait, pipeline refusé par Azure Pipelines (contrôle maison de la session du produit, remonté ici). Fixtures FICTIVES : la rouge est le cas réel (gabarit de déploiement sans parameters:, 3 paramètres reçus), la verte le même appel avec les 3 paramètres déclarés (un requis passé, deux avec default), l'autre catégorie le même défaut dans un gabarit d'étapes cité sous steps:, rangé dans un autre dossier (R11). Y1, Y2 et Y4 sont prouvés à double sens par le bloc TF-3209 de la recette"
   }
  ]
 }

@@ -6254,6 +6254,164 @@ else {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
+// TF-3209 (14/12/2026) — LES GABARITS AZURE PIPELINES ONT LEUR ORACLE : Y1 YAML LISIBLE, Y2 GABARIT PRÉSENT, Y3 PARAMÈTRE DÉCLARÉ,
+// Y4 PARAMÈTRE REQUIS PASSÉ.
+//
+// LE FAIT (retour de Produit-90, 14/12/2026) : 7 fichiers YAML Azure Pipelines livrés sans oracle ; le contrôle maison de la session
+// du produit a trouvé un gabarit qui ne déclarait aucun des 3 paramètres reçus — pipeline refusé par Azure Pipelines, rien au
+// registre ne le voyait. CE BLOC :
+//   (A) le cas du fait sur les trois fixtures du manifest (3 constats Y3 à leurs lignes, fichier et dossier), et le remède que Y3
+//       prescrit, JOUÉ : déclarer les paramètres rend PASS ;
+//   (B) Y1 dans ses six formes, chacune localisée à sa ligne, le remède du message (guillemets) joué, et un gabarit cité illisible ;
+//   (C) Y2 : gabarit absent refusé puis présent accepté, chemin en « / » depuis la racine du dépôt, @self résolu, @alias et
+//       expression comptés et DITS non jugés, casse du chemin ;
+//   (D) Y3 et Y4 dans leurs nuances : inconnu parmi des déclarés, casse du nom, forme mapping, condition ${{ if }}, extends:,
+//       paramètres en expression ;
+//   (E) un dossier : .github et YAML sans stages/jobs/steps écartés, gabarit cité jugé même sans ces clés, chaîne de gabarits ;
+//   (F) les SKIP motivés (exit 2) et le refus d'usage.
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-3209-'));
+  try {
+    const O = path.join(SKILLDIR, 'scripts', 'oracle-azure-pipelines.mjs');
+    const jouer = (cible, args = []) => {
+      const r = spawnSync(process.execPath, [O, cible, ...args], { encoding: 'utf8', timeout: 60000 });
+      let json = null; try { json = JSON.parse(r.stdout); } catch { /* dit par l'appelant */ }
+      return { status: r.status, stdout: r.stdout || '', stderr: r.stderr || '', json: json || { verdict: '?', findings: [], non_juge: [], motif: (r.stderr || '').slice(0, 160) } };
+    };
+    let n = 0;
+    const poser = (fichiers) => {
+      const d = path.join(tmp, 'c' + (n++));
+      for (const [rel, texte] of Object.entries(fichiers)) { const p = path.join(d, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, texte, 'utf8'); }
+      return d;
+    };
+    const T = (...lignes) => lignes.join('\n') + '\n';
+    const regles = (j) => [...new Set((j.findings || []).filter((f) => f.sev === 'bloquant').map((f) => f.regle))].sort().join('+');
+    const E = { A: [], B: [], C: [], D: [], E: [], F: [] };
+    const CODE = { PASS: 0, FAIL: 1, SKIP: 2 };
+    // `cible` relative à un dossier posé ; `attendu` = verdict, `rgl` = règles bloquantes attendues, `ou` = fin du `where` attendu, `nj` = motif attendu au non_juge
+    const cas = (g, nom, fichiers, cible, attendu, rgl = '', ou = null, nj = null) => {
+      const d = poser(fichiers);
+      const r = jouer(cible === '.' ? d : path.join(d, cible));
+      const trouve = regles(r.json);
+      if (r.json.verdict !== attendu) E[g].push(`${nom} : ${r.json.verdict} au lieu de ${attendu} (${trouve || r.json.motif || r.stderr.slice(0, 80)})`);
+      else if (r.status !== CODE[attendu]) E[g].push(`${nom} : exit ${r.status} au lieu de ${CODE[attendu]}`);
+      else if (attendu === 'FAIL' && trouve !== rgl) E[g].push(`${nom} : règles ${trouve} au lieu de ${rgl}`);
+      else if (ou && !(r.json.findings || []).some((f) => f.where && f.where.endsWith(ou))) E[g].push(`${nom} : aucun constat localisé en ${ou} (${(r.json.findings || []).map((f) => f.where).join(', ')})`);
+      else if (nj && !(r.json.non_juge || []).some((x) => nj.test(x))) E[g].push(`${nom} : le non_juge ne dit pas ${nj}`);
+      else if (attendu === 'SKIP' && !String(r.json.motif || '').trim()) E[g].push(`${nom} : SKIP sans motif`);
+      return r;
+    };
+    const FX = path.join(SKILLDIR, 'fixtures');
+    const lire = (...p) => fs.readFileSync(path.join(FX, ...p), 'utf8');
+
+    // (A) — le cas du fait, ses deux formes de rangement, et le remède prescrit.
+    {
+      const rouge = jouer(path.join(FX, 'azure-pipelines-red', 'pipeline.yml'));
+      const y3 = (rouge.json.findings || []).filter((f) => f.regle === 'Y3');
+      if (rouge.json.verdict !== 'FAIL' || y3.length !== 3 || regles(rouge.json) !== 'Y3') E.A.push(`la rouge rend ${rouge.json.verdict} avec ${y3.length} Y3 (attendu FAIL, 3 Y3)`);
+      else if (y3.map((f) => f.where).join() !== 'pipeline.yml:15,pipeline.yml:16,pipeline.yml:17') E.A.push('les 3 Y3 ne sont pas localisés aux lignes des 3 paramètres passés : ' + y3.map((f) => f.where).join());
+      else if (!/ne déclare aucun paramètre/.test(y3[0].msg)) E.A.push('le message de Y3 ne dit pas que le gabarit ne déclare aucun paramètre');
+      const dossier = jouer(path.join(FX, 'azure-pipelines-red'));
+      if (dossier.json.verdict !== 'FAIL' || regles(dossier.json) !== 'Y3') E.A.push(`la rouge donnée en dossier rend ${dossier.json.verdict} (${regles(dossier.json)})`);
+      const verte = jouer(path.join(FX, 'azure-pipelines-green', 'pipeline.yml'));
+      if (verte.json.verdict !== 'PASS' || verte.status !== 0) E.A.push(`la verte rend ${verte.json.verdict}`);
+      const autre = jouer(path.join(FX, 'azure-pipelines-autre-categorie', 'pipeline.yml'));
+      if (autre.json.verdict !== 'FAIL' || regles(autre.json) !== 'Y3') E.A.push(`le même défaut rangé autrement (gabarit d'étapes, autre dossier) rend ${autre.json.verdict} (${regles(autre.json)})`);
+      // le remède de Y3 : le pipeline de la rouge, le gabarit de la verte (qui déclare les 3 paramètres)
+      cas('A', 'le remède de Y3 (déclarer les paramètres dans le gabarit)', { 'pipeline.yml': lire('azure-pipelines-red', 'pipeline.yml'), 'gabarits/deploiement.yml': lire('azure-pipelines-green', 'gabarits', 'deploiement.yml') }, 'pipeline.yml', 'PASS');
+    }
+
+    // (B) — Y1, six formes localisées, le remède joué, un gabarit cité illisible.
+    {
+      const P = (...corps) => T('trigger:', '  - main', 'steps:', ...corps);
+      cas('B', 'tabulation', { 'p.yml': P('\t- script: echo a') }, 'p.yml', 'FAIL', 'Y1', 'p.yml:4');
+      cas('B', 'deux-points dans une valeur', { 'p.yml': P('  - script: echo a', '    displayName: Déployer: prod') }, 'p.yml', 'FAIL', 'Y1', 'p.yml:5');
+      cas('B', 'le remède (valeur entre guillemets)', { 'p.yml': P('  - script: echo a', '    displayName: "Déployer: prod"') }, 'p.yml', 'PASS');
+      cas('B', 'ligne de bloc | moins indentée', { 'p.yml': P('  - script: |', '      set -e', '     echo x') }, 'p.yml', 'FAIL', 'Y1', 'p.yml:6');
+      cas('B', 'le même bloc aligné', { 'p.yml': P('  - script: |', '      set -e', '      echo x') }, 'p.yml', 'PASS');
+      cas('B', 'clé en double', { 'p.yml': P('  - script: echo a', '    script: echo b') }, 'p.yml', 'FAIL', 'Y1', 'p.yml:5');
+      cas('B', 'chaîne non fermée', { 'p.yml': P('  - script: echo a', '    displayName: "Déployer') }, 'p.yml', 'FAIL', 'Y1', 'p.yml:5');
+      cas('B', 'collection de flux non fermée', { 'p.yml': P('  - script: echo a', '    env: { A: 1, B: 2') }, 'p.yml', 'FAIL', 'Y1', 'p.yml:5');
+      cas('B', 'ligne sans deux-points', { 'p.yml': P('  - script: echo a', '    displayName') }, 'p.yml', 'FAIL', 'Y1', 'p.yml:5');
+      cas('B', 'gabarit cité sans stages/jobs/steps, illisible', { 'p.yml': T('jobs:', '  - job: a', '    variables:', '      - template: v.yml'), 'v.yml': T('variables:', '\t- name: a') }, 'p.yml', 'FAIL', 'Y1', 'v.yml:2');
+      cas('B', 'YAML varié lisible (ancre, flux, blocs >, guillemets simples, commentaires)', { 'p.yml': T('# commentaire', 'trigger: [main, dev]', 'x-base: &base', '  a: 1', 'steps:', "  - script: 'it''s ok' # note: x", '    env: { A: "1", B: two }', '  - bash: >', '      echo a', '      echo b', '    displayName: Étape # fin') }, 'p.yml', 'PASS');
+    }
+
+    // (C) — Y2.
+    {
+      const J = (...corps) => T('jobs:', '  - job: a', '    steps:', ...corps);
+      const G = T('steps:', '  - script: echo g');
+      cas('C', 'gabarit absent', { 'p.yml': J('      - template: absent.yml') }, 'p.yml', 'FAIL', 'Y2', 'p.yml:4');
+      cas('C', 'le remède (le gabarit est créé)', { 'p.yml': J('      - template: absent.yml'), 'absent.yml': G }, 'p.yml', 'PASS');
+      cas('C', 'chemin relatif au fichier qui le cite', { 'sub/p.yml': J('      - template: ../autre/g.yml'), 'autre/g.yml': G }, 'sub/p.yml', 'PASS');
+      cas('C', 'chemin en / depuis la racine du dépôt', { '.git/HEAD': 'ref: x\n', 'sub/p.yml': J('      - template: /gabarits/g.yml'), 'gabarits/g.yml': G }, 'sub/p.yml', 'PASS');
+      cas('C', 'chemin en / absent de la racine', { '.git/HEAD': 'ref: x\n', 'sub/p.yml': J('      - template: /gabarits/absent.yml'), 'gabarits/g.yml': G }, 'sub/p.yml', 'FAIL', 'Y2', 'p.yml:4');
+      cas('C', '@self résolu dans le dépôt', { 'p.yml': J('      - template: g.yml@self'), 'g.yml': G }, 'p.yml', 'PASS');
+      cas('C', '@self absent', { 'p.yml': J('      - template: absent.yml@self') }, 'p.yml', 'FAIL', 'Y2');
+      cas('C', '@alias non résolu : compté et dit', { 'p.yml': J('      - template: x.yml@outils') }, 'p.yml', 'PASS', '', null, /1 gabarit\(s\) d un autre dépôt/);
+      cas('C', 'chemin en expression : compté et dit', { 'p.yml': J('      - template: ${{ parameters.chemin }}/g.yml') }, 'p.yml', 'PASS', '', null, /expression/);
+      const sensible = !fs.existsSync(path.join(poser({ 'Aa/x.txt': 'x' }), 'aA', 'x.txt'));
+      cas('C', sensible ? 'casse du chemin (système sensible : introuvable)' : 'casse du chemin (système insensible : avertissement)', { 'p.yml': J('      - template: gabarits/g.yml'), 'Gabarits/g.yml': G }, 'p.yml', sensible ? 'FAIL' : 'PASS', sensible ? 'Y2' : '', null, null);
+      if (!sensible) {
+        const r = jouer(path.join(tmp, 'c' + (n - 1), 'p.yml'));
+        if (!(r.json.findings || []).some((f) => f.sev === 'warn' && f.regle === 'Y2')) E.C.push('la casse différente ne donne pas d avertissement Y2');
+      }
+    }
+
+    // (D) — Y3 et Y4.
+    {
+      const G1 = T('parameters:', '  - name: env', '    type: string', '  - name: tag', '    type: string', '    default: latest', 'steps:', '  - script: echo g');
+      const AP = (...params) => T('jobs:', '  - job: a', '    steps:', '      - template: g.yml', ...(params.length ? ['        parameters:', ...params] : []));
+      cas('D', 'inconnu parmi des déclarés', { 'p.yml': AP('          env: dev', '          zone: nord'), 'g.yml': G1 }, 'p.yml', 'FAIL', 'Y3', 'p.yml:7');
+      const inc = jouer(path.join(tmp, 'c' + (n - 1), 'p.yml'));
+      if (!(inc.json.findings || []).some((f) => /déclare : env, tag/.test(f.msg))) E.D.push('Y3 ne nomme pas les paramètres que le gabarit déclare');
+      cas('D', 'le requis seul, le défaut omis', { 'p.yml': AP('          env: dev'), 'g.yml': G1 }, 'p.yml', 'PASS');
+      cas('D', 'casse du nom non distinguée', { 'p.yml': AP('          Env: dev'), 'g.yml': G1 }, 'p.yml', 'PASS');
+      cas('D', 'requis non passé (aucun paramètre)', { 'p.yml': AP(), 'g.yml': G1 }, 'p.yml', 'FAIL', 'Y4', 'p.yml:4');
+      cas('D', 'requis non passé (un défaut passé à la place)', { 'p.yml': AP('          tag: v1'), 'g.yml': G1 }, 'p.yml', 'FAIL', 'Y4');
+      cas('D', 'le remède de Y4 (le requis est passé)', { 'p.yml': AP('          tag: v1', '          env: dev'), 'g.yml': G1 }, 'p.yml', 'PASS');
+      cas('D', 'passé sous ${{ if }} : tenu pour passé', { 'p.yml': AP("          ${{ if eq(variables['a'], 'b') }}:", '            env: dev'), 'g.yml': G1 }, 'p.yml', 'PASS');
+      cas('D', 'inconnu passé sous ${{ if }}', { 'p.yml': AP('          env: dev', "          ${{ if eq(variables['a'], 'b') }}:", '            zone: nord'), 'g.yml': G1 }, 'p.yml', 'FAIL', 'Y3');
+      cas('D', 'déclaration en forme mapping : inconnu', { 'p.yml': AP('          zone: x'), 'g.yml': T('parameters:', '  env: dev', 'steps:', '  - script: echo g') }, 'p.yml', 'FAIL', 'Y3');
+      cas('D', 'déclaration en forme mapping : tous ont un défaut', { 'p.yml': AP(), 'g.yml': T('parameters:', '  env: dev', 'steps:', '  - script: echo g') }, 'p.yml', 'PASS');
+      cas('D', 'paramètres en une expression : comptés et dits', { 'p.yml': T('jobs:', '  - job: a', '    steps:', '      - template: g.yml', '        parameters: ${{ parameters.tous }}'), 'g.yml': G1 }, 'p.yml', 'PASS', '', null, /expression/);
+      cas('D', 'passés en collection de flux', { 'p.yml': T('jobs:', '  - job: a', '    steps:', '      - template: g.yml', '        parameters: { env: dev, zone: nord }'), 'g.yml': G1 }, 'p.yml', 'FAIL', 'Y3');
+      cas('D', 'extends: cite le gabarit', { 'p.yml': T('extends:', '  template: g.yml', '  parameters:', '    zone: nord', 'steps:', '  - script: echo a'), 'g.yml': G1 }, 'p.yml', 'FAIL', 'Y3+Y4');
+      cas('D', 'les paramètres déclarés du pipeline lui-même ne sont pas jugés', { 'p.yml': T('parameters:', '  - name: seul', '    type: string', 'steps:', '  - script: echo a') }, 'p.yml', 'PASS');
+    }
+
+    // (E) — un dossier.
+    {
+      const J = (...corps) => T('jobs:', '  - job: a', ...corps);
+      const base = { 'azure-pipelines.yml': J('    variables:', '      - template: modeles/vars.yml'), 'modeles/vars.yml': T('variables:', '  - name: a', '    value: 1'), '.github/workflows/ci.yml': T('jobs:', '  x:', '\tsteps: []'), 'docker-compose.yml': T('services:', '  a:', '    image: x') };
+      cas('E', 'dossier : .github et YAML sans les clés écartés', base, '.', 'PASS', '', null, /2 fichier\(s\) YAML du dossier sans stages/);
+      cas('E', 'dossier : gabarit cité illisible jugé', { ...base, 'modeles/vars.yml': T('variables:', '\t- name: a') }, '.', 'FAIL', 'Y1', 'modeles/vars.yml:2');
+      cas('E', 'dossier : chaîne de gabarits, le maillon absent', { 'azure-pipelines.yml': J('    steps:', '      - template: a.yml'), 'a.yml': T('steps:', '  - template: b.yml') }, '.', 'FAIL', 'Y2', 'a.yml:2');
+      cas('E', 'dossier : un gabarit cité deux fois et un cycle sont jugés une fois', { 'p.yml': J('    steps:', '      - template: a.yml', '      - template: a.yml'), 'a.yml': T('steps:', '  - template: b.yml'), 'b.yml': T('steps:', '  - template: a.yml') }, '.', 'PASS');
+      cas('E', 'dossier : deux pipelines, une faute dans le second', { 'p1.yml': J('    steps:', '      - script: echo a'), 'p2.yml': J('    steps:', '      - template: absent.yml') }, '.', 'FAIL', 'Y2', 'p2.yml:4');
+    }
+
+    // (F) — SKIP motivés et refus d'usage.
+    {
+      cas('F', 'fichier sans stages/jobs/steps', { 'c.yml': T('services:', '  a:', '    image: x') }, 'c.yml', 'SKIP');
+      cas('F', 'extension non gérée', { 'c.txt': 'jobs:\n' }, 'c.txt', 'SKIP');
+      cas('F', 'dossier sans pipeline', { 'c.yml': T('services:', '  a:', '    image: x') }, '.', 'SKIP');
+      cas('F', 'fichier absent', {}, 'absent.yml', 'SKIP');
+      const d = poser({ 'p.yml': T('steps:', '  - script: echo a') });
+      const refus = jouer(path.join(d, 'p.yml'), ['--option-inconnue-3209']);
+      if (refus.status !== 2 || refus.stdout.trim() !== '' || !/refus d'usage/.test(refus.stderr)) E.F.push(`une option inconnue donne exit ${refus.status}, stdout ${refus.stdout.trim() ? 'non vide' : 'vide'}`);
+    }
+
+    const compte = { A: 'le cas du fait (3 Y3 à leurs lignes, fichier et dossier), le même défaut rangé autrement, la verte, et le remède de Y3 joué rendent le verdict attendu',
+      B: 'Y1 refuse les 9 formes illisibles à leur ligne (tabulation, deux-points dans une valeur, bloc moins indenté, clé en double, chaîne et flux non fermés, ligne sans deux-points, gabarit cité illisible), accepte le remède (guillemets), le bloc aligné et un YAML varié',
+      C: 'Y2 refuse le gabarit absent (relatif, en / depuis la racine du dépôt, @self), accepte le remède, DIT les @alias et chemins en expression non jugés, et traite la casse du chemin selon le système de fichiers',
+      D: 'Y3 et Y4 : inconnu parmi les déclarés (les déclarés nommés), casse du nom, requis non passé et son remède, condition ${{ if }}, forme mapping, expression, flux, extends:, paramètres du pipeline non jugés',
+      E: 'un dossier : .github et YAML sans les clés écartés et dits, gabarit cité jugé sans ces clés, chaîne de gabarits, cycle et doublon jugés une fois, faute dans le second pipeline',
+      F: 'SKIP motivé (exit 2) sur un fichier sans les clés, une extension non gérée, un dossier sans pipeline, un fichier absent ; une option inconnue est refusée (exit 2, stdout vide)' };
+    for (const g of Object.keys(E)) E[g].length ? ko(`TF-3209 (${g}) : ` + E[g].join(' ; ')) : ok(`TF-3209 (${g}) : ${compte[g]}`);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
 console.log('SELF-TEST quality-oracles');
 oks.forEach(m => console.log('  ✅ ' + m));
 fails.forEach(m => console.log('  ❌ ' + m));

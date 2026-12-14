@@ -1,0 +1,17 @@
+# Gabarit fictif de déploiement : les 3 paramètres reçus sont déclarés ; seul « environnement » est requis, et il est passé.
+parameters:
+  - name: environnement
+    type: string
+  - name: groupeDeRessources
+    type: string
+    default: rg-exemple
+  - name: imageTag
+    type: string
+    default: latest
+
+jobs:
+  - job: Deployer
+    displayName: Déployer sur l'environnement
+    steps:
+      - script: echo "Déploiement en cours vers ${{ parameters.environnement }}"
+        displayName: Déployer

@@ -1,0 +1,13 @@
+# Même défaut que la rouge (un gabarit sans paramètres qui en reçoit 3), rangé autrement : gabarit d'étapes cité sous
+# steps: d'un job, dans un autre dossier (R11 : le contrôle se déclenche sur ce que le contenu fait, pas sur son rangement).
+trigger:
+  - main
+
+jobs:
+  - job: Appliquer
+    steps:
+      - template: modeles/etape.yml
+        parameters:
+          environnement: dev
+          groupeDeRessources: rg-exemple-dev
+          imageTag: latest
