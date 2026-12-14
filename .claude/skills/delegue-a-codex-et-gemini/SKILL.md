@@ -13,7 +13,7 @@ description: >
   juger un livrable par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un
   produit (→ integre-openai-gemini).
 metadata:
-  version: "1.10.0"
+  version: "1.11.0"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir, dessiner et transcrire
@@ -273,10 +273,15 @@ quand le skill appelant le prévoit (`studio-de-direction`, `systeme-de-marque`)
 **Les règles jugées voyagent avec la consigne (TF-2908, 27/11/2026).** Le lanceur ajoute à la consigne de
 `concevoir`, et à elle seule, l'extrait de [references/regles-jugees-concevoir.md](references/regles-jugees-concevoir.md) :
 jetons en `:root` et thème sombre complet, échelle de 4 px, contraste AA, `data-overlap-ok` pour une
-superposition voulue, et les commandes à rejouer (`render_page.py`, `run-oracles-design.mjs`). Le fait, lot
+superposition voulue, l'anneau de focus (`--focus-anneau` et `--focus-decalage`, T8), la bascule de thème
+`.theme-toggle` persistée en `localStorage` (B-T1, B-T3), `color-scheme` déclaré par thème (SC4), et les commandes
+à rejouer (`render_page.py`, `run-oracles-design.mjs`). Le fait, lot
 Produit-82 20261127e, RT-69 : sur 12 maquettes de Codex et de Gemini, `render_page.py` comptait de 11 à 911
 constats bloquants par page, contre 0 à 3 chez Claude, parce que leur consigne ne transmettait pas ces règles ;
-la comparaison mesurait en partie la connaissance des oracles. Le texte se corrige dans le fichier de référence,
+la comparaison mesurait en partie la connaissance des oracles. Récidive (TF-3186, 14/12/2026) : sur 6 slides de
+Codex et de Gemini, `oracle-tokens` T8 et `oracle-bascule` B-T3 échouaient 6 fois sur 6, B-T1 et `oracle-surcouche`
+SC4 3 fois sur 3 chez Gemini, parce que l'extrait ne portait ni l'anneau de focus, ni la bascule, ni `color-scheme` ;
+le self-test refuse désormais un extrait qui ne cite pas ces quatre règles avec leur jeton. Le texte se corrige dans le fichier de référence,
 jamais dans le lanceur ; un fichier absent est un refus (code 2). Non mesuré : si le bac à sable de chaque agent
 laisse tourner `render_page.py` (Playwright) et `run-oracles-design.mjs` ; la consigne dit alors d'appliquer les
 règles sans elles, et Claude rejoue les deux commandes sur chaque livrable reçu avant de le présenter.

@@ -239,6 +239,52 @@ check("TF-2908 ROUGE : l'extrait se lit dans le fichier de référence (marqueur
   ok(avec.code === 0 && /MARQUEUR-JETABLE-2908/.test(readFileSync(join(d, "consigne-recue.txt"), "utf8")), `marqueur absent : exit ${avec.code}`);
 });
 
+// TF-3186 (14/12/2026, récidive de TF-2908, classe brief-sans-regles-de-socle) — L'EXTRAIT CITE LES RÈGLES QUE CODEX ET GEMINI ÉCHOUAIENT.
+// LE FAIT. Sur 6 slides conçues par Codex et Gemini, oracle-tokens T8 et oracle-bascule B-T3 échouaient 6 fois sur 6, B-T1 et oracle-surcouche SC4
+// 3 fois sur 3 chez Gemini ; les slides de Claude passaient. L'extrait n'en disait rien. Le contrôle lit le fichier de référence : chaque identifiant
+// y figure sur une ligne qui porte aussi le jeton ou le motif concret de la règle (un identifiant seul ne dit pas quoi écrire), et le même contrôle
+// refuse l'extrait d'avant (les règles 6 à 8 retirées). Le lanceur les transmet : un faux Codex écrit la consigne qu'il reçoit.
+const REGLES_3186 = [
+  ["T8", ["--focus-anneau", "--focus-decalage"]],
+  ["B-T1", [".theme-toggle"]],
+  ["B-T3", ["localStorage"]],
+  ["SC4", ["color-scheme: light", "color-scheme: dark"]],
+];
+const regleManquante = (texte) => {
+  const manques = [];
+  const lignes = texte.split("\n");
+  for (const [id, motifs] of REGLES_3186) {
+    const porteuses = lignes.filter((l) => new RegExp(`(^|[^A-Za-z0-9-])${id}([^A-Za-z0-9]|$)`).test(l));
+    const complet = porteuses.some((l) => motifs.every((m) => l.includes(m)));
+    if (!complet) manques.push(`${id} (${porteuses.length ? "sans " + motifs.join(" + ") + " sur sa ligne" : "absent"})`);
+  }
+  return manques;
+};
+check("TF-3186 VERT : l'extrait cite T8, B-T1, B-T3 et SC4, chacun avec son jeton ou son motif concret", () => {
+  const texte = readFileSync(join(dirname(SCRIPT), "..", "references", "regles-jugees-concevoir.md"), "utf8");
+  const manques = regleManquante(texte);
+  ok(manques.length === 0, `règle(s) absente(s) de l'extrait : ${manques.join(" ; ")}`);
+});
+check("TF-3186 ROUGE : l'extrait d'avant (règles 6 à 8 retirées) est refusé pour les 4 identifiants, et un identifiant sans son motif l'est aussi", () => {
+  const texte = readFileSync(join(dirname(SCRIPT), "..", "references", "regles-jugees-concevoir.md"), "utf8");
+  const debut = texte.indexOf("6. **Anneau de focus"), fin = texte.indexOf("Commandes à rejouer");
+  ok(debut > 0 && fin > debut, "les règles 6 à 8 sont introuvables dans le fichier de référence");
+  const ancien = texte.slice(0, debut) + texte.slice(fin);
+  const manquesAncien = regleManquante(ancien);
+  ok(manquesAncien.length === 4 && ["T8", "B-T1", "B-T3", "SC4"].every((id) => manquesAncien.some((m) => m.startsWith(id + " "))), `l'extrait d'avant n'est pas refusé pour les 4 : ${manquesAncien.join(" ; ")}`);
+  const sansMotif = regleManquante("7. **Bascule (B-T1, B-T3).** Un bouton persisté.\n6. **Focus (T8).** Un anneau.\n8. **color-scheme (SC4).** Un schéma.\n");
+  ok(sansMotif.length === 4 && sansMotif.every((m) => /sans /.test(m)), `un identifiant sans son motif doit être refusé : ${sansMotif.join(" ; ")}`);
+});
+check("TF-3186 : concevoir transmet T8, B-T1, B-T3 et SC4 à l'agent tiers, entre la consigne et la borne", () => {
+  const p = poste("regles-3186", { codex: true, codexJs: FAUX_BREF, env: { AGENT_TIERS_MARGE_S: "5", FORGE_ROOT: "C:\\racine-test" } });
+  const d = join(T, "dossier-regles-3186"); mkdirSync(d);
+  p("concevoir", "--agent", "codex", "--dossier", d, "--consigne", C, "--delai", "40");
+  const recue = readFileSync(join(d, "consigne-recue.txt"), "utf8");
+  const manques = regleManquante(recue);
+  ok(manques.length === 0, `la consigne reçue par Codex ne porte pas : ${manques.join(" ; ")}`);
+  ok(recue.indexOf("Relis le fichier") < recue.indexOf("--focus-anneau") && recue.indexOf("color-scheme: dark") < recue.indexOf("Borne de vérification"), "ordre : consigne, règles, borne");
+});
+
 // TF-2907 (RT-68 du lot Produit-82 20261127d) : « pour chaque LLM, Claude, Codex et Gemini » a été lu comme un tableau de bord par modèle
 // suivi, sans charger ce skill. La description nomme le cas et le corps prescrit le compte des livrables avant le premier fichier.
 check("TF-2907 : la description nomme le concepteur tiers d'un livrable (≤ 1024 car.) et le corps prescrit le compte avant le premier fichier", () => {
