@@ -1,4 +1,4 @@
-# Lisibilité — règles L1 à L40
+# Lisibilité — règles L1 à L41
 
 Une page peut être **exacte, chartée, accessible et illisible**. La charte règle la forme,
 `zero-defaut-visuel.md` règle le rendu ; ce document règle ce que le lecteur peut
@@ -1333,6 +1333,40 @@ dire laquelle s'applique ni où. Chaque auteur tranchait, et retranchait au livr
 **Contrôles mécaniques.** `L26` (`check_html.py`, bride autour d'un tableau) ·
 `prose_etroite` et `rognage_donnees` (`render_page.py`, bloquants).
 
+**Une page à tableaux qui ne se déclare pas (TF-3217, RA-240, lot digit-ai-marketing 20261214e, 14/12/2026).** Le fait :
+un guide de 9 tableaux portait `max-width: 900px` et un `data-colonne-ok` sur son conteneur de contenu, recopiés d'un guide
+de référence ; à 2 462 px de fenêtre, le texte tenait sur 858 px (mesure du retour, non rejouée). `check_html`, `render_page`
+et 17 oracles de design rendaient PASS ; déclarée `data-page="donnees"`, la même page sortait FAIL à L26. L'arbitre de L26
+était la déclaration, et la page ne l'avait pas faite. Le porteur l'a vu à l'œil : « Pourquoi les textes sont encore centrés
+sur une toute petite colonne alors qu'il y a plein de place ? ».
+
+*Le choix, entre les deux voies du retour.* Présumer page de données au-delà de 3 tableaux ferait juger L27 (chaque `<th>`
+porte sa définition, bloquant) et L28 (colonne temporelle ordonnable, bloquant) sur toute page à quatre tableaux : des règles
+de définition de colonne que la page n'a pas choisies, quand le défaut vu est une largeur. **C'est la seconde voie qui est
+retenue : mesurer la colonne de contenu effective.** L26 juge, sans déclaration, un conteneur bridé (`max-width` ou `width`
+de moins de 1 280 px, ou en `ch`, dans la feuille ou l'attribut `style`) qui porte **au moins 4 tableaux et la moitié de ceux
+de la page**. La déclaration `data-page="donnees"` reste l'unique porte de L27 et de L28. Le `data-colonne-ok` posé sur ce
+conteneur **ne dispense pas** : il déclare une colonne de prose voulue, pas la colonne qui porte les tableaux. Sorties : retirer
+la bride, ou sortir les tableaux de la colonne de lecture ; déclarer la page sans retirer la bride ne règle rien.
+
+*Ce qui n'est pas jugé, et pourquoi.* Une bride qui ne vit que sous `@media print` ou `@media (max-width: …)` n'est pas celle
+d'un écran de bureau. Une boîte de dialogue (`dialog`, `role="dialog"`, `aria-modal`) ou un élément `hidden` n'est pas la
+colonne de la page. La borne « la moitié des tableaux » vient de la mesure du bruit : sans elle, le gabarit de rapport de
+pentest du pilot (16 tableaux en onze chapitres `.chap.lire` de 1 080 px, dont un en tient 5) était accusé pour un chapitre
+seulement, et le guide de référence du pilot l'était par sa boîte de dialogue de 12 tableaux. **Limite dite :** des tableaux
+répartis dans plusieurs colonnes bridées qui en tiennent chacune moins de la moitié ne sont pas vus ici ; V17 et V23 de
+`render_page.py` les comparent à la fenêtre.
+
+**Sévérité : échec**, comme L26 sur une page déclarée (le constat est le même, la déclaration en moins). Bruit mesuré le
+14/12/2026 sur 1 030 pages HTML versionnées avant l'ajout des fixtures du lot (554 du socle, 98 des autres skills de
+`digit-ai-forge-agents`, 56 du pilot — 42 gabarits et 14 pages d'`output` —, 322 des forges design, audit, data, development, ops,
+organization, tests, conception et seo-geo ; 0 erreur de lecture) : **0 page accusée**.
+
+Fixtures : rouges `l26-page-a-tableaux-bridee.html` (la bride dans la feuille, avec un `data-colonne-ok` qui ne dispense pas),
+`l26-page-a-tableaux-bridee-en-ligne.html` (la bride dans l'attribut `style`) ; vertes `l26-page-a-tableaux-pleine-largeur.html`
+(le remède joué), `l26-page-a-trois-tableaux.html` (la limite basse), `l26-page-de-texte-deux-tableaux.html` (la page de texte),
+`l26-page-a-tableaux-bride-sous-media.html`, `l26-document-a-chapitres-de-lecture.html`, `l26-boite-de-dialogue-a-tableaux.html`.
+
 **Corollaire d'écriture — l'étiquette de statut se pose SOUS le champ, jamais dans le libellé
 (TF-0773).** Sur le même livrable, quatre champs d'une même rangée tombaient sur deux hauteurs :
 deux libellés portaient leur statut (« hypothèse à confirmer par le comité du 15/09 ») et
@@ -1671,6 +1705,29 @@ Bruit mesuré : 193 pages averties sur 239 pages au socle du parc (13/10/2026), 
 
 Fixtures : `l12-enumeration-virgules.html` (rouge), `l12-virgules-prose.html` (verte).
 
+## L12 (codes) — Une suite de quatre codes ou plus se lit en liste, chaque code suivi de son titre (TF-3219, RA-242, 14/12/2026)
+
+**Le fait.** Retour du 14/12/2026 sur un guide d'apprenant : une phrase énumérait douze codes d'exercice à la suite (« vos 12
+exercices : G4, G17, G6, G18, G19, G1, G11, G13, G21, G22, G15 et G20 »), dans cinq onglets. Le porteur : « Comment est-ce
+qu'on peut imaginer qu'une énumération de codes successifs peut être considérée comme lisible ? Et pourquoi ce n'est pas en
+liste ? ». Mesuré ici : L12 (virgules) voyait la phrase dans un `p`, un `li` ou un `dd` (en avertissement, et non dans un `div`
+ou un `span`), et son message — « une liste à puces » — ne dit pas qu'un code seul ne dit rien : il lui faut son titre.
+
+**La règle.** Un bloc de texte quelconque (hors cellule de tableau, `pre` et zone `data-cite`) dont une phrase enchaîne
+**quatre codes ou plus** est signalé : une liste numérotée, chaque code suivi de son titre. Un code est de une à cinq majuscules
+suivies de un à cinq chiffres, un tiret facultatif (`EL-02`), un suffixe `-R05` facultatif (`G4`, `G17`, `ADR0501`) ; la définition
+de L18 en exige trois chiffres au moins et laisserait passer `G4`. Les préfixes de normes et de formats de L18 en sont exclus
+(`SHA256`, `ISO27001`, `HTTP404`). Les codes se suivent séparés par une virgule, un point-virgule, « et » ou « ou ». Un
+intervalle de numéros d'un même préfixe (`Q1, Q2, Q3 et Q4`) n'est pas une énumération de choses distinctes et n'est pas accusé.
+Une cellule reste jugée par L12 (cellules). Quand la règle parle, L12 (virgules) ne double pas son constat sur la même phrase.
+
+**Sévérité : avertissement** (règle neuve, D-70 (b)). Bruit mesuré le 14/12/2026 sur 1 030 pages HTML versionnées avant l'ajout des
+fixtures du lot : **6 pages averties**, toutes de vraies suites (`M1, M4, M5, M7`, `TF-1113, TF-1117, TF-1120, TF-1122`,
+`IU-33, IU-35, IU-36, IU-37, IU-39, IU-44`), aucune accusation à tort.
+
+Fixtures : `l12-codes-en-prose.html` (rouge : douze codes dans un `div`, quatre dans un `p`), `l12-codes-en-liste.html` (verte :
+le remède joué, trois codes seulement, un intervalle, des normes, un bloc de code).
+
 ## L12 (cellules) — Une cellule qui enchaîne des faits par des points-virgules est une liste (TF-1665, RT-33, 14/10/2026)
 
 **Le fait.** Sur un comparatif remis, 25 cellules de constat sur 52 enchaînaient deux faits ou plus
@@ -1985,11 +2042,43 @@ total dépassé) ; vertes `l40-section-dans-le-budget.html`, `l40-sans-declarati
 sans déclaration), `l40-exemption-motivee.html` (le remède joué), `l40-tableau-hors-compte.html` (360 mots de
 tableau, 95 mots de prose).
 
+## L41 — Un lien porte une infobulle (TF-3218, RA-241, 14/12/2026)
+
+**Le fait.** Retour du 14/12/2026 : un guide comptait 265 liens `<a href>`, aucun attribut `title`, et le composant `infobulle.js`
+du socle n'était pas posé. `check_html`, `render_page` et 17 oracles de design rendaient PASS. Le porteur : « Pourquoi est-ce qu'il
+n'y a pas de tooltip sur les liens ? ça aussi ça a déjà été remonté plein de fois ». Le socle jugeait l'infobulle quand elle
+existe (L3 et L3 bis : lisible, complémentaire) et l'ancre interne muette (L8), jamais l'absence d'infobulle sur un lien.
+
+**La règle.** Un lien porte un `title` non vide, ou un `aria-describedby` qui désigne un élément de la page portant du texte (une
+description qui ne résout pas n'est pas une trace). Le constat compte les liens sans l'un ni l'autre, en cite trois, dit combien
+sont des ancres internes et renvoie au composant : `assets/infobulle.js` et `assets/infobulle.css`, posés par
+`embarquer-composants.mjs --poser`, § 13 de `composants.md`. **Le composant ne pose aucun marqueur par lien** : il lit le `title`
+de la cible, le rend en puces, le retire le temps de l'affichage et le restitue ; il pose `data-ib-ready` sur la seule racine qu'il
+écoute. Sa présence dans la page n'est donc pas une infobulle, et le message dit s'il est posé (« il lit le `title` : sans `title`,
+il n'a rien à afficher »).
+
+**Ce qui n'est pas compté.** (1) Les liens d'un `nav`, d'une barre d'onglets ou d'un menu (`role` navigation, tablist, tab, menu,
+menubar) : leur libellé est la destination, et L6, L8 et L25 les jugent. (2) Les liens d'évitement. (3) Un lien dont le texte est
+l'adresse elle-même (`mailto:` et `tel:` compris) : une infobulle ne pourrait que la répéter, ce que L3 bis refuse. (4) `href`
+vide ou `#` (L8), un lien `aria-hidden`, le contenu d'un `template`. **Les ancres internes hors navigation sont comptées** : un
+renvoi vers un exercice ou une section est le cas où l'infobulle porte le titre de la cible.
+
+**Sévérité : avertissement** (règle neuve, D-70 (b)), et la raison se chiffre. Bruit mesuré le 14/12/2026 sur 1 030 pages HTML
+versionnées avant l'ajout des fixtures du lot : **81 pages averties (7,9 %)**, dont 29 fixtures du socle sur 552, aucune des 2 pages
+d'`assets/` (gabarit et exemples du socle), 12 pages d'autres skills, 2 gabarits et 2 pages d'`output` du pilot, 36 pages des
+forges (design 26, tests 8, development 2). Un échec bloquant ferait
+rougir ces 81 pages, et la recette du socle y verrait des dizaines de fixtures à faire tenir ou à réécrire sans rapport avec leur
+objet. La bascule en échec est une décision à prendre sur cette mesure, après que les gabarits qui portent des liens les aient
+dotés d'une infobulle.
+
+Fixtures : `l41-liens-sans-infobulle.html` (rouge : quatre liens dont deux ancres, et quatre liens exemptés), `l41-liens-avec-infobulle.html`
+(verte : le remède joué, `title` et `aria-describedby` résolu, les mêmes liens exemptés).
+
 ## Lancer le contrôle
 
 ```bash
-python scripts/check_html.py page.html                 # charte + a11y + print + L1-L40
-python scripts/check_html.py page.html --regles L      # lisibilité seule (L1-L40)
+python scripts/check_html.py page.html                 # charte + a11y + print + L1-L41
+python scripts/check_html.py page.html --regles L      # lisibilité seule (L1-L41)
 python scripts/check_html.py page.html --output json
 python scripts/check_html.py page.html --classe=source-machine   # page lue par une machine (TF-1589)
 python scripts/check_html.py page.html --classe=page-servie      # page servie avec ses fichiers : feuilles liées lues (TF-2543)
@@ -2002,6 +2091,6 @@ texte coupé, largeur bridée, tooltip vide, barème absent, colonne calculée s
 valeur opaque, table non filtrable, surlignage à padding, collision de nom de classe,
 ancre morte, entrée de sommaire muette, chapitre sans chapeau, lien muet, détail vide,
 table sans mode d'emploi, littéral `null`, promesse de commentaire non tenue — plus une fixture verte qui les passe toutes.
-Une règle sans fixture rouge n'est pas un contrôle. **150 cas de lisibilité, 84 rouges** (comptés le 06/12/2026 dans les tables `CAS` et `CAS_AVERT` de `self_test.py`, que le banc compare à ce chiffre : un cas ajouté sans mettre le compte à jour rend le self-test rouge), auxquels s'ajoutent
+Une règle sans fixture rouge n'est pas un contrôle. **158 cas de lisibilité, 86 rouges** (comptés le 14/12/2026 dans les tables `CAS` et `CAS_AVERT` de `self_test.py`, que le banc compare à ce chiffre : un cas ajouté sans mettre le compte à jour rend le self-test rouge), auxquels s'ajoutent
 neuf fixtures mesurées au rendu (quatre `l2r-*`, cinq `l2g-*`), rejouées par `self_test.py` quand
 playwright est disponible.

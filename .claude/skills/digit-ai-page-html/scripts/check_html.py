@@ -402,6 +402,131 @@ def _enumeration_virgules(phrase: str) -> int:
         meilleur = max(meilleur, n)
     return meilleur
 
+
+# L12 (codes, TF-3219, RA-242, lot digit-ai-marketing 20261214e, 14/12/2026) — UNE SUITE DE CODES EN PROSE.
+#
+# LE FAIT. Une phrase d'un guide énumérait douze codes d'exercice à la suite (« vos 12 exercices : G4, G17,
+# G6, G18, G19, G1, G11, G13, G21, G22, G15 et G20 »), dans cinq onglets. Le porteur : « Comment est-ce qu'on
+# peut imaginer qu'une énumération de codes successifs peut être considérée comme lisible ? Et pourquoi ce
+# n'est pas en liste ? ». Les deux volets de L12 qui jugent la prose ne la voyaient pas : « virgules » ne lit
+# que `p`, `li` et `dd` (une phrase dans un `div` ou un `span` lui échappait) et ne dit pas le remède d'une
+# suite de codes (« une liste à puces » : un code seul ne dit rien, il lui faut son titre) ; « cellules » ne lit
+# que les cellules.
+#
+# CE QU'EST UN CODE. La définition de L18 (`RE_CODE_REGLE`) exige trois chiffres au moins : `G4` lui échappe.
+# Ici, un code est un groupe de une à cinq majuscules et de un à cinq chiffres (`G4`, `G17`, `ADR0501`), le
+# tiret facultatif (`EL-02`), un suffixe `-R05` facultatif — la forme que le retour décrit, « lettres puis
+# chiffres ». Les préfixes de NORMES et de FORMATS de L18 en sont exclus (`SHA256`, `ISO27001`, `HTTP404`).
+# Une suite se lit entre codes séparés par une virgule, un point-virgule, « et » ou « ou ».
+#
+# SEUIL : quatre codes à la suite, celui du retour (« 4 codes ou plus ») ; AVERTISSEMENT, comme les autres
+# volets de L12 (D-70 (b) : règle neuve, bruit mesuré avant toute bascule). Une suite de numéros qui se
+# suivent d'un même préfixe (`Q1, Q2, Q3 et Q4`) est un intervalle, que « de Q1 à Q4 » dit mieux : elle n'est
+# pas une énumération de choses distinctes, et n'est pas accusée. Une cellule de tableau reste jugée par
+# L12 (cellules) ; une zone citée (`data-cite`), un bloc `pre` ou une balise de citation seule ne sont pas jugés.
+SEUIL_SUITE_CODES = 4
+_CODE_EN_SUITE = (r"(?<![\w-])(?!(?:" + "|".join(PREFIXES_NORMES) + r")-?\d)"
+                  r"[A-Z]{1,5}-?\d{1,5}(?:-[A-Z]{1,2}\d{1,3})?(?![\w-])")
+_SEPARATEUR_DE_CODES = r"(?:\s*[,;]\s*(?:(?:et|ou)\s+)?|\s+(?:et|ou)\s+)"
+RE_CODE_EN_SUITE = re.compile(_CODE_EN_SUITE)
+RE_SUITE_DE_CODES = re.compile(_CODE_EN_SUITE + r"(?:" + _SEPARATEUR_DE_CODES + _CODE_EN_SUITE + r")+")
+RE_CODE_SIMPLE = re.compile(r"^([A-Z]{1,5}-?)(\d{1,5})$")
+# Les éléments qui ouvrent un flux de texte propre : le texte d'un bloc ne se lit pas à travers un autre bloc.
+BLOCS_DE_FLUX = {"p", "li", "dd", "dt", "div", "td", "th", "tr", "table", "thead", "tbody", "tfoot", "caption",
+                 "ul", "ol", "dl", "section", "article", "aside", "header", "footer", "nav", "main",
+                 "blockquote", "figure", "figcaption", "details", "summary", "form", "fieldset", "pre",
+                 "h1", "h2", "h3", "h4", "h5", "h6", "body", "html", "address", "hr", "br", "[racine]"}
+
+
+def _intervalle_de_numeros(codes) -> bool:
+    """Vrai quand les codes sont un même préfixe suivi de numéros qui se suivent (`Q1, Q2, Q3, Q4`)."""
+    lus = [RE_CODE_SIMPLE.match(c) for c in codes]
+    if not all(lus) or len({m.group(1) for m in lus}) != 1:
+        return False
+    nombres = [int(m.group(2)) for m in lus]
+    return all(b - a == 1 for a, b in zip(nombres, nombres[1:]))
+
+
+def _suites_de_codes(texte: str) -> list:
+    """Les suites d'au moins `SEUIL_SUITE_CODES` codes d'un texte, en couples (nombre de codes, extrait),
+    intervalles de numéros exceptés."""
+    out = []
+    for m in RE_SUITE_DE_CODES.finditer(texte):
+        codes = RE_CODE_EN_SUITE.findall(m.group(0))
+        if len(codes) >= SEUIL_SUITE_CODES and not _intervalle_de_numeros(codes):
+            out.append((len(codes), m.group(0)))
+    return out
+
+
+def _texte_du_flux(n) -> str:
+    """Le texte propre d'un bloc, sans celui des blocs qu'il contient : un bloc voisin coupe la lecture."""
+    out = []
+    for e in n.enfants:
+        if isinstance(e, str):
+            out.append(e)
+        elif e.tag in ("script", "style", "template"):
+            continue
+        elif e.tag in BLOCS_DE_FLUX:
+            out.append(" | ")
+        else:
+            out.append(_texte_du_flux(e))
+    return re.sub(r"\s+", " ", "".join(out)).strip()
+
+
+# L41 (TF-3218, RA-241, lot digit-ai-marketing 20261214e, 14/12/2026) — UN LIEN PORTE UNE INFOBULLE.
+#
+# LE FAIT. Un guide de 265 liens `<a href>` n'en portait aucun avec un attribut `title`, et le composant
+# `infobulle.js` du socle n'était pas posé : check_html, render_page et 17 oracles de design rendaient PASS.
+# Le porteur : « Pourquoi est-ce qu'il n'y a pas de tooltip sur les liens ? ça aussi ça a déjà été remonté
+# plein de fois ». Le socle jugeait l'infobulle quand elle existe (L3, L3 bis : lisible, complémentaire) et
+# l'ancre interne muette (L8), jamais l'absence d'infobulle sur un lien.
+#
+# CE QUI COMPTE COMME INFOBULLE. Un `title` non vide, ou un `aria-describedby` qui désigne un élément de la
+# page portant du texte (une description qui ne résout pas n'est pas une trace, comme L24). Le composant ne
+# pose aucun marqueur par lien : il LIT le `title` de la cible et le rend en puces (`assets/infobulle.js`),
+# retire le `title` le temps de l'affichage et le restitue ; il pose `data-ib-ready` sur la seule racine
+# qu'il écoute. Sa présence dans la page n'est donc pas une infobulle, et le message dit si le composant est
+# posé (`DigitAIInfobulle` dans la page) sans en faire une dispense.
+#
+# CE QUI N'EST PAS COMPTÉ (« à considérer », la consigne). (1) Les liens d'un `nav`, d'une barre d'onglets
+# ou d'un menu (`role` navigation, tablist, tab, menu, menubar) : leur libellé est la destination, et L25,
+# L6 et L8 les jugent. (2) Les liens d'évitement (`skip`, « aller au contenu »). (3) Un lien dont le texte
+# est l'adresse elle-même (`https://exemple.fr/a` affiché `exemple.fr/a`, `mailto:` et `tel:` compris) : une
+# infobulle ne pourrait que la répéter, ce que L3 bis refuse. (4) `href` vide ou `#` (L8 les juge), un lien
+# `aria-hidden`, le contenu d'un `template`. Les ancres internes HORS navigation SONT comptées : un renvoi
+# vers un exercice ou une section est le cas où l'infobulle porte le titre de la cible, et le message dit
+# combien de ces liens sont des ancres.
+#
+# SÉVÉRITÉ : AVERTISSEMENT, comme les règles neuves de L12 et de L35 (D-70 (b)). Une règle bloquante qui
+# compte tout lien rougirait d'un coup toute page du parc qui porte un lien sans `title` — le gabarit, les
+# exemples et la plupart des fixtures du socle en portent — et la recette du socle y verrait des centaines
+# de rouges sans rapport avec leur objet. Le bruit est mesuré au rapport de TF-3218 ; la bascule en échec est
+# une décision à prendre sur cette mesure, pas ici.
+ROLES_DE_NAVIGATION = {"navigation", "tablist", "tab", "menu", "menubar", "menuitem"}
+RE_LIEN_D_EVITEMENT = re.compile(r"\b(?:skip|evitement|[ée]vitement)\b|^(?:aller|passer|acc[ée]der)\s.*\bcontenu\b", re.I)
+
+
+def _adresse_nue(s: str) -> str:
+    """Une adresse sans schéma, sans `mailto:`, `tel:` ni `www.`, sans barre finale, en minuscules."""
+    s = re.sub(r"^(?:https?:)?//", "", s.strip().lower())
+    s = re.sub(r"^(?:mailto:|tel:)", "", s)
+    return re.sub(r"^www\.", "", s).rstrip("/")
+
+
+def _lien_hors_l41(lien, href: str) -> bool:
+    """Vrai quand L41 ne juge pas ce lien (voir plus haut les quatre familles)."""
+    if (lien.att("aria-hidden") or "").strip().lower() == "true" or lien.att("data-nav") is not None:
+        return True
+    for n in [lien, *lien.ancetres()]:
+        if n.tag in ("nav", "template") or (n.att("role") or "").strip().lower() in ROLES_DE_NAVIGATION:
+            return True
+    texte = lien.texte_propre()
+    if href.startswith("#") and (RE_LIEN_D_EVITEMENT.search(texte)
+                                 or any(RE_LIEN_D_EVITEMENT.search(c) for c in lien.classes())):
+        return True
+    return bool(texte) and _adresse_nue(texte) == _adresse_nue(href)
+
+
 # L9(c) — volume minimal qu'un dépliant doit cacher pour mériter un clic.
 SEUIL_DEPLIANT = 200
 
@@ -1165,6 +1290,92 @@ def _page_de_donnees(a: Arbre) -> bool:
         if (n.att("data-page") or "").strip().lower() in VALEURS_PAGE_DONNEES:
             return True
     return False
+
+
+# TF-3217 (RA-240, lot digit-ai-marketing 20261214e, 14/12/2026) — UNE PAGE À TABLEAUX QUI NE SE DÉCLARE PAS.
+#
+# LE FAIT. Un guide de 9 tableaux portait `max-width: 900px` et un `data-colonne-ok` sur son conteneur de
+# contenu, recopiés d'un guide de référence ; à 2 462 px de fenêtre, le texte tenait sur 858 px. check_html,
+# render_page et 17 oracles de design rendaient PASS. Déclarée `data-page="donnees"`, la même page sortait
+# FAIL à L26 : l'arbitre de L26 est la déclaration, et la page ne l'avait pas faite. Le porteur l'a vu à l'œil.
+#
+# LE CHOIX, entre deux voies que le retour proposait. (1) Présumer page de données au-delà de 3 tableaux :
+# la présomption ferait juger L27 (chaque `<th>` définit unité et source, bloquant) et L28 (colonne temporelle
+# ordonnable, bloquant) sur toute page à quatre tableaux, soit des règles de définition de colonne que la
+# page n'a pas choisies, quand le défaut vu est une LARGEUR. (2) Mesurer la colonne de contenu effective : le
+# conteneur bridé qui porte les tableaux. C'est (2) qui est retenu, parce qu'elle juge ce que le porteur a vu
+# et rien de plus : L26 seule, sur le conteneur bridé qui tient les tableaux de la page, déclaration ou non.
+# La déclaration `data-page="donnees"` reste l'unique porte de L27 et de L28 — `_page_de_donnees` ne devine
+# toujours rien.
+#
+# LA COLONNE DE CONTENU EFFECTIVE est un conteneur bridé qui porte (a) au moins quatre tableaux, seuil du
+# retour (« au-delà de 3 »), et (b) au moins la MOITIÉ de ceux de la page. Le (b) est né de la mesure du bruit
+# sur le parc : sans lui, le gabarit de rapport de pentest du pilot (16 tableaux répartis en onze chapitres de
+# lecture `.chap.lire` de 1 080 px, dont un en tient 5) était accusé pour un chapitre, alors que la page est
+# un document de lecture ; le guide du fait tenait ses 9 tableaux sur 9 dans un seul conteneur. Une bride dans
+# une boîte de dialogue (`dialog`, `role="dialog"`, `aria-modal`) ou un élément `hidden` n'est pas la colonne de
+# la page. Une bride qui ne vit que sous `@media print` ou `@media (max-width: …)` n'est pas celle d'un écran
+# de bureau : elle n'est pas jugée. `data-colonne-ok` ne dispense pas : il déclare une colonne de PROSE voulue,
+# pas la colonne qui porte les tableaux.
+#
+# LIMITE DITE : des tableaux répartis dans plusieurs colonnes bridées qui en tiennent chacune moins de la moitié
+# ne sont pas vus ici ; la mesure au rendu (V17, V23 de `render_page.py`) les compare à la fenêtre.
+SEUIL_TABLEAUX_PAGE_A_TABLEAUX = 4
+RE_CONTEXTE_PETIT_ECRAN = re.compile(r"print|max-width|max-height|prefers-")
+RE_DECLARATION_LARGEUR = re.compile(r"(?:^|;)\s*(max-width|width)\s*:\s*([^;]+)", re.I)
+
+
+def _bride_de_largeur(prop: str, val: str):
+    """La bride de largeur que dit `prop: val`, en clair — ou None. Une mesure de lecture en `ch`, ou un
+    plafond de moins de 1 280 px (le seuil de L26 depuis TF-0771)."""
+    if "ch" in val and re.search(r"\d\s*ch", val):
+        return f"{prop}:{val} (mesure de lecture en ch)"
+    px = re.search(r"(\d+(?:\.\d+)?)px", val)
+    if px and float(px.group(1)) < 1280:
+        return f"{prop}:{val}"
+    return None
+
+
+def _nombre_de_tableaux(n: Noeud) -> int:
+    return sum(1 for x in n.descendants() if x.tag == "table")
+
+
+def _colonnes_bridees_a_tableaux(a: Arbre, css_contexte) -> list:
+    """Les conteneurs bridés qui portent à eux seuls au moins `SEUIL_TABLEAUX_PAGE_A_TABLEAUX` tableaux et la
+    moitié de ceux de la page, en couples (repère, bride, dispense `data-colonne-ok` posée ou non). Bride lue
+    dans la feuille hors contexte d'impression ou de petit écran, et dans l'attribut `style`."""
+    trouvees, vus = [], set()
+    total = _nombre_de_tableaux(a.racine)
+
+    def noter(n, bride, repere):
+        porte = _nombre_de_tableaux(n)
+        if id(n) in vus or porte < SEUIL_TABLEAUX_PAGE_A_TABLEAUX or porte * 2 < total:
+            return
+        if any(x.tag == "dialog" or x.att("hidden") is not None or x.att("aria-modal") is not None
+               or (x.att("role") or "").strip().lower() in ("dialog", "alertdialog")
+               for x in [n, *n.ancetres()]):
+            return
+        vus.add(id(n))
+        trouvees.append((repere, bride, n.att("data-colonne-ok") is not None))
+
+    for sel, d, contexte in css_contexte:
+        if RE_CONTEXTE_PETIT_ECRAN.search(contexte):
+            continue
+        for prop in ("max-width", "width"):
+            bride = _bride_de_largeur(prop, d[prop]) if d.get(prop) else None
+            if not bride:
+                continue
+            for n in _noeuds_du_selecteur(a, sel):
+                noter(n, bride, f"`{sel.strip()}`")
+    for n in a.racine.descendants():
+        style = n.att("style")
+        if not style:
+            continue
+        for prop, val in RE_DECLARATION_LARGEUR.findall(style):
+            bride = _bride_de_largeur(prop.lower(), val.strip().lower())
+            if bride:
+                noter(n, bride, f"`{n.chemin()}` (attribut style)")
+    return trouvees
 
 
 def _sujet_du_selecteur(sel: str):
@@ -3743,6 +3954,39 @@ def check_lisibilite(html: str, a: Arbre):
             fails.append(f"L8 lien interne vers une ancre inexistante : {href} "
                          f"(« {libelle[:40]} »).")
 
+    # --- L41 : un lien porte une infobulle (TF-3218, RA-241) -----------------------------------
+    # Voir `ROLES_DE_NAVIGATION` pour le fait, les exemptions et la sévérité. AVERTISSEMENT.
+    liens_juges, sans_infobulle = [], []
+    for lien in [n for n in a.racine.descendants() if n.tag == "a"]:
+        href = (lien.att("href") or "").strip()
+        if not href or href == "#" or _lien_hors_l41(lien, href):
+            continue
+        liens_juges.append(lien)
+        if (lien.att("title") or "").strip():
+            continue
+        if any(ids.get(r) is not None and ids[r].texte_propre()
+               for r in (lien.att("aria-describedby") or "").split()):
+            continue
+        sans_infobulle.append(lien)
+    if sans_infobulle:
+        internes = sum(1 for lien in sans_infobulle if (lien.att("href") or "").strip().startswith("#"))
+        exemples = " ; ".join(f"« {(lien.texte_propre() or '(sans texte)')[:30]} » → "
+                              f"{(lien.att('href') or '').strip()[:40]}" for lien in sans_infobulle[:3])
+        pose = ("le composant est posé, mais il lit le `title` : sans `title`, il n'a rien à afficher"
+                if "DigitAIInfobulle" in html else "le composant n'est pas posé dans la page")
+        warns.append(
+            f"L41 liens sans infobulle (avertissement) : {len(sans_infobulle)} lien(s) sur "
+            f"{len(liens_juges)} n'ont ni `title` ni `aria-describedby` résolu "
+            f"(dont {internes} ancre(s) interne(s)) — {exemples}"
+            f"{' …' if len(sans_infobulle) > 3 else ''}. Une infobulle dit où le lien mène ou ce qu'on y "
+            "trouve : un complément du libellé, jamais le libellé recopié (L3 bis). Poser un `title` sur "
+            "chaque lien (une ligne par objet, une sous-précision par ligne indentée) et le composant du "
+            "socle qui le rend en puces : `assets/infobulle.js` et `assets/infobulle.css`, posés par "
+            "`embarquer-composants.mjs --poser <page.html> --composants infobulle.js,infobulle.css`, puis "
+            f"`window.DigitAIInfobulle.init(document)` (references/composants.md § 13) ; {pose}. "
+            "Ne sont pas comptés : les liens d'un `nav` ou d'une barre d'onglets, les liens d'évitement et "
+            "les liens dont le texte est l'adresse elle-même.")
+
     # --- L9 : détails dépliables -----------------------------------------
     for det in [n for n in a.racine.descendants() if n.tag == "details"]:
         # TF-2903 (lots Produit-82 des 26 et 27/11/2026) — UN DEPLIANT DE FILTRE N'EST PAS UNE EXPLICATION.
@@ -3817,7 +4061,11 @@ def check_lisibilite(html: str, a: Arbre):
         if _contenu_cite(p) or any(x.tag in ("p", "li", "dd") for x in p.descendants()):
             continue
         n_max, extrait = 0, ""
+        en_cellule = any(x.tag in ("td", "th") for x in p.ancetres())
         for phrase in RE_FIN_PHRASE_L12.split(p.texte_propre()):
+            # TF-3219 : une suite de codes a son constat, avec son remède (hors cellule, jugée à part)
+            if not en_cellule and _suites_de_codes(phrase):
+                continue
             n = _enumeration_virgules(phrase)
             if n > n_max:
                 n_max, extrait = n, phrase.strip()
@@ -3827,6 +4075,28 @@ def check_lisibilite(html: str, a: Arbre):
                          f"par des virgules dans une phrase (« {extrait[:70]}… », {p.chemin()}) — "
                          "au-delà de trois, une liste à puces (E-11) : le lecteur compte, compare "
                          "et repère l'élément qu'il cherche.")
+
+    # --- L12 (codes) : une suite de QUATRE codes ou plus dans une phrase (TF-3219, RA-242) ---
+    # Voir `SEUIL_SUITE_CODES` pour le fait, la définition d'un code et ce qui n'est pas accusé. Tout bloc de
+    # texte est lu, pas seulement `p`, `li` et `dd` : la phrase du fait tenait dans un conteneur que « virgules »
+    # ne regarde pas. AVERTISSEMENT, une ligne par bloc, six au plus puis le total dit.
+    suites_vues = []
+    for bloc in [a.racine, *a.racine.descendants()]:
+        if bloc.tag not in BLOCS_DE_FLUX or bloc.tag in ("td", "th", "pre"):
+            continue
+        if any(x.tag in ("pre", "script", "style", "template", "td", "th")
+               for x in bloc.ancetres()) or _contenu_cite(bloc):
+            continue
+        for n_codes, suite in _suites_de_codes(_texte_du_flux(bloc)):
+            suites_vues.append((n_codes, suite, bloc.chemin()))
+    for n_codes, suite, ou in suites_vues[:6]:
+        warns.append(f"L12 (codes) suite de {n_codes} codes en prose (avertissement) : « {suite[:70]}"
+                     f"{'…' if len(suite) > 70 else ''} » ({ou}) — le lecteur ne sait ni ce que désigne "
+                     "chaque code ni lequel le concerne, et ne peut pas les parcourir. Une liste "
+                     "numérotée (`<ol>`), chaque code suivi de son titre (« G4 — titre de l'exercice »).")
+    if len(suites_vues) > 6:
+        warns.append(f"L12 (codes) suite de codes en prose (avertissement) : {len(suites_vues) - 6} autre(s) "
+                     "suite(s), même remède.")
 
     # --- L12 (cellules) : plusieurs faits enchaînés par des points-virgules dans une cellule (TF-1665) ---
     # RT-33 du lot Produit-64 20261012b : 25 cellules de constat sur 52 d'un comparatif remis
@@ -4428,13 +4698,7 @@ def check_lisibilite(html: str, a: Arbre):
         for sel, d in css:
             brides = [(prop, d[prop]) for prop in ("max-width", "width") if d.get(prop)]
             for prop, val in brides:
-                bride = None
-                if "ch" in val and re.search(r"\d\s*ch", val):
-                    bride = f"{prop}:{val} (mesure de lecture en ch)"
-                else:
-                    px = re.search(r"(\d+(?:\.\d+)?)px", val)
-                    if px and float(px.group(1)) < 1280:
-                        bride = f"{prop}:{val}"
+                bride = _bride_de_largeur(prop, val)
                 if not bride:
                     continue
                 for n in _noeuds_du_selecteur(a, sel):
@@ -4520,6 +4784,27 @@ def check_lisibilite(html: str, a: Arbre):
                         "une balise <time datetime>. Sans elle, tri et facette rangent les mois "
                         "par ordre alphabétique, et une vue de fenêtres ne peut pas devenir une "
                         "frise (lisibilite.md L28).")
+    else:
+        # L26 (page à tableaux non déclarée, TF-3217, RA-240) — la colonne de contenu effective. Seule la
+        # largeur est jugée ici : L27 et L28 restent derrière la déclaration (voir plus haut le choix).
+        n_tableaux = sum(1 for n in a.racine.descendants() if n.tag == "table")
+        if n_tableaux >= SEUIL_TABLEAUX_PAGE_A_TABLEAUX:
+            colonnes = _colonnes_bridees_a_tableaux(a, regles_css(a.styles, avec_contexte=True))
+            if colonnes:
+                repere, bride, _ = colonnes[0]
+                autres = f" (et {len(colonnes) - 1} autre(s) conteneur(s))" if len(colonnes) > 1 else ""
+                dispense = (" Le `data-colonne-ok` posé sur ce conteneur ne dispense pas L26 : il déclare "
+                            "une colonne de PROSE voulue, pas la colonne qui porte les tableaux."
+                            if any(d for _, _, d in colonnes) else "")
+                fails.append(
+                    f"L26 page à {n_tableaux} tableaux, non déclarée page de données : {repere} bride "
+                    f"({bride}) un conteneur qui porte au moins {SEUIL_TABLEAUX_PAGE_A_TABLEAUX} tableaux "
+                    f"et la moitié de ceux de la page{autres}. Au-delà de "
+                    f"{SEUIL_TABLEAUX_PAGE_A_TABLEAUX - 1} tableaux, la page est une page de données : "
+                    "PLEINE LARGEUR adaptative, la colonne de lecture ne vaut que pour la prose." + dispense +
+                    " Retirer la bride sur ce conteneur, ou sortir les tableaux de la colonne de "
+                    "lecture ; déclarer `data-page=\"donnees\"` sans retirer la bride ne règle rien "
+                    "et soumet la page à L27 et L28 (lisibilite.md L26).")
 
     # --- L27 bis : un EN-TÊTE DE LIGNE se définit aussi (TF-1970, RT-19, lot Produit-84 20261019e) ---
     #

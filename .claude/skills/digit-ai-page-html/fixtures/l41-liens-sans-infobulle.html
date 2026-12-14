@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L41 liens sans infobulle — 20261214i</title>
+<style>
+:root{--ink:#0F172A;--mark:#FEF08A;--head:"Roboto",system-ui,sans-serif;
+ --sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans);color:var(--ink)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+.skip{position:absolute;left:-999px}
+mark.find{background:var(--mark);color:inherit;padding:0;margin:0;display:inline}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  Fixture L41 ROUGE (TF-3218, 14/12/2026).
+
+  LE FAIT : un guide de 265 liens, aucun `title`, le composant d'infobulle du socle non posé ; tous les
+  oracles rendaient PASS, et le porteur l'a vu : « Pourquoi est-ce qu'il n'y a pas de tooltip sur les
+  liens ? ça aussi ça a déjà été remonté plein de fois ».
+
+  Quatre liens jugés sans infobulle (deux externes, deux ancres internes). Le lien d'évitement, le lien
+  d'un `nav`, le lien dont le texte est l'adresse elle-même et le lien d'adresse électronique ne sont pas comptés.
+
+  Attendu : un avertissement L41 qui compte 4 liens sur 4 dont 2 ancres, 0 échec.
+-->
+<body><a class="skip" href="#contenu">Aller au contenu</a>
+<main class="wrap" id="contenu">
+<h1>Guide de l'apprenant</h1>
+<nav aria-label="Parcours"><ul><li><a href="#g4">Exercice de relecture</a></li><li><a href="#g17">Exercice de revue de code</a></li></ul></nav>
+<h2 id="g4">Exercice de relecture</h2>
+<p>La consigne complète se lit dans la <a href="https://exemple.fr/consignes/relecture">documentation de l'exercice</a>.</p>
+<h2 id="g17">Exercice de revue de code</h2>
+<p>Repartez du <a href="https://exemple.fr/depot">dépôt d'exemple</a>, puis revoyez l'<a href="#g4">exercice de relecture</a> et l'<a href="#g17">exercice de revue de code</a>.</p>
+<p>Adresse du dépôt&nbsp;: <a href="https://exemple.fr/depot-public">exemple.fr/depot-public</a>. Contact&nbsp;: <a href="mailto:formation@exemple.fr">formation@exemple.fr</a>.</p>
+</main></body></html>

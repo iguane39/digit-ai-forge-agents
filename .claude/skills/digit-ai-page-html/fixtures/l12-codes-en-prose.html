@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L12 suite de codes en prose — 20261214g</title>
+<style>
+:root{--ink:#0F172A;--mark:#FEF08A;--head:"Roboto",system-ui,sans-serif;
+ --sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans);color:var(--ink)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+.rappel{margin:0 0 12px}
+mark.find{background:var(--mark);color:inherit;padding:0;margin:0;display:inline}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  Fixture L12 (codes) ROUGE (TF-3219, 14/12/2026).
+
+  LE FAIT : une phrase d'un guide d'apprenant énumérait douze codes d'exercice à la suite, dans cinq
+  onglets. Le porteur : « Comment est-ce qu'on peut imaginer qu'une énumération de codes successifs peut
+  être considérée comme lisible ? Et pourquoi ce n'est pas en liste ? ». L12 (virgules) ne lit que `p`,
+  `li` et `dd` : la phrase, posée dans un `div`, lui échappait ; dans un `p`, il en parlait sans dire le
+  remède d'un code.
+
+  Deux blocs jugés : la phrase du fait dans un `div`, et une suite de quatre codes dans un `p` (le seuil).
+
+  Attendu : un avertissement L12 (codes) par bloc, 0 échec.
+-->
+<body><main class="wrap">
+<h1>Guide de l'apprenant</h1>
+<div class="rappel">Vos 12 exercices&nbsp;: G4, G17, G6, G18, G19, G1, G11, G13, G21, G22, G15 et G20.</div>
+<p>Pour la matinée, reprenez G4, G17, G6 et G18.</p>
+</main></body></html>

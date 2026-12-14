@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L26 boîte de dialogue à tableaux — 20261214l</title>
+<style>
+:root{--ink:#0F172A;--muted:#475569;--line:#E6EAF2;--surface:#FFFFFF;--mark:#FEF08A;
+ --head:"Roboto",system-ui,sans-serif;--sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans);font-size:15px;color:var(--ink)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+.boite{width:min(1100px,94vw);margin:0 auto}
+table{width:100%;border-collapse:collapse;margin:0 0 16px}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line)}
+mark.find{background:var(--mark);color:inherit;padding:0;margin:0;display:inline}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  Fixture L26 VERTE (TF-3217, 14/12/2026) — la bride d'une boîte de dialogue (`role="dialog"`, `aria-modal`)
+  n'est pas la colonne de contenu de la page : la boîte de dialogue du fichier source d'un gabarit du pilot
+  portait douze tableaux sous `width: min(1100px, 94vw)`. La page elle-même est à la largeur de la fenêtre.
+
+  Attendu : aucun échec.
+-->
+<body><main class="wrap">
+<h1>Registre des exercices</h1>
+<p>La page affiche deux tableaux ; la fiche d'un exercice s'ouvre dans une boîte de dialogue.</p>
+<table><thead><tr><th>Exercice</th><th>Durée</th><th>Niveau</th></tr></thead><tbody>
+<tr><td>Exercice A</td><td>20 min</td><td>Simple</td></tr><tr><td>Exercice B</td><td>35 min</td><td>Moyen</td></tr></tbody></table>
+<table><thead><tr><th>Atelier</th><th>Durée</th><th>Niveau</th></tr></thead><tbody>
+<tr><td>Atelier D</td><td>15 min</td><td>Simple</td></tr><tr><td>Atelier E</td><td>40 min</td><td>Moyen</td></tr></tbody></table>
+<div class="boite" role="dialog" aria-modal="true" aria-label="Fiche d'un exercice">
+<table><thead><tr><th>Étape</th><th>Durée</th></tr></thead><tbody><tr><td>Étape 1</td><td>5 min</td></tr><tr><td>Étape 2</td><td>10 min</td></tr></tbody></table>
+<table><thead><tr><th>Étape</th><th>Durée</th></tr></thead><tbody><tr><td>Étape 3</td><td>5 min</td></tr><tr><td>Étape 4</td><td>10 min</td></tr></tbody></table>
+<table><thead><tr><th>Étape</th><th>Durée</th></tr></thead><tbody><tr><td>Étape 5</td><td>5 min</td></tr><tr><td>Étape 6</td><td>10 min</td></tr></tbody></table>
+<table><thead><tr><th>Étape</th><th>Durée</th></tr></thead><tbody><tr><td>Étape 7</td><td>5 min</td></tr><tr><td>Étape 8</td><td>10 min</td></tr></tbody></table>
+</div>
+</main></body></html>

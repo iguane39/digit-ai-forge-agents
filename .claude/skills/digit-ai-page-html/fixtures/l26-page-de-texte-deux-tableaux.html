@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L26 page de texte à deux tableaux — 20261214e</title>
+<style>
+:root{--ink:#0F172A;--muted:#475569;--line:#E6EAF2;--surface:#FFFFFF;--mark:#FEF08A;
+ --head:"Roboto",system-ui,sans-serif;--sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans);font-size:15px;color:var(--ink)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+.contenu{max-width:900px;margin:0 auto}
+table{width:100%;border-collapse:collapse;margin:0 0 16px}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line)}
+mark.find{background:var(--mark);color:inherit;padding:0;margin:0;display:inline}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<!--
+  Fixture L26 VERTE (TF-3217, 14/12/2026) — la page de texte que la règle ne doit pas juger : deux
+  tableaux dans une colonne de lecture de 900 px. Une page ne devient pas page de données pour deux tableaux.
+
+  Attendu : aucun échec.
+-->
+<body><main class="wrap">
+<h1>Note de synthèse</h1>
+<div class="contenu">
+<p>La note est un texte. Deux tableaux en tiennent lieu de pièces jointes, et la colonne de lecture sert la prose.</p>
+<table><thead><tr><th>Exercice</th><th>Durée</th><th>Niveau</th></tr></thead><tbody>
+<tr><td>Exercice A</td><td>20 min</td><td>Simple</td></tr><tr><td>Exercice B</td><td>35 min</td><td>Moyen</td></tr><tr><td>Exercice C</td><td>50 min</td><td>Avancé</td></tr></tbody></table>
+<p>Le second tableau reprend les ateliers.</p>
+<table><thead><tr><th>Atelier</th><th>Durée</th><th>Niveau</th></tr></thead><tbody>
+<tr><td>Atelier D</td><td>15 min</td><td>Simple</td></tr><tr><td>Atelier E</td><td>40 min</td><td>Moyen</td></tr><tr><td>Atelier F</td><td>55 min</td><td>Avancé</td></tr></tbody></table>
+</div>
+</main></body></html>

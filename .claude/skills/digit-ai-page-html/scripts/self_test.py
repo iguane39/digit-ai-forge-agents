@@ -390,6 +390,20 @@ CAS = {
     "l40-exemption-muette.html": {"L40"},
     "l40-total-depasse.html": {"L40"},
     "l40-tableau-hors-compte.html": set(),
+    # TF-3217 (RA-240, 14/12/2026) — L26 juge aussi une page à tableaux qui ne se déclare pas page de données, par la
+    # colonne de contenu effective : un conteneur bridé qui porte au moins 4 tableaux et la moitié de ceux de la page.
+    # Deux rouges (la bride dans la feuille avec un `data-colonne-ok` qui ne dispense pas, la bride dans l'attribut
+    # `style`) ; six vertes qui bornent la règle : le remède (la bride retirée), la limite basse (3 tableaux), la page de
+    # texte à 2 tableaux, une bride sous `@media print` et `max-width` seulement, un document de lecture dont un chapitre
+    # tient 4 tableaux sur 9, et une boîte de dialogue qui porte 4 tableaux sur 6.
+    "l26-page-a-tableaux-bridee.html": {"L26"},
+    "l26-page-a-tableaux-bridee-en-ligne.html": {"L26"},
+    "l26-page-a-tableaux-pleine-largeur.html": set(),
+    "l26-page-a-trois-tableaux.html": set(),
+    "l26-page-de-texte-deux-tableaux.html": set(),
+    "l26-page-a-tableaux-bride-sous-media.html": set(),
+    "l26-document-a-chapitres-de-lecture.html": set(),
+    "l26-boite-de-dialogue-a-tableaux.html": set(),
 }
 
 # TF-0435 : L15 est un AVERTISSEMENT — jugé à part, sur les warns. La verte emploie un chevron
@@ -2567,6 +2581,173 @@ def run_avertissements_15_10():
                 "verdict": "OK" if len(rouge) == nb and nb >= 6 else "ECHEC",
                 "attendu": f"{nb} jeton(s) nommés absents", "obtenu": str(len(rouge)),
                 "regle": "TF-1744 remède dans le gabarit", "detail": ""})
+    return out
+
+
+def run_lot_v6_page():
+    """Lot v6-page du 14/12/2026 (RETOURS digit-ai-marketing 20261214e, ledger seq 1581 à 1583) : trois défauts que
+    le porteur a vus et qu'aucun oracle du socle ne disait.
+
+    TF-3217 (RA-240) : L26 juge une page à tableaux qui ne se déclare pas page de données, par la colonne de
+    contenu effective (un conteneur bridé qui porte au moins 4 tableaux et la moitié de ceux de la page).
+    TF-3218 (RA-241) : L41, un lien sans `title` ni `aria-describedby` résolu, en avertissement (règle neuve).
+    TF-3219 (RA-242) : L12 (codes), une suite de 4 codes ou plus dans une phrase, en avertissement (règle neuve).
+
+    Les fixtures rouges et vertes de L26 sont aux tables CAS ; ici, les messages, les seuils, les remèdes joués et
+    les jouets qui bornent chaque règle.
+    """
+    out = []
+
+    def cas(nom, ok, attendu, obtenu, regle, detail=""):
+        out.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": attendu, "obtenu": obtenu,
+                    "regle": regle, "detail": "" if ok else str(detail)[:300]})
+
+    def lire(nom):
+        return (FIXTURES / nom).read_text(encoding="utf-8")
+
+    def page(corps, entete=""):
+        return ('<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Jouet - v1</title>'
+                f'{entete}</head><body><main>{corps}</main></body></html>')
+
+    # --- TF-3217 · L26 ----------------------------------------------------------------------------------
+    table = '<table><thead><tr><th>Exercice</th><th>Durée</th></tr></thead><tbody><tr><td>A</td><td>5</td></tr></tbody></table>'
+    feuille = "<style>.contenu{max-width:900px;margin:0 auto}</style>"
+
+    def l26(n, entete=feuille, attribut='class="contenu"', racine=""):
+        html = page(f'<div {attribut}>{table * n}</div>', entete).replace("<body>", f"<body {racine}>")
+        fails, _ = check(html, regles="L")
+        return [f for f in fails if f.startswith("L26")]
+
+    seuils = {n: len(l26(n)) for n in (1, 2, 3, 4, 5, 9)}
+    cas("TF-3217 · seuil : un conteneur bridé de 1 à 3 tableaux n'est pas jugé, de 4 et plus il l'est",
+        seuils == {1: 0, 2: 0, 3: 0, 4: 1, 5: 1, 9: 1}, "0, 0, 0, 1, 1, 1 constat L26 pour 1, 2, 3, 4, 5, 9 tableaux",
+        str(seuils), "TF-3217 L26 page à tableaux")
+    rouge = l26(9, attribut='class="contenu" data-colonne-ok="mesure de lecture"')
+    cas("TF-3217 · la page du fait (9 tableaux, `max-width: 900px`, `data-colonne-ok`) : un échec L26 qui nomme "
+        "le conteneur, la bride, les 9 tableaux et la dispense qui ne vaut pas",
+        len(rouge) == 1 and all(m in rouge[0] for m in ("9 tableaux", "`.contenu`", "max-width:900px", "data-colonne-ok")),
+        "1 échec L26 : 9 tableaux, `.contenu`, max-width:900px, data-colonne-ok", f"{len(rouge)} échec(s)",
+        "TF-3217 L26 page à tableaux", " | ".join(rouge))
+    sans_dispense = l26(4)
+    cas("TF-3217 · sans `data-colonne-ok`, le message ne parle pas de dispense",
+        len(sans_dispense) == 1 and "data-colonne-ok" not in sans_dispense[0],
+        "1 échec L26 sans mention de data-colonne-ok", f"{len(sans_dispense)} échec(s)",
+        "TF-3217 L26 page à tableaux", " | ".join(sans_dispense))
+    declaree = l26(9, racine='data-page="donnees"')
+    cas("TF-3217 · déclarer la page sans retirer la bride ne règle rien : le constat de la page de données reste, "
+        "et le constat neuf ne le double pas",
+        len(declaree) == 1 and declaree[0].startswith("L26 page de données"), "1 échec « L26 page de données »",
+        f"{len(declaree)} échec(s) : {[d[:30] for d in declaree]}", "TF-3217 L26 page à tableaux", " | ".join(declaree))
+    cas("TF-3217 · le remède joué : la bride retirée, la page à 9 tableaux passe",
+        l26(9, entete="") == [], "0 échec L26", f"{len(l26(9, entete=''))} échec(s)", "TF-3217 L26 page à tableaux")
+    mobile = l26(9, entete="<style>@media (max-width:640px){.contenu{max-width:560px}}@media print{.contenu{max-width:180mm}}</style>")
+    cas("TF-3217 · une bride sous `@media print` ou `max-width` n'est pas la colonne d'un écran de bureau",
+        mobile == [], "0 échec L26", f"{len(mobile)} échec(s)", "TF-3217 L26 page à tableaux", " | ".join(mobile))
+    large = l26(9, entete="<style>@media (min-width:1200px){.contenu{max-width:900px}}</style>")
+    cas("TF-3217 · une bride sous `@media (min-width: …)` est celle d'un écran de bureau : jugée",
+        len(large) == 1, "1 échec L26", f"{len(large)} échec(s)", "TF-3217 L26 page à tableaux", " | ".join(large))
+    ch_lecture = l26(9, entete="<style>.contenu{max-width:100%}</style>")
+    cas("TF-3217 · un plafond sans px ni ch (max-width: 100 %) n'est pas une bride",
+        ch_lecture == [], "0 échec L26", f"{len(ch_lecture)} échec(s)", "TF-3217 L26 page à tableaux")
+    ecrit_ch = l26(9, entete="<style>.contenu{max-width:70ch}</style>")
+    cas("TF-3217 · une mesure de lecture en ch est une bride, comme sur la page de données",
+        len(ecrit_ch) == 1 and "mesure de lecture en ch" in ecrit_ch[0], "1 échec L26, mesure en ch nommée",
+        f"{len(ecrit_ch)} échec(s)", "TF-3217 L26 page à tableaux", " | ".join(ecrit_ch))
+
+    # --- TF-3218 · L41 ----------------------------------------------------------------------------------
+    def l41(corps, entete=""):
+        _, warns = check(page(corps, entete), regles="L")
+        return [w for w in warns if w.startswith("L41 ")]
+
+    def compte(corps):
+        m = [re.search(r"(\d+) lien\(s\) sur (\d+)", w) for w in l41(corps)]
+        return (int(m[0].group(1)), int(m[0].group(2))) if m and m[0] else (0, None)
+
+    nom = "l41-liens-sans-infobulle.html"
+    fails, warns = check(lire(nom), regles="L")
+    vus = [w for w in warns if w.startswith("L41 ")]
+    ok = (len(vus) == 1 and "4 lien(s) sur 4" in vus[0] and "dont 2 ancre(s) interne(s)" in vus[0]
+          and "assets/infobulle.js" in vus[0] and "composants.md § 13" in vus[0]
+          and "le composant n'est pas posé" in vus[0] and not [f for f in fails if f.startswith("L41")])
+    cas(nom, ok, "TF-3218 un avertissement : 4 liens sur 4, dont 2 ancres, le composant et son § 13 nommés, 0 échec",
+        f"{len(vus)} avertissement(s), {len([f for f in fails if f.startswith('L41')])} échec(s)", "L41", " | ".join(vus))
+    pose = check(lire(nom).replace("</main>", "<script>window.DigitAIInfobulle.init(document);</script></main>"),
+                 regles="L")[1]
+    pose = [w for w in pose if w.startswith("L41 ")]
+    cas("TF-3218 · composant posé mais liens sans `title` : l'avertissement le dit, la présence du composant ne dispense pas",
+        len(pose) == 1 and "le composant est posé, mais il lit le `title`" in pose[0], "1 avertissement, composant posé",
+        f"{len(pose)} avertissement(s)", "L41", " | ".join(pose))
+    nom = "l41-liens-avec-infobulle.html"
+    fails, warns = check(lire(nom), regles="L")
+    vus = [w for w in warns if w.startswith("L41 ")]
+    cas(nom, not vus and not [f for f in fails if f.startswith("L41")],
+        "TF-3218 le remède joué : `title` ou `aria-describedby` résolu, liens exemptés intacts, 0 avertissement",
+        f"{len(vus)} avertissement(s)", "L41", " | ".join(vus))
+    jouets = [
+        ("lien nu", '<p><a href="https://exemple.fr/a">le guide</a></p>', (1, 1)),
+        ("title vide", '<p><a href="https://exemple.fr/a" title="  ">le guide</a></p>', (1, 1)),
+        ("title posé", '<p><a href="https://exemple.fr/a" title="Le guide complet, 40 pages">le guide</a></p>', (0, None)),
+        ("aria-describedby résolu", '<p><a href="https://exemple.fr/a" aria-describedby="d">le guide</a></p><p id="d">Le guide complet.</p>', (0, None)),
+        ("aria-describedby vers un id absent", '<p><a href="https://exemple.fr/a" aria-describedby="absent">le guide</a></p>', (1, 1)),
+        ("aria-describedby vers un élément vide", '<p><a href="https://exemple.fr/a" aria-describedby="d">le guide</a></p><p id="d"></p>', (1, 1)),
+        ("href vide ou # : L8 les juge", '<p><a href="#">le guide</a> <a href="">le guide</a></p>', (0, None)),
+        ("lien d'un nav", '<nav aria-label="Parcours"><a href="https://exemple.fr/a">le guide</a></nav>', (0, None)),
+        ("lien d'un onglet", '<div role="tablist"><a role="tab" href="#p1">le guide</a></div>', (0, None)),
+        ("lien d'évitement", '<a class="skip-link" href="#c">Aller au contenu</a><p id="c">x</p>', (0, None)),
+        ("texte = adresse", '<p><a href="https://www.exemple.fr/a/">exemple.fr/a</a></p>', (0, None)),
+        ("texte ≠ adresse", '<p><a href="https://exemple.fr/a">exemple.fr/b</a></p>', (1, 1)),
+        ("adresse électronique", '<p><a href="mailto:a@exemple.fr">a@exemple.fr</a></p>', (0, None)),
+        ("ancre interne hors nav : comptée", '<h2 id="x">Titre</h2><p><a href="#x">le titre de la section</a></p>', (1, 1)),
+        ("lien aria-hidden", '<p><a href="https://exemple.fr/a" aria-hidden="true">le guide</a></p>', (0, None)),
+        ("deux liens, un seul sans title", '<p><a href="https://exemple.fr/a" title="Le guide">le guide</a> <a href="https://exemple.fr/b">la FAQ</a></p>', (1, 2)),
+    ]
+    for libelle, corps, attendu in jouets:
+        obtenu = compte(corps)
+        cas(f"TF-3218 · jouet · {libelle}", obtenu == attendu, f"{attendu[0]} sans infobulle sur {attendu[1]}",
+            f"{obtenu[0]} sur {obtenu[1]}", "L41", " | ".join(l41(corps)))
+
+    # --- TF-3219 · L12 (codes) --------------------------------------------------------------------------
+    def l12c(corps):
+        _, warns = check(page(corps), regles="L")
+        return [w for w in warns if w.startswith("L12 (codes) suite de")]
+
+    nom = "l12-codes-en-prose.html"
+    fails, warns = check(lire(nom), regles="L")
+    vus = [w for w in warns if w.startswith("L12 (codes) suite de")]
+    doublon = [w for w in warns if w.startswith("L12 (virgules)")]
+    ok = (len(vus) == 2 and "suite de 12 codes" in vus[0] and "suite de 4 codes" in vus[1]
+          and "liste numérotée" in vus[0] and "son titre" in vus[0] and not doublon
+          and not [f for f in fails if f.startswith("L12")])
+    cas(nom, ok, "TF-3219 deux avertissements (12 codes dans un div, 4 dans un p), remède nommé, sans doublon « virgules », 0 échec",
+        f"{len(vus)} avertissement(s), {len(doublon)} doublon(s)", "L12 (codes)", " | ".join(vus + doublon))
+    nom = "l12-codes-en-liste.html"
+    fails, warns = check(lire(nom), regles="L")
+    vus = [w for w in warns if w.startswith("L12 (codes)")]
+    cas(nom, not vus and not [f for f in fails if f.startswith("L12")],
+        "TF-3219 le remède joué (liste numérotée, code puis titre), un intervalle, des normes, un bloc de code : 0 avertissement",
+        f"{len(vus)} avertissement(s)", "L12 (codes)", " | ".join(vus))
+    jouets = [
+        ("trois codes", "<p>Reprenez G4, G17 et G6 pour la matinée.</p>", 0),
+        ("quatre codes", "<p>Reprenez G4, G17, G6 et G18 pour la matinée.</p>", 1),
+        ("quatre codes dans un span, que « virgules » ne lit pas", "<span>Reprenez G4, G17, G6 et G18 ce matin.</span>", 1),
+        ("quatre codes dans un div", "<div>Reprenez G4, G17, G6 et G18 ce matin.</div>", 1),
+        ("séparés par « ou »", "<p>Choisissez G4 ou G17 ou G6 ou G18 selon le temps.</p>", 1),
+        ("séparés par des points-virgules", "<p>Reprenez G4; G17; G6; G18 ce matin.</p>", 1),
+        ("lettres, tiret et chiffres", "<p>Les constats EL-02, EL-05, MO-01 et MO-07 sont ouverts.</p>", 1),
+        ("codes en balises de code dans la phrase", "<p>Reprenez <code>G4</code>, <code>G17</code>, <code>G6</code> et <code>G18</code>.</p>", 1),
+        ("intervalle de numéros d'un même préfixe", "<p>Les trimestres Q1, Q2, Q3 et Q4 sont comparés.</p>", 0),
+        ("même préfixe, numéros qui ne se suivent pas", "<p>Les trimestres Q1, Q2, Q4 et Q5 sont comparés.</p>", 1),
+        ("noms de normes", "<p>Le contrôle accepte SHA256, ISO27001, HTTP404 et AES256 ce matin.</p>", 0),
+        ("dans une cellule : L12 (cellules) la juge", "<table><tr><td>G4, G17, G6 et G18</td></tr></table>", 0),
+        ("dans un bloc pre", "<pre>G4, G17, G6, G18</pre>", 0),
+        ("dans une zone citée", "<div data-cite><p>Reprenez G4, G17, G6 et G18 ce matin.</p></div>", 0),
+        ("quatre codes en deux blocs voisins", "<p>Reprenez G4, G17</p><p>G6 et G18 ce matin.</p>", 0),
+        ("quatre codes séparés par des mots", "<p>Reprenez G4 puis G17 puis G6 puis G18 ce matin.</p>", 0),
+    ]
+    for libelle, corps, attendu in jouets:
+        obtenu = len(l12c(corps))
+        cas(f"TF-3219 · jouet · {libelle}", obtenu == attendu, f"{attendu} avertissement(s) L12 (codes)",
+            f"{obtenu}", "L12 (codes)", " | ".join(l12c(corps)))
     return out
 
 
@@ -9413,6 +9594,7 @@ def main():
            + run_avertissements_13_10() + run_avertissements_14_10()
            + run_accolade_dans_une_valeur() + run_compte_regles_en_prose()
            + run_classe_source_machine() + run_avertissements_15_10()
+           + run_lot_v6_page()
            + run_sections_lisibilite_publiees()
            + run_l39_graphique_maison() + run_dates_jjmm()
            + run_kpi_hors_page_conteneur() + run_lot_a_check_html()
