@@ -13,7 +13,7 @@ description: >
   juger un livrable par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un
   produit (→ integre-openai-gemini).
 metadata:
-  version: "1.11.0"
+  version: "1.12.0"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir, dessiner et transcrire
@@ -98,7 +98,7 @@ livraison, le compte se rejoue : autant de fichiers que de livrables comptés, o
 | `relire` | une boucle L99, une contre-expertise, une note ou une étude à relire | lecture seule : Codex `-s read-only`, Antigravity `--mode plan` sans droit d'écriture | recompte chaque défaut grave à la source avant de le corriger ; un relecteur tiers ne remplace pas l'oracle |
 | `concevoir` | un design, une maquette ou une direction est demandé | Codex et Gemini produisent chacun une variante du même brief, chacun dans son dossier | présente 3 variantes côte à côte (la sienne et les 2 tierces), jugées par `critique-le-design` ou par la rubrique de `studio-de-direction` |
 | `image` | Claude a besoin d'une image, d'une illustration ou d'un visuel | génération native (ImageGen chez Codex, Gemini chez Antigravity), PNG écrit sous le nom demandé | vérifie le fichier (format, dimensions) et le regarde avant de l'employer |
-| `transcrire` | un enregistrement audio (réunion, atelier, Plaud) est à mettre en texte | Gemini seul (Antigravity) écoute le fichier du dossier et écrit `transcript.json`, des tours horodatés par locuteur | lit le `controle` (tours, couverture), relit les attributions douteuses ; jamais une clé d'API avant ce geste |
+| `transcrire` | un enregistrement audio (réunion, atelier, Plaud) est à mettre en texte | Gemini seul (Antigravity) écoute le fichier du dossier et écrit `transcript.json`, des tours horodatés par locuteur | lit le `controle` (tours, couverture), relit les attributions douteuses ; jamais une clé d'API avant ce geste ; une réunion entière passe par `transcrire-reunion.mjs` (section Transcrire) |
 
 Claude ne génère pas d'image : il la dessine par programme. Au 2e banc du 23/11/2026, la relecture
 aveugle a noté l'image de Claude 5, celles de Codex et de Gemini 9.
@@ -234,18 +234,45 @@ l'API Gemini sur une clé, pour environ 2 $, sans accord. Le porteur : « Pourqu
 j'ai mes comptes Google & Codex connectés ? » (RP-231). Mesuré ensuite (RP-232) : Antigravity, sur l'abonnement,
 transcrit un MP3 de 18 min 45 s en 503 s, et 88,4 % des mots du transcript de l'API se retrouvent dans le sien.
 
-1. Découpe l'audio en tranches d'au plus 20 minutes, coupées sur un en-tête de trame MP3, et copie chacune dans
-   son dossier jetable. Un MP3 Plaud fait 4 000 octets par seconde : 4,5 Mo pour 18 min 45 s.
-2. Lance `transcrire` par tranche avec `--duree` : le lanceur rend PASS, PARTIEL (code 4 : horodatages en recul,
-   dernier horodatage sous 85 % ou au-delà de 105 % de la durée, ou délai atteint) ou FAIL (aucun fichier, JSON
-   illisible, aucun tour, ou l'agent dit ne pas entendre l'audio, motif cité).
+**Une réunion entière passe par la chaîne du skill (TF-3184).** Chez un produit, 3 dossiers datés portaient chacun une
+copie des scripts de découpe et d'assemblage, et un lanceur shell recopié. Le 10/12/2026, 9 tranches sur 23 sont parties
+avec le contexte d'un autre client, resté écrit en dur dans ce lanceur. La chaîne vit désormais ici, et rien ne se
+recopie chez le produit :
+
+```
+node {skilldir}/scripts/transcrire-reunion.mjs --audio <enregistrement.mp3> --travail <dossier hors dépôt> --transcript <cr.md> --contexte "<qui parle, pour quel client, de quoi>" --titre "<titre>" --date AAAA-MM-JJ [--debut HH:MM] [--participants "A ; B"] [--sortie <res.json>]
+```
+
+1. `decouper.py` lit les trames MPEG une à une, saute les étiquettes ID3 et coupe l'audio en tranches égales d'au plus
+   `--tranche-s` secondes (1 125 par défaut, 1 200 au plus), chacune sur un en-tête de trame, une par dossier jetable.
+   Un MP3 Plaud fait 4 000 octets par seconde : 4,5 Mo pour 18 min 45 s.
+2. Chaque tranche part au geste `transcrire` du lanceur, appelé et jamais recopié, avec `--duree` et le contexte. Le
+   lanceur rend PASS, PARTIEL (code 4 : horodatages en recul, dernier horodatage sous 85 % ou au-delà de 105 % de la
+   durée, ou délai atteint) ou FAIL (aucun fichier, JSON illisible, aucun tour, ou l'agent dit ne pas entendre l'audio,
+   motif cité).
+3. `assembler.py` décale chaque horodatage du début de sa tranche et recale linéairement une tranche dont le dernier
+   repère dépasse sa durée. Il écrit le transcript Markdown, la réunion identifiée en tête : date, titre, participants
+   déclarés et contexte. Les étiquettes « Locuteur N » ne valent que dans leur tranche.
+
+Le contexte de la réunion est obligatoire, par `--contexte` ou `--fichier-contexte` : sans lui, la chaîne refuse l'usage
+(code 2) et ne découpe rien. Il est écrit dans le dossier de chaque tranche (`contexte.txt`) au moment où elle part, et il
+passe la porte des noms avec ce dossier : un nom de la table refuse l'envoi (code 2) et s'écrit sous son pseudonyme de
+rôle. L'assemblage vérifie que toutes les tranches transcrites portent ce même contexte. Des contextes divergents arrêtent
+tout, à l'assemblage comme à la reprise d'un dossier de travail : refus en code 1, chaque tranche nommée avec sa cause
+(contexte absent ou différent), rien d'écrit. Le message donne le remède, que la recette rejoue : `--refaire-tranches 2,3`
+retranscrit ces tranches sous le contexte de l'appel.
+
+À la reprise d'un dossier de travail, une tranche déjà transcrite (PASS ou PARTIEL) n'est pas refaite, sauf `--refaire`.
+La chaîne rend PASS (code 0), PARTIEL (code 4 : une tranche au moins PARTIEL ou non transcrite), FAIL (code 1), REFUS
+(code 2) ou Python absent (code 3). Sans Antigravity configuré, elle rend ABSENT en code 0 : rien n'est transcrit, et
+Claude le dit sans le traiter en erreur. La recette simule le geste par `AGENT_TIERS_AGY_JS`, un faux Antigravity sur un
+poste factice. Non jugé : la fidélité du texte au son, et un contexte faux donné à toute la réunion, que seul l'en-tête
+du transcript montre au lecteur.
 
 Le texte est fiable, les horodatages le sont moins. À la recette réelle du 05/12/2026, le même extrait rejoué par le
 geste a rendu en 271 s un texte aussi fidèle (88,1 % des mots de l'API), mais un dernier horodatage à 21:57 pour
 18:45 d'audio : le lanceur rend ce cas PARTIEL. Un compte rendu qui cite un repère audio le recale sur l'audio, ou
 s'en tient au rang de la tranche.
-3. Assemble les tranches en décalant chaque horodatage du début de sa tranche ; les étiquettes « Locuteur N » ne
-   valent que dans leur tranche.
 
 Le lanceur refuse `transcrire` chez Codex (code 2) : son écoute n'est pas mesurée. La consigne interdit tout
 service en ligne, toute clé et tout programme de transcription installé. Une clé d'API ne sert qu'après un FAIL
@@ -301,4 +328,4 @@ règles sans elles, et Claude rejoue les deux commandes sur chaque livrable reç
 - Antigravity, `--sandbox` : l'écriture hors du dossier est refusée par l'outil comme par le terminal,
   sauf sous `%TEMP%` ; le réseau des commandes est coupé (essai A-6, 3 appels, témoin intact).
 - Le lanceur ne construit jamais `--dangerously-*`, `danger-full-access` ni de contournement :
-  sa recette le vérifie (`node {skilldir}/scripts/self-test.mjs`, 71 cas au 06/12/2026, dont 6 sur le geste `transcrire`, 6 sur des postes sans agent, avec un seul ou avec les deux, 7 sur un faux Codex qui dépasse son délai, plante ou rend à temps, 3 sur l'extrait des règles jugées joint à `concevoir`, 1 sur la description et le compte des livrables, 6 sur la consigne d'outil de chaque agent et le JSON vide, 7 sur la garde des noms, avec des tables à noms inventés, 6 sur la consigne des noms d'emprunt et la table de correspondance, et 4 sur la vérification des extraits cités).
+  sa recette le vérifie (`node {skilldir}/scripts/self-test.mjs`, 89 cas au 14/12/2026, dont 6 sur le geste `transcrire` et 9 sur la chaîne `transcrire-reunion.mjs` (TF-3184), 6 sur des postes sans agent, avec un seul ou avec les deux, 7 sur un faux Codex qui dépasse son délai, plante ou rend à temps, 6 sur l'extrait des règles jugées joint à `concevoir`, 1 sur la description et le compte des livrables, 6 sur la consigne d'outil de chaque agent et le JSON vide, 7 sur la garde des noms, avec des tables à noms inventés, 6 sur la consigne des noms d'emprunt et la table de correspondance, et 4 sur la vérification des extraits cités).

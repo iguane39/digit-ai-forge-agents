@@ -17,6 +17,9 @@
  *   CONFIGURÉ OU RIEN : sans agent, `etat` rend CLAUDE_SEUL en code 0 et l'annonce une seule fois ;
  *           un geste vers un agent absent rend ABSENT en code 0 ; un agent installé mais non
  *           connecté n'est pas disponible ; avec les 2 agents, aucune annonce.
+ *   CHAÎNE CR (TF-3184) : transcrire-reunion.mjs, geste transcrire simulé par un faux Antigravity sur un MP3 factice : chaîne
+ *           complète PASS ; contexte absent refusé en code 2 ; tranches aux contextes divergents refusées et nommées, remède
+ *           rejoué ; reprise, dérive recalée, tranche en FAIL écartée, ABSENT, fichier qui n'est pas un MP3.
  */
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
@@ -791,6 +794,164 @@ check("TF-3135 ROUGE : --pseudonymes refusée hors relire et concevoir, table ab
   ok(c.code === 2 && /ligne 1 illisible/.test(c.j.message || ""), `ligne illisible : exit ${c.code}, ${c.j.message}`);
   const e = pseudo("pseudo-vide", { "note.md": "rien" }, "# rien que des commentaires\n");
   ok(e.code === 2 && /table des pseudonymes vide/.test(e.j.message || "") && !e.lance, `table vide : exit ${e.code}, ${e.j.message}`);
+});
+
+// TF-3184 (chaîne enregistrement → compte rendu) : chez un produit, 3 dossiers datés portaient chacun une copie des scripts de découpe et
+// d'assemblage et un lanceur shell recopié ; le 10/12/2026, 9 tranches sur 23 sont parties avec le contexte d'un AUTRE client, resté écrit
+// en dur dans le lanceur. transcrire-reunion.mjs enchaîne découpe (decouper.py), geste transcrire du lanceur et assemblage (assembler.py).
+// La recette simule le geste par un faux Antigravity (AGENT_TIERS_AGY_JS) sur un poste factice, sur un MP3 factice généré ici ; tous les
+// noms sont fictifs.
+const REUNION = join(dirname(SCRIPT), "transcrire-reunion.mjs");
+const ASSEMBLEUR = join(dirname(SCRIPT), "assembler.py");
+const PYTHON_RECETTE = process.env.AGENT_TIERS_PYTHON || "python";
+// MPEG-2 couche III, 32 kbit/s, 16 kHz, mono : trames de 144 octets (576 échantillons, 36 ms), 4 000 octets par seconde, le débit d'un
+// enregistreur de réunion ; une étiquette ID3v2 en tête et une ID3v1 en fin, que la découpe doit sauter.
+const mp3Factice = (secondes) => {
+  const trame = Buffer.alloc(144); trame[0] = 0xff; trame[1] = 0xf3; trame[2] = 0x48; trame[3] = 0xc0;
+  const id3 = Buffer.concat([Buffer.from("ID3"), Buffer.from([3, 0, 0, 0, 0, 0, 20]), Buffer.alloc(20)]);
+  return Buffer.concat([id3, ...Array.from({ length: Math.ceil(secondes / 0.036) }, () => trame), Buffer.from("TAG"), Buffer.alloc(125)]);
+};
+const AUDIO_CR = join(T, "enregistrement-fictif.mp3"); writeFileSync(AUDIO_CR, mp3Factice(75));   // 2 084 trames, 75,024 s
+const CONTEXTE_A = "Atelier fictif entre Alice (Société Fictive A) et Bob (Société Fictive B), feuille de route du produit.";
+const CONTEXTE_AUTRE = "Atelier fictif avec Carole (Société Fictive C), un autre client.";
+// Le faux Antigravity écrit la consigne reçue, compte ses appels dans le dossier de travail, et rend un transcript qui couvre sa tranche
+// (durée lue à 4 000 octets par seconde) ; `etirement` > 1 simule la dérive des horodatages mesurée le 05/12/2026 (21:57 pour 18:45).
+// `planteSur` (un nom de tranche) : l'agent écrit son transcript puis plante sur cette tranche.
+const fauxTranscripteur = (nom, etirement, planteSur) => fauxAgy(`cr-${nom}`, `const mp3 = fs.readdirSync(process.cwd()).find((f) => f.endsWith(".mp3"));
+fs.appendFileSync(path.join(process.cwd(), "..", "appels.txt"), mp3 + "\\n");
+const d = fs.statSync(path.join(process.cwd(), mp3)).size / 4000 * ${etirement};
+const mmss = (s) => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+fs.writeFileSync(path.join(process.cwd(), "transcript.json"), JSON.stringify({ tours: [
+  { t: "00:00", locuteur: "Locuteur 1", texte: "Bonjour, on ouvre " + mp3 + "." },
+  { t: mmss(d * 0.4), locuteur: "Alice", texte: "On regarde la feuille de route." },
+  { t: mmss(d * 0.92), locuteur: "Locuteur 2", texte: "Merci, à mercredi." }] }));
+if (${JSON.stringify(planteSur)} && mp3.includes(${JSON.stringify(planteSur)})) { process.stdout.write(JSON.stringify({ status: "ERROR", response: "plantage simulé" })); process.exit(1); }
+process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "Transcript écrit." })); process.exit(0);`);
+const reunionCr = (nom, { agy = true, etirement = 1, planteSur = "" } = {}) => {
+  const p = poste(`cr-${nom}`, { agy, env: { AGENT_TIERS_AGY_JS: fauxTranscripteur(nom, etirement, planteSur), AGENT_TIERS_MARGE_S: "5" } });
+  const travail = join(T, `travail-cr-${nom}`), md = join(T, `cr-${nom}.md`);
+  const run = ({ contexte = ["--contexte", CONTEXTE_A], audio = AUDIO_CR, trancheS = "30", plus = [] } = {}) => p.avec(REUNION, "--audio", audio,
+    "--travail", travail, "--transcript", md, ...contexte, "--titre", "Atelier fictif", "--date", "2026-12-10", "--debut", "09:30",
+    "--participants", "Alice ; Bob", "--tranche-s", trancheS, "--delai", "40", ...plus);
+  return { run, travail, md };
+};
+check("TF-3184 VERT : la chaîne complète coupe le MP3 sur des en-têtes de trame, transcrit chaque tranche par le lanceur avec le contexte écrit dans son dossier, et assemble un transcript horodaté, la réunion identifiée en tête", () => {
+  const c = reunionCr("vert");
+  const r = c.run();
+  ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code}, verdict ${r.j.verdict}, ${r.j.message || r.j.motif || ""}`);
+  const idx = JSON.parse(readFileSync(join(c.travail, "index.json"), "utf8"));
+  ok(idx.tranches.length === 3 && idx.tranches.every((t) => t.duree_s <= 30) && idx.duree_s === 75.024, JSON.stringify(idx.tranches.map((t) => t.duree_s)));
+  ok(idx.tranches[0].octet_debut === 30, `l'étiquette ID3v2 de tête n'est pas sautée : octet ${idx.tranches[0].octet_debut}`);
+  let octets = 0;
+  for (const t of idx.tranches) {
+    const b = readFileSync(join(c.travail, t.dossier, t.fichier));
+    ok(b[0] === 0xff && b[1] === 0xf3 && b.length % 144 === 0, `${t.fichier} : ne commence pas sur un en-tête de trame, ou porte une trame coupée`);
+    octets += b.length;
+    ok(readFileSync(join(c.travail, t.dossier, "contexte.txt"), "utf8").trim() === CONTEXTE_A, `${t.dossier} : contexte.txt absent ou différent`);
+    ok(readFileSync(join(c.travail, t.dossier, "consigne-recue.txt"), "utf8").includes(CONTEXTE_A), `${t.dossier} : le contexte n'a pas atteint la consigne du transcripteur`);
+  }
+  ok(octets === 2084 * 144, `${octets} octets découpés : l'étiquette ID3v1 de fin doit être exclue, et aucune trame perdue`);
+  const md = readFileSync(c.md, "utf8");
+  ok(/^---\ntitre: "Atelier fictif"\ndate: 2026-12-10\ndebut: "09:30:00"\n/.test(md), md.slice(0, 200));
+  ok(/participants_declares: "Alice ; Bob"/.test(md) && /- Participants déclarés : Alice, Bob\./.test(md), "les participants déclarés manquent à l'en-tête");
+  ok(md.includes(`> ${CONTEXTE_A}`) && /contexte_verifie: "identique sur 3 tranche\(s\) transcrite\(s\) sur 3"/.test(md), "le contexte manque à l'identification de la réunion");
+  ok(md.includes("\n**[00:00:25] Locuteur 1** — Bonjour, on ouvre audio-t02.mp3.\n") && md.includes("## Tranche 3 — 00:00:50 à 00:01:15 (heure : 09:30 à 09:31)"), "horodatages non décalés du début de leur tranche");
+  ok(r.j.assemblage.tours === 9 && r.j.tranches.every((t) => t.verdict === "PASS" && !t.reprise), JSON.stringify(r.j.assemblage));
+});
+check("TF-3184 ROUGE : sans contexte (absent, blanc, fichier vide), la chaîne refuse l'usage en code 2, et rien n'est découpé ni transcrit", () => {
+  const vide = join(T, "contexte-vide.txt"); writeFileSync(vide, "  \r\n");
+  for (const [nom, contexte] of [["sans", []], ["blanc", ["--contexte", "   "]], ["fichier-vide", ["--fichier-contexte", vide]]]) {
+    const c = reunionCr(`refus-${nom}`);
+    const r = c.run({ contexte });
+    ok(r.code === 2 && r.j.verdict === "REFUS" && /contexte de la réunion obligatoire/.test(r.j.message || ""), `${nom} : exit ${r.code}, ${r.j.message}`);
+    ok(!existsSync(c.travail) && !existsSync(c.md), `${nom} : un dossier de travail ou un transcript a été écrit`);
+  }
+  const deux = reunionCr("refus-deux").run({ contexte: ["--contexte", CONTEXTE_A, "--fichier-contexte", vide] });
+  ok(deux.code === 2 && /s'excluent/.test(deux.j.message || ""), `deux contextes : exit ${deux.code}, ${deux.j.message}`);
+});
+check("TF-3184 ROUGE→VERT : des tranches aux contextes divergents refusent l'assemblage, nommées avec leur cause, rien n'est écrit ; le remède du message (--refaire-tranches) rend PASS", () => {
+  const c = reunionCr("divergent");
+  ok(c.run().code === 0, "chaîne de départ en échec");
+  const avant = readFileSync(c.md, "utf8");
+  // L'incident du 10/12/2026 rejoué : la tranche 2 transcrite sous le contexte d'un autre client, la tranche 3 par un lanceur qui n'écrivait aucun contexte.
+  writeFileSync(join(c.travail, "t02", "contexte.txt"), `${CONTEXTE_AUTRE}\n`);
+  rmSync(join(c.travail, "t03", "contexte.txt"));
+  const md2 = join(T, "cr-divergent-2.md");
+  const a = spawnSync(PYTHON_RECETTE, ["-I", ASSEMBLEUR, "--travail", c.travail, "--transcript", md2], { encoding: "utf8", env: { ...process.env, PYTHONUTF8: "1" } });
+  let ja = {}; try { ja = JSON.parse(a.stdout); } catch { /* jugé par le code */ }
+  ok(a.status === 1 && ja.verdict === "FAIL" && !existsSync(md2), `assembler.py : exit ${a.status}, ${a.stdout}${a.stderr}`);
+  ok((ja.tranches_divergentes || []).map((d) => `${d.dossier}:${d.cause}`).join() === "t02:contexte différent,t03:contexte absent", JSON.stringify(ja.tranches_divergentes));
+  ok(/t02 \(contexte différent\), t03 \(contexte absent\)/.test(ja.motif || "") && /--refaire-tranches 2,3/.test(ja.motif || ""), `motif : ${ja.motif}`);
+  const b = c.run();
+  ok(b.code === 1 && b.j.verdict === "FAIL" && b.j.transcript_ecrit === false && (b.j.tranches_divergentes || []).length === 2, `reprise : exit ${b.code}, ${b.j.motif}`);
+  ok(/t02/.test(b.j.motif || "") && /t03/.test(b.j.motif || "") && readFileSync(c.md, "utf8") === avant, "le refus doit nommer t02 et t03, et ne rien réécrire");
+  ok(readFileSync(join(c.travail, "appels.txt"), "utf8").trim().split("\n").length === 3, "la garde doit refuser AVANT toute transcription");
+  const e = c.run({ plus: ["--refaire-tranches", "2,3"] });
+  ok(e.code === 0 && e.j.verdict === "PASS", `remède : exit ${e.code}, ${e.j.motif || e.j.message || ""}`);
+  ok(e.j.tranches.map((t) => `${t.tranche}:${t.reprise}`).join() === "1:true,2:false,3:false", JSON.stringify(e.j.tranches));
+  ok(["t02", "t03"].every((d) => readFileSync(join(c.travail, d, "contexte.txt"), "utf8").trim() === CONTEXTE_A), "les tranches refaites doivent porter le contexte de la réunion");
+});
+check("TF-3184 VERT : un dossier repris ne refait aucune tranche déjà transcrite, --fichier-contexte (BOM, fins de ligne CRLF) vaut le même contexte, un autre audio sur le même dossier est refusé", () => {
+  const c = reunionCr("reprise");
+  ok(c.run().code === 0, "chaîne de départ en échec");
+  const f = join(T, "contexte-crlf.txt"); writeFileSync(f, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(`${CONTEXTE_A}\r\n`)]));   // marque UTF-8 en octets
+  const r = c.run({ contexte: ["--fichier-contexte", f] });
+  ok(r.code === 0 && r.j.verdict === "PASS" && r.j.decoupe.reprise === true && r.j.tranches.every((t) => t.reprise), `exit ${r.code}, ${JSON.stringify(r.j.tranches)}`);
+  ok(readFileSync(join(c.travail, "appels.txt"), "utf8").trim().split("\n").length === 3, "une tranche reprise a été retranscrite");
+  const autre = join(T, "autre-enregistrement.mp3"); writeFileSync(autre, mp3Factice(40));
+  const x = c.run({ audio: autre });
+  ok(x.code === 2 && x.j.verdict === "REFUS" && /déjà découpé d'un autre audio/.test(x.j.message || ""), `autre audio : exit ${x.code}, ${x.j.message}`);
+});
+check("TF-3184 PARTIEL : des horodatages au-delà de leur tranche (dérive) sont recalés linéairement, aucun repère ne dépasse l'audio, la chaîne rend PARTIEL (code 4)", () => {
+  const c = reunionCr("derive", { etirement: 1.25 });
+  const r = c.run();
+  ok(r.code === 4 && r.j.verdict === "PARTIEL" && r.j.transcript_ecrit === true, `exit ${r.code}, verdict ${r.j.verdict}, ${r.j.motif || r.j.message || ""}`);
+  ok(r.j.tranches.every((t) => t.verdict === "PARTIEL") && r.j.assemblage.recalees.length === 3, JSON.stringify(r.j.assemblage));
+  const md = readFileSync(c.md, "utf8");
+  const reperes = [...md.matchAll(/\*\*\[(\d\d):(\d\d):(\d\d)\]/g)].map((m) => +m[1] * 3600 + +m[2] * 60 + +m[3]);
+  ok(reperes.length === 9 && Math.max(...reperes) <= 75 && /tranches_recalees: "tranche 1 x0\.\d+, tranche 2 x0\.\d+, tranche 3 x0\.\d+"/.test(md), `repères ${reperes.join(",")}`);
+});
+check("TF-3184 PARTIEL : une tranche que le lanceur rend FAIL (agent planté après avoir écrit) voit son transcript écarté et se dit non transcrite à sa place ; la chaîne rend PARTIEL (code 4)", () => {
+  const c = reunionCr("plante", { planteSur: "t02" });
+  const r = c.run();
+  ok(r.code === 4 && r.j.verdict === "PARTIEL" && r.j.transcript_ecrit === true, `exit ${r.code}, verdict ${r.j.verdict}, ${r.j.motif || r.j.message || ""}`);
+  ok(r.j.tranches.map((t) => t.verdict).join() === "PASS,FAIL,PASS" && (r.j.assemblage.manquantes || []).join() === "2", JSON.stringify(r.j.assemblage));
+  ok(existsSync(join(c.travail, "t02", "transcript-fail.json")) && !existsSync(join(c.travail, "t02", "transcript.json")), "le transcript d'une tranche en FAIL doit être écarté");
+  const md = readFileSync(c.md, "utf8");
+  ok(/## Tranche 2 — [^\n]*\n\n_Tranche non transcrite\._\n/.test(md) && !md.includes("audio-t02.mp3") && /tranches_manquantes: "2"/.test(md), "la tranche 2 doit être dite non transcrite à sa place");
+});
+check("TF-3184 ABSENT et ROUGE : sans Antigravity, ABSENT en code 0 sans transcript ; un fichier qui n'est pas un MP3 rend FAIL ; une tranche de plus de 20 minutes ou inconnue est refusée", () => {
+  const c = reunionCr("absent", { agy: false });
+  const r = c.run();
+  ok(r.code === 0 && r.j.verdict === "ABSENT" && /pas une erreur/.test(r.j.message || "") && !existsSync(c.md) && existsSync(join(c.travail, "index.json")), `exit ${r.code}, ${r.j.verdict}, ${r.j.message}`);
+  const pasMp3 = join(T, "pas-un-enregistrement.mp3"); writeFileSync(pasMp3, "ceci n'est pas un enregistrement ".repeat(200));
+  const d = reunionCr("pas-mp3");
+  const x = d.run({ audio: pasMp3 });
+  ok(x.code === 1 && x.j.verdict === "FAIL" && /aucune trame MPEG audio lisible/.test(x.j.motif || ""), `pas un MP3 : exit ${x.code}, ${x.j.motif}`);
+  const y = reunionCr("trop-long").run({ trancheS: "1500" });
+  ok(y.code === 2 && /20 minutes/.test(y.j.message || ""), `tranche de 25 min : exit ${y.code}, ${y.j.message}`);
+  const z = reunionCr("inconnue").run({ plus: ["--refaire-tranches", "9"] });
+  ok(z.code === 2 && /inconnue/.test(z.j.message || ""), `tranche inconnue : exit ${z.code}, ${z.j.message}`);
+});
+check("TF-3184 VERT : decouper.py lit aussi un MPEG-1 (128 kbit/s, 44,1 kHz) à bourrage variable, saute la trame Info du codeur et se resynchronise après des octets parasites", () => {
+  // Trames de 417 octets, ou 418 avec le bit de bourrage (une sur trois) ; 1 152 échantillons chacune, soit 1 152 / 44 100 s.
+  const trame = (bourrage) => { const b = Buffer.alloc(417 + bourrage); b[0] = 0xff; b[1] = 0xfb; b[2] = 0x90 | (bourrage << 1); b[3] = 0xc0; return b; };
+  const info = trame(0); info.write("Info", 21);
+  const trames = Array.from({ length: 1500 }, (_, i) => trame(i % 3 === 2 ? 1 : 0));
+  const parasites = Buffer.from([0x13, 0x37, 0x00, 0x42, 0x2a, 0x10, 0x01]);
+  const f = join(T, "mpeg1.mp3"); writeFileSync(f, Buffer.concat([info, ...trames.slice(0, 700), parasites, ...trames.slice(700)]));
+  const travail = join(T, "travail-mpeg1");
+  const r = spawnSync(PYTHON_RECETTE, ["-I", join(dirname(SCRIPT), "decouper.py"), "--audio", f, "--travail", travail, "--tranche-s", "15"], { encoding: "utf8" });
+  let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé par le code */ }
+  ok(r.status === 0 && j.format && j.format.version === "MPEG-1" && j.format.frequence_hz === 44100, `exit ${r.status}, ${r.stdout}${r.stderr}`);
+  ok(j.tranches.reduce((s, t) => s + t.trames, 0) === 1500 && Math.abs(j.duree_s - (1500 * 1152) / 44100) < 0.002, `trames ${j.tranches.map((t) => t.trames)}, durée ${j.duree_s}`);
+  ok(j.tranches.length === 3 && j.tranches[0].octet_debut === 417, `la trame Info doit être sautée : ${JSON.stringify(j.tranches.map((t) => t.octet_debut))}`);
+  ok(j.tranches.every((t) => { const b = readFileSync(join(travail, t.dossier, t.fichier)); return b[0] === 0xff && b[1] === 0xfb; }), "une tranche ne commence pas sur un en-tête de trame");
+});
+check("TF-3184 VERT : SKILL.md documente la chaîne (lanceur, contexte obligatoire, garde des contextes, simulation de la recette)", () => {
+  const skill = readFileSync(join(dirname(dirname(SCRIPT)), "SKILL.md"), "utf8");
+  ok(/transcrire-reunion\.mjs/.test(skill) && /--fichier-contexte/.test(skill) && /--refaire-tranches/.test(skill) && /AGENT_TIERS_AGY_JS/.test(skill), "la chaîne n'est pas documentée au SKILL.md");
+  ok(/contexte[^.]*obligatoire/i.test(skill) && /contextes? divergent/i.test(skill), "le contexte obligatoire ou la garde des contextes manquent au SKILL.md");
 });
 
 rmSync(T, { recursive: true, force: true });
