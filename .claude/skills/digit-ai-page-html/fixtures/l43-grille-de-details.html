@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L43 — liste en accordeon rendue en grille</title>
+<!--
+  TF-3246 (RT-67 du lot Produit-84 20261215e, 15/12/2026) — ROUGE. La forme que le porteur a refusee : il demandait
+  « liste et accordeons pour les details », la session a rendu 12 details en grille de 2 a 4 colonnes
+  (repeat(auto-fill, minmax(320px, 1fr))) pour tenir L2 et V23, et tous les oracles du socle ont rendu PASS. Attendu :
+  L43, et rien d'autre. La verte l43-liste-accordeon.html porte les memes 12 questions dans le composant du socle.
+-->
+<style>
+/* garde TF-0733 : l'attribut hidden reste souverain face a tout display explicite */
+[hidden]{display:none !important}
+:root{--ink:#0F172A;--muted:#64748B;--line:#E6EAF2;--blue:#2563EB;--mark:#FEF08A;--head:"Roboto",system-ui,sans-serif;
+ --sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans);color:var(--ink)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+mark.find{background:var(--mark);color:inherit;padding:0;margin:0;display:inline}
+.questions{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
+.questions details{border:1px solid var(--line);border-radius:8px;padding:12px}
+.questions summary{font-weight:600;cursor:pointer}
+@media (max-width:640px){.wrap{padding:10px}.questions{grid-template-columns:1fr}}
+@media print{body{background:#fff}}
+</style></head>
+<body><main class="wrap">
+<h1>Questions à l’équipe de la plateforme d’hébergement</h1>
+<p>Douze questions préparées pour la réunion de cadrage ; chacune se déplie sur son contexte et sur la réponse attendue.</p>
+<div class="questions">
+<details id="q-1"><summary>1. Qui valide l’ouverture d’un environnement de recette ?</summary><p>Le contexte : trois équipes demandent aujourd’hui un environnement de recette par semaine, et chacune attend la réponse d’une personne différente. La réponse attendue nomme un rôle, un délai de validation et le canal par lequel la demande arrive.</p></details>
+<details id="q-2"><summary>2. Quel délai pour créer un compte de service ?</summary><p>Le contexte : le dernier compte de service a demandé onze jours, dont neuf d’attente sans réponse. La réponse attendue donne le délai nominal, le délai en urgence, et la personne à relancer quand le délai est dépassé.</p></details>
+<details id="q-3"><summary>3. Les journaux applicatifs sont-ils conservés plus de trente jours ?</summary><p>Le contexte : l’audit de l’an dernier demandait douze mois de journaux, et la console n’en montre que trente jours. La réponse attendue dit la durée réelle, le lieu de l’archive et le coût de la conservation longue.</p></details>
+<details id="q-4"><summary>4. Comment se demande une adresse réseau privée ?</summary><p>Le contexte : deux projets ont ouvert un ticket chacun pour la même plage d’adresses, et l’un a été refusé sans motif. La réponse attendue décrit le formulaire, les informations à fournir et le délai de traitement.</p></details>
+<details id="q-5"><summary>5. Qui paie le stockage des sauvegardes ?</summary><p>Le contexte : la facture du trimestre porte une ligne de sauvegarde que personne ne reconnaît. La réponse attendue dit à quel centre de coût la ligne est imputée et comment un projet peut lire sa propre consommation.</p></details>
+<details id="q-6"><summary>6. Peut-on choisir la région de déploiement ?</summary><p>Le contexte : un client demande que ses données restent dans l’Union européenne, et la région par défaut n’est pas écrite dans le contrat. La réponse attendue nomme les régions permises et la procédure pour en demander une autre.</p></details>
+<details id="q-7"><summary>7. Quelle est la procédure en cas d’incident de nuit ?</summary><p>Le contexte : le dernier incident de nuit a attendu le matin parce que personne ne savait qui appeler. La réponse attendue donne le numéro d’astreinte, les horaires couverts et ce qui déclenche un appel plutôt qu’un ticket.</p></details>
+<details id="q-8"><summary>8. Les mises à jour du système sont-elles automatiques ?</summary><p>Le contexte : deux machines ont redémarré pendant une démonstration client, après une mise à jour que personne n’avait annoncée. La réponse attendue dit la fenêtre de maintenance et la façon d’en être prévenu.</p></details>
+<details id="q-9"><summary>9. Comment récupère-t-on un fichier supprimé par erreur ?</summary><p>Le contexte : un fichier de paramétrage a été supprimé un vendredi, et la restauration a pris quatre jours. La réponse attendue décrit la demande de restauration, son délai et l’ancienneté maximale d’une sauvegarde récupérable.</p></details>
+<details id="q-10"><summary>10. Qui a accès aux secrets de production ?</summary><p>Le contexte : la liste des personnes qui lisent les secrets de production n’a pas été revue depuis l’arrivée de deux équipes. La réponse attendue donne la liste, la date de sa dernière revue et la personne qui la tient.</p></details>
+<details id="q-11"><summary>11. Quel est le plafond de dépense mensuel d’un projet ?</summary><p>Le contexte : un projet a dépassé son budget de quarante pour cent sans alerte. La réponse attendue dit si un plafond existe, à partir de quel seuil une alerte part, et qui la reçoit dans l’équipe du projet.</p></details>
+<details id="q-12"><summary>12. Comment se clôt un environnement devenu inutile ?</summary><p>Le contexte : six environnements de test tournent encore pour des projets terminés au printemps. La réponse attendue décrit la demande de clôture, ce qui est conservé après elle et le délai avant la suppression définitive.</p></details>
+</div>
+</main></body></html>

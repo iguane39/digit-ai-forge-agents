@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L43 — cartes repliables cote a cote</title>
+<!--
+  TF-3246 (15/12/2026) — ROUGE, les autres formes de la meme grille. Quatre conteneurs placent cote a cote au moins
+  trois elements repliables : des li qui ne portent qu'un details dans une boite flexible qui passe a la ligne, des
+  details en multi-colonne, des cartes dont le bouton aria-expanded ouvre un panneau qu'elles portent, et une grille
+  dont la sortie declaree n'a pas de raison (data-grille-ok trop court). Attendu : L43 seule, qui compte 4 conteneurs.
+-->
+<style>
+/* garde TF-0733 : l'attribut hidden reste souverain face a tout display explicite */
+[hidden]{display:none !important}
+:root{--ink:#0F172A;--muted:#64748B;--line:#E6EAF2;--blue:#2563EB;--mark:#FEF08A;--head:"Roboto",system-ui,sans-serif;
+ --sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans);color:var(--ink)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+mark.find{background:var(--mark);color:inherit;padding:0;margin:0;display:inline}
+ul.points{list-style:none;padding:0;margin:0 0 24px;display:flex;flex-wrap:wrap;gap:16px}
+ul.points li{flex:1 1 280px;border:1px solid var(--line);border-radius:8px;padding:12px}
+.deux-colonnes{columns:2;column-gap:24px;margin:0 0 24px}
+.cartes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:0 0 24px}
+.carte{border:1px solid var(--line);border-radius:8px;padding:12px}
+.carte button{font:inherit;color:var(--blue);background:none;border:0;padding:0;cursor:pointer;font-weight:600}
+.carte-corps{margin-top:8px}
+.trio{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}}
+</style></head>
+<body><main class="wrap">
+<h1>Quatre grilles de cartes repliables</h1>
+<p>Chaque bloc ci-dessous range des éléments repliables côte à côte : la forme que la décision du 15/12/2026 écarte.</p>
+<ul class="points">
+<li><details><summary>Le calendrier de la reprise des données</summary><p>La reprise se fait en deux vagues : les clients actifs la première semaine, les archives la suivante. Chaque vague se rejoue sur une copie avant la vraie, et le compte des lignes reprises se compare au compte de la base d’origine avant la bascule.</p></details></li>
+<li><details><summary>Les droits des utilisateurs après la bascule</summary><p>Les droits se recopient depuis l’annuaire du client, sans saisie à la main. Un utilisateur qui n’a pas de groupe dans l’annuaire n’a aucun droit après la bascule, et la liste de ces personnes part au responsable une semaine avant la date.</p></details></li>
+<li><details><summary>Le retour arrière si la bascule échoue</summary><p>Le retour arrière remet l’ancienne application en service en moins d’une heure : la base d’origine reste en lecture seule pendant quinze jours, et la décision de revenir en arrière appartient au responsable du projet, jamais à l’équipe de bascule.</p></details></li>
+<li><details><summary>La communication aux utilisateurs pendant la bascule</summary><p>Un message part la veille, un autre à l’ouverture du nouveau service. Le support répond aux questions pendant les trois premiers jours avec une équipe renforcée, et une page d’aide décrit les écrans qui changent, capture par capture.</p></details></li>
+</ul>
+<div class="deux-colonnes">
+<details><summary>Ce que la recette doit prouver avant la mise en service</summary><p>La recette rejoue les vingt parcours les plus fréquents du service avec des données réelles anonymisées. Un parcours qui échoue bloque la mise en service tant qu’il n’est pas corrigé et rejoué, et le rapport de recette nomme chaque parcours joué.</p></details>
+<details><summary>Ce que l’exploitation reçoit avec le service</summary><p>L’exploitation reçoit le manuel d’installation, la liste des alertes et leur seuil, et la procédure de redémarrage. Elle rejoue l’installation sur un environnement vide avant d’accepter le service, et signale chaque étape qui ne se rejoue pas.</p></details>
+<details><summary>Ce qui reste à la charge de l’équipe projet</summary><p>L’équipe projet garde la correction des défauts pendant trois mois après la mise en service. Au-delà, un défaut passe à l’équipe de maintenance, avec son historique et le test qui le reproduit, sans quoi la maintenance peut le refuser.</p></details>
+</div>
+<div class="cartes">
+<article class="carte"><h2><button type="button" aria-expanded="false" aria-controls="c-1">Coût de la reprise</button></h2><div class="carte-corps" id="c-1" hidden><p>La reprise coûte surtout du temps de vérification : chaque vague demande deux jours de contrôle par une personne qui connaît les données. L’outillage de reprise est déjà payé par le contrat précédent, et ne coûte rien de plus.</p></div></article>
+<article class="carte"><h2><button type="button" aria-expanded="false" aria-controls="c-2">Coût de la formation</button></h2><div class="carte-corps" id="c-2" hidden><p>La formation tient en une demi-journée par équipe, donnée par deux référents internes formés le mois précédent. Les supports existent déjà ; il reste à les adapter aux écrans du nouveau service, soit trois jours de travail.</p></div></article>
+<article class="carte"><h2><button type="button" aria-expanded="false" aria-controls="c-3">Coût de l’exploitation</button></h2><div class="carte-corps" id="c-3" hidden><p>L’exploitation coûte un peu moins que l’ancien service, parce que deux serveurs sont retirés. L’économie ne se voit qu’au troisième mois, après la fin de la période où les deux services tournent ensemble pour le retour arrière.</p></div></article>
+</div>
+<div class="trio" data-grille-ok="voulu">
+<details><summary>Le premier scénario de reprise des archives</summary><p>Le premier scénario reprend toutes les archives en une fois, le week-end de la bascule. Il est le plus court, mais un échec bloque toute la bascule, et la vérification des archives ne peut commencer qu’une fois la reprise entière terminée.</p></details>
+<details><summary>Le deuxième scénario de reprise des archives</summary><p>Le deuxième scénario reprend les archives par année, en commençant par la plus récente. Il est plus long, mais chaque année se vérifie seule, et un échec ne bloque que l’année en cours de reprise, jamais celles déjà reprises.</p></details>
+<details><summary>Le troisième scénario de reprise des archives</summary><p>Le troisième scénario laisse les archives dans l’ancien service, en lecture seule, pendant deux ans. Il ne coûte presque rien au départ, mais il garde un serveur en service et une compétence sur l’ancien outil pendant toute la durée.</p></details>
+</div>
+</main></body></html>

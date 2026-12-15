@@ -361,6 +361,14 @@ CAS = {
     "l16-impression-sans-important.html": {"L16"},
     "l16-impression-important.html": set(),
     "l17-impression-sans-important.html": {"L17"},
+    # TF-3246 (RT-67 du lot Produit-84 20261215e, 15/12/2026) — une liste en accordeon se lit en lignes empilees,
+    # jamais en grille de cartes repliables (L43). La premiere rouge est la forme refusee (12 details en grille
+    # auto-fill) ; la seconde, ses variantes (boite flexible, multi-colonne, cartes a bouton, sortie sans raison) ; la
+    # verte, les memes 12 questions dans le composant du socle ; les legitimes, les bornes de la regle.
+    "l43-grille-de-details.html": {"L43"},
+    "l43-cartes-repliables.html": {"L43"},
+    "l43-liste-accordeon.html": set(),
+    "l43-grilles-legitimes.html": set(),
     # TF-0719 (31/08) — LE BADGE QUI AFFIRME UN RANG QUE RIEN NE VERIFIE. Un `span.badge.acte`,
     # titre « Decision prise le 22 aout 2026 par la direction... », a ete pose sur une decision
     # QUI N A JAMAIS ETE PRISE, sur CINQ emplacements d un livrable client — et il est passe :
@@ -2934,6 +2942,168 @@ def run_impression_depliee():
     except Exception as erreur:  # noqa: BLE001 — navigateur indisponible : dit, jamais un vert
         cas("impression dans Chromium — NON JOUÉE (navigateur)", True, "non jouée",
             f"{type(erreur).__name__} : {str(erreur)[:100]}")
+    finally:
+        shutil.rmtree(atelier, ignore_errors=True)
+    return out
+
+
+def run_l43_liste_accordeon():
+    """TF-3246 (RT-67 du lot Produit-84 20261215e, 15/12/2026) — une liste en accordéon se lit en lignes empilées.
+
+    Le porteur a refusé 12 `<details>` en grille de 2 à 4 colonnes que tous les oracles du socle rendaient PASS. Cas :
+    (1) L43 refuse la forme refusée et ses variantes, et son message cite la commande de pose et l'exemple ; la lecture
+    des pistes et des dispositions est jouée sur des jouets ; (2) la commande LUE dans le message, jouée sur la verte
+    privée de ses blocs posés, la remet à la parité et la fait passer L43, L21 et L23 (TF-1013) ; l'exemple du socle passe
+    check_html ; (3) dans Chromium à 1 280 px, la rouge range ses éléments côte à côte (ce que L43 lit dans la feuille
+    se voit au rendu), la verte les empile en pleine largeur, ses commandes déplient et replient tout, un #hash ouvre
+    son élément, et l'impression déplie la liste ; sens rouge : la même page sans la règle `::details-content` imprime
+    la liste repliée.
+    """
+    out = []
+    import tempfile
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from check_html import pistes_de_grille, disposition_cote_a_cote  # noqa: PLC0415
+
+    def cas(nom, ok, attendu, obtenu, detail=""):
+        out.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": attendu, "obtenu": str(obtenu)[:200],
+                    "regle": "TF-3246 L43", "detail": "" if ok else str(detail)[:300]})
+
+    def l43(nom):
+        fails, warns = check((FIXTURES / nom).read_text(encoding="utf-8"), regles="L")
+        return [f for f in fails if f.startswith("L43 ")], [w for w in warns if w.startswith("L43 ")]
+
+    vus, avert = l43("l43-grille-de-details.html")
+    commande = re.search(r"`node embarquer-composants\.mjs --poser <page\.html> --composants ([\w.,-]+)`",
+                         vus[0] if vus else "")
+    cas("l43-grille-de-details.html · L43 refuse les 12 details en grille auto-fill, et son message cite la commande "
+        "de pose et l'exemple", len(vus) == 1 and not avert and commande is not None
+        and commande.group(1) == "liste-accordeon.css,liste-accordeon.js" and "12 repliables" in vus[0]
+        and "exemple-liste-accordeon.html" in vus[0], "1 échec L43, commande et exemple cités",
+        f"{len(vus)} échec(s), commande {commande.group(1) if commande else 'absente'}", " | ".join(vus))
+    vus, _ = l43("l43-cartes-repliables.html")
+    cas("l43-cartes-repliables.html · boîte flexible, multi-colonne, cartes à bouton et sortie sans raison : 4 conteneurs",
+        len(vus) == 1 and "4 conteneur(s)" in vus[0] and "boîte flexible en ligne" in vus[0]
+        and "multi-colonne" in vus[0] and "(carte)" in vus[0], "1 échec L43 qui compte 4 conteneurs",
+        f"{len(vus)} échec(s)", " | ".join(vus))
+    jouets = {"repeat(auto-fill,minmax(320px,1fr))": "auto", "repeat(auto-fit, minmax(18rem, 1fr))": "auto",
+              "1fr": 1, "minmax(0,1fr)": 1, "7fr 5fr": 2, "[debut] 1fr [milieu] 2fr [fin]": 2,
+              "repeat(2, 1fr 2fr)": 4, "repeat(3,minmax(0,1fr))": 3, "none": 0, "": 0}
+    rates = {k: pistes_de_grille(k) for k, v in jouets.items() if pistes_de_grille(k) != v}
+    cas("pistes de grille lues sur 10 jouets (auto-fill, minmax, noms de lignes, repeat imbriqué, none)", not rates,
+        "10 lectures justes", f"{len(jouets) - len(rates)} justes", rates)
+    dispositions = [({"display": "grid", "grid-template-columns": "1fr 1fr"}, True),
+                    ({"display": "grid", "grid-template-columns": "1fr"}, False),
+                    ({"display": "grid"}, False), ({"display": "grid", "grid-auto-flow": "column"}, True),
+                    ({"display": "grid", "grid-template": "auto / 1fr 1fr 1fr"}, True),
+                    ({"display": "flex"}, True), ({"display": "flex", "flex-direction": "column"}, False),
+                    ({"display": "inline-flex", "flex-flow": "column wrap"}, False),
+                    ({"display": "block", "columns": "2"}, True), ({"column-width": "20em"}, True),
+                    ({"display": "block"}, False), ({}, False)]
+    rates = [d for d, attendu in dispositions if bool(disposition_cote_a_cote(d)) != attendu]
+    cas("dispositions lues sur 12 jouets (grille, flexible en ligne ou en colonne, multi-colonne, bloc)", not rates,
+        "12 lectures justes", f"{len(dispositions) - len(rates)} justes", rates)
+
+    poseur = Path(__file__).resolve().parent / "embarquer-composants.mjs"
+    verte = (FIXTURES / "l43-liste-accordeon.html").read_text(encoding="utf-8")
+    atelier = Path(tempfile.mkdtemp(prefix="self-test-l43-"))
+    try:
+        if not shutil.which("node") or commande is None:
+            cas("remède de L43 joué — NON JOUÉ (node absent, ou commande introuvable dans le message)", commande is not None,
+                "joué", "non joué")
+        else:
+            copie = atelier / "liste-a-poser.html"
+            copie.write_text(re.sub(r"<!-- COMPOSANT-EMBARQUE:DEBUT [\s\S]*?<!-- COMPOSANT-EMBARQUE:FIN [^>]*-->\n?", "",
+                                    verte), encoding="utf-8")
+            nue = copie.read_text(encoding="utf-8")
+            pose = subprocess.run(["node", str(poseur), "--poser", str(copie), "--composants", commande.group(1)],
+                                  capture_output=True, text=True, encoding="utf-8")
+            html = copie.read_text(encoding="utf-8")
+            constat = subprocess.run(["node", str(poseur), "--constat", str(copie)], capture_output=True, text=True,
+                                     encoding="utf-8")
+            f2, _ = check(html, regles="L")
+            restes = [f for f in f2 if f.startswith(("L43 ", "L21 ", "L23 "))]
+            ok = ("data-composant" not in nue and pose.returncode == 0 and constat.returncode == 0 and not restes
+                  and 'data-composant="liste-accordeon.css"' in html and 'data-composant="liste-accordeon.js"' in html)
+            cas("remède de L43 joué · la commande du message pose les deux blocs sur la liste nue, qui passe L43, L21 et "
+                "L23 et reste à la parité", ok, "pose exit 0, constat exit 0, 0 échec L43/L21/L23",
+                f"pose exit {pose.returncode}, constat exit {constat.returncode}, {len(restes)} échec(s)",
+                " | ".join(restes) or (pose.stderr + constat.stdout)[-300:])
+        exemple = FIXTURES.parent / "assets" / "exemples-interactions" / "exemple-liste-accordeon.html"
+        fails, _ = check(exemple.read_text(encoding="utf-8"), "tout", source=str(exemple))
+        cas("assets/exemples-interactions/exemple-liste-accordeon.html · l'exemple du socle passe check_html", not fails,
+            "0 échec", f"{len(fails)} échec(s)", " | ".join(fails))
+        regle_imp = ".accordeon > .acc-item::details-content { content-visibility: visible; }"
+        sans_regle = atelier / "liste-sans-regle-impression.html"
+        sans_regle.write_text(verte.replace(regle_imp, ""), encoding="utf-8")
+        cas("sens rouge préparé · la verte porte la règle d'impression une fois, la copie ne la porte plus",
+            verte.count(regle_imp) == 1 and regle_imp not in sans_regle.read_text(encoding="utf-8"),
+            "1 règle dans la verte, 0 dans la copie", f"{verte.count(regle_imp)} dans la verte")
+        try:
+            import importlib
+            importlib.import_module("playwright.sync_api")
+        except ImportError:
+            cas("liste en accordéon dans Chromium — NON JOUÉE (playwright absent)", True, "non jouée", "non jouée")
+            return out
+        from playwright.sync_api import sync_playwright
+        gauches = ("(sel) => [...document.querySelectorAll(sel)].map(c => [...c.children].filter(e => e.tagName === 'DETAILS'"
+                   " || e.querySelector(':scope > details, button[aria-expanded]')).map(e => Math.round("
+                   "e.getBoundingClientRect().left)))")
+        try:
+            with sync_playwright() as p:
+                b = p.chromium.launch()
+                try:
+                    pg = b.new_page(viewport={"width": 1280, "height": 900})
+                    pg.goto((FIXTURES / "l43-grille-de-details.html").resolve().as_uri())
+                    lg = pg.evaluate(gauches, ".questions")[0]
+                    cas("l43-grille-de-details.html à 1 280 px · les 12 details sont côte à côte (rendu)",
+                        len(lg) == 12 and len(set(lg)) >= 2, "au moins 2 abscisses distinctes", f"abscisses {sorted(set(lg))}")
+                    pg.goto((FIXTURES / "l43-cartes-repliables.html").resolve().as_uri())
+                    conteneurs = pg.evaluate(gauches, "ul.points, .deux-colonnes, .cartes, .trio")
+                    cas("l43-cartes-repliables.html à 1 280 px · chacun des 4 conteneurs range ses repliables côte à côte",
+                        len(conteneurs) == 4 and all(len(set(x)) >= 2 for x in conteneurs), "4 conteneurs à 2 abscisses ou plus",
+                        f"abscisses distinctes {[len(set(x)) for x in conteneurs]}")
+                    pg.goto((FIXTURES / "l43-liste-accordeon.html").resolve().as_uri())
+                    pg.wait_for_load_state("load")
+                    geo = pg.evaluate("() => { const l = document.querySelector('[data-accordeon]').getBoundingClientRect();"
+                                      " const it = [...document.querySelectorAll('.acc-item')].map(e => e.getBoundingClientRect());"
+                                      " return { n: it.length, gauches: [...new Set(it.map(r => Math.round(r.left)))].length,"
+                                      " pleine: it.every(r => r.width >= l.width * 0.98),"
+                                      " empilees: it.every((r, i) => i === 0 || r.top >= it[i - 1].bottom - 1),"
+                                      " commandes: !document.querySelector('.acc-commandes').hidden }; }")
+                    cas("l43-liste-accordeon.html à 1 280 px · 12 lignes empilées pleine largeur, commandes câblées et montrées",
+                        geo == {"n": 12, "gauches": 1, "pleine": True, "empilees": True, "commandes": True},
+                        "12 lignes, 1 abscisse, pleine largeur, empilées, commandes visibles", geo)
+                    ouverts = "() => document.querySelectorAll('.acc-item[open]').length"
+                    pg.click("[data-acc-tout=ouvrir]")
+                    tout = pg.evaluate(ouverts)
+                    pg.click("[data-acc-tout=fermer]")
+                    rien = pg.evaluate(ouverts)
+                    pg.click("#q-3 > summary")
+                    un = pg.evaluate("() => [...document.querySelectorAll('.acc-item[open]')].map(d => d.id).join(',')")
+                    cas("commandes et clic · « Tout déplier » ouvre 12, « Tout replier » 0, un clic ouvre son seul élément",
+                        (tout, rien, un) == (12, 0, "q-3"), "12, 0, q-3", f"{tout}, {rien}, {un}")
+                    pg.goto((FIXTURES / "l43-liste-accordeon.html").resolve().as_uri() + "#q-5")
+                    pg.wait_for_load_state("load")
+                    cas("#q-5 dans l'adresse · l'élément visé s'ouvre au chargement",
+                        pg.evaluate("() => document.getElementById('q-5').open"), "ouvert", "voir détail")
+                    lisibles = ("() => [...document.querySelectorAll('.acc-corps')].filter(c => c.checkVisibility()).length")
+                    for chemin, attendu, etiquette in (
+                            (FIXTURES / "l43-liste-accordeon.html", 12, "la liste fermée s'imprime dépliée (12 corps sur 12)"),
+                            (sans_regle, 0, "sens rouge : sans la règle ::details-content, rien ne s'imprime (0 sur 12)")):
+                        pg.emulate_media(media="screen")
+                        pg.goto(chemin.resolve().as_uri())
+                        pg.wait_for_load_state("load")
+                        ecran = pg.evaluate(lisibles)
+                        pg.emulate_media(media="print")
+                        imprime = pg.evaluate(lisibles)
+                        cas(f"impression (media print) · {etiquette}", (ecran, imprime) == (0, attendu),
+                            f"écran 0, impression {attendu}", f"écran {ecran}, impression {imprime}")
+                    pg.close()
+                finally:
+                    b.close()
+        except Exception as erreur:  # noqa: BLE001 — navigateur indisponible : dit, jamais un vert
+            cas("liste en accordéon dans Chromium — NON JOUÉE (navigateur)", True, "non jouée",
+                f"{type(erreur).__name__} : {str(erreur)[:100]}")
     finally:
         shutil.rmtree(atelier, ignore_errors=True)
     return out
@@ -10128,7 +10298,7 @@ def main():
            + run_avertissements_13_10() + run_avertissements_14_10()
            + run_accolade_dans_une_valeur() + run_compte_regles_en_prose()
            + run_classe_source_machine() + run_avertissements_15_10() + run_l7_cible_titre() + run_l38_bloquant()
-           + run_impression_depliee()
+           + run_impression_depliee() + run_l43_liste_accordeon()
            + run_lot_v6_page() + run_lot_v7_onglets()
            + run_sections_lisibilite_publiees()
            + run_l39_graphique_maison() + run_dates_jjmm()

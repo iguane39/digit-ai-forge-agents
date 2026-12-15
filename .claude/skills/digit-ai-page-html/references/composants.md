@@ -717,3 +717,52 @@ scène courante, ces animations se jouent à l'état reposé, TF-2707) ; les éc
 donc une page ne porte qu'un lecteur actif au clavier. Banc : `fixtures/scene-player-verte.html`, joué dans un navigateur
 (`run_scene_player` : état initial, flèches, boutons, sommaire, lecture et pause, impression, mouvement réduit, manifeste
 faux) puis scène par scène par `render_page.py` à 390 et 1 280 px.
+
+## 18 — Liste en accordéon 🔴 (dès qu'une liste se lit élément par élément, chacun dépliable sur son détail, TF-3246)
+
+**Le fait (RT-67 du lot Produit-84 20261215e, 15/12/2026).** Le porteur demande « liste et accordéons pour les détails » ;
+la session rend 12 `<details>` en grille de 2 à 4 colonnes, pour tenir L2 et V23 ; `check_html.py`, `run-oracles-design.mjs
+--rendu` (4 rendus) et `run-oracles.mjs` rendent PASS, et le porteur refuse : « la liste accordéon n'est pas là ».
+**Décision du 15/12/2026** : une liste en accordéon se rend en lignes empilées pleine largeur (chevron, titre, « Tout
+déplier / Tout replier », impression dépliée), jamais en grille de cartes repliables. **L43** de `check_html` refuse le
+conteneur qui range côte à côte trois éléments repliables ou plus (`lisibilite.md`, L43).
+
+**Assets** : `assets/liste-accordeon.css` + `assets/liste-accordeon.js`, posés ensemble :
+`node scripts/embarquer-composants.mjs --poser <page.html> --composants liste-accordeon.css,liste-accordeon.js`.
+Le script s'initialise seul au chargement (`DigitAIListeAccordeon.initAll(racine)` pour une liste ajoutée après coup).
+
+```html
+<div class="accordeon" data-accordeon data-colonne-ok="liste de prose à la mesure de lecture, centrée">
+  <div class="acc-commandes" hidden>
+    <button type="button" data-acc-tout="ouvrir">Tout déplier</button>
+    <button type="button" data-acc-tout="fermer">Tout replier</button>
+  </div>
+  <details class="acc-item" id="q-1">
+    <summary><span class="acc-num">1</span> <span class="acc-titre">Qui valide l’ouverture d’un environnement ?</span> <span class="acc-meta">Environnements</span></summary>
+    <div class="acc-corps"><p>Le détail complet de l’élément…</p></div>
+  </details>
+  …
+</div>
+```
+
+**Le contrat.** Chaque élément est un `<details class="acc-item">` enfant direct de `[data-accordeon]` : le dépliant natif
+s'ouvre au clic et au clavier sans script. Le chevron `›` (U+203A, TF-0435) se dessine en `summary::before` et tourne à l'ouverture ; `acc-num` et `acc-meta` sont
+facultatifs. Les commandes portent `hidden` tant que le script ne les a pas câblées : sans script, elles n'existent pas
+(loi 1). Un `#hash` qui vise un élément, ou un élément de son détail, l'ouvre. Le détail suit L9 : un `<summary>` qui dit ce
+qu'il ouvre, 200 caractères au moins derrière lui.
+
+**Pourquoi des `<details>` empilés, et pas une variante de `table-detail.js` (choix motivé, 15/12/2026).** Trois mesures.
+(1) La forme que la session a écrite d'elle-même est le `<details>` : la remettre en lignes ne demande que de retirer la
+grille et de poser le composant. (2) `table-detail.js` est embarqué et scellé dans 4 gabarits du pilot et 1 page témoin de
+forge-design (relevé du 15/12/2026) : le modifier aurait rompu leur parité hors de ce dépôt. (3) Un tableau impose des colonnes ; une liste de
+questions n'en a qu'une. La ligne dépliable (§ 10) reste la forme d'un listing à colonnes, que L38 exige.
+
+**Impression.** Le contenu d'un `<details>` fermé ne s'imprime pas dans Chromium : il est masqué par `content-visibility:
+hidden` sur `::details-content`. La feuille le rend visible sous `@media print` (mesuré dans Chromium 148 : 0 corps sur 12
+imprimé sans la règle, 12 avec) ; le script ouvre en plus toute la liste à l'événement `beforeprint` et remet chaque élément
+dans son état à `afterprint`, pour un moteur qui ne lit pas ce pseudo-élément. Les commandes et le chevron ne s'impriment pas.
+
+**Limites.** Une seule liste par `[data-accordeon]` (les `<details>` imbriqués plus bas ne sont pas commandés) ; pas de
+mode « un seul ouvert à la fois ». Exemple complet : `assets/exemples-interactions/exemple-liste-accordeon.html` (dérivé du
+gabarit, `check_html` PASS). Banc : `run_l43_liste_accordeon` de `self_test.py` (fixtures `l43-*`), joué dans Chromium à
+1 280 px : lignes empilées pleine largeur, commandes, `#hash`, impression dépliée et son sens rouge.

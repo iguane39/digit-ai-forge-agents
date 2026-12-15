@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L43 — repliables cote a cote non accuses</title>
+<!--
+  TF-3246 (15/12/2026) — VERTE, les bornes de L43. Rien ici n'est une liste en accordeon rendue en grille : des
+  depliants de filtre (cases a cocher) en ligne, deux details cote a cote (sous le seuil de trois), trois details dans
+  une grille a une seule colonne, trois details dont la grille ne vit que sous une requete de largeur maximale
+  (l'ecran large les empile), une grille declaree avec sa raison, une barre de menu dont les boutons ouvrent des
+  sous-menus, et une barre d'actions hors de toute navigation dont les boutons (aria-haspopup) ouvrent un menu.
+  Attendu : aucun code L.
+-->
+<style>
+/* garde TF-0733 : l'attribut hidden reste souverain face a tout display explicite */
+[hidden]{display:none !important}
+:root{--ink:#0F172A;--muted:#64748B;--line:#E6EAF2;--blue:#2563EB;--mark:#FEF08A;--head:"Roboto",system-ui,sans-serif;
+ --sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans);color:var(--ink)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+mark.find{background:var(--mark);color:inherit;padding:0;margin:0;display:inline}
+.filtres{display:flex;gap:12px;margin:0 0 24px}
+.duo{display:grid;grid-template-columns:7fr 5fr;gap:24px;margin:0 0 24px}
+.une-colonne{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0 0 24px}
+.etroit{margin:0 0 24px}
+.modeles{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:0 0 24px}
+nav.menu ul{list-style:none;display:flex;gap:16px;padding:0;margin:0 0 24px}
+nav.menu button{font:inherit;background:none;border:0;padding:4px 8px;cursor:pointer}
+.actions{display:flex;gap:8px;margin:0 0 24px}
+.action button{font:inherit;background:none;border:1px solid var(--line);border-radius:8px;padding:4px 12px;cursor:pointer}
+@media (max-width:640px){.wrap{padding:10px}.etroit{display:grid;grid-template-columns:1fr 1fr}}
+@media print{body{background:#fff}}
+</style></head>
+<body>
+<nav class="menu" aria-label="Menu principal"><ul>
+<li><button type="button" aria-expanded="false" aria-haspopup="true" aria-controls="m-1">Projets</button><ul id="m-1" hidden><li><a href="#filtres" title="Aller aux filtres des projets">Filtres</a></li></ul></li>
+<li><button type="button" aria-expanded="false" aria-haspopup="true" aria-controls="m-2">Équipes</button><ul id="m-2" hidden><li><a href="#duo" title="Aller aux deux notes de l'équipe">Notes</a></li></ul></li>
+<li><button type="button" aria-expanded="false" aria-haspopup="true" aria-controls="m-3">Archives</button><ul id="m-3" hidden><li><a href="#modeles" title="Aller aux trois modèles comparés">Modèles</a></li></ul></li>
+</ul></nav>
+<main class="wrap">
+<h1>Des éléments repliables que la règle laisse côte à côte</h1>
+<div class="actions">
+<div class="action"><button type="button" aria-expanded="false" aria-haspopup="menu" aria-controls="a-1">Exporter</button><ul id="a-1" role="menu" hidden><li role="none"><a role="menuitem" href="#filtres" title="Exporter la vue des filtres">Vue des filtres</a></li></ul></div>
+<div class="action"><button type="button" aria-expanded="false" aria-haspopup="menu" aria-controls="a-2">Trier</button><ul id="a-2" role="menu" hidden><li role="none"><a role="menuitem" href="#duo" title="Trier les notes de l'équipe">Notes</a></li></ul></div>
+<div class="action"><button type="button" aria-expanded="false" aria-haspopup="menu" aria-controls="a-3">Partager</button><ul id="a-3" role="menu" hidden><li role="none"><a role="menuitem" href="#modeles" title="Partager les modèles comparés">Modèles</a></li></ul></div>
+</div>
+<div class="filtres" id="filtres">
+<details><summary>Statut des projets</summary><label><input type="checkbox" checked> Ouvert</label> <label><input type="checkbox"> Clos</label></details>
+<details><summary>Porteur des projets</summary><label><input type="checkbox" checked> Équipe A</label> <label><input type="checkbox"> Équipe B</label></details>
+<details><summary>Année de lancement</summary><label><input type="radio" name="an" checked> 2025</label> <label><input type="radio" name="an"> 2026</label></details>
+</div>
+<div class="duo" id="duo">
+<details><summary>Les hypothèses retenues pour le chiffrage</summary><p>Le chiffrage suppose que la reprise des données tient en deux vagues, que l’annuaire du client est à jour à la date de bascule, et que l’équipe de support est renforcée pendant les trois premiers jours du nouveau service.</p></details>
+<details><summary>Les sources du chiffrage</summary><p>Les durées viennent des deux dernières bascules de la même équipe, mesurées dans son outil de suivi ; les coûts viennent du contrat en vigueur et de la grille tarifaire de l’hébergeur, lue à la date de la proposition.</p></details>
+</div>
+<div class="une-colonne">
+<details><summary>Le premier point de vigilance de la bascule</summary><p>La bascule tombe pendant la clôture mensuelle de la comptabilité : la date se déplace d’une semaine si la clôture n’est pas finie, et la décision se prend la veille au soir, avec le responsable de la comptabilité.</p></details>
+<details><summary>Le deuxième point de vigilance de la bascule</summary><p>Deux applications voisines lisent la base d’origine chaque nuit. Elles doivent pointer vers la nouvelle base avant la bascule, sinon leurs traitements de nuit échouent le premier soir, sans que personne ne soit prévenu.</p></details>
+<details><summary>Le troisième point de vigilance de la bascule</summary><p>Le certificat du nom de domaine expire trois semaines après la date prévue. Il se renouvelle avant la bascule, pour ne pas ajouter une intervention sur le service pendant les premiers jours, où l’équipe est déjà prise.</p></details>
+</div>
+<div class="etroit">
+<details><summary>La première question ouverte du cadrage</summary><p>Le client n’a pas encore dit qui recevra les alertes de l’exploitation la nuit. Sans réponse avant la recette, les alertes partent à l’équipe projet, qui ne peut pas garantir une réponse hors des heures ouvrées.</p></details>
+<details><summary>La deuxième question ouverte du cadrage</summary><p>La durée de conservation des journaux n’est écrite nulle part dans le contrat. L’équipe propose douze mois, la durée que l’audit de l’an dernier demandait, et attend la confirmation du responsable de la sécurité.</p></details>
+<details><summary>La troisième question ouverte du cadrage</summary><p>Le client souhaite une démonstration avant la recette, et la date n’est pas fixée. L’équipe propose la semaine qui précède la recette, pour montrer les parcours principaux sur les données anonymisées déjà prêtes.</p></details>
+</div>
+<div class="modeles" id="modeles" data-grille-ok="trois modèles de contrat comparés côte à côte">
+<details><summary>Le modèle au forfait</summary><p>Le forfait fixe le prix de la bascule entière, reprise et formation comprises. Il protège le client d’un dépassement, mais tout changement de périmètre passe par un avenant, et le prix intègre une marge pour les imprévus du projet.</p></details>
+<details><summary>Le modèle en régie</summary><p>La régie facture le temps passé, au tarif journalier du contrat en vigueur. Elle suit les changements de périmètre sans avenant, mais le client porte le risque d’un dépassement, et il reçoit chaque semaine le temps consommé.</p></details>
+<details><summary>Le modèle mixte</summary><p>Le modèle mixte met la reprise et la recette au forfait, et la formation et le support en régie. Il fixe le prix de ce qui se mesure d’avance, et garde la souplesse là où le besoin dépend des équipes du client.</p></details>
+</div>
+</main></body></html>

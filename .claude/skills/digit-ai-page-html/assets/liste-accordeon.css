@@ -1,0 +1,54 @@
+/* Digit-AI — LISTE EN ACCORDEON, feuille du composant (TF-3246, RT-67 du lot Produit-84 20261215e, 15/12/2026).
+   Une liste dont chaque element se deplie se rend en LIGNES EMPILEES pleine largeur : chevron, numero, titre, meta a
+   droite, « Tout deplier / Tout replier », impression depliee. Jamais en grille de cartes repliables : L43 de
+   check_html refuse le conteneur qui met cote a cote trois elements repliables ou plus. Contrat de marquage et
+   comportement : liste-accordeon.js et references/composants.md § 18. Chaque jeton porte son repli (TF-1964). */
+/* Chaque element prend toute la largeur de la liste ; la liste se tient a la mesure de lecture du socle (1 080 px,
+   134 caracteres par ligne en 16 px, comme .chap.lire), centree : le detail est de la prose, et une ligne de 3 840 px
+   en porterait 246 (V18 de render_page). Sur une page de donnees, la liste prend la largeur. La liste declare sa
+   colonne voulue par data-colonne-ok (V23 de render_page). */
+.accordeon { margin: 16px auto; max-width: var(--acc-mesure, 1080px); }
+[data-page="donnees"] .accordeon { max-width: none; }
+.acc-commandes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 0 0 8px; }
+/* Les commandes portent `hidden` tant que le script ne les a pas cablees (loi 1) : la garde de la page (L23) les
+   masque, et cette ligne les masque aussi sur une page qui ne la porterait pas. */
+.acc-commandes[hidden] { display: none; }
+.acc-commandes button {
+  font: inherit; font-size: .85rem; color: var(--blue, LinkText); background: var(--surface, Canvas);
+  border: 1px solid var(--line, GrayText); border-radius: var(--r-sm, 8px); padding: 4px 12px; cursor: pointer;
+}
+.acc-commandes button:focus-visible {
+  outline: var(--focus-anneau, 2px solid var(--blue, LinkText)); outline-offset: var(--focus-decalage, 2px);
+}
+.acc-item { border-bottom: 1px solid var(--line, GrayText); }
+.accordeon > .acc-item:first-of-type { border-top: 1px solid var(--line, GrayText); }
+.acc-item > summary {
+  display: flex; align-items: baseline; gap: 12px; padding: 12px 8px; cursor: pointer; list-style: none;
+}
+.acc-item > summary::-webkit-details-marker { display: none; }
+/* Le chevron est U+203A, present dans toute pile de repli (TF-0435) ; il tourne quand l'element est ouvert. */
+.acc-item > summary::before {
+  content: "›"; flex: none; display: inline-block; width: 1ch; color: var(--blue, LinkText); font-weight: 700;
+  transition: transform .15s;
+}
+.acc-item[open] > summary::before { transform: rotate(90deg); }
+.acc-item > summary:hover { background: var(--bg, Canvas); }
+.acc-item > summary:focus-visible {
+  outline: var(--focus-anneau, 2px solid var(--blue, LinkText)); outline-offset: var(--focus-decalage, 2px);
+}
+.acc-num { flex: none; min-width: 2ch; font-family: var(--head, system-ui, sans-serif); font-weight: 700; color: var(--muted, GrayText); }
+.acc-titre { flex: 1 1 auto; font-weight: 600; color: var(--ink, CanvasText); }
+.acc-meta { flex: none; color: var(--muted, GrayText); font-size: .85rem; }
+.acc-corps { padding: 0 8px 16px 36px; }
+.acc-corps > :last-child { margin-bottom: 0; }
+@media (prefers-reduced-motion: reduce) { .acc-item > summary::before { transition: none; } }
+/* IMPRESSION : chaque element se lit deplie, les commandes disparaissent. `::details-content` porte le contenu d'un
+   details ferme, que Chromium masque par `content-visibility: hidden` : le rendre visible suffit sous media print
+   (mesure dans Chromium 148). liste-accordeon.js ouvre en plus toute la liste avant une impression du navigateur et
+   la remet ensuite, pour un moteur qui ne lit pas ce pseudo-element. */
+@media print {
+  .acc-commandes { display: none !important; }
+  .accordeon > .acc-item::details-content { content-visibility: visible; }
+  .acc-item > summary::before { content: none; }
+  .acc-item { break-inside: avoid; page-break-inside: avoid; }
+}

@@ -4926,6 +4926,26 @@ def check_lisibilite(html: str, a: Arbre):
                 "(mesuré dans Chromium sous media print, TF-3228, TF-3236). Écrire `tr[data-detail][hidden] { display: "
                 "table-row !important; }` sous @media print.")
 
+    # --- L43 : une liste en accordéon se lit en lignes empilées, jamais en grille (TF-3246, RT-67) -------------
+    # Voir `grilles_de_repliables` pour le fait, les définitions et la sortie déclarée. BLOQUANTE : décision du porteur
+    # du 15/12/2026 (« jamais en grille de cartes repliables ») ; mesure du parc (lisibilite.md, L43) : aucune page
+    # versionnée du pilot et des 13 forges ne change de verdict. L'avertissement de L38 en 1.67.0 n'avait pas arrêté
+    # une page refusée (TF-3228) : une forme que le porteur refuse ne passe pas en avertissement.
+    grilles = grilles_de_repliables(a)
+    if grilles:
+        exemples = " ; ".join(f"{c.chemin()} : {n} repliables ({' et '.join(g)}) en {disp}" for c, n, g, disp in grilles[:3])
+        fails.append(
+            f"L43 liste en accordéon rendue en grille : {len(grilles)} conteneur(s) placent côte à côte des éléments "
+            f"repliables — {exemples}{f' ; +{len(grilles) - 3} autre(s)' if len(grilles) > 3 else ''}. Une liste en accordéon se lit en lignes "
+            "empilées pleine largeur (chevron, titre, « Tout déplier / Tout replier », impression dépliée), jamais en "
+            "grille de cartes repliables (TF-3246, RT-67). Remède : le composant du socle, posé par "
+            "`node embarquer-composants.mjs --poser <page.html> --composants liste-accordeon.css,liste-accordeon.js` "
+            "(scripts/ du socle) ; chaque élément est un `<details class=\"acc-item\">` enfant de "
+            "`<div class=\"accordeon\" data-accordeon>`, et le conteneur ne pose plus de grille. Exemple complet : "
+            "assets/exemples-interactions/exemple-liste-accordeon.html (references/composants.md § 18). Une grille "
+            "voulue qui n'est pas une liste se déclare sur le conteneur par `data-grille-ok=\"<raison>\"` (8 caractères "
+            "au moins).")
+
     # --- L25 : au-delà de trois chapitres, un sommaire (TF-0772, 02/09) ----------------
     #
     # LE FAIT PAYÉ. Un livrable servi portait un onglet « Volumes » à 5 vues et un onglet
@@ -6303,12 +6323,13 @@ def _k_chaine_matche(n, chaine) -> bool:
     return True
 
 
-def _k_declarations(a: Arbre, noeuds: list, props: tuple) -> dict:
+def _k_declarations(a: Arbre, noeuds: list, props: tuple, ecran_large: bool = False) -> dict:
     """{id(élément) : {propriété : valeur}} pour les seules `props`, d'après la feuille et l'attribut `style`.
 
     Lecture volontairement simple : sélecteurs sans pseudo-classe, `>` et descendant, ordre de la feuille
     (aucune spécificité), at-rules d'impression et d'animation écartées. Un sélecteur que cette lecture ne
-    comprend pas n'est PAS jugé : il ne produit jamais d'avertissement."""
+    comprend pas n'est PAS jugé : il ne produit jamais d'avertissement. `ecran_large` (L43, TF-3246) écarte aussi
+    les règles sous une requête de largeur MAXIMALE : le repli d'un écran étroit ne défait pas la mise en page large."""
     out = {}
     index_tag, index_classe, index_id = {}, {}, {}
     for n in noeuds:
@@ -6319,6 +6340,8 @@ def _k_declarations(a: Arbre, noeuds: list, props: tuple) -> dict:
             index_id.setdefault(n.attrs["id"], []).append(n)
     for sel, decl, ctx in regles_css(a.styles, avec_contexte=True):
         if "print" in ctx or "keyframes" in ctx or "@page" in sel:
+            continue
+        if ecran_large and RE_LARGEUR_MAX.search(ctx):
             continue
         retenues = {p: v.replace("!important", "").strip() for p, v in decl.items() if p in props}
         if not retenues:
@@ -6348,6 +6371,153 @@ def _k_declarations(a: Arbre, noeuds: list, props: tuple) -> dict:
                     cle = cle.strip().lower()
                     if cle in props:
                         out.setdefault(id(n), {})[cle] = val.replace("!important", "").strip().lower()
+    return out
+
+
+# ---------------------------------------------------------------------------
+# L43 (TF-3246, RT-67 du lot Produit-84 20261215e, 15/12/2026) — UNE LISTE EN ACCORDÉON SE LIT EN LIGNES EMPILÉES.
+#
+# LE FAIT. Le porteur demande « liste et accordéons pour les détails » ; la session rend 12 `<details>` en grille de 2 à
+# 4 colonnes, pour tenir L2 (conteneur centré) et V23 (75 % de la largeur) ; `check_html`, `run-oracles-design --rendu`
+# (4 rendus) et `run-oracles` rendent PASS, et le porteur refuse : « ce n'est pas ça les listes en accordéon […] la
+# liste accordéon n'est pas là ». Décision du 15/12/2026 au registre du pilot : une liste en accordéon se rend en lignes
+# empilées pleine largeur (chevron, titre, « Tout déplier / Tout replier », impression dépliée), jamais en grille de
+# cartes repliables. Le socle porte la forme : `liste-accordeon.css` et `liste-accordeon.js` (composants.md § 18).
+#
+# CE QUE LA RÈGLE JUGE. Un conteneur dont au moins `SEUIL_REPLIABLES_GRILLE` enfants directs sont des REPLIABLES, et
+# que la feuille met CÔTE À CÔTE à l'écran large. Un repliable est un `<details>` (hors dépliant de contrôles de
+# formulaire, TF-2903), un enfant dont le seul contenu, titres mis à part, est un tel `<details>`, ou une carte qui porte
+# un bouton `aria-expanded` dont le panneau (`aria-controls`) est dans la carte, hors tableau, menu et onglets. Côte à
+# côte : grille de deux pistes ou plus (`repeat(auto-fill | auto-fit, …)` compris, qui pose plusieurs colonnes dès que
+# la largeur le permet), boîte flexible en ligne, multi-colonne (`columns`, `column-count`, `column-width`). La feuille
+# se lit par `_k_declarations` à l'écran large : hors `@media print` et hors requête de largeur maximale, attribut
+# `style` compris, dans l'ordre de la feuille et sans spécificité.
+#
+# SORTIE DÉCLARÉE : `data-grille-ok="<raison, 8 caractères au moins>"` sur le conteneur, pour une grille voulue qui
+# n'est pas une liste (des cartes à comparer côte à côte). NON JUGÉ, et publié par `non_juge()` : la largeur propre des
+# enfants (une boîte flexible dont chaque enfant prend toute la ligne est accusée à tort), un sélecteur que
+# `_k_declarations` ne lit pas (pseudo-classe, combinateur de fratrie), une grille posée par script.
+SEUIL_REPLIABLES_GRILLE = 3
+RE_LARGEUR_MAX = re.compile(r"max-(?:width|inline-size)|\(\s*(?:inline-size|width)\s*<", re.I)
+PROPS_DISPOSITION = ("display", "grid-template-columns", "grid-template", "grid", "grid-auto-flow", "flex-direction",
+                     "flex-flow", "columns", "column-count", "column-width")
+ROLES_HORS_L43 = ("menu", "menubar", "tablist", "toolbar", "listbox", "tree", "navigation")
+
+
+def pistes_de_grille(valeur):
+    """Le nombre de colonnes d'une liste de pistes CSS (`grid-template-columns`) : un entier, ou « auto » pour
+    `repeat(auto-fill | auto-fit, …)`, que le navigateur multiplie dès que la largeur le permet ; 0 pour `none`."""
+    v = re.sub(r"\[[^\]]*\]", " ", (valeur or "").replace("!important", "")).strip()
+    if not v or v == "none":
+        return 0
+    jetons, prof, courant = [], 0, ""
+    for c in v:
+        prof += (c == "(") - (c == ")")
+        if c.isspace() and prof == 0:
+            if courant:
+                jetons.append(courant)
+            courant = ""
+        else:
+            courant += c
+    if courant:
+        jetons.append(courant)
+    total = 0
+    for j in jetons:
+        m = re.match(r"repeat\(\s*([^,]+?)\s*,(.*)\)$", j, re.S)
+        if not m:
+            total += 1
+            continue
+        nombre = m.group(1).strip().lower()
+        if nombre in ("auto-fill", "auto-fit"):
+            return "auto"
+        dedans = pistes_de_grille(m.group(2))
+        total += (int(nombre) if nombre.isdigit() else 1) * (dedans if isinstance(dedans, int) and dedans else 1)
+    return total
+
+
+def disposition_cote_a_cote(d: dict):
+    """Comment les déclarations `d` d'un conteneur placent ses enfants à l'écran large : une description courte
+    (« grille de 3 colonnes », « grille auto-fill », « boîte flexible en ligne », « 2 colonnes de texte ») quand ils
+    sont côte à côte, None quand ils s'empilent."""
+    affichage = (d.get("display") or "").split()
+    affichage = affichage[-1] if affichage else ""
+    if affichage in ("grid", "inline-grid"):
+        colonnes = d.get("grid-template-columns")
+        if colonnes is None:
+            for prop in ("grid-template", "grid"):
+                if "/" in (d.get(prop) or ""):
+                    colonnes = d[prop].rsplit("/", 1)[1]
+        n = pistes_de_grille(colonnes)
+        if n == "auto":
+            return f"grille {colonnes.strip()}"
+        if n >= 2:
+            return f"grille de {n} colonnes ({colonnes.strip()})"
+        if not n and "column" in (d.get("grid-auto-flow") or ""):
+            return "grille en colonnes (grid-auto-flow: column)"
+        return None
+    if affichage in ("flex", "inline-flex"):
+        sens = (d.get("flex-direction") or "").strip()
+        if not sens:
+            sens = next((x for x in (d.get("flex-flow") or "").split() if x.startswith(("row", "column"))), "row")
+        return f"boîte flexible en ligne ({affichage}, {sens})" if sens.startswith("row") else None
+    nombre = (d.get("column-count") or "").strip()
+    colonnes = (d.get("columns") or "").strip()
+    if (nombre.isdigit() and int(nombre) >= 2) or any(x.isdigit() and int(x) >= 2 for x in colonnes.split()):
+        return f"{nombre if nombre.isdigit() else colonnes} colonnes de texte (multi-colonne)"
+    if re.search(r"\d(?:px|em|rem|ch|vw)\b", f"{colonnes} {d.get('column-width') or ''}"):
+        return "colonnes de texte (multi-colonne)"
+    return None
+
+
+def genre_repliable(e: Noeud, ids: dict):
+    """Le genre de repliable qu'est l'enfant `e` d'un conteneur (« details », « carte »), ou None (L43)."""
+    if e.tag == "details":
+        return None if _depliant_de_controles(e) else "details"
+    elems = [x for x in e.enfants if isinstance(x, Noeud) and x.tag not in ("script", "style", "template")]
+    dets = [x for x in elems if x.tag == "details"]
+    if len(dets) == 1 and all(x is dets[0] or re.fullmatch(r"h[1-6]", x.tag) for x in elems):
+        return None if _depliant_de_controles(dets[0]) else "details"
+    if e.tag in ("table", "thead", "tbody", "tr", "nav", "menu") or (e.att("role") or "") in ROLES_HORS_L43:
+        return None
+    for b in e.descendants():
+        if (b.tag != "button" and b.att("role") != "button") or b.att("aria-expanded") is None \
+                or b.att("aria-haspopup") is not None:
+            continue
+        chaine, x = [], b.parent
+        while x is not None and x is not e:
+            chaine.append(x)
+            x = x.parent
+        if any(y.tag in ("table", "nav", "menu") or (y.att("role") or "") in ROLES_HORS_L43 for y in chaine):
+            continue
+        cible = ids.get((b.att("aria-controls") or "").strip())
+        if cible is not None and cible.tag != "tr" and any(y is e for y in cible.ancetres()):
+            return "carte"
+    return None
+
+
+def grilles_de_repliables(a: Arbre) -> list:
+    """L43 — les conteneurs qui placent côte à côte au moins `SEUIL_REPLIABLES_GRILLE` repliables :
+    [(conteneur, nombre, genres, disposition)]. Voir le bloc de tête de la règle."""
+    noeuds = _k_noeuds(a)
+    ids = index_ids(a)
+    decl = None
+    out = []
+    for c in noeuds:
+        if c.tag in ("table", "thead", "tbody", "tr", "nav", "menu", "summary") \
+                or (c.att("role") or "") in ROLES_HORS_L43:
+            continue
+        if len((c.att("data-grille-ok") or "").strip()) >= 8:
+            continue
+        genres = [g for g in (genre_repliable(e, ids) for e in c.enfants if isinstance(e, Noeud)) if g]
+        if len(genres) < SEUIL_REPLIABLES_GRILLE:
+            continue
+        if any(x.tag in ("nav", "menu") or (x.att("role") or "") in ROLES_HORS_L43 for x in c.ancetres()):
+            continue
+        if decl is None:
+            decl = _k_declarations(a, noeuds, PROPS_DISPOSITION, ecran_large=True)
+        disposition = disposition_cote_a_cote(decl.get(id(c), {}))
+        if disposition:
+            out.append((c, len(genres), sorted(set(genres)), disposition))
     return out
 
 
@@ -7057,6 +7227,14 @@ def non_juge(classe: str = CLASSE_PAR_DEFAUT, origine: str = "", feuilles=None) 
         "écrite, et le contrôle ne compare ni l'une ni l'autre : une règle `!important` moins spécifique que la garde, ou "
         "aussi spécifique et écrite avant elle, perd encore. La forme prescrite (`[role=\"tabpanel\"][hidden]`, "
         "`tr[data-detail][hidden]`) bat toujours la garde",
+        # TF-3246 (15/12/2026) — ce que L43 ne voit pas, publié.
+        "UNE LISTE EN ACCORDÉON RENDUE EN GRILLE n'est accusée (L43) que si la FEUILLE place côte à côte au moins trois "
+        "repliables enfants directs d'un même conteneur (grille de deux pistes ou plus, boîte flexible en ligne, "
+        "multi-colonne), lue hors `@media print` et hors requête de largeur maximale, sans spécificité. La largeur des "
+        "enfants n'est pas lue : une boîte flexible dont chaque enfant prend toute la ligne est accusée à tort. Passent "
+        "ici : une grille posée par un sélecteur à pseudo-classe ou à combinateur de fratrie, ou par un script, des cartes "
+        "repliables qui ne sont pas les enfants directs du conteneur de la grille, et un `details` dans une carte qui "
+        "porte aussi d'autres contenus visibles. La capture le montre, la revue de lecture le juge",
         "UNE INFOBULLE QUI PARAPHRASE n'est pas jugée. L3 bis voit la redite exacte de la cible et "
         "de son voisinage, la recopie d'une cible de lien ou d'une légende, et, ligne par ligne, "
         "la recopie du texte de SON groupe SVG ou de SA ligne de tableau, préfixe de code retiré "

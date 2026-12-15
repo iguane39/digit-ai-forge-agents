@@ -1,4 +1,4 @@
-# Lisibilité — règles L1 à L42
+# Lisibilité — règles L1 à L43
 
 Une page peut être **exacte, chartée, accessible et illisible**. La charte règle la forme,
 `zero-defaut-visuel.md` règle le rendu ; ce document règle ce que le lecteur peut
@@ -2189,11 +2189,55 @@ Fixtures : `l42-lien-change-d-onglet.html` (rouge : la ligne P2 vers `#p1-g19` e
 non accusés), `l42-lien-vers-son-onglet.html` (verte : le remède joué, un renvoi à cible unique, un renvoi qui nomme l'onglet visé, un
 lien vers un onglet), `l42-renvoi-vers-cible-unique.html` (légitime : des liens qui changent d'onglet vers une cible qui n'existe que là).
 
+## L43 — Une liste en accordéon se lit en lignes empilées, jamais en grille de cartes repliables (TF-3246, RT-67, 15/12/2026)
+
+**Le fait.** Le porteur demande « liste et accordéons pour les détails ». La session rend 12 `<details>` en grille de 2 à
+4 colonnes (`repeat(auto-fill, minmax(…))`), pour tenir L2 et V23 ; `check_html.py`, `run-oracles-design.mjs --rendu`
+(4 rendus) et `run-oracles.mjs` rendent PASS. Le porteur refuse : « ce n'est pas ça les listes en accordéon […] la liste
+accordéon n'est pas là » (lot Produit-84 20261215e). Décision du 15/12/2026 : une liste en accordéon se rend en lignes
+empilées pleine largeur (chevron, titre, « Tout déplier / Tout replier », impression dépliée), jamais en grille de cartes
+repliables. Le socle porte la forme : `liste-accordeon.css` et `liste-accordeon.js` (composants.md § 18).
+
+**La règle.** Un conteneur dont au moins **trois** enfants directs sont des repliables, et que la feuille range **côte à
+côte** à l'écran large, échoue. Un repliable est un `<details>` (hors dépliant de contrôles de formulaire, TF-2903), un
+enfant dont le seul contenu, titres mis à part, est un tel `<details>` (`li > details`), ou une carte qui porte un bouton
+`aria-expanded` dont le panneau (`aria-controls`) est dans la carte, hors tableau, menu et barre d'onglets. Côte à côte :
+une grille de deux pistes ou plus, `repeat(auto-fill | auto-fit, …)` compris ; une boîte flexible en ligne ; une
+multi-colonne (`columns`, `column-count`, `column-width`). La feuille se lit hors `@media print` et hors requête de
+largeur maximale (le repli d'un écran étroit ne défait pas la grille large), attribut `style` compris, dans l'ordre de la
+feuille et sans spécificité. Le message compte les conteneurs, en nomme trois avec leur disposition, et donne le remède :
+la commande de pose du composant et l'exemple du socle. **Sortie déclarée** : `data-grille-ok="<raison>"` (8 caractères au
+moins) sur le conteneur, pour une grille voulue qui n'est pas une liste, des modèles à comparer côte à côte par exemple.
+
+**Ce qui n'est pas accusé.** Des dépliants de filtre (cases à cocher) en ligne ; deux repliables côte à côte (sous le seuil
+de trois : une colonne d'hypothèses et une de sources ne font pas une liste) ; une grille d'une seule piste ; une grille qui
+ne vit que sous une requête de largeur maximale ; une barre de menu dont les boutons ouvrent des sous-menus
+(`aria-haspopup`). **Limites dites** (`non_juge()`) : la largeur propre des enfants n'est pas lue (une boîte flexible dont
+chaque enfant prend toute la ligne est accusée à tort) ; une grille posée par un sélecteur à pseudo-classe ou à
+combinateur de fratrie, ou par un script, passe ; des cartes repliables qui ne sont pas les enfants directs du conteneur de
+la grille passent.
+
+**Sévérité : bloquante, et la mesure la motive.** Le précédent D-70 (b) fait entrer une règle neuve en avertissement ; deux
+faits l'écartent ici. La forme est refusée par une décision du porteur (« jamais en grille de cartes repliables »), comme
+L38 en 1.68.0 ; et l'avertissement de L38 en 1.67.0 n'avait pas arrêté une page refusée (TF-3228). Bruit mesuré le
+15/12/2026 sur le parc versionné du pilot et des 13 forges (1 048 pages) : **0 page accusée, 0 changement de verdict**. La
+même mesure au rendu, dans Chromium à 1 280 px, sur les 108 pages du parc qui portent un `<details>` ou un bouton
+`aria-expanded` : **0 conteneur** ne range trois repliables côte à côte ; la lecture de la feuille et le rendu s'accordent.
+Ce zéro ne chiffre pas le bruit chez les produits, dont les pages n'ont pas été mesurées ici.
+
+Fixtures : `l43-grille-de-details.html` (rouge : la forme refusée, 12 `<details>` en grille auto-fill),
+`l43-cartes-repliables.html` (rouge : boîte flexible de `li > details`, multi-colonne, cartes à bouton, sortie sans raison ;
+4 conteneurs), `l43-liste-accordeon.html` (verte : les 12 questions dans le composant du socle),
+`l43-grilles-legitimes.html` (verte : les cas non accusés ci-dessus). Le banc `run_l43_liste_accordeon` joue la commande
+du message sur la verte privée de ses blocs (TF-1013), puis, dans Chromium à 1 280 px, vérifie que les rouges sont côte à
+côte au rendu, que la verte empile 12 lignes pleine largeur, que ses commandes déplient et replient tout, qu'un `#hash`
+ouvre son élément, et que l'impression déplie la liste (sens rouge : sans la règle `::details-content`, 0 corps sur 12).
+
 ## Lancer le contrôle
 
 ```bash
-python scripts/check_html.py page.html                 # charte + a11y + print + L1-L42
-python scripts/check_html.py page.html --regles L      # lisibilité seule (L1-L42)
+python scripts/check_html.py page.html                 # charte + a11y + print + L1-L43
+python scripts/check_html.py page.html --regles L      # lisibilité seule (L1-L43)
 python scripts/check_html.py page.html --output json
 python scripts/check_html.py page.html --classe=source-machine   # page lue par une machine (TF-1589)
 python scripts/check_html.py page.html --classe=page-servie      # page servie avec ses fichiers : feuilles liées lues (TF-2543)
@@ -2206,6 +2250,6 @@ texte coupé, largeur bridée, tooltip vide, barème absent, colonne calculée s
 valeur opaque, table non filtrable, surlignage à padding, collision de nom de classe,
 ancre morte, entrée de sommaire muette, chapitre sans chapeau, lien muet, détail vide,
 table sans mode d'emploi, littéral `null`, promesse de commentaire non tenue — plus une fixture verte qui les passe toutes.
-Une règle sans fixture rouge n'est pas un contrôle. **167 cas de lisibilité, 90 rouges** (comptés le 15/12/2026 dans les tables `CAS` et `CAS_AVERT` de `self_test.py`, que le banc compare à ce chiffre : un cas ajouté sans mettre le compte à jour rend le self-test rouge), auxquels s'ajoutent
+Une règle sans fixture rouge n'est pas un contrôle. **171 cas de lisibilité, 92 rouges** (comptés le 15/12/2026 dans les tables `CAS` et `CAS_AVERT` de `self_test.py`, que le banc compare à ce chiffre : un cas ajouté sans mettre le compte à jour rend le self-test rouge), auxquels s'ajoutent
 neuf fixtures mesurées au rendu (quatre `l2r-*`, cinq `l2g-*`), rejouées par `self_test.py` quand
 playwright est disponible.

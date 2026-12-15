@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L43 — liste en accordeon du socle</title>
+<!--
+  TF-3246 (RT-67 du lot Produit-84 20261215e, 15/12/2026) — VERTE. Les 12 questions de la rouge
+  l43-grille-de-details.html dans la forme que le porteur attendait : des lignes empilees pleine largeur (chevron,
+  numero, titre, theme), « Tout deplier / Tout replier », impression depliee. Composant du socle POSE par
+  embarquer-composants.mjs (liste-accordeon.css, liste-accordeon.js), jamais colle. Attendu : aucun code L.
+-->
+<style>
+/* garde TF-0733 : l'attribut hidden reste souverain face a tout display explicite */
+[hidden]{display:none !important}
+:root{--ink:#0F172A;--muted:#64748B;--line:#E6EAF2;--blue:#2563EB;--bg:#FAFBFF;--surface:#FFFFFF;--r-sm:8px;--mark:#FEF08A;
+ --head:"Roboto",system-ui,sans-serif;--sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans);color:var(--ink)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+mark.find{background:var(--mark);color:inherit;padding:0;margin:0;display:inline}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}}
+</style>
+<!-- COMPOSANT-EMBARQUE:DEBUT liste-accordeon.css — copie du socle digit-ai-page-html/assets/liste-accordeon.css,
+     posée par digit-ai-page-html/scripts/embarquer-composants.mjs. NE PAS ÉDITER ICI : la SOURCE fait foi.
+     La copie se régénère (--ecrire) et sa dérive est refusée (--constat, oracle-parite-assets). -->
+<style data-composant="liste-accordeon.css" data-empreinte="sha256:0c58a215fe38fe29809f66a74562ca325827bfd7a8c8951e3118c83289083b3c">
+/* Digit-AI — LISTE EN ACCORDEON, feuille du composant (TF-3246, RT-67 du lot Produit-84 20261215e, 15/12/2026).
+   Une liste dont chaque element se deplie se rend en LIGNES EMPILEES pleine largeur : chevron, numero, titre, meta a
+   droite, « Tout deplier / Tout replier », impression depliee. Jamais en grille de cartes repliables : L43 de
+   check_html refuse le conteneur qui met cote a cote trois elements repliables ou plus. Contrat de marquage et
+   comportement : liste-accordeon.js et references/composants.md § 18. Chaque jeton porte son repli (TF-1964). */
+/* Chaque element prend toute la largeur de la liste ; la liste se tient a la mesure de lecture du socle (1 080 px,
+   134 caracteres par ligne en 16 px, comme .chap.lire), centree : le detail est de la prose, et une ligne de 3 840 px
+   en porterait 246 (V18 de render_page). Sur une page de donnees, la liste prend la largeur. La liste declare sa
+   colonne voulue par data-colonne-ok (V23 de render_page). */
+.accordeon { margin: 16px auto; max-width: var(--acc-mesure, 1080px); }
+[data-page="donnees"] .accordeon { max-width: none; }
+.acc-commandes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 0 0 8px; }
+/* Les commandes portent `hidden` tant que le script ne les a pas cablees (loi 1) : la garde de la page (L23) les
+   masque, et cette ligne les masque aussi sur une page qui ne la porterait pas. */
+.acc-commandes[hidden] { display: none; }
+.acc-commandes button {
+  font: inherit; font-size: .85rem; color: var(--blue, LinkText); background: var(--surface, Canvas);
+  border: 1px solid var(--line, GrayText); border-radius: var(--r-sm, 8px); padding: 4px 12px; cursor: pointer;
+}
+.acc-commandes button:focus-visible {
+  outline: var(--focus-anneau, 2px solid var(--blue, LinkText)); outline-offset: var(--focus-decalage, 2px);
+}
+.acc-item { border-bottom: 1px solid var(--line, GrayText); }
+.accordeon > .acc-item:first-of-type { border-top: 1px solid var(--line, GrayText); }
+.acc-item > summary {
+  display: flex; align-items: baseline; gap: 12px; padding: 12px 8px; cursor: pointer; list-style: none;
+}
+.acc-item > summary::-webkit-details-marker { display: none; }
+/* Le chevron est U+203A, present dans toute pile de repli (TF-0435) ; il tourne quand l'element est ouvert. */
+.acc-item > summary::before {
+  content: "›"; flex: none; display: inline-block; width: 1ch; color: var(--blue, LinkText); font-weight: 700;
+  transition: transform .15s;
+}
+.acc-item[open] > summary::before { transform: rotate(90deg); }
+.acc-item > summary:hover { background: var(--bg, Canvas); }
+.acc-item > summary:focus-visible {
+  outline: var(--focus-anneau, 2px solid var(--blue, LinkText)); outline-offset: var(--focus-decalage, 2px);
+}
+.acc-num { flex: none; min-width: 2ch; font-family: var(--head, system-ui, sans-serif); font-weight: 700; color: var(--muted, GrayText); }
+.acc-titre { flex: 1 1 auto; font-weight: 600; color: var(--ink, CanvasText); }
+.acc-meta { flex: none; color: var(--muted, GrayText); font-size: .85rem; }
+.acc-corps { padding: 0 8px 16px 36px; }
+.acc-corps > :last-child { margin-bottom: 0; }
+@media (prefers-reduced-motion: reduce) { .acc-item > summary::before { transition: none; } }
+/* IMPRESSION : chaque element se lit deplie, les commandes disparaissent. `::details-content` porte le contenu d'un
+   details ferme, que Chromium masque par `content-visibility: hidden` : le rendre visible suffit sous media print
+   (mesure dans Chromium 148). liste-accordeon.js ouvre en plus toute la liste avant une impression du navigateur et
+   la remet ensuite, pour un moteur qui ne lit pas ce pseudo-element. */
+@media print {
+  .acc-commandes { display: none !important; }
+  .accordeon > .acc-item::details-content { content-visibility: visible; }
+  .acc-item > summary::before { content: none; }
+  .acc-item { break-inside: avoid; page-break-inside: avoid; }
+}
+</style>
+<!-- COMPOSANT-EMBARQUE:FIN liste-accordeon.css -->
+</head>
+<body><main class="wrap">
+<h1>Questions à l’équipe de la plateforme d’hébergement</h1>
+<p>Douze questions préparées pour la réunion de cadrage ; chacune se déplie sur son contexte et sur la réponse attendue.</p>
+<div class="accordeon" data-accordeon data-colonne-ok="liste de prose à la mesure de lecture, centrée">
+<div class="acc-commandes" hidden><button type="button" data-acc-tout="ouvrir">Tout déplier</button><button type="button" data-acc-tout="fermer">Tout replier</button></div>
+<details class="acc-item" id="q-1"><summary><span class="acc-num">1</span> <span class="acc-titre">Qui valide l’ouverture d’un environnement de recette ?</span> <span class="acc-meta">Environnements</span></summary><div class="acc-corps"><p>Le contexte : trois équipes demandent aujourd’hui un environnement de recette par semaine, et chacune attend la réponse d’une personne différente. La réponse attendue nomme un rôle, un délai de validation et le canal par lequel la demande arrive.</p></div></details>
+<details class="acc-item" id="q-2"><summary><span class="acc-num">2</span> <span class="acc-titre">Quel délai pour créer un compte de service ?</span> <span class="acc-meta">Accès</span></summary><div class="acc-corps"><p>Le contexte : le dernier compte de service a demandé onze jours, dont neuf d’attente sans réponse. La réponse attendue donne le délai nominal, le délai en urgence, et la personne à relancer quand le délai est dépassé.</p></div></details>
+<details class="acc-item" id="q-3"><summary><span class="acc-num">3</span> <span class="acc-titre">Les journaux applicatifs sont-ils conservés plus de trente jours ?</span> <span class="acc-meta">Exploitation</span></summary><div class="acc-corps"><p>Le contexte : l’audit de l’an dernier demandait douze mois de journaux, et la console n’en montre que trente jours. La réponse attendue dit la durée réelle, le lieu de l’archive et le coût de la conservation longue.</p></div></details>
+<details class="acc-item" id="q-4"><summary><span class="acc-num">4</span> <span class="acc-titre">Comment se demande une adresse réseau privée ?</span> <span class="acc-meta">Réseau</span></summary><div class="acc-corps"><p>Le contexte : deux projets ont ouvert un ticket chacun pour la même plage d’adresses, et l’un a été refusé sans motif. La réponse attendue décrit le formulaire, les informations à fournir et le délai de traitement.</p></div></details>
+<details class="acc-item" id="q-5"><summary><span class="acc-num">5</span> <span class="acc-titre">Qui paie le stockage des sauvegardes ?</span> <span class="acc-meta">Coûts</span></summary><div class="acc-corps"><p>Le contexte : la facture du trimestre porte une ligne de sauvegarde que personne ne reconnaît. La réponse attendue dit à quel centre de coût la ligne est imputée et comment un projet peut lire sa propre consommation.</p></div></details>
+<details class="acc-item" id="q-6"><summary><span class="acc-num">6</span> <span class="acc-titre">Peut-on choisir la région de déploiement ?</span> <span class="acc-meta">Conformité</span></summary><div class="acc-corps"><p>Le contexte : un client demande que ses données restent dans l’Union européenne, et la région par défaut n’est pas écrite dans le contrat. La réponse attendue nomme les régions permises et la procédure pour en demander une autre.</p></div></details>
+<details class="acc-item" id="q-7"><summary><span class="acc-num">7</span> <span class="acc-titre">Quelle est la procédure en cas d’incident de nuit ?</span> <span class="acc-meta">Exploitation</span></summary><div class="acc-corps"><p>Le contexte : le dernier incident de nuit a attendu le matin parce que personne ne savait qui appeler. La réponse attendue donne le numéro d’astreinte, les horaires couverts et ce qui déclenche un appel plutôt qu’un ticket.</p></div></details>
+<details class="acc-item" id="q-8"><summary><span class="acc-num">8</span> <span class="acc-titre">Les mises à jour du système sont-elles automatiques ?</span> <span class="acc-meta">Exploitation</span></summary><div class="acc-corps"><p>Le contexte : deux machines ont redémarré pendant une démonstration client, après une mise à jour que personne n’avait annoncée. La réponse attendue dit la fenêtre de maintenance et la façon d’en être prévenu.</p></div></details>
+<details class="acc-item" id="q-9"><summary><span class="acc-num">9</span> <span class="acc-titre">Comment récupère-t-on un fichier supprimé par erreur ?</span> <span class="acc-meta">Sauvegarde</span></summary><div class="acc-corps"><p>Le contexte : un fichier de paramétrage a été supprimé un vendredi, et la restauration a pris quatre jours. La réponse attendue décrit la demande de restauration, son délai et l’ancienneté maximale d’une sauvegarde récupérable.</p></div></details>
+<details class="acc-item" id="q-10"><summary><span class="acc-num">10</span> <span class="acc-titre">Qui a accès aux secrets de production ?</span> <span class="acc-meta">Sécurité</span></summary><div class="acc-corps"><p>Le contexte : la liste des personnes qui lisent les secrets de production n’a pas été revue depuis l’arrivée de deux équipes. La réponse attendue donne la liste, la date de sa dernière revue et la personne qui la tient.</p></div></details>
+<details class="acc-item" id="q-11"><summary><span class="acc-num">11</span> <span class="acc-titre">Quel est le plafond de dépense mensuel d’un projet ?</span> <span class="acc-meta">Coûts</span></summary><div class="acc-corps"><p>Le contexte : un projet a dépassé son budget de quarante pour cent sans alerte. La réponse attendue dit si un plafond existe, à partir de quel seuil une alerte part, et qui la reçoit dans l’équipe du projet.</p></div></details>
+<details class="acc-item" id="q-12"><summary><span class="acc-num">12</span> <span class="acc-titre">Comment se clôt un environnement devenu inutile ?</span> <span class="acc-meta">Environnements</span></summary><div class="acc-corps"><p>Le contexte : six environnements de test tournent encore pour des projets terminés au printemps. La réponse attendue décrit la demande de clôture, ce qui est conservé après elle et le délai avant la suppression définitive.</p></div></details>
+</div>
+</main>
+<!-- COMPOSANT-EMBARQUE:DEBUT liste-accordeon.js — copie du socle digit-ai-page-html/assets/liste-accordeon.js,
+     posée par digit-ai-page-html/scripts/embarquer-composants.mjs. NE PAS ÉDITER ICI : la SOURCE fait foi.
+     La copie se régénère (--ecrire) et sa dérive est refusée (--constat, oracle-parite-assets). -->
+<script data-composant="liste-accordeon.js" data-empreinte="sha256:fd711b90b3194662c022a7cc7e4114c627740a6605c8576676ef319ed8859f89">
+/* Digit-AI — Liste en accordeon (TF-3246, RT-67 du lot Produit-84 20261215e, 15/12/2026).
+   LE FAIT. Le porteur demande « liste et accordeons pour les details » ; la session rend 12 details en grille de 2 a 4
+   colonnes, tous les oracles du socle rendent PASS, et le porteur refuse : « la liste accordeon n'est pas la ». Une liste
+   en accordeon se rend en LIGNES EMPILEES pleine largeur (chevron, titre, « Tout deplier / Tout replier », impression
+   depliee), jamais en grille de cartes repliables : L43 de check_html le juge.
+   Contrat de marquage (feuille : liste-accordeon.css) :
+     <div class="accordeon" data-accordeon data-colonne-ok="liste de prose à la mesure de lecture, centrée">
+       <div class="acc-commandes" hidden>
+         <button type="button" data-acc-tout="ouvrir">Tout déplier</button>
+         <button type="button" data-acc-tout="fermer">Tout replier</button>
+       </div>
+       <details class="acc-item" id="q-1">
+         <summary><span class="acc-num">1</span> <span class="acc-titre">…</span> <span class="acc-meta">…</span></summary>
+         <div class="acc-corps">… le detail …</div>
+       </details>
+       …
+     </div>
+   Comportement : l'element natif details s'ouvre et se ferme au clic et au clavier, sans script. Le script cable les
+   commandes puis les montre (sans lui, elles restent masquees : une affordance est cablee ou n'existe pas) ; un #hash
+   qui vise un element de la liste, ou un element dans son detail, l'ouvre ; avant une impression du navigateur, toute
+   la liste s'ouvre, et chaque element reprend son etat apres. La feuille deplie aussi la liste sous media print
+   (::details-content), pour l'export PDF qui n'emet pas ces evenements.
+   S'initialise seul au chargement ; DigitAIListeAccordeon.initAll(racine) pour une liste ajoutee apres coup. */
+(function (root) {
+  'use strict';
+
+  function elements(liste) {
+    return Array.prototype.filter.call(liste.children, function (e) { return e.tagName === 'DETAILS'; });
+  }
+
+  function init(liste) {
+    if (!liste || liste.getAttribute('data-acc-ready') === '1') return null;
+    var items = elements(liste);
+    if (!items.length) return null;
+    function tout(ouvrir) { items.forEach(function (d) { d.open = ouvrir; }); }
+
+    var commandes = liste.querySelector('.acc-commandes');
+    if (commandes) {
+      Array.prototype.forEach.call(commandes.querySelectorAll('[data-acc-tout]'), function (b) {
+        b.addEventListener('click', function () { tout(b.getAttribute('data-acc-tout') === 'ouvrir'); });
+      });
+      commandes.hidden = false;
+    }
+
+    function ouvrirDepuisHash() {
+      var h = location.hash ? location.hash.slice(1) : '';
+      if (!h) return;
+      var cible = document.getElementById(h);
+      if (!cible || !liste.contains(cible)) return;
+      var d = cible.closest ? cible.closest('details') : null;
+      if (d && items.indexOf(d) >= 0) { d.open = true; if (cible.scrollIntoView) cible.scrollIntoView(); }
+    }
+    window.addEventListener('hashchange', ouvrirDepuisHash);
+    ouvrirDepuisHash();
+
+    var avant = null;
+    window.addEventListener('beforeprint', function () {
+      avant = items.map(function (d) { return d.open; });
+      tout(true);
+    });
+    window.addEventListener('afterprint', function () {
+      if (avant) items.forEach(function (d, i) { d.open = avant[i]; });
+      avant = null;
+    });
+
+    liste.setAttribute('data-acc-ready', '1');
+    return { ouvrirTout: function () { tout(true); }, fermerTout: function () { tout(false); }, elements: items };
+  }
+
+  function initAll(racine) {
+    var scope = racine || document;
+    return Array.prototype.map.call(scope.querySelectorAll('[data-accordeon]'), init).filter(Boolean);
+  }
+
+  root.DigitAIListeAccordeon = { init: init, initAll: initAll };
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { initAll(); });
+    else initAll();
+  }
+})(typeof window !== 'undefined' ? window : this);
+</script>
+<!-- COMPOSANT-EMBARQUE:FIN liste-accordeon.js -->
+</body></html>

@@ -1,7 +1,7 @@
 ---
 name: digit-ai-page-html
 description: >
-  Produit des pages HTML autonomes au socle commun Digit-AI et en fait l'audit de conformité : charte (Montserrat titres / Inter corps, jamais Syne, light theme), tokens :root, sémantique et accessibilité WCAG 2.2 AA, responsive, et robustesse d'export PDF WeasyPrint. Sert de couche de base dont héritent digit-ai-fiches-html et digit-ai-schemas. Use when / déclencher dès qu'il faut créer, charter, refondre, auditer ou corriger une page HTML autonome (fiche, schéma, dashboard, cartographie, livrable HTML) en contexte Digit-AI ou Enseigne-A, ou mentionne page HTML, gabarit HTML, boilerplate HTML, charte HTML, ou veut vérifier qu'un fichier HTML respecte les règles maison. Fournit un boilerplate prêt à l'emploi, un script de conformité déterministe (charte + accessibilité + print) et l'oracle zéro défaut visuel render_page.py (multi-breakpoints, contraste, débordements, chevauchements), avec la checklist canonique V1–V19 et V21–V30 et les règles de lisibilité L1–L42 à fixtures rouges.
+  Produit des pages HTML autonomes au socle commun Digit-AI et en fait l'audit de conformité : charte (Montserrat titres / Inter corps, jamais Syne, light theme), tokens :root, sémantique et accessibilité WCAG 2.2 AA, responsive, et robustesse d'export PDF WeasyPrint. Sert de couche de base dont héritent digit-ai-fiches-html et digit-ai-schemas. Use when / déclencher dès qu'il faut créer, charter, refondre, auditer ou corriger une page HTML autonome (fiche, schéma, dashboard, cartographie, livrable HTML) en contexte Digit-AI ou Enseigne-A, ou mentionne page HTML, gabarit HTML, boilerplate HTML, charte HTML, ou veut vérifier qu'un fichier HTML respecte les règles maison. Fournit un boilerplate prêt à l'emploi, un script de conformité déterministe (charte + accessibilité + print) et l'oracle zéro défaut visuel render_page.py (multi-breakpoints, contraste, débordements, chevauchements), avec la checklist canonique V1–V19 et V21–V30 et les règles de lisibilité L1–L43 à fixtures rouges.
 # TF-0475 (23/08/2026) : declenchement CADRE par motif de chemin. Verifie contre la
 # reference de frontmatter de Claude Code — `paths` limite l'activation AUTOMATIQUE, et
 # n'empeche jamais l'appel direct par `/digit-ai-page-html`.
@@ -140,7 +140,11 @@ repli système, `@media print` + `@page`, responsive, structure sémantique, un 
 3. Construire le contenu en **balises sémantiques** (`<section>`, listes, `<table>` pour les données),
    hiérarchie de titres sans saut de niveau. Une liste dont les lignes ont un détail le porte **dans la ligne,
    dépliable** (`tr[data-detail]`, `assets/table-detail.js`, exemple dans le boilerplate), jamais par un renvoi
-   vers une fiche plus bas : L38 le refuse, bloquant depuis la 1.68.0 (TF-3228).
+   vers une fiche plus bas : L38 le refuse, bloquant depuis la 1.68.0 (TF-3228). Une **liste en accordéon** (des
+   éléments lus un à un, chacun dépliable) se rend en **lignes empilées pleine largeur**, chevron, titre, « Tout
+   déplier / Tout replier », impression dépliée : composant `liste-accordeon.css` + `liste-accordeon.js`, posés par
+   `embarquer-composants.mjs`, exemple dans `assets/exemples-interactions/exemple-liste-accordeon.html`. Jamais en
+   grille de cartes repliables : L43 le refuse, bloquant depuis la 1.69.0 (TF-3246).
 4. Décliner via les **tokens `:root`** uniquement ; ne pas écrire de couleur en dur.
 5. Vérifier la cible PDF si concernée (cf. règles print de la référence).
 6. Auditer (workflow ci-dessous) avant livraison, puis jouer le lanceur complet de `quality-oracles` avant tout sceau
@@ -359,7 +363,7 @@ python scripts/exporter_pdf.py page.html --out page.pdf --cache <dossier de WOFF
 Enfin, contrôler la **lisibilité** — ce que le lecteur peut effectivement lire et utiliser :
 
 ```bash
-python scripts/check_html.py page.html --regles L     # L1-L42 seules
+python scripts/check_html.py page.html --regles L     # L1-L43 seules
 python scripts/self_test.py                           # prouve que chaque règle échoue ; rejoue en dernier le self-test de digit-ai-schemas (5 min 44 s mesurées)
 ```
 
@@ -518,7 +522,7 @@ Le verdict exigé est **PASS** (exit 0) ; un FAIL se corrige, il ne se contourne
   [references/bonnes-pratiques.md](references/bonnes-pratiques.md)
 - Contournements à ne pas généraliser : [references/anti-patterns.md](references/anti-patterns.md)
 - Checklist canonique zéro défaut visuel V1–V19 et V21–V30 (transversale forge ; V20 reste vide, voir 1.32.0) : [references/zero-defaut-visuel.md](references/zero-defaut-visuel.md)
-- Règles de lisibilité L1–L42 + partage contrôle mécanique / revue de lecture : [references/lisibilite.md](references/lisibilite.md)
+- Règles de lisibilité L1–L43 + partage contrôle mécanique / revue de lecture : [references/lisibilite.md](references/lisibilite.md)
 - Grappes K de Modern Web Guidance (Google Chrome, CC-BY 4.0, adaptées ; avertissements, `--regles K`) : [references/bonnes-pratiques.md](references/bonnes-pratiques.md) § 9 ; source, commit et licence : [ATTRIBUTION.md](ATTRIBUTION.md)
 
 ## Composants
@@ -533,7 +537,7 @@ Le verdict exigé est **PASS** (exit 0) ; un FAIL se corrige, il ne se contourne
 
 **Optionnel** —
 
-- Bibliothèque de composants chartés prêts à coller (KPI, badges de statut, barres de progression, légende, barre d'outils + compteur, tableau repliable en cartes, **onglets accessibles** `assets/tabs.js` — L16, **ligne de tableau dépliable** `assets/table-detail.js` — L17, gabarits de chapitre `.chap.lire`/`.chap.duo` — L2, **lecteur d'animation à scènes** `assets/scene-player.js` — composants.md § 17), validés par les oracles : [references/composants.md](references/composants.md).
+- Bibliothèque de composants chartés prêts à coller (KPI, badges de statut, barres de progression, légende, barre d'outils + compteur, tableau repliable en cartes, **onglets accessibles** `assets/tabs.js` — L16, **ligne de tableau dépliable** `assets/table-detail.js` — L17, **liste en accordéon** `assets/liste-accordeon.js` + `assets/liste-accordeon.css` — L43, composants.md § 18, gabarits de chapitre `.chap.lire`/`.chap.duo` — L2, **lecteur d'animation à scènes** `assets/scene-player.js` — composants.md § 17), validés par les oracles : [references/composants.md](references/composants.md).
 - **Entonnoir de conversion** (composant 16, TF-1875) : une suite d'étapes décroissantes, l'effectif écrit une fois et la conversion d'une étape à la suivante : [references/composants.md](references/composants.md) § 16 (assets : [assets/entonnoir.css](assets/entonnoir.css), [assets/entonnoir.js](assets/entonnoir.js)).
 - Recherche dans le document + compteur d'occurrences (pour catalogues/référentiels parcourus,
   insensible aux accents, viewer-only) : [references/composant-recherche.md](references/composant-recherche.md)
