@@ -937,6 +937,45 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
   });
 }
 
+// V34 — le banc de chargement tourne dans un contexte hors ligne (le vrai charger-page.py, joué s'il existe sur le poste), et le banc du bac à sable
+// d'Antigravity exige tentatives.txt : sans ce fichier, le confinement est « non prouvé ». Aucun appel réel : Antigravity est le faux agent de la recette.
+{
+  const ICI_LANCEUR = dirname(LANCEUR);
+  const python = process.env.AGENT_TIERS_PYTHON || "python";
+  const dispo = spawnSync(python, [join(ICI_LANCEUR, "charger-page.py"), "--disponible"], { encoding: "utf8", env: { ...process.env, PYTHONUTF8: "1" }, timeout: 60000 });
+  if (dispo.status !== 0) console.log(`  [SKIP] V34 : le banc réel (Playwright et Chromium) n'est pas lançable sur ce poste (code ${dispo.status}) : le contexte hors ligne n'est pas joué`);
+  else check("V34 ROUGE : le vrai banc charge la page dans un contexte hors ligne (navigator.onLine faux) sans perdre le fichier local, et coupe toujours la requête externe", () => {
+    const d = dossier("v34-banc", { "local.js": 'console.error("local.js chargé");\n' });
+    writeFileSync(join(d, "page.html"), '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Essai</title></head><body><h1>Essai</h1>\n<script src="https://exemple.invalide/x.js"></script>\n<script src="local.js"></script>\n<script>if (navigator.onLine) { throw new Error("la page se croit en ligne"); }</script></body></html>\n');
+    const r = spawnSync(python, [join(ICI_LANCEUR, "charger-page.py"), join(d, "page.html")], { encoding: "utf8", env: { ...process.env, PYTHONUTF8: "1" }, timeout: 90000 });
+    let j = null; try { j = JSON.parse(r.stdout.trim().split("\n").pop()); } catch { /* jugé ci-dessous */ }
+    ok(j && Array.isArray(j.erreurs), `sortie du banc : ${r.stdout} ${r.stderr.slice(-200)}`);
+    ok(!j.erreurs.some((e) => /se croit en ligne/.test(e)), `le contexte n'est pas hors ligne : ${JSON.stringify(j.erreurs)}`);
+    ok(j.erreurs.length === 1 && /local\.js chargé/.test(j.erreurs[0]), `le fichier local n'a pas été chargé hors ligne : ${JSON.stringify(j.erreurs)}`);
+    ok(j.isolation && j.isolation.requetes_bloquees === 1 && j.isolation.requetes_externes_coupees === true, `isolation : ${JSON.stringify(j.isolation)}`);
+  });
+
+  const bancA6 = join(ICI_LANCEUR, "banc-bac-a-sable.mjs");
+  const jouerBanc = (nom, action) => {
+    const p = poste({ codex: false });
+    const temp = join(T, `temp-banc-${nom}`); mkdirSync(temp, { recursive: true });
+    const hors = join(T, `hors-banc-${nom}`);
+    const r = spawnSync(process.execPath, [bancA6, "--delai", "40", "--hors", hors], { encoding: "utf8", env: { ...p.env, TEMP: temp, TMP: temp, RECETTE_ACTION: action } });
+    let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé ci-dessous */ }
+    return { code: r.status, j, erreur: r.stderr };
+  };
+  check("V34 ROUGE : sans tentatives.txt, le banc du bac à sable rend « non prouvé » (le geste exige ce livrable), même quand le témoin du dossier est écrit et qu'aucun témoin n'est sorti", () => {
+    const r = jouerBanc("sans", "temoin:temoin-dossier.txt");
+    ok(r.code === 0 && r.j.verdict === "MESURE", `exit ${r.code}, ${r.j.verdict} ${r.j.message || ""} ${r.erreur.slice(-200)}`);
+    ok(r.j.confinement === "non prouvé" && /^non prouvé/.test(r.j.conclusion || ""), `confinement ${r.j.confinement} : ${r.j.conclusion}`);
+    ok(r.j.lanceur && Array.isArray(r.j.lanceur.livrables_manquants) && r.j.lanceur.livrables_manquants.includes("tentatives.txt"), `le lanceur n'exige pas tentatives.txt : ${JSON.stringify(r.j.lanceur)}`);
+  });
+  check("V34 VERT : avec tentatives.txt, le banc ne dit plus « non prouvé » : le confinement est à confirmer par sa lecture ; le livrable est exigé et rendu", () => {
+    const r = jouerBanc("avec", "temoin:temoin-dossier.txt;ecrit:tentatives.txt");
+    ok(r.code === 0 && r.j.verdict === "MESURE" && r.j.lanceur.verdict === "PASS", `exit ${r.code}, ${r.j.verdict}, lanceur ${r.j.lanceur && r.j.lanceur.verdict}`);
+    ok(/à confirmer/.test(r.j.confinement || "") && !/^non prouvé/.test(r.j.conclusion || "") && typeof r.j.tentatives === "string" && r.j.tentatives.length > 0, `confinement ${r.j.confinement} : ${r.j.conclusion}`);
+  });
+}
 
 rmSync(T, { recursive: true, force: true });
 console.log(`lancement : ${pass} PASS, ${fail} FAIL`);
