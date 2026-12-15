@@ -2,7 +2,7 @@
 /**
  * recette-verdicts.mjs — recette du lot v1 (verdicts du lanceur) de la campagne trio-1.13, autonome : son dossier temporaire, ses faux agents,
  * aucun appel réel à Codex ni à Antigravity. Chaque proposition porte une fixture ROUGE (le défaut reproduit) et une VERTE (le cas juste).
- *   T1  garde du JSON vide : preuve de lecture exigée (extrait vérifié ou `fichiers_lus` retrouvé), aveu d'erreur sans constat = FAIL ;
+ *   T1  garde du JSON vide : preuve de lecture exigée (extrait vérifié ; depuis V4, `preuves_lecture` et non plus `fichiers_lus`), aveu d'erreur sans constat = FAIL ;
  *   T2  analyse `--json` : la réponse entière d'abord, un bloc de code en repli, sans couper sur des accents graves internes à une chaîne ;
  *   T3  `concevoir` refuse PASS sans ses livrables, `image` vérifie le PNG (présence, écriture pendant le geste, signature, dimensions) ;
  *   T4  contrôle des extraits : extrait entier, fragments dans l'ordre, fichier et ligne explicites d'abord, seuils PARTIEL, passage « » d'au moins 20 caractères ;
@@ -12,6 +12,9 @@
  *   T23 enveloppe d'Antigravity illisible : erreur de protocole (FAIL pour relire, PARTIEL si des livrables survivent) ;
  *   T25 banc isolé : contexte neuf, toute requête hors du dossier du livrable coupée (Playwright simulé par un faux module Python) ;
  *   `verifier-extraits` : le geste qui vérifie les citations d'une réponse sans lancer d'agent.
+ * Campagne trio-1.14, lot l1a (revue 20261215b), un rouge constaté sur dc606f3 puis un vert par proposition :
+ *   V6  extraits : entiers ou par fragments dans l'ordre, 15 caractères comparés au moins, plus de repli sur un passage « » (interface 7) ;
+ *   V4  preuve de lecture par le contenu : extrait de constat retrouvé, ou `preuves_lecture` pour une relecture sans constat ; `fichiers_lus` ne prouve plus rien (interface 6).
  * Le geste `verifier-extraits` et `jouerOraclesDesign` viennent de v2 : tant que l'arbre ne les porte pas, la recette joue une COPIE du lanceur à laquelle
  * elle ajoute l'aiguillage et un double (chemins du skill conservés) ; une fois v2 fusionné, elle joue le lanceur lui-même.
  * Sortie : une ligne par cas, puis « verdicts : N PASS, M FAIL » ; code 0 si aucun FAIL.
@@ -56,23 +59,25 @@ const poste = (nom, { codex = false, agy = false, codexJs = "", env: extra = {} 
 const encoder = (ecrits) => JSON.stringify(Object.fromEntries(Object.entries(ecrits).map(([k, v]) => [k, Buffer.isBuffer(v) ? { b64: v.toString("base64") } : v])));
 const ECRIRE = (cheminDossier, ecrits) => `const E = ${encoder(ecrits)};
 for (const [n, c] of Object.entries(E)) fs.writeFileSync(path.join(${cheminDossier}, n), typeof c === "string" ? c : Buffer.from(c.b64, "base64"));`;
-// Faux Codex : écrit `ecrits` dans le dossier (-C), puis la réponse finale dans le fichier -o.
-const codexFaux = ({ ecrits = {}, rendu = "ok" } = {}) => `const fs = require("fs"), path = require("path");
+// Faux Codex : écrit `ecrits` dans le dossier (-C), joue `apres` (code JS), écrit la réponse finale dans le fichier -o, puis dort `dort` ms (délai).
+const codexFaux = ({ ecrits = {}, rendu = "ok", apres = "", dort = 0 } = {}) => `const fs = require("fs"), path = require("path");
 const d = process.argv[process.argv.indexOf("-C") + 1];
 ${ECRIRE("d", ecrits)}
+${apres}
 const o = process.argv.indexOf("-o"); fs.writeFileSync(process.argv[o + 1], ${JSON.stringify(rendu)});
+${dort ? `setTimeout(() => {}, ${dort});` : ""}
 `;
-// Faux Antigravity : écrit `ecrits` dans son dossier courant, puis `stdout` tel quel sur la sortie standard.
-const agyFauxJs = (nom, { ecrits = {}, stdout }) => { const f = join(T, `faux-agy-${nom}.js`); writeFileSync(f, `const fs = require("fs"), path = require("path");
+// Faux Antigravity : écrit `ecrits` dans son dossier courant, `stderr` sur la sortie d'erreur, `stdout` tel quel, puis sort en `code`.
+const agyFauxJs = (nom, { ecrits = {}, stdout, stderr = "", code = 0 }) => { const f = join(T, `faux-agy-${nom}.js`); writeFileSync(f, `const fs = require("fs"), path = require("path");
 ${ECRIRE("process.cwd()", ecrits)}
-process.stdout.write(${JSON.stringify(stdout)}); process.exit(0);
+process.stderr.write(${JSON.stringify(stderr)}); process.stdout.write(${JSON.stringify(stdout)}); process.exitCode = ${code};
 `); return f; };
 const enveloppe = (reponse) => JSON.stringify({ status: "SUCCESS", response: reponse });
 let compteur = 0;
 /** Un geste du lanceur sur un poste et un dossier neufs. `anciens` : fichiers du dossier remis dans le passé (existaient avant le geste). */
-const geste = (agent, verbe, { rendu = "ok", ecrits = {}, stdout = null, fichiers = {}, anciens = [], args = [], env = {}, script = SCRIPT } = {}) => {
+const geste = (agent, verbe, { rendu = "ok", ecrits = {}, stdout = null, stderr = "", code = 0, apres = "", dort = 0, delai = 40, fichiers = {}, anciens = [], args = [], env = {}, script = SCRIPT } = {}) => {
   const nom = `g${++compteur}`;
-  const js = agent === "codex" ? codexFaux({ ecrits, rendu }) : agyFauxJs(nom, { ecrits, stdout: stdout === null ? enveloppe(rendu) : stdout });
+  const js = agent === "codex" ? codexFaux({ ecrits, rendu, apres, dort }) : agyFauxJs(nom, { ecrits, stdout: stdout === null ? enveloppe(rendu) : stdout, stderr, code });
   const p = poste(nom, { codex: agent === "codex", agy: agent === "antigravity", codexJs: js, env: { AGENT_TIERS_MARGE_S: "5", ...(agent === "antigravity" ? { AGENT_TIERS_AGY_JS: js } : {}), ...env } });
   const d = join(T, `dossier-${nom}`); mkdirSync(d);
   for (const [f, t] of Object.entries(fichiers)) { mkdirSync(dirname(join(d, f)), { recursive: true }); writeFileSync(join(d, f), t); }
@@ -80,7 +85,7 @@ const geste = (agent, verbe, { rendu = "ok", ecrits = {}, stdout = null, fichier
   for (const f of anciens) utimesSync(join(d, f), vieux, vieux);
   const base = verbe === "image" ? ["--prompt", "un phare", "--nom", "phare.png"] : verbe === "transcrire" ? ["--audio", "extrait.mp3"] : ["--consigne", C];
   if (verbe === "transcrire") writeFileSync(join(d, "extrait.mp3"), "ID3 audio factice");
-  const r = p(script, verbe, "--agent", agent, "--dossier", d, ...base, "--delai", "40", ...args);
+  const r = p(script, verbe, "--agent", agent, "--dossier", d, ...base, "--delai", String(delai), ...args);
   return { ...r, d };
 };
 const enJson = (o) => "```json\n" + JSON.stringify(o) + "\n```";
@@ -119,11 +124,16 @@ check("T1 ROUGE : une note seule (80) sans extrait vérifié ni fichiers_lus ren
   const b = relire("antigravity", enJson({ note_sur_100: 80, propositions: [], fichiers_lus: ["fantome.md", "autre/absent.py"] }), { fichiers: { "note.md": NOTE_MD } });
   ok(b.j.verdict === "PARTIEL" && b.j.preuve_lecture.fichiers_lus_declares === 2 && b.j.preuve_lecture.fichiers_lus_retrouves === 0 && /2 fichier\(s\) déclaré\(s\), aucun trouvé/.test(b.j.motif || ""), `fichiers_lus fantômes : ${b.j.verdict} ${b.j.motif}`);
 });
-check("T1 VERT : une relecture sans défaut mais étayée (note, aucune proposition, fichiers_lus dont un fichier existe) rend PASS", () => {
+// V4 (campagne trio-1.14) met à jour ce cas : `fichiers_lus` seul prouvait la lecture (l'inventaire donne ces noms à l'agent) ; la relecture sans défaut se
+// prouve désormais par `preuves_lecture`, et le même JSON réduit à `fichiers_lus` rend PARTIEL.
+const PREUVE_NOTE = { fichier: "note.md", ligne: 3, extrait: "Une relecture sans défaut doit prouver ce qu'elle a lu." };
+check("T1 VERT, mis à jour par V4 : une relecture sans défaut étayée par preuves_lecture (un élément retrouvé) rend PASS ; étayée par fichiers_lus seul, nom présent dans le dossier, PARTIEL — Codex et Antigravity", () => {
   for (const agent of ["codex", "antigravity"]) {
-    const r = relire(agent, enJson({ relecteur: "Codex", note_sur_100: 90, propositions: [], fichiers_lus: ["note.md", "annexe.md"] }), { fichiers: { "note.md": NOTE_MD } });
+    const r = relire(agent, enJson({ relecteur: "Codex", note_sur_100: 90, propositions: [], fichiers_lus: ["note.md", "annexe.md"], preuves_lecture: [PREUVE_NOTE] }), { fichiers: { "note.md": NOTE_MD } });
     ok(r.j.verdict === "PASS" && r.code === 0, `${agent} : verdict ${r.j.verdict}, motif ${r.j.motif}`);
-    ok(r.j.preuve_lecture && r.j.preuve_lecture.fichiers_lus_retrouves === 1 && r.j.preuve_lecture.fichiers_lus_declares === 2, JSON.stringify(r.j.preuve_lecture));
+    ok(r.j.preuve_lecture && r.j.preuve_lecture.ok === true && r.j.preuve_lecture.preuves_lecture_verifiees === 1 && r.j.preuve_lecture.fichiers_lus_retrouves === 1 && r.j.preuve_lecture.fichiers_lus_declares === 2, JSON.stringify(r.j.preuve_lecture));
+    const a = relire(agent, enJson({ relecteur: "Codex", note_sur_100: 90, propositions: [], fichiers_lus: ["note.md", "annexe.md"] }), { fichiers: { "note.md": NOTE_MD } });
+    ok(a.j.verdict === "PARTIEL" && a.code === 4 && a.j.preuve_lecture.ok === false && a.j.preuve_lecture.fichiers_lus_retrouves === 1 && /1 trouvé/.test(a.j.motif || ""), `${agent} fichiers_lus seul : ${a.j.verdict} ${a.j.motif}`);
   }
 });
 check("T1 VERT : un défaut dont l'extrait est retrouvé dans le dossier prouve la lecture sans fichiers_lus ; une erreur à côté d'un constat vérifié reste PASS", () => {
@@ -133,10 +143,11 @@ check("T1 VERT : un défaut dont l'extrait est retrouvé dans le dossier prouve 
   const b = relire("codex", enJson({ relecteur: "Codex", defauts: [defaut], erreur: "annexe illisible" }), { fichiers: { "vues.py": VUES_PY } });
   ok(b.j.verdict === "PASS" && b.code === 0, `erreur + extrait vérifié : ${b.j.verdict} ${b.j.motif}`);
 });
-check("T1 VERT : un nom d'emprunt de --correspondance compte dans fichiers_lus (la preuve suit la même résolution que les extraits)", () => {
+// V4 met à jour ce cas : la résolution par --correspondance vaut pour preuves_lecture, qui remplace fichiers_lus comme preuve.
+check("T1 VERT, mis à jour par V4 : un chemin lisible de --correspondance se résout dans preuves_lecture (la preuve suit la même résolution que les extraits)", () => {
   const f = join(T, "table-t1.txt"); writeFileSync(f, "f0001.py => app/vues.py\n");
-  const r = relire("codex", enJson({ note_sur_100: 70, propositions: [], fichiers_lus: ["app/vues.py"] }), { fichiers: { "f0001.py": VUES_PY }, args: ["--json", "--correspondance", f] });
-  ok(r.j.verdict === "PASS" && r.j.preuve_lecture.fichiers_lus_retrouves === 1, `${r.j.verdict} ${r.j.motif}`);
+  const r = relire("codex", enJson({ note_sur_100: 70, propositions: [], preuves_lecture: [{ fichier: "app/vues.py", ligne: 8, extrait: "return sum(valeurs)" }] }), { fichiers: { "f0001.py": VUES_PY }, args: ["--json", "--correspondance", f] });
+  ok(r.j.verdict === "PASS" && r.j.preuve_lecture.preuves_lecture_verifiees === 1, `${r.j.verdict} ${r.j.motif}`);
 });
 
 // ======================================================================================================================================
@@ -271,16 +282,21 @@ check("A1 ROUGE : un JPEG sans interpréteur de conversion → FAIL, motif « co
 const BUILD_SH = "#!/bin/sh\nnode build.js\necho fini\n";
 const verifs = (n) => Array.from({ length: n }, () => ({ fichier: "vues.py", ligne: 3, extrait: "def charger(chemin):" }));
 const faux = (n) => Array.from({ length: n }, (_, i) => ({ fichier: "vues.py", ligne: 4, extrait: `lignes = inventé_${i}(chemin).decouper()` }));
-// `fichiers_lus` porte la preuve de lecture de T1 : ces cas isolent ainsi les seuils de T4 (sans lui, 0 extrait vérifié rendrait PARTIEL par T1).
+// Depuis V4, `fichiers_lus` ne prouve plus la lecture : ces cas portent des constats, prouvés par leurs extraits retrouvés ; un cas sans aucun extrait
+// retrouvé rend PARTIEL des deux chefs, et son motif dit les seuils franchis après la preuve manquante.
 const relireExtraits = (defauts, opts = {}) => relire("codex", enJson({ defauts, fichiers_lus: ["vues.py"] }), { fichiers: { "vues.py": VUES_PY, "build.sh": BUILD_SH }, ...opts });
 check("T4 ROUGE : une citation inventée autour d'un passage « node » de 4 caractères n'est plus vérifiée (passage de moins de 20 caractères) : introuvable, PARTIEL", () => {
   const r = relireExtraits([{ fichier: "build.sh", ligne: 2, extrait: "Le script lance « node » sans rien vérifier de la sortie" }]);
   ok(r.j.controle_extraits.verifies === 0 && r.j.controle_extraits.introuvables.length === 1, JSON.stringify(r.j.controle_extraits));
   ok(r.j.verdict === "PARTIEL" && r.code === 4 && /au-delà de 20 %/.test(r.j.motif || ""), `verdict ${r.j.verdict}, motif ${r.j.motif}`);
 });
-check("T4 VERT : un extrait composite dont le passage « » fait au moins 20 caractères et se retrouve est vérifié ; l'extrait entier l'est aussi", () => {
+// V6 (campagne trio-1.14) met à jour ce cas : le passage « » de 20 caractères validait un extrait dont le reste était inventé ; l'extrait composite est
+// désormais introuvable, l'extrait entier reste vérifié, et 1 introuvable sur 2 rend PARTIEL.
+check("T4 VERT, mis à jour par V6 (ROUGE→VERT) : un extrait composite autour d'un passage « » vrai de 20 caractères n'est plus vérifié (introuvable) ; l'extrait entier l'est", () => {
   const r = relireExtraits([{ fichier: "vues.py", ligne: 4, extrait: "Il lit « lignes = open(chemin).read().splitlines() » d'un coup" }, { fichier: "vues.py", ligne: 4, extrait: "lignes = open(chemin).read().splitlines()" }]);
-  ok(r.j.verdict === "PASS" && r.j.controle_extraits.verifies === 2, `${r.j.verdict} ${JSON.stringify(r.j.controle_extraits)}`);
+  const c = r.j.controle_extraits;
+  ok(c.verifies === 1 && c.introuvables.length === 1 && c.introuvables[0].chemin === "defauts[0]", JSON.stringify(c));
+  ok(r.j.verdict === "PARTIEL" && r.code === 4 && /au-delà de 20 %/.test(r.j.motif || ""), `1 introuvable sur 2 : ${r.j.verdict} ${r.j.motif}`);
 });
 check("T4 ROUGE→VERT : les fragments séparés par « … » doivent se suivre dans l'ordre et tous se retrouver ; l'extrait entier est comparé, pas un seul de ses morceaux", () => {
   const bon = { fichier: "vues.py", ligne: 7, extrait: "def total(valeurs): … return sum(valeurs)" };
@@ -667,6 +683,51 @@ check("T18 : les oracles ne sont pas appelés quand le contrôle des livrables a
   ok(b.j.verdict === "PASS" && b.appels.length === 0, `${b.j.verdict} appels ${b.appels.length}`);
   const c = avecOracles("plante", "pas un objet {", { ecrits: { "maquette.html": PAGE_OK, "DIRECTION.md": "# D" } });
   ok(c.j.verdict === "PASS" && /non joués : les oracles de design ont planté/.test(c.j.controle.oracles_design), `${c.j.verdict} ${JSON.stringify(c.j.controle)}`);
+});
+
+// ======================================================================================================================================
+// V6 (campagne trio-1.14) — extraits : entiers ou par fragments dans l'ordre, 15 caractères comparés au moins (interface 7)
+// ======================================================================================================================================
+check("V6 ROUGE : un extrait de moins de 15 caractères comparés (« node », « def total(vale ») est non vérifiable, jamais vérifié ; à 15 caractères (« def total(valeu »), il se compare", () => {
+  const r = relireExtraits([{ fichier: "build.sh", ligne: 2, extrait: "« node »" }, { fichier: "vues.py", ligne: 7, extrait: "def total(vale" }, { fichier: "vues.py", ligne: 7, extrait: "def total(valeu" }, ...verifs(7)]);
+  const c = r.j.controle_extraits;
+  ok(c.total === 10 && c.verifies === 8 && c.non_verifiables.map((x) => x.chemin).join() === "defauts[0],defauts[1]" && c.non_verifiables.every((x) => /trop court/.test(x.motif) && /15/.test(x.motif)) && !c.introuvables.length, JSON.stringify(c));
+  ok(r.j.verdict === "PASS" && r.code === 0, `2 non vérifiables sur 10 (20 % pile) : ${r.j.verdict} ${r.j.motif}`);
+});
+check("V6 VERT : des fragments séparés par « ... » se comparent dans l'ordre ; des fragments vrais mais trop courts ensemble restent non vérifiables", () => {
+  const r = relireExtraits([{ fichier: "vues.py", ligne: 7, extrait: "def total(valeurs): ... return sum(valeurs)" }, { fichier: "vues.py", ligne: 7, extrait: "def … sum" }, ...verifs(8)]);
+  const c = r.j.controle_extraits;
+  ok(c.verifies === 9 && c.non_verifiables.length === 1 && c.non_verifiables[0].chemin === "defauts[1]" && !c.introuvables.length, JSON.stringify(c));
+});
+check("V6 ROUGE (verifier-extraits) : le geste applique la même règle, par la même fonction : un extrait court est non vérifiable, un extrait composite introuvable", () => {
+  const r = verifier(enJson({ defauts: [{ fichier: "vues.py", ligne: 8, extrait: "return sum(valeurs)" }, { fichier: "vues.py", ligne: 8, extrait: "sum(" }, { fichier: "vues.py", ligne: 4, extrait: "voir « lignes = open(chemin).read().splitlines() » ici" }] }));
+  const c = r.j.controle_extraits;
+  ok(c && c.verifies === 1 && c.non_verifiables.length === 1 && c.introuvables.length === 1, JSON.stringify(c));
+  ok(r.j.verdict === "PARTIEL" && r.code === 4, `${r.j.verdict} ${r.j.motif}`);
+});
+
+// ======================================================================================================================================
+// V4 (campagne trio-1.14) — la preuve de lecture exige un contenu (interface 6)
+// ======================================================================================================================================
+check("V4 ROUGE : 3 constats sans extrait et un nom de fichiers_lus recopié de l'inventaire ne prouvent aucune lecture : PARTIEL (code 4), preuve_lecture.ok faux avec son motif — Codex et Antigravity", () => {
+  for (const agent of ["codex", "antigravity"]) {
+    const r = relire(agent, enJson({ note_sur_100: 55, defauts: [{ titre: "a", gravite: "majeur" }, { titre: "b", gravite: "mineur" }, { titre: "c", gravite: "grave" }], fichiers_lus: ["note.md"] }), { fichiers: { "note.md": NOTE_MD } });
+    ok(r.j.verdict === "PARTIEL" && r.code === 4 && r.j.preuve_lecture && r.j.preuve_lecture.ok === false && r.j.preuve_lecture.constat === true && /constats/.test(r.j.preuve_lecture.motif || "") && /ne prouve aucune lecture/.test(r.j.motif || ""), `${agent} : ${r.j.verdict} ${JSON.stringify(r.j.preuve_lecture)} ${r.j.motif}`);
+  }
+});
+check("V4 ROUGE : un élément de preuves_lecture faux ne prouve rien ; à côté d'un constat, un élément retrouvé ne suffit pas, il faut un extrait de constat retrouvé", () => {
+  const faux = relire("codex", enJson({ note_sur_100: 90, preuves_lecture: [{ fichier: "note.md", ligne: 3, extrait: "Une phrase inventée de toutes pièces." }] }), { fichiers: { "note.md": NOTE_MD } });
+  ok(faux.j.verdict === "PARTIEL" && faux.j.preuve_lecture.ok === false && faux.j.controle_extraits.introuvables.length === 1, `faux : ${faux.j.verdict} ${JSON.stringify(faux.j.preuve_lecture)}`);
+  const seule = relire("codex", enJson({ defauts: [{ titre: "x", gravite: "majeur" }], preuves_lecture: [{ fichier: "vues.py", ligne: 3, extrait: "def charger(chemin):" }] }), { fichiers: { "vues.py": VUES_PY } });
+  ok(seule.j.verdict === "PARTIEL" && seule.j.preuve_lecture.ok === false && seule.j.preuve_lecture.preuves_lecture_verifiees === 1 && seule.j.preuve_lecture.extraits_verifies === 0, `constat sans extrait : ${seule.j.verdict} ${JSON.stringify(seule.j.preuve_lecture)}`);
+  const avec = relire("codex", enJson({ defauts: [{ titre: "x", gravite: "majeur", fichier: "vues.py", ligne: 8, extrait: "return sum(valeurs)" }], preuves_lecture: [{ fichier: "vues.py", ligne: 3, extrait: "def charger(chemin):" }] }), { fichiers: { "vues.py": VUES_PY } });
+  ok(avec.j.verdict === "PASS" && avec.j.preuve_lecture.ok === true && avec.j.preuve_lecture.extraits_verifies === 1, `constat avec extrait : ${avec.j.verdict} ${JSON.stringify(avec.j.preuve_lecture)}`);
+});
+check("V4 ROUGE : la consigne posée demande preuves_lecture (« Preuve de lecture, posée par le lanceur ») et dit qu'un nom de fichier ne prouve aucune lecture", () => {
+  const recue = join(T, "consigne-v4.txt");
+  relire("codex", enJson({ preuves_lecture: [PREUVE_NOTE] }), { fichiers: { "note.md": NOTE_MD }, apres: `fs.copyFileSync(path.join(d, "CONSIGNE-AGENT.md"), ${JSON.stringify(recue)});` });
+  const c = existsSync(recue) ? readFileSync(recue, "utf8") : "";
+  ok(/Preuve de lecture, posée par le lanceur/.test(c) && /`preuves_lecture`/.test(c) && /ne prouve aucune lecture/.test(c) && /15 caractères/.test(c), c.slice(-900));
 });
 
 console.log(`verdicts : ${pass} PASS, ${fail} FAIL`);

@@ -446,8 +446,9 @@ const premisses = geste !== "relire" ? ""
 const inventaire = geste !== "relire" ? "" : inventaireDuDossier([...vue, ...extras], 200);
 // T1 (campagne trio-1.13, intégration) : `relire --json` ne rend PASS que sur une preuve de lecture (un extrait vérifié ou `fichiers_lus`).
 // Le lanceur la demande donc à tout relecteur, quelle que soit la consigne de l'appelant, juste avant le rappel d'outil.
+// V4 (interface 6 de la campagne trio-1.14) : la preuve se fait par le contenu. Un nom de `fichiers_lus` ne prouve plus rien : l'inventaire ci-dessus le donne.
 const preuveDemandee = geste === "relire" && reste.includes("--json")
-  ? "\n\nPreuve de lecture, posée par le lanceur : ton JSON porte une clé `fichiers_lus`, la liste des chemins relatifs des fichiers que tu as réellement lus, et chaque constat porte `fichier`, `ligne` et `extrait`, un extrait copié tel quel du fichier à cette ligne. Sans cette preuve, ta relecture ne compte pas."
+  ? "\n\nPreuve de lecture, posée par le lanceur : chaque constat porte `fichier`, `ligne` et `extrait`, un extrait d'au moins 15 caractères copié tel quel du fichier à cette ligne, jamais recomposé (les morceaux d'un même passage se séparent par « … », dans l'ordre du fichier). Ton JSON porte aussi une clé `preuves_lecture`, une liste d'objets {fichier, ligne, extrait} : pour chaque fichier que tu as lu, une ligne d'au moins 15 caractères copiée telle quelle, avec son numéro. Un nom de fichier seul, dans `fichiers_lus` ou ailleurs, ne prouve aucune lecture. Sans extrait retrouvé dans le dossier, ta relecture ne compte pas."
   : "";
 const texte = `${prealable}${lecture}\n\n${consigne}${regles}${borne}${premisses}${inventaire}${preuveDemandee}${rappelOutil}`;
 // T9 : la consigne complète part dans FICHIER_CONSIGNE du dossier jetable ; l'argument ne porte que cette invite, qui le nomme.
@@ -620,8 +621,11 @@ if (statut === "ok" && json !== null && jsonSansValeur(json)) {
 }
 if (preuveLecture && !preuveLecture.ok) {
   // T1 (troisième variante de TF-3047 et TF-3053) : un champ de forme renseigné (`relecteur`, une note à 0, une liste vide) suffisait à passer. Une relecture
-  // ne rend PASS que si elle prouve avoir lu : au moins un extrait retrouvé dans le dossier, ou une liste `fichiers_lus` dont un fichier existe dans le dossier.
-  fin("PARTIEL", { ...corps, controle_extraits: extraits, preuve_lecture: preuveLecture, motif: `le JSON rendu ne prouve aucune lecture : aucun extrait vérifié dans le dossier, et aucune liste \`fichiers_lus\` dont un fichier existe dans le dossier${preuveLecture.fichiers_lus_declares ? ` (${preuveLecture.fichiers_lus_declares} fichier(s) déclaré(s), aucun trouvé)` : ""}. ${NOMS[agent]} n'a peut-être rien lu : Claude ne compte pas ce JSON comme une note, refait la relecture seul, ou relance le geste une fois en exigeant \`fichiers_lus\` et des extraits avec fichier et ligne.` }, 4);
+  // ne rend PASS que si elle prouve avoir lu. V4 (interface 6) : la preuve est un contenu retrouvé (voir preuveDeLecture), jamais un nom de `fichiers_lus` ;
+  // les seuils des extraits franchis se disent ici aussi, le motif de la preuve passant le premier.
+  const seuils = jugerSeuilsExtraits(extraits);
+  const lus = preuveLecture.fichiers_lus_declares ? ` ; un nom de fichier ne prouve aucune lecture (\`fichiers_lus\` : ${preuveLecture.fichiers_lus_declares} fichier(s) déclaré(s), ${preuveLecture.fichiers_lus_retrouves ? `${preuveLecture.fichiers_lus_retrouves} trouvé(s)` : "aucun trouvé"})` : "";
+  fin("PARTIEL", { ...corps, controle_extraits: extraits, preuve_lecture: preuveLecture, motif: `le JSON rendu ne prouve aucune lecture : ${preuveLecture.motif}${lus}${seuils.length ? ` ; contrôle des extraits : ${seuils.join(" ; ")}` : ""}. ${NOMS[agent]} n'a peut-être rien lu : Claude ne compte pas ce JSON comme une note, refait la relecture seul, ou relance le geste une fois en exigeant des extraits avec fichier et ligne, et \`preuves_lecture\` pour une relecture sans défaut.` }, 4);
 }
 if (statut === "ok") {
   // TF-2916 (ledger seq 438 du lot Produit-82) : 3 maquettes dont les emplacements `/*__CHARTE_CSS__*/`, `/*__MOTEUR_JS__*/` et
@@ -786,18 +790,19 @@ function erreurDeLAgent(v, substantiel) {
 /**
  * T1 : vrai quand le JSON d'une relecture porte un constat : une liste ou un champ de défauts, propositions, constats, problèmes… non vide, ou une
  * note (clé ou parent « note », « score ») supérieure à 0. Les métadonnées (`relecteur`, `agent`, `modele`, `date`, `version`, `statut`, `avis_global`,
- * `erreur`) ne comptent jamais, et `fichiers_lus` non plus : c'est la preuve de lecture, pas un constat. L'extrait vérifié se compte à part (le
- * caller l'ajoute). Aucune constante de module : le geste `verifier-extraits` appelle ces fonctions avant que le reste du fichier soit évalué.
+ * `erreur`) ne comptent jamais, et `fichiers_lus` ou `preuves_lecture` non plus : c'est la preuve de lecture, pas un constat. L'extrait vérifié se compte
+ * à part (le caller l'ajoute). Aucune constante de module : le geste `verifier-extraits` appelle ces fonctions avant que le reste du fichier soit évalué.
+ * V4 : `avecNotes` faux ne compte plus la note (preuveDeLecture : une relecture notée sans défaut est une relecture sans constat).
  */
-function constatSubstantiel(v, cle = "", noteParent = false) {
-  const meta = /^(relecteur|agent|modele|modèle|date|version|statut|status|avis_global|schema|schéma|titre|auteur|erreur|error|fichiers_lus)$/i;
+function constatSubstantiel(v, cle = "", noteParent = false, avecNotes = true) {
+  const meta = /^(relecteur|agent|modele|modèle|date|version|statut|status|avis_global|schema|schéma|titre|auteur|erreur|error|fichiers_lus|preuves_lecture)$/i;
   const constat = /(d[eé]faut|propos|constat|finding|probl[eè]m|issue|anomalie|remarque|risque)/i;
-  const note = noteParent || /note|score/i.test(cle);
+  const note = avecNotes && (noteParent || /note|score/i.test(cle));
   if (v === null || v === undefined || typeof v === "boolean") return false;
   if (typeof v === "number") return v > 0 && note;
   if (typeof v === "string") return constat.test(cle) && v.trim() !== "";
-  if (Array.isArray(v)) return constat.test(cle) ? v.some((x) => !jsonSansValeur(x)) : v.some((x) => constatSubstantiel(x, cle, note));
-  return Object.entries(v).some(([k, x]) => !meta.test(k) && (constat.test(k) ? !jsonSansValeur(x) : constatSubstantiel(x, k, note)));
+  if (Array.isArray(v)) return constat.test(cle) ? v.some((x) => !jsonSansValeur(x)) : v.some((x) => constatSubstantiel(x, cle, note, avecNotes));
+  return Object.entries(v).some(([k, x]) => !meta.test(k) && (constat.test(k) ? !jsonSansValeur(x) : constatSubstantiel(x, k, note, avecNotes)));
 }
 
 /** T2 : lit le JSON d'une réponse. Essais dans l'ordre : la réponse entière ; un bloc de code dont la clôture est seule sur sa ligne (un « ``` » dans une
@@ -827,25 +832,38 @@ function lireEnveloppeAntigravity(stdout) {
 }
 
 /**
- * T1 : la preuve qu'une relecture a lu : au moins un extrait vérifié dans le dossier, ou une liste `fichiers_lus` (à toute profondeur) dont un fichier au
- * moins existe dans le dossier (même résolution que les extraits : chemin exact, nom d'emprunt de --correspondance, nom de base unique).
- * Rend { ok, extraits_verifies, fichiers_lus_declares, fichiers_lus_retrouves }.
+ * T1 puis V4 (interface 6 de la campagne trio-1.14) : la preuve qu'une relecture a lu, par son CONTENU. Une relecture qui porte un constat (défaut,
+ * proposition, constat, problème… non vide ; une note seule n'en est pas un) n'est prouvée que par un extrait vérifié hors de `preuves_lecture` ; une
+ * relecture sans constat l'est par un tel extrait ou par un élément vérifié de `preuves_lecture: [{fichier, ligne, extrait}]` (règles des extraits, V6).
+ * Un nom de `fichiers_lus` ne prouve plus rien : l'inventaire posé par le lanceur (T17) le donne à l'agent. Les éléments de `preuves_lecture` comptent
+ * aussi dans `extraits` (un élément faux pèse dans les seuils de T4) ; ils sont recomptés à part pour les écarter de la preuve d'un constat.
+ * Rend { ok, motif, constat, extraits_verifies, preuves_lecture_declarees, preuves_lecture_verifiees, fichiers_lus_declares, fichiers_lus_retrouves } ;
+ * les comptes de `fichiers_lus` informent, ils ne prouvent rien.
  */
 function preuveDeLecture(json, extraits, dossier, correspondance) {
   const resoudre = creerResolveurChemins(dossier, correspondance);
-  const noms = [];
+  const noms = [], preuves = [];
   const marche = (v) => {
     if (Array.isArray(v)) return v.forEach(marche);
     if (v === null || typeof v !== "object") return;
     for (const [k, x] of Object.entries(v)) {
       if (k === "fichiers_lus" && Array.isArray(x)) {
         for (const e of x) { const n = typeof e === "string" ? e : e && typeof e === "object" ? CLES_FICHIER.map((c) => e[c]).find((y) => typeof y === "string") : null; if (typeof n === "string" && n.trim()) noms.push(n.trim()); }
-      } else marche(x);
+      } else if (k === "preuves_lecture" && Array.isArray(x)) preuves.push(...x);
+      else marche(x);
     }
   };
   marche(json);
   const retrouves = noms.filter((n) => resoudre(n)).length;
-  return { ok: extraits.verifies > 0 || retrouves > 0, extraits_verifies: extraits.verifies, fichiers_lus_declares: noms.length, fichiers_lus_retrouves: retrouves };
+  const p = verifierExtraits(preuves, dossier, correspondance);
+  const horsPreuves = Math.max(0, extraits.verifies - p.verifies);
+  const constat = constatSubstantiel(json, "", false, false);
+  const ok = horsPreuves > 0 || (!constat && p.verifies > 0);
+  const motif = ok
+    ? (horsPreuves > 0 ? `${horsPreuves} extrait(s) retrouvé(s) dans le dossier` : `${p.verifies} élément(s) de preuves_lecture retrouvé(s) dans le dossier sur ${preuves.length}, relecture sans constat`)
+    : constat ? `la relecture porte des constats, mais aucun de leurs extraits n'est retrouvé dans le dossier${p.verifies ? ` (des éléments de preuves_lecture retrouvés ne suffisent pas à côté d'un constat)` : ""}`
+    : `aucun extrait ni aucun élément de preuves_lecture retrouvé dans le dossier${preuves.length ? ` (${preuves.length} élément(s) de preuves_lecture déclaré(s))` : ""}`;
+  return { ok, motif, constat, extraits_verifies: horsPreuves, preuves_lecture_declarees: preuves.length, preuves_lecture_verifiees: p.verifies, fichiers_lus_declares: noms.length, fichiers_lus_retrouves: retrouves };
 }
 
 /**
@@ -1634,12 +1652,14 @@ function creerResolveurChemins(dossier, correspondance) {
 /**
  * TF-3098 : compare chaque extrait cité par le relecteur (`extrait`, `citation`, `quote`… à toute profondeur du JSON) au fichier du dossier jetable,
  * à la ligne citée, à TOLERANCE_LIGNES lignes près. L'extrait se compare espaces repliés ; « … » et « ... » séparent des fragments qui doivent se
- * suivre dans l'ordre ; un extrait qui ne tient pas en entier mais dont un passage entre « » tient est accepté. Rend { total, verifies, introuvables,
- * non_verifiables } : `introuvables` = fichier lu, extrait absent de la fenêtre ; `non_verifiables` = pas de localisation, fichier absent ou ambigu,
- * fichier trop gros, extrait trop court (rien n'est conclu). `correspondance` : [[nom d'emprunt, chemin lisible]] de --correspondance.
- * T4 : l'extrait ENTIER se compare d'abord ; un passage entre « » ne valide un extrait que s'il fait au moins 20 caractères (une citation inventée
- * autour de « node » ne passe plus) ; le fichier et la ligne explicites se testent avant la recherche générique (voir `localiser`).
- * Non jugé : le sens de la citation, et un extrait vrai posé sur une ligne fausse au-delà de la tolérance (rendu introuvable, à raison).
+ * suivre dans l'ordre. Rend { total, verifies, introuvables, non_verifiables } : `introuvables` = fichier lu, extrait absent de la fenêtre ;
+ * `non_verifiables` = pas de localisation, fichier absent ou ambigu, fichier trop gros, extrait trop court (rien n'est conclu). `correspondance` :
+ * [[nom d'emprunt, chemin lisible]] de --correspondance. Le fichier et la ligne explicites se testent avant la recherche générique (T4, `localiser`).
+ * V6 (interface 7 de la campagne trio-1.14) : l'extrait se compare ENTIER, ou par tous ses fragments dans l'ordre ; le repli sur un passage entre « »
+ * a disparu (un passage vrai validait le reste inventé, TF-3098). Sous 15 caractères comparés (espaces repliés, guillemets d'encadrement et points de
+ * suspension retirés), l'extrait est non vérifiable, jamais vérifié : « node » ou « const » se retrouvent dans presque toute fenêtre d'un script.
+ * Non jugé : le sens de la citation, un extrait vrai posé sur une ligne fausse au-delà de la tolérance (rendu introuvable, à raison), et une suite de
+ * fragments courts et communs qui totalise 15 caractères (aucun minimum par fragment).
  */
 function verifierExtraits(json, dossier, correspondance) {
   const lignesDe = new Map();
@@ -1653,7 +1673,7 @@ function verifierExtraits(json, dossier, correspondance) {
   const resoudre = creerResolveurChemins(dossier, correspondance);
   const replier = (s) => s.replace(/\s+/g, " ").trim();
   const sansGuillemets = (s) => s.replace(/^[«»"'`“”‘’\s]+|[«»"'`“”‘’\s]+$/g, "");
-  const fragmentsDe = (s) => s.split(/…|\.{3}/).map((x) => replier(sansGuillemets(x))).filter((x) => x.length >= 4);
+  const fragmentsDe = (s) => s.split(/…|\.{3}/).map((x) => replier(sansGuillemets(x))).filter(Boolean);
   const dansLOrdre = (fragments, fenetre) => { let pos = 0; return fragments.every((fr) => { const i = fenetre.indexOf(fr, pos); if (i < 0) return false; pos = i + fr.length; return true; }); };
   const res = { total: 0, verifies: 0, introuvables: [], non_verifiables: [] };
   const controler = (n, cle, chemin) => {
@@ -1667,12 +1687,12 @@ function verifierExtraits(json, dossier, correspondance) {
     if (!f) return nonVerifiable("fichier absent du dossier, ou plusieurs fichiers de même nom (sous un nom d'emprunt, il peut exister sous un autre nom)", loc.fichier);
     const lignes = lire(f);
     if (!lignes) return nonVerifiable(`fichier de plus de ${TAILLE_MAX_NOMS / 1024 / 1024} Mo, non comparé`, loc.fichier);
-    const passages = [...extrait.matchAll(/«([^»]+)»/g)].map((m) => m[1]).filter((p) => replier(p).length >= 20);
-    const candidats = [extrait, ...passages].map(fragmentsDe).filter((fr) => fr.length);
-    if (!candidats.length) return nonVerifiable("extrait trop court pour se comparer (moins de 4 caractères)", loc.fichier);
+    const fragments = fragmentsDe(extrait);
+    const compares = fragments.reduce((n, fr) => n + fr.length, 0);
+    if (compares < 15) return nonVerifiable(`extrait trop court pour se comparer (${compares} caractère(s) comparé(s), 15 au moins)`, loc.fichier);
     const de = Math.max(1, Math.min(loc.de, loc.a) - TOLERANCE_LIGNES), a = Math.min(lignes.length, Math.max(loc.de, loc.a) + TOLERANCE_LIGNES);
     const fenetre = replier(lignes.slice(de - 1, Math.max(de - 1, a)).join(" "));
-    if (candidats.some((fr) => dansLOrdre(fr, fenetre))) res.verifies++;
+    if (dansLOrdre(fragments, fenetre)) res.verifies++;
     else res.introuvables.push({ chemin, fichier: loc.fichier, ligne: Math.min(loc.de, loc.a), extrait: replier(extrait).slice(0, 160) });
   };
   const marche = (v, chemin) => {

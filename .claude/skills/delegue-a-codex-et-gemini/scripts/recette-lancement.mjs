@@ -564,8 +564,9 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
   const CLES = ["ts", "geste", "agent", "modele", "effort", "duree_s", "verdict", "statut", "extraits", "fichiers_ecrits", "version_skill"];
   check("T14 VERT : un geste ajoute une ligne aux 11 clés de l'interface, sans chemin ni nom de fichier ni contenu", () => {
     const p = poste();
-    const d = dossier(`t14-${NOM_FICTIF.length}`, { "secret-dossier.md": "contenu secret\n" });
-    const r = relire(p, d, ["--json"], { env: { RECETTE_RENDU: '{"defauts":[{"fichier":"secret-dossier.md","ligne":1,"extrait":"contenu secret"}]}', RECETTE_ACTION: "ecrit:brouillon.txt" } });
+    // V6 (trio-1.14, lot l1a) : un extrait de moins de 15 caractères est non vérifiable ; la fixture cite donc une ligne de 25 caractères.
+    const d = dossier(`t14-${NOM_FICTIF.length}`, { "secret-dossier.md": "contenu secret du dossier\n" });
+    const r = relire(p, d, ["--json"], { env: { RECETTE_RENDU: '{"defauts":[{"fichier":"secret-dossier.md","ligne":1,"extrait":"contenu secret du dossier"}]}', RECETTE_ACTION: "ecrit:brouillon.txt" } });
     const l = journal(p);
     ok(r.j.verdict === "PASS" && l.length === 1, `verdict ${r.j.verdict}, ${l.length} ligne(s)`);
     ok(Object.keys(l[0]).join() === CLES.join(), `clés : ${Object.keys(l[0]).join()}`);
