@@ -347,7 +347,8 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
       relire(p, d, [], { agent, env: { RECETTE_TRACE: t } });
       const c = consigneRecue(lireTrace(t));
       ok(/Inventaire du dossier courant/.test(c) && /- references\/secret\.md \(14 octets, 3 lignes\)/.test(c) && /- note\.md \(4 octets, 2 lignes\)/.test(c) && /- logo\.bin \(5 octets, binaire\)/.test(c), `${agent} : ${c.slice(-700)}`);
-      ok(c.indexOf("- logo.bin") < c.indexOf("- note.md") && c.indexOf("- note.md") < c.indexOf("- references/secret.md"), `${agent} : liste non triée`);
+      // V29 (campagne trio-1.14) : la consigne de ce cas nomme note.md, qui passe donc en tête (la ligne d'avant l'attendait entre logo.bin et references/secret.md, tout trié) ; le reste reste trié.
+      ok(c.indexOf("- note.md") < c.indexOf("- logo.bin") && c.indexOf("- logo.bin") < c.indexOf("- references/secret.md"), `${agent} : liste non triée`);
       ok(c.lastIndexOf("Rappel d'outil") > c.indexOf("Inventaire du dossier"), `${agent} : le rappel d'outil doit rester la dernière consigne`);
     }
   });
@@ -847,6 +848,95 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
     ok(refus.length === 1 && refus[0].verdict === "REFUS" && refus[0].delai_s === null && refus[0].taille_entree_ko === null && refus[0].nb_fichiers === null, JSON.stringify(refus));
   });
 }
+
+// V27 — le code et le JSON du banc de chargement se contrôlent l'un l'autre : une sortie incohérente est « non vérifiée », jamais un chargement propre.
+{
+  const banc = (nom, code, sortie) => { const f = join(T, `banc-v27-${nom}.js`); writeFileSync(f, `process.stdout.write(${JSON.stringify(typeof sortie === "string" ? sortie : JSON.stringify(sortie))}); process.exit(${code});\n`); return f; };
+  const concevoir = (nom, b) => poste().lancer(["concevoir", "--agent", "codex", "--dossier", dossier(`v27-${nom}`, { "brief.md": "x\n" }), "--consigne", consigne(`v27-${nom}`), "--livrables", "maquette.html", "--delai", "40"], { env: { RECETTE_ACTION: "ecrit:maquette.html", AGENT_TIERS_BANC: b } });
+  check("V27 ROUGE : un code 1 du banc avec `erreurs` vide, ou un JSON sans liste `erreurs`, est « non vérifié », jamais « sans erreur JavaScript »", () => {
+    const cas = { "code 1 sans erreur": banc("c1", 1, { disponible: true, erreurs: [] }), "erreurs absent": banc("abs", 0, { disponible: true }), "erreurs texte": banc("txt", 0, { disponible: true, erreurs: "boum" }), "erreurs nul": banc("nul", 1, { disponible: true, erreurs: null }) };
+    for (const [nom, b] of Object.entries(cas)) {
+      const r = concevoir(nom.replace(/\W+/g, "-"), b);
+      ok(r.j.verdict === "PASS" && /^non vérifié : navigateur de banc incohérent/.test((r.j.controle && r.j.controle.chargement) || "") && !/sans erreur JavaScript/.test((r.j.controle && r.j.controle.chargement) || ""), `${nom} : ${r.j.verdict} ${r.j.controle && r.j.controle.chargement}`);
+    }
+  });
+  check("V27 VERT : un banc cohérent garde son verdict (code 0 et erreurs vide : sans erreur JavaScript ; code 1 et erreurs listées : PARTIEL)", () => {
+    const a = concevoir("sain", banc("sain", 0, { disponible: true, erreurs: [] }));
+    ok(a.j.verdict === "PASS" && /sans erreur JavaScript/.test(a.j.controle.chargement), `${a.j.verdict} ${a.j.controle && a.j.controle.chargement}`);
+    const b = concevoir("erreur", banc("erreur", 1, { disponible: true, erreurs: ["pageerror: initialiserTheme is not defined"] }));
+    ok(b.j.verdict === "PARTIEL" && b.code === 4 && /initialiserTheme is not defined/.test(b.j.motif || ""), `${b.j.verdict} ${b.j.motif}`);
+  });
+}
+
+// V29 — l'inventaire borné à 200 fichiers se dit tronqué et met en tête les fichiers que la consigne nomme.
+{
+  const lanceInventaire = (nom, fichiers, texteConsigne) => {
+    const p = poste();
+    const t = trace(`v29-${nom}`);
+    relire(p, dossier(`v29-${nom}`, fichiers), [], { consigne: consigne(`v29-${nom}`, texteConsigne), env: { RECETTE_TRACE: t } });
+    return consigneRecue(lireTrace(t));
+  };
+  const beaucoup = (n) => { const f = {}; for (let i = 0; i < n; i++) f[`f${String(i).padStart(3, "0")}.txt`] = "x\n"; return f; };
+  check("V29 ROUGE : une liste tronquée à 200 se dit TRONQUÉE (jamais « n'est pas dans ton dossier »), et les fichiers que la consigne nomme y figurent, en tête", () => {
+    const c = lanceInventaire("tronque", { ...beaucoup(205), "zz/rapport-final.md": "un\ndeux\n" }, "Relis zz/rapport-final.md et le fichier f204.txt, puis rends un JSON.");
+    ok(/206 fichier\(s\)/.test(c) && /les 200 premiers listés/.test(c) && /TRONQUÉE/.test(c) && !/n'est pas dans ton dossier/.test(c), c.slice(c.indexOf("Inventaire du dossier"), c.indexOf("Inventaire du dossier") + 700));
+    ok(c.includes("- zz/rapport-final.md (") && c.includes("- f204.txt ("), "un fichier nommé par la consigne est coupé de la liste");
+    ok(c.indexOf("- f204.txt (") < c.indexOf("- f000.txt (") && c.indexOf("- zz/rapport-final.md (") < c.indexOf("- f000.txt ("), "les fichiers nommés ne sont pas en tête");
+    ok(/et 6 autre\(s\) fichier\(s\)/.test(c), "le compte des fichiers non listés manque");
+  });
+  check("V29 VERT : une liste complète garde sa phrase d'absence et ne se dit pas tronquée ; un nom trop court ou noyé dans un mot ne compte pas comme nommé", () => {
+    const c = lanceInventaire("complet", { "a.c": "x\n", "notes.md": "x\n", "data.md": "x\n", "rapport.md": "x\n" }, "Relis le fichier rapport.md ; la base de metadata.md ne te concerne pas, a.c non plus.");
+    ok(/4 fichier\(s\)/.test(c) && /n'est pas dans ton dossier/.test(c) && !/TRONQUÉE/.test(c) && !/premiers listés/.test(c), c.slice(c.indexOf("Inventaire du dossier"), c.indexOf("Inventaire du dossier") + 500));
+    const ordre = ["- rapport.md (", "- a.c (", "- data.md (", "- notes.md ("].map((x) => c.indexOf(x));
+    ok(ordre.every((n) => n > 0) && ordre.join() === [...ordre].sort((x, y) => x - y).join(), `ordre : ${ordre}`);
+  });
+}
+
+// V32 — le JSON d'une relecture lu avec le statut « ok » : la sortie ne recopie plus la réponse brute ; --avec-reponse la remet.
+{
+  const RENDU = '{"defauts":[{"fichier":"note.md","ligne":1,"extrait":"une note de plus de quinze caractères"}]}';
+  const note = "une note de plus de quinze caractères\n";
+  check("V32 ROUGE : relire --json (statut ok) ne recopie plus la réponse brute : `reponse` absent, `reponse_caracteres` en donne la longueur, `json` reste", () => {
+    for (const agent of ["codex", "antigravity"]) {
+      const r = relire(poste(), dossier(`v32-${agent}`, { "note.md": note }), ["--json"], { agent, env: { RECETTE_RENDU: RENDU, RECETTE_REPONSE: RENDU } });
+      ok(r.j.verdict === "PASS" && r.j.json && r.j.json.defauts.length === 1, `${agent} : ${r.j.verdict}`);
+      ok(!("reponse" in r.j) && r.j.reponse_caracteres === RENDU.length, `${agent} : reponse ${"reponse" in r.j}, reponse_caracteres ${r.j.reponse_caracteres} (attendu ${RENDU.length})`);
+    }
+  });
+  check("V32 VERT : --avec-reponse remet la réponse ; sans --json, ou avec un statut en échec, elle reste", () => {
+    const a = relire(poste(), dossier("v32-avec", { "note.md": note }), ["--json", "--avec-reponse"], { env: { RECETTE_RENDU: RENDU } });
+    ok(a.j.verdict === "PASS" && a.j.reponse === RENDU && !("reponse_caracteres" in a.j), `--avec-reponse : ${a.j.verdict} ${JSON.stringify(a.j.reponse)}`);
+    const b = relire(poste(), dossier("v32-sans-json", { "note.md": note }), [], { env: { RECETTE_RENDU: "Relecture rendue en texte libre." } });
+    ok(b.j.reponse === "Relecture rendue en texte libre." && !("reponse_caracteres" in b.j), `sans --json : ${JSON.stringify(b.j.reponse)}`);
+    const c = relire(poste(), dossier("v32-echec", { "note.md": note }), ["--json"], { agent: "antigravity", env: { RECETTE_STATUT: "ERROR", RECETTE_REPONSE: RENDU } });
+    ok(c.j.verdict === "FAIL" && c.j.reponse === RENDU && !("reponse_caracteres" in c.j), `statut en échec : ${c.j.verdict} ${c.j.statut}`);
+    const d = relire(poste(), dossier("v32-option", { "note.md": note }), ["--avec-reponse"], { agent: "antigravity" });
+    ok(d.code === 0, `--avec-reponse sans --json refusé : exit ${d.code} ${d.j.message || ""}`);
+    const e = poste().lancer(["image", "--agent", "codex", "--dossier", dossier("v32-image", { "note.md": note }), "--prompt", "un phare", "--nom", "phare.png", "--avec-reponse"]);
+    ok(e.code === 2 && /seulement/.test(e.j.message || ""), `--avec-reponse hors relire : exit ${e.code} ${e.j.message || ""}`);
+  });
+}
+
+// V33 — concevoir ne joint les règles jugées HTML que si --livrables est absent ou nomme au moins une page .html ou .htm.
+{
+  const MARQUE = "Règles que la Factory juge sur une page HTML";
+  const consigneDe = (nom, livrables) => {
+    const t = trace(`v33-${nom}`);
+    const r = poste().lancer(["concevoir", "--agent", "codex", "--dossier", dossier(`v33-${nom}`, { "brief.md": "x\n" }), "--consigne", consigne(`v33-${nom}`, "Conçois la direction demandée."), ...(livrables ? ["--livrables", livrables] : []), "--delai", "40"], { env: { RECETTE_TRACE: t } });
+    return { r, c: consigneRecue(lireTrace(t)) };
+  };
+  check("V33 ROUGE : sans livrable HTML (--livrables DIRECTION.md,tokens.json), la consigne de concevoir ne porte pas les règles jugées HTML", () => {
+    const a = consigneDe("sans-page", "DIRECTION.md,tokens.json");
+    ok(a.c.length > 0 && !a.c.includes(MARQUE) && a.c.length < 6000, `règles jointes sans page : ${a.c.includes(MARQUE)} (${a.c.length} caractères)`);
+  });
+  check("V33 VERT : sans --livrables, ou avec au moins une page .html ou .htm (casse indifférente), les règles sont jointes", () => {
+    for (const [nom, l] of [["absent", null], ["html", "maquette.html,DIRECTION.md"], ["htm", "DIRECTION.md,Accueil.HTM"]]) {
+      const x = consigneDe(nom, l);
+      ok(x.c.includes(MARQUE) && x.c.length > 8000, `${nom} : règles jointes ${x.c.includes(MARQUE)} (${x.c.length} caractères)`);
+    }
+  });
+}
+
 
 rmSync(T, { recursive: true, force: true });
 console.log(`lancement : ${pass} PASS, ${fail} FAIL`);

@@ -30,7 +30,7 @@
  *
  * Usage :
  *   node agent-tiers.mjs etat [--verifier] [--a-blanc]   (--a-blanc : ne pose pas la marque de l'annonce et ne sonde rien)
- *   node agent-tiers.mjs relire    --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--correspondance <table>] [--pseudonymes <table>] [--sortie <f>]
+ *   node agent-tiers.mjs relire    --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--correspondance <table>] [--pseudonymes <table>] [--avec-reponse] [--sortie <f>]
  *   node agent-tiers.mjs concevoir --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--livrables <a,b>] [--pseudonymes <table>] [--sortie <f>]
  *   node agent-tiers.mjs image     --agent codex|antigravity --dossier <d> --prompt "<texte>" --nom <fichier.png> [--sortie <f>]
  *   node agent-tiers.mjs transcrire --agent antigravity --dossier <d> --audio <extrait.mp3> [--nom transcript.json] [--duree <s>] [--contexte "<texte>"] [--sortie <f>]
@@ -92,7 +92,7 @@
  *   --livrables <a,b> (concevoir) : les fichiers que le brief demande, relatifs au dossier ; sans cette
  *   option, les fichiers écrits pendant le geste tiennent lieu de livrables.
  *   concevoir joint aussi à la consigne l'extrait de references/regles-jugees-concevoir.md (TF-2908) :
- *   les règles que les oracles du socle jugent sur une page HTML, et les commandes à rejouer.
+ *   les règles que les oracles du socle jugent sur une page HTML, et les commandes à rejouer. V33 : seulement quand --livrables est absent ou nomme au moins une page .html ou .htm.
  * Sortie : JSON {verdict, geste, agent, modele, dossier, duree_s, code, reponse, json, fichiers_ecrits, sortie}
  *   etat : JSON {verdict PRET|CLAUDE_SEUL, agents:{codex, antigravity}, disponibles, annonce, procedure}
  *   PARTIEL : ajoute {livrables, motif} ; FAIL avec --livrables : ajoute {livrables_manquants}
@@ -173,7 +173,7 @@ const LOC_CHAINE = /^(.+?\.[A-Za-z0-9]{1,8}):L?(\d+)(?:\s*[-–]\s*L?(\d+))?$/;
 const COMMUNES = { "--agent": "valeur", "--dossier": "valeur", "--sortie": "valeur", "--delai": "valeur", "--modele": "valeur", "--effort": "valeur", "--a-blanc": "drapeau" };
 const OPTIONS = {
   etat: { "--verifier": "drapeau", "--a-blanc": "drapeau", "--sortie": "valeur" },
-  relire: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--correspondance": "valeur", "--pseudonymes": "valeur" },
+  relire: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--correspondance": "valeur", "--pseudonymes": "valeur", "--avec-reponse": "drapeau" },
   concevoir: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--livrables": "valeur", "--pseudonymes": "valeur" },
   image: { ...COMMUNES, "--prompt": "valeur", "--nom": "valeur" },
   transcrire: { ...COMMUNES, "--audio": "valeur", "--nom": "valeur", "--duree": "valeur", "--contexte": "valeur" },
@@ -438,8 +438,11 @@ const prealable = sansCommande && geste === "relire"
 // 911 constats bloquants par page contre 0 à 3 chez Claude, parce que la consigne de concevoir ne transmettait pas les règles
 // jugées. Le geste concevoir joint donc l'extrait du fichier de référence, avec les commandes à rejouer ; {FORGE_ROOT} y est
 // remplacé par la racine du parc quand FORGE_ROOT la donne. Un fichier de référence absent est un refus, jamais un oubli muet.
+// V33 (revue 20261215b) : ces règles jugent une page HTML ; sans livrable HTML elles pèsent 8 762 octets pour rien. Elles ne sont jointes que si
+// --livrables est absent (les fichiers écrits tiennent lieu de livrables) ou nomme au moins une page .html ou .htm.
+const livrablesNommes = (opt("--livrables") || "").split(",").map((f) => f.trim()).filter(Boolean);
 let regles = "";
-if (geste === "concevoir") {
+if (geste === "concevoir" && (!livrablesNommes.length || livrablesNommes.some((f) => /\.html?$/i.test(f)))) {
   if (!existsSync(REGLES_JUGEES)) refus(`fichier de référence absent : ${REGLES_JUGEES} (les règles jugées s'ajoutent à la consigne de concevoir)`);
   const racine = (process.env.FORGE_ROOT || "").replace(/\\/g, "/").replace(/\/+$/, "");
   regles = "\n\n" + readFileSync(REGLES_JUGEES, "utf8").replaceAll("{FORGE_ROOT}", racine || "<racine du parc>").trimEnd();
@@ -468,7 +471,7 @@ const premisses = geste !== "relire" ? ""
 // T17 (revue 20261215a) : en relecture, Antigravity ne lance aucune commande et ne peut donc pas lister son dossier ; le lanceur le connaît. La
 // liste (chemin relatif, taille, lignes pour un texte), triée et bornée à 200 entrées, part dans la consigne des deux agents, avant le rappel
 // d'outil, qui reste la dernière consigne.
-const inventaire = geste !== "relire" ? "" : inventaireDuDossier([...vue, ...extras], 200);
+const inventaire = geste !== "relire" ? "" : inventaireDuDossier([...vue, ...extras], 200, consigne);
 // T1 (campagne trio-1.13, intégration) : `relire --json` ne rend PASS que sur une preuve de lecture (un extrait vérifié ou `fichiers_lus`).
 // Le lanceur la demande donc à tout relecteur, quelle que soit la consigne de l'appelant, juste avant le rappel d'outil.
 const preuveDemandee = geste === "relire" && reste.includes("--json")
@@ -575,6 +578,9 @@ const vuRefus = `${reponse}\n${r.stdout || ""}\n${r.stderr || ""}`.match(/requir
 const outilRefuse = vuRefus ? (vuRefus[1] || "inconnu") : null;
 if (outilRefuse && statut !== "ok" && statut !== "delai depasse") statut = `permission refusée (${outilRefuse})`;
 const corps = { agent, modele, effort, dossier, duree_s, code: r.status, statut, reponse, json, fichiers_ecrits, erreur: (r.stderr || "").slice(-1500) };
+// V32 (revue 20261215b) : quand le JSON d'une relecture est lu et que le statut est « ok », la réponse brute n'est plus recopiée à côté de son JSON
+// (le double des octets que Claude relit) ; sa longueur reste dans `reponse_caracteres`, et --avec-reponse la remet.
+if (geste === "relire" && json !== null && statut === "ok" && !reste.includes("--avec-reponse")) { delete corps.reponse; corps.reponse_caracteres = reponse.length; }
 if (correspondance) corps.correspondance = { entrees: correspondance.entrees, alias_absents: correspondance.alias_absents };
 if (pseudonymisation) corps.pseudonymisation = pseudonymisation;
 if (outilRefuse && statut.startsWith("permission refusée")) {
@@ -1004,7 +1010,13 @@ function chargerPage(fichierAbs) {
   if (r.error) return { verifie: false, motif: `navigateur de banc indisponible (${r.error.code || r.error.message})` };
   let j = null; try { j = JSON.parse((r.stdout || "").trim().split("\n").pop()); } catch { /* sortie non JSON : jugée par le code */ }
   if (r.status === 3 || (j && j.disponible === false)) return { verifie: false, motif: `navigateur de banc indisponible (${(j && j.motif) || "prérequis absent"})` };
-  if (j && (r.status === 0 || r.status === 1)) return { verifie: true, erreurs: Array.isArray(j.erreurs) ? j.erreurs : [], ...(j.isolation ? { isolation: j.isolation } : {}) };
+  if (j && (r.status === 0 || r.status === 1)) {
+    // V27 (revue 20261215b) : le code et le JSON du banc se contrôlent l'un l'autre. Un JSON dont `erreurs` manque ou n'est pas une liste, ou un code 1
+    // sans aucune erreur, est un banc incohérent : le chargement est dit « non vérifié » (comme un banc absent), jamais lu comme un chargement propre.
+    if (!Array.isArray(j.erreurs)) return { verifie: false, motif: `navigateur de banc incohérent : son JSON ne porte pas de liste \`erreurs\` (code ${r.status})` };
+    if (r.status === 1 && !j.erreurs.length) return { verifie: false, motif: "navigateur de banc incohérent : code 1 sans aucune erreur dans son JSON" };
+    return { verifie: true, erreurs: j.erreurs, ...(j.isolation ? { isolation: j.isolation } : {}) };
+  }
   return { verifie: true, erreurs: [`chargement : le banc a planté sans rendre de verdict (code ${r.status})${(r.stderr || "").trim() ? ` : ${(r.stderr || "").trim().split("\n").pop().slice(-160)}` : ""}`] };
 }
 /** Les livrables d'un concevoir jugés avant PASS : emplacements non remplis, puis chargement sans erreur JavaScript (si `charger`). */
@@ -1402,9 +1414,23 @@ async function lancerAgent(exeAgent, argvAgent, options) {
   return resultat;
 }
 
-/** T17 : l'inventaire de la vue, trié, `max` entrées au plus : chemin relatif, taille en octets, lignes pour un texte. */
-function inventaireDuDossier(vueInventaire, max = 200) {
-  const tries = [...vueInventaire].sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+/**
+ * T17 : l'inventaire de la vue, `max` entrées au plus : chemin relatif, taille en octets, lignes pour un texte. V29 (revue 20261215b) : les fichiers
+ * que la consigne de l'appelant nomme (leur chemin relatif, ou leur nom de fichier d'au moins 4 caractères, bordé de non-lettres) passent en tête,
+ * le reste suit dans l'ordre alphabétique ; au-delà de `max`, l'inventaire se dit TRONQUÉ et ne prétend plus qu'un fichier hors liste est absent.
+ */
+function inventaireDuDossier(vueInventaire, max = 200, consigneAppelant = "") {
+  const texte = String(consigneAppelant || "").replace(/\\/g, "/").toLowerCase();
+  const echapper = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const nomme = (x) => {
+    const rel = x.rel.toLowerCase();
+    const candidats = [rel, rel.slice(rel.lastIndexOf("/") + 1)].filter((c) => c.length >= 4);
+    return candidats.some((c) => new RegExp(`(?<![\\p{L}\\p{N}_./-])${echapper(c)}(?![\\p{L}\\p{N}_-])`, "u").test(texte));
+  };
+  const alpha = (a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0);
+  const classes = [...vueInventaire].map((x) => ({ x, nomme: nomme(x) }));
+  const nommes = classes.filter((c) => c.nomme).map((c) => c.x).sort(alpha);
+  const tries = [...nommes, ...classes.filter((c) => !c.nomme).map((c) => c.x).sort(alpha)];
   const decrire = (x) => {
     try {
       const taille = x.donnees ? x.donnees.length : statSync(x.chemin).size;
@@ -1418,7 +1444,11 @@ function inventaireDuDossier(vueInventaire, max = 200) {
     } catch { return `- ${x.rel} (illisible)`; }
   };
   const plus = tries.length - max;
-  return `\n\nInventaire du dossier courant, posé par le lanceur : ${tries.length} fichier(s), triés (chemin relatif, taille en octets, nombre de lignes pour un texte)${plus > 0 ? `, les ${max} premiers listés` : ""}. Tu lis chacun avec ton outil de lecture ; un fichier absent de cette liste n'est pas dans ton dossier.\n${tries.slice(0, max).map(decrire).join("\n")}${plus > 0 ? `\n- … et ${plus} autre(s) fichier(s), non listés` : ""}`;
+  const ordre = nommes.length ? "les fichiers que ta consigne nomme d'abord, puis l'ordre alphabétique" : "ordre alphabétique";
+  const fin = plus > 0
+    ? `, les ${max} premiers listés (${ordre}). Cette liste est TRONQUÉE : un fichier absent de cette liste peut exister dans ton dossier, n'en conclus jamais qu'il n'y est pas. Tu lis chacun des fichiers listés avec ton outil de lecture`
+    : `. Tu lis chacun avec ton outil de lecture ; un fichier absent de cette liste n'est pas dans ton dossier`;
+  return `\n\nInventaire du dossier courant, posé par le lanceur : ${tries.length} fichier(s), ${nommes.length ? "ceux que ta consigne nomme d'abord, puis le reste, " : ""}triés (chemin relatif, taille en octets, nombre de lignes pour un texte)${fin}.\n${tries.slice(0, max).map(decrire).join("\n")}${plus > 0 ? `\n- … et ${plus} autre(s) fichier(s), non listés` : ""}`;
 }
 
 /**
