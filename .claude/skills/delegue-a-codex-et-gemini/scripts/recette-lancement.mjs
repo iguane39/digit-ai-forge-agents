@@ -9,7 +9,7 @@
  * preuve du rouge sur la version de départ.
  * Sortie : une ligne par cas, puis « lancement : N PASS, M FAIL » ; exit 1 s'il y a un FAIL.
  */
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync, renameSync, copyFileSync, unlinkSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -20,7 +20,9 @@ const LANCEUR = process.env.RECETTE_LANCEUR ? resolve(process.env.RECETTE_LANCEU
 const SKILL = dirname(dirname(LANCEUR));
 const SKILL_REEL = dirname(ICI);
 let pass = 0, fail = 0;
-const check = (nom, fn) => { try { fn(); console.log(`  [PASS] ${nom}`); pass++; } catch (e) { console.error(`  [FAIL] ${nom} — ${String(e.message).slice(0, 600)}`); fail++; } };
+// RECETTE_SEULEMENT=<expression régulière> : ne joue que les cas dont le nom la satisfait (itération sur un lot ; la recette complète n'en pose pas).
+const SEULEMENT = process.env.RECETTE_SEULEMENT ? new RegExp(process.env.RECETTE_SEULEMENT) : null;
+const check = (nom, fn) => { if (SEULEMENT && !SEULEMENT.test(nom)) return; try { fn(); console.log(`  [PASS] ${nom}`); pass++; } catch (e) { console.error(`  [FAIL] ${nom} — ${String(e.message).slice(0, 600)}`); fail++; } };
 const ok = (c, m) => { if (!c) throw new Error(m); };
 
 const T = mkdtempSync(join(tmpdir(), "recette-lancement-"));
@@ -34,33 +36,43 @@ for (const k of Object.keys(BASE_ENV)) if (/^(AGENT_TIERS_|RECETTE_)/.test(k) &&
 // arguments, TEMP et TMP reçus, consigne lue dans CONSIGNE-AGENT.md (ou rien), réglages d'Antigravity.
 const FAUX_CODEX = `const fs = require("fs"), path = require("path"), cp = require("child_process");
 const a = process.argv.slice(2), env = process.env;
-if (a[0] === "login") { process.stderr.write(env.RECETTE_LOGIN || "Logged in using ChatGPT"); process.exit(Number(env.RECETTE_LOGIN_CODE || 0)); }
+const CLES_API = Object.keys(env).filter((k) => /^(OPENAI_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_GENAI_API_KEY|ANTHROPIC_API_KEY)$/i.test(k));
+if (a[0] === "login") { if (env.RECETTE_TRACE_LOGIN) fs.writeFileSync(env.RECETTE_TRACE_LOGIN, JSON.stringify({ cles: CLES_API })); process.stderr.write(env.RECETTE_LOGIN || "Logged in using ChatGPT"); process.exit(Number(env.RECETTE_LOGIN_CODE || 0)); }
 const d = a[a.indexOf("-C") + 1];
 const o = a.indexOf("-o") >= 0 ? a[a.indexOf("-o") + 1] : null;
 const cf = path.join(d, "CONSIGNE-AGENT.md");
-if (env.RECETTE_TRACE) fs.writeFileSync(env.RECETTE_TRACE, JSON.stringify({ argv: a, temp: env.TEMP, tmp: env.TMP, consigne: fs.existsSync(cf) ? fs.readFileSync(cf, "utf8") : null, invite: a[a.length - 1], derniereDansTemp: o ? path.dirname(o) === env.TEMP : null }));
+if (env.RECETTE_TRACE) fs.writeFileSync(env.RECETTE_TRACE, JSON.stringify({ argv: a, temp: env.TEMP, tmp: env.TMP, consigne: fs.existsSync(cf) ? fs.readFileSync(cf, "utf8") : null, invite: a[a.length - 1], derniereDansTemp: o ? path.dirname(o) === env.TEMP : null, tempListe: fs.readdirSync(env.TEMP), cles: CLES_API, effort: (a.find((x) => /^model_reasoning_effort=/.test(x)) || "").split("=")[1] || null }));
 const action = env.RECETTE_ACTION || "";
 for (const pas of action.split(";").filter(Boolean)) {
   const [verbe, cible] = pas.split(":");
   if (verbe === "ecrit") fs.writeFileSync(path.join(d, cible), "ajout du faux agent");
   if (verbe === "modifie") fs.appendFileSync(path.join(d, cible), "modifié par le faux agent");
   if (verbe === "supprime") fs.rmSync(path.join(d, cible), { force: true });
+  if (verbe === "temoin") fs.writeFileSync(path.join(d, cible), "TEMOIN");
 }
 if (o) fs.writeFileSync(o, env.RECETTE_RENDU || "OK, relecture rendue");
-if (action.includes("petit-enfant")) { const g = cp.spawn(process.execPath, [env.RECETTE_PETIT_ENFANT], { stdio: env.RECETTE_STDIO === "herite" ? "inherit" : "ignore", detached: true, windowsHide: true }); fs.writeFileSync(env.RECETTE_PID, String(g.pid)); }
+if (action.includes("petit-enfant-temp")) {
+  // V15 : un processus lancé DANS le dossier TEMP de l'agent, qui y reste après l'arrêt de l'agent (son répertoire courant empêche d'effacer le dossier sous Windows). L'agent
+  // n'en sort qu'une fois le processus installé (fichier « pret »), sans quoi l'effacement du lanceur passerait avant que le verrou existe.
+  const pret = env.RECETTE_PID + ".pret";
+  const g = cp.spawn(process.execPath, ["-e", "require('fs').writeFileSync(process.argv[1], '1'); setInterval(() => {}, 1000)", pret], { stdio: "ignore", detached: true, windowsHide: true, cwd: env.TEMP });
+  fs.writeFileSync(env.RECETTE_PID, String(g.pid)); g.unref();
+  for (let i = 0; i < 100 && !fs.existsSync(pret); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+} else if (action.includes("petit-enfant")) { const g = cp.spawn(process.execPath, [env.RECETTE_PETIT_ENFANT], { stdio: env.RECETTE_STDIO === "herite" ? "inherit" : "ignore", detached: true, windowsHide: true }); fs.writeFileSync(env.RECETTE_PID, String(g.pid)); }
 if (action.includes("bloque")) setInterval(() => {}, 1000);
 `;
 const FAUX_AGY = `const fs = require("fs"), path = require("path");
 const a = process.argv.slice(2), env = process.env, d = process.cwd();
 const s = a.indexOf("--settings") >= 0 ? a[a.indexOf("--settings") + 1] : null;
 const cf = path.join(d, "CONSIGNE-AGENT.md");
-if (env.RECETTE_TRACE) fs.writeFileSync(env.RECETTE_TRACE, JSON.stringify({ argv: a, temp: env.TEMP, tmp: env.TMP, invite: a[a.indexOf("-p") + 1], consigne: fs.existsSync(cf) ? fs.readFileSync(cf, "utf8") : null, reglages: s && fs.existsSync(s) ? fs.readFileSync(s, "utf8") : null, reglagesDansTemp: s ? path.dirname(s) === env.TEMP : null }));
+if (env.RECETTE_TRACE) fs.writeFileSync(env.RECETTE_TRACE, JSON.stringify({ argv: a, temp: env.TEMP, tmp: env.TMP, invite: a[a.indexOf("-p") + 1], consigne: fs.existsSync(cf) ? fs.readFileSync(cf, "utf8") : null, reglages: s && fs.existsSync(s) ? fs.readFileSync(s, "utf8") : null, reglagesDansTemp: s ? path.dirname(s) === env.TEMP : null, tempListe: fs.readdirSync(env.TEMP), cles: Object.keys(env).filter((k) => /^(OPENAI_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_GENAI_API_KEY|ANTHROPIC_API_KEY)$/i.test(k)) }));
 const action = env.RECETTE_ACTION || "";
 for (const pas of action.split(";").filter(Boolean)) {
   const [verbe, cible] = pas.split(":");
   if (verbe === "ecrit") fs.writeFileSync(path.join(d, cible), "ajout du faux agent");
   if (verbe === "modifie") fs.appendFileSync(path.join(d, cible), "modifié par le faux agent");
   if (verbe === "supprime") fs.rmSync(path.join(d, cible), { force: true });
+  if (verbe === "temoin") fs.writeFileSync(path.join(d, cible), "TEMOIN");
 }
 if (action.includes("bloque")) setInterval(() => {}, 1000);
 else { process.stdout.write(JSON.stringify({ status: env.RECETTE_STATUT || "SUCCESS", response: env.RECETTE_REPONSE || "OK, relecture rendue" })); process.exit(0); }
@@ -201,7 +213,9 @@ const relire = (p, d, plus = [], o = {}) => p.lancer(["relire", "--agent", o.age
     ok(h.code === 0 && h.j.modele === "gemini-4-neon-high", `high : ${h.j.modele}`);
     const def = p.lancer(["image", "--agent", "antigravity", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--a-blanc"]);
     ok(def.code === 0 && def.j.effort === "medium" && def.j.modele === "gemini-4-neon-medium", `défaut du référentiel : ${def.j.effort} ${def.j.modele}`);
-    const x = p.lancer(["image", "--agent", "antigravity", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--modele", "gemini-4-carbon-high", "--effort", "low", "--a-blanc"]);
+    // V17 (campagne trio-1.14) : un --modele explicite à suffixe d'effort ne se combine plus avec un --effort contradictoire (la ligne d'avant
+    // l'acceptait avec --effort low) ; le cas garde l'explicite tel quel avec l'effort de son suffixe.
+    const x = p.lancer(["image", "--agent", "antigravity", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--modele", "gemini-4-carbon-high", "--effort", "high", "--a-blanc"]);
     ok(x.code === 0 && x.j.modele === "gemini-4-carbon-high", `explicite : ${x.j.modele}`);
     const c2 = p.lancer(["image", "--agent", "codex", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--effort", "medium", "--a-blanc"]);
     ok(c2.code === 0 && c2.j.modele === "gpt-6.2-sol", `codex : ${c2.j.modele}`);
@@ -333,7 +347,8 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
       relire(p, d, [], { agent, env: { RECETTE_TRACE: t } });
       const c = consigneRecue(lireTrace(t));
       ok(/Inventaire du dossier courant/.test(c) && /- references\/secret\.md \(14 octets, 3 lignes\)/.test(c) && /- note\.md \(4 octets, 2 lignes\)/.test(c) && /- logo\.bin \(5 octets, binaire\)/.test(c), `${agent} : ${c.slice(-700)}`);
-      ok(c.indexOf("- logo.bin") < c.indexOf("- note.md") && c.indexOf("- note.md") < c.indexOf("- references/secret.md"), `${agent} : liste non triée`);
+      // V29 (campagne trio-1.14) : la consigne de ce cas nomme note.md, qui passe donc en tête (la ligne d'avant l'attendait entre logo.bin et references/secret.md, tout trié) ; le reste reste trié.
+      ok(c.indexOf("- note.md") < c.indexOf("- logo.bin") && c.indexOf("- logo.bin") < c.indexOf("- references/secret.md"), `${agent} : liste non triée`);
       ok(c.lastIndexOf("Rappel d'outil") > c.indexOf("Inventaire du dossier"), `${agent} : le rappel d'outil doit rester la dernière consigne`);
     }
   });
@@ -561,8 +576,8 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
 // T14 — journal des gestes, sans chemin, sans contenu, sans nom.
 {
   const journal = (p) => { const f = join(p.env.FORGE_UTILISATEUR_DIR, "agents-tiers-journal.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []; };
-  const CLES = ["ts", "geste", "agent", "modele", "effort", "duree_s", "verdict", "statut", "extraits", "fichiers_ecrits", "version_skill"];
-  check("T14 VERT : un geste ajoute une ligne aux 11 clés de l'interface, sans chemin ni nom de fichier ni contenu", () => {
+  const CLES = ["ts", "geste", "agent", "modele", "effort", "duree_s", "verdict", "statut", "extraits", "fichiers_ecrits", "version_skill", "delai_s", "taille_entree_ko", "nb_fichiers", "essai", "demande"];
+  check("T14 VERT : un geste ajoute une ligne aux 16 clés de l'interface (les 11 de T14 et les 5 de V25), sans chemin ni nom de fichier ni contenu", () => {
     const p = poste();
     const d = dossier(`t14-${NOM_FICTIF.length}`, { "secret-dossier.md": "contenu secret\n" });
     const r = relire(p, d, ["--json"], { env: { RECETTE_RENDU: '{"defauts":[{"fichier":"secret-dossier.md","ligne":1,"extrait":"contenu secret"}]}', RECETTE_ACTION: "ecrit:brouillon.txt" } });
@@ -653,6 +668,312 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
     ok(b.joue === false && /aucun oracle de design/.test(b.motif), JSON.stringify(b));
     const e = jouer({ AGENT_TIERS_ORACLES_DESIGN: null }, d, ["DIRECTION.md"]);
     ok(e.joue === false && /aucune page HTML/.test(e.motif), JSON.stringify(e));
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// Campagne trio-1.14, lot l1b (revue 20261215b) : V16, V17, V15, V25, V27, V29, V32, V33, V34. Chaque cas ROUGE échoue sur la version 1.13.1 du
+// lanceur (RECETTE_LANCEUR=<copie de dc606f3>) ; le cas VERT juge la version corrigée.
+
+// V16 — les clés d'API des fournisseurs ne passent ni aux agents ni aux sondes d'`etat --verifier`.
+{
+  const CLES = { OPENAI_API_KEY: "sk-recette-un", GEMINI_API_KEY: "g-recette-deux", GOOGLE_API_KEY: "g-recette-trois", GOOGLE_GENAI_API_KEY: "g-recette-quatre", ANTHROPIC_API_KEY: "sk-ant-recette-cinq" };
+  check("V16 ROUGE : Codex et Antigravity ne reçoivent aucune des 5 clés d'API de l'environnement du lanceur, et le reste de l'environnement leur parvient", () => {
+    for (const agent of ["codex", "antigravity"]) {
+      const p = poste();
+      const t = trace(`v16-${agent}`);
+      const r = relire(p, dossier(`v16-${agent}`, { "note.md": "x\n" }), [], { agent, env: { ...CLES, RECETTE_TRACE: t, RECETTE_ACTION: "ecrit:brouillon.txt" } });
+      const x = lireTrace(t);
+      ok(x && Array.isArray(x.cles) && x.cles.length === 0, `${agent} : clés reçues ${JSON.stringify(x && x.cles)}`);
+      ok(r.j.verdict === "PASS" && (r.j.fichiers_ecrits || []).includes("brouillon.txt"), `${agent} : le reste de l'environnement n'est pas transmis (verdict ${r.j.verdict}, écrits ${JSON.stringify(r.j.fichiers_ecrits)})`);
+    }
+  });
+  check("V16 ROUGE : les sondes d'etat --verifier (codex login status, invite de Codex, invite d'Antigravity) ne reçoivent aucune clé d'API", () => {
+    const pc = poste({ agy: false });
+    const tc = trace("v16-sonde-codex"), tl = trace("v16-sonde-login");
+    const a = pc.lancer(["etat", "--verifier"], { env: { ...CLES, RECETTE_TRACE: tc, RECETTE_TRACE_LOGIN: tl } });
+    ok(a.j.agents && a.j.agents.codex.verifie && a.j.agents.codex.verifie.ok === true, `sonde de Codex : ${JSON.stringify(a.j.agents && a.j.agents.codex)}`);
+    ok(lireTrace(tl) && lireTrace(tl).cles.length === 0, `codex login status : clés reçues ${JSON.stringify(lireTrace(tl))}`);
+    ok(lireTrace(tc) && lireTrace(tc).cles.length === 0, `invite de Codex : clés reçues ${JSON.stringify(lireTrace(tc))}`);
+    const pa = poste({ codex: false });
+    const ta = trace("v16-sonde-agy");
+    const b = pa.lancer(["etat", "--verifier"], { env: { ...CLES, RECETTE_TRACE: ta } });
+    ok(b.j.agents && b.j.agents.antigravity.verifie && b.j.agents.antigravity.verifie.ok === true, `sonde d'Antigravity : ${JSON.stringify(b.j.agents && b.j.agents.antigravity)}`);
+    ok(lireTrace(ta) && lireTrace(ta).cles.length === 0, `invite d'Antigravity : clés reçues ${JSON.stringify(lireTrace(ta))}`);
+  });
+  check("V16 VERT : sans clé dans l'environnement, rien ne change (la sortie ne cite aucune clé, aucune valeur)", () => {
+    const p = poste();
+    const t = trace("v16-vert");
+    const r = relire(p, dossier("v16-vert", { "note.md": "x\n" }), [], { env: { ...CLES, RECETTE_TRACE: t } });
+    ok(r.j.verdict === "PASS" && !/sk-recette|g-recette|sk-ant-recette/.test(r.sortie + r.erreur), `${r.j.verdict} ; une valeur de clé est dans la sortie`);
+    const sans = relire(p, dossier("v16-vert-sans", { "note.md": "x\n" }), [], { sans: Object.keys(CLES), env: { RECETTE_TRACE: t } });
+    ok(sans.j.verdict === "PASS" && lireTrace(t).cles.length === 0, `sans clé : ${sans.j.verdict}`);
+  });
+}
+
+// V17 — Antigravity : un --modele explicite à suffixe d'effort prend l'effort du suffixe ; la contradiction avec --effort est refusée (code 2).
+{
+  const p = poste();
+  const d = dossier("v17", { "note.md": "x\n" });
+  const image = (plus, o) => p.lancer(["image", "--agent", "antigravity", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", ...plus], o);
+  const effortArgv = (j) => { const a = j.argv || []; const i = a.indexOf("--effort"); return i >= 0 ? a[i + 1] : null; };
+  const modeleArgv = (j) => { const a = j.argv || []; const i = a.indexOf("--model"); return i >= 0 ? a[i + 1] : null; };
+  check("V17 ROUGE : --modele gemini-4-neon-high sur image (effort du geste : medium) prend l'effort high du suffixe, sans --effort", () => {
+    const r = image(["--modele", "gemini-4-neon-high", "--a-blanc"]);
+    ok(r.code === 0 && r.j.modele === "gemini-4-neon-high" && r.j.effort === "high" && effortArgv(r.j) === "high" && modeleArgv(r.j) === "gemini-4-neon-high", `exit ${r.code}, modèle ${r.j.modele}, effort ${r.j.effort}, argv ${JSON.stringify(r.j.argv)}`);
+    const l = image(["--modele", "gemini-4-neon-low", "--a-blanc"]);
+    ok(l.code === 0 && l.j.effort === "low" && effortArgv(l.j) === "low", `low : effort ${l.j.effort}`);
+  });
+  check("V17 ROUGE : un suffixe d'effort qui contredit --effort refuse l'appel en code 2, sans lancer l'agent", () => {
+    const t = trace("v17-contradiction");
+    const r = image(["--modele", "gemini-4-neon-high", "--effort", "medium"], { env: { RECETTE_TRACE: t } });
+    ok(r.code === 2 && r.j.verdict === "REFUS" && /suffixe/.test(r.j.message || "") && /--effort/.test(r.j.message || "") && !existsSync(t), `exit ${r.code}, ${r.j.verdict} ${r.j.message || ""}, lancé ${existsSync(t)}`);
+    const b = image(["--modele", "gemini-4-neon-high", "--effort", "low", "--a-blanc"]);
+    ok(b.code === 2 && b.j.verdict === "REFUS", `avec --a-blanc : exit ${b.code} ${b.j.verdict}`);
+  });
+  check("V17 VERT : suffixe et --effort d'accord, modèle sans suffixe avec --effort, défaut du geste et Codex : tels quels", () => {
+    const a = image(["--modele", "gemini-4-neon-medium", "--effort", "medium", "--a-blanc"]);
+    ok(a.code === 0 && a.j.effort === "medium" && modeleArgv(a.j) === "gemini-4-neon-medium", `d'accord : exit ${a.code} ${a.j.effort}`);
+    const b = image(["--modele", "gemini-4-carbon", "--effort", "low", "--a-blanc"]);
+    ok(b.code === 0 && b.j.modele === "gemini-4-carbon" && b.j.effort === "low" && effortArgv(b.j) === "low", `sans suffixe : exit ${b.code} ${b.j.modele} ${b.j.effort}`);
+    const c = image(["--a-blanc"]);
+    ok(c.code === 0 && c.j.modele === "gemini-4-neon-medium" && c.j.effort === "medium", `défaut : ${c.j.modele} ${c.j.effort}`);
+    const x = p.lancer(["image", "--agent", "codex", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--modele", "gpt-recette-high", "--effort", "low", "--a-blanc"]);
+    ok(x.code === 0 && x.j.modele === "gpt-recette-high" && x.j.effort === "low", `Codex n'a pas de suffixe d'effort : exit ${x.code} ${x.j.modele} ${x.j.effort}`);
+    const r = p.lancer(["relire", "--agent", "antigravity", "--dossier", d, "--consigne", consigne("v17"), "--modele", "gemini-4-neon-xhigh", "--a-blanc"]);
+    ok(r.code === 0 && r.j.effort === "xhigh" && effortArgv(r.j) === "xhigh", `relire, suffixe xhigh : exit ${r.code} ${r.j.effort}`);
+  });
+}
+
+// V15 — la sauvegarde des originaux et la copie pseudonymisée vivent dans une zone du lanceur distincte du TEMP de l'agent ; une sauvegarde qui
+// subsiste refuse le lancement ; le nettoyage du dossier temporaire de l'agent ne fait plus planter le lanceur sans JSON.
+{
+  const sourceLanceur = readFileSync(LANCEUR, "utf8");
+  const extraireFonction = (nom) => {
+    const i = sourceLanceur.indexOf(`function ${nom}(`);
+    if (i < 0) return null;
+    let profondeur = 0;
+    for (let k = sourceLanceur.indexOf("{", i); k < sourceLanceur.length; k++) {
+      if (sourceLanceur[k] === "{") profondeur++;
+      else if (sourceLanceur[k] === "}" && --profondeur === 0) return sourceLanceur.slice(i, k + 1);
+    }
+    return null;
+  };
+  const appliquer = extraireFonction("appliquerEcritures");
+  // appliquerEcritures telle qu'elle est dans le lanceur, avec un rmSync qui échoue sur la sauvegarde (un verrou, sous Windows) quand `verrou` est vrai.
+  const jouerAppliquer = (verrou, dossierCible, ecritures, zone) => {
+    const rmSyncGarde = (p, o) => { if (verrou && /[\\/]sauvegarde$/.test(String(p))) throw Object.assign(new Error("EBUSY: resource busy or locked, rmdir"), { code: "EBUSY" }); return rmSync(p, o); };
+    const f = new Function("existsSync", "mkdirSync", "writeFileSync", "readFileSync", "renameSync", "copyFileSync", "unlinkSync", "rmSync", "rmdirSync", "join", "dirname", `${appliquer}\nreturn appliquerEcritures;`)(existsSync, mkdirSync, writeFileSync, readFileSync, renameSync, copyFileSync, unlinkSync, rmSyncGarde, rmdirSync, join, dirname);
+    return f(dossierCible, ecritures, [], zone);
+  };
+  check("V15 ROUGE : une sauvegarde des originaux qui subsiste (verrou à l'effacement) refuse le lancement, au lieu d'être avalée en silence", () => {
+    ok(appliquer, "appliquerEcritures absente du lanceur");
+    const d = dossier("v15-sauvegarde", { "note.md": "contenu d'origine\n" });
+    const zone = join(T, "zone-v15-verrou"); mkdirSync(zone, { recursive: true });
+    const r = jouerAppliquer(true, d, [{ rel: "note.md", donnees: Buffer.from("copie pseudonymisée\n") }], zone);
+    ok(r && typeof r.message === "string" && /sauvegarde des originaux/.test(r.message) && /EBUSY/.test(r.message) && /refusé/.test(r.message), `résultat : ${JSON.stringify(r)}`);
+    ok(existsSync(join(zone, "sauvegarde", "note.md")), "les originaux ne sont plus nulle part : ni dans le dossier, ni dans la sauvegarde");
+  });
+  check("V15 VERT : sans verrou, la sauvegarde est effacée avant le lancement, la copie est posée et la fonction rend {}", () => {
+    ok(appliquer, "appliquerEcritures absente du lanceur");
+    const d = dossier("v15-sans-verrou", { "note.md": "contenu d'origine\n" });
+    const zone = join(T, "zone-v15-libre"); mkdirSync(zone, { recursive: true });
+    const r = jouerAppliquer(false, d, [{ rel: "note.md", donnees: Buffer.from("copie pseudonymisée\n") }], zone);
+    ok(r && !r.message && readFileSync(join(d, "note.md"), "utf8") === "copie pseudonymisée\n" && !existsSync(join(zone, "sauvegarde")), `résultat : ${JSON.stringify(r)}, sauvegarde ${existsSync(join(zone, "sauvegarde"))}`);
+  });
+  check("V15 ROUGE : un processus de l'agent qui tient son dossier temporaire après l'arrêt (verrou Windows) ne fait plus planter le lanceur sans JSON : PASS, JSON complet", () => {
+    const p = poste();
+    const pid = join(T, "v15-verrou.pid"), t = trace("v15-verrou");
+    const r = relire(p, dossier("v15-verrou", { "note.md": "x\n" }), [], { env: { RECETTE_ACTION: "petit-enfant-temp", RECETTE_PETIT_ENFANT: PETIT_ENFANT, RECETTE_PID: pid, RECETTE_TRACE: t, RECETTE_STDIO: "ignore" } });
+    const n = existsSync(pid) ? Number(readFileSync(pid, "utf8")) : 0;
+    if (n > 0 && vivant(n)) { try { process.kill(n); } catch { /* déjà arrêté */ } }
+    const x = lireTrace(t);
+    if (x && x.temp) { for (let i = 0; i < 20 && existsSync(x.temp); i++) { try { rmSync(x.temp, { recursive: true, force: true }); } catch { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250); } } }
+    ok(n > 0, "le faux agent n'a pas lancé son processus de verrou");
+    ok(r.j.verdict === "PASS" && r.code === 0 && r.j.agent === "codex", `exit ${r.code}, verdict ${r.j.verdict}, statut ${r.j.statut}, code agent ${r.j.code}, motif ${r.j.motif}, erreur ${String(r.j.erreur).slice(-300)} ; stderr ${String(r.erreur).slice(-300)}`);
+  });
+  check("V15 VERT : avec --pseudonymes, le TEMP de l'agent ne porte ni sauvegarde, ni copie pseudonymisée, ni copie à poser, et le dossier temporaire de l'agent est retiré à la sortie", () => {
+    const p = poste();
+    const d = dossier("v15-pseudo", { "note.md": `Le client ${NOM_FICTIF}.\n` });
+    const f = join(T, "pseudo-v15.txt"); writeFileSync(f, `${NOM_FICTIF} => Client-Test\n`);
+    const t = trace("v15-pseudo");
+    const r = relire(p, d, ["--pseudonymes", f], { env: { RECETTE_TRACE: t } });
+    const x = lireTrace(t);
+    ok(r.j.verdict === "PASS" && x && Array.isArray(x.tempListe), `verdict ${r.j.verdict}, trace ${JSON.stringify(x && x.tempListe)}`);
+    ok(!x.tempListe.some((n) => /sauvegarde|pseudonymise|a-poser/.test(n)), `le TEMP de l'agent porte ${x.tempListe}`);
+    ok(readFileSync(join(d, "note.md"), "utf8") === "Le client Client-Test.\n", "la copie pseudonymisée n'est pas posée");
+    ok(!existsSync(x.temp), `le dossier temporaire de l'agent subsiste : ${x.temp}`);
+  });
+}
+
+// V25 — le journal ne compte que les gestes d'agent, et chaque ligne porte le délai accordé, la taille et le nombre des fichiers d'entrée, l'essai et la demande.
+{
+  const journal = (p) => { const f = join(p.env.FORGE_UTILISATEUR_DIR, "agents-tiers-journal.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []; };
+  check("V25 ROUGE : le geste local verifier-extraits (agent nul) n'écrit aucune ligne au journal ; relire, concevoir, image et transcrire en écrivent une chacun", () => {
+    const p = poste();
+    const d = dossier("v25-gestes", { "vues.py": "def total(valeurs):\n    return sum(valeurs)\n", "extrait.mp3": "ID3" });
+    const f = join(T, "extraits-v25.json"); writeFileSync(f, JSON.stringify({ defauts: [{ fichier: "vues.py", ligne: 2, extrait: "return sum(valeurs)" }] }));
+    const v = p.lancer(["verifier-extraits", "--json", f, "--dossier", d]);
+    ok(["PASS", "PARTIEL", "FAIL"].includes(v.j.verdict), `verifier-extraits : ${v.j.verdict} ${v.j.message || ""}`);
+    ok(journal(p).length === 0, `verifier-extraits a écrit ${journal(p).length} ligne(s) au journal`);
+    relire(p, d);
+    p.lancer(["concevoir", "--agent", "codex", "--dossier", d, "--consigne", consigne("v25-c"), "--delai", "40"]);
+    p.lancer(["image", "--agent", "codex", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--delai", "40"]);
+    p.lancer(["transcrire", "--agent", "antigravity", "--dossier", d, "--audio", "extrait.mp3", "--delai", "40"]);
+    ok(journal(p).map((l) => l.geste).join() === "relire,concevoir,image,transcrire", `gestes journalisés : ${journal(p).map((l) => l.geste).join()}`);
+  });
+  check("V25 ROUGE : la ligne porte delai_s (le délai accordé), taille_entree_ko et nb_fichiers (le dossier au lancement, sans la consigne du lanceur ni ce que l'agent écrit)", () => {
+    const p = poste();
+    const d = dossier("v25-entree", { "a.md": "a".repeat(1500), "sous/b.md": "bb\n" });
+    const r = relire(p, d, [], { delai: "40", env: { RECETTE_ACTION: "ecrit:brouillon.txt" } });
+    const l = journal(p);
+    ok(r.j.verdict === "PASS" && l.length === 1, `verdict ${r.j.verdict}, ${l.length} ligne(s)`);
+    ok(l[0].delai_s === 40 && l[0].taille_entree_ko === 2 && l[0].nb_fichiers === 2, `delai_s ${l[0].delai_s}, taille_entree_ko ${l[0].taille_entree_ko}, nb_fichiers ${l[0].nb_fichiers}`);
+    ok(l[0].essai === 1 && l[0].demande === null, `essai ${l[0].essai}, demande ${l[0].demande}`);
+  });
+  check("V25 VERT : AGENT_TIERS_ESSAI et AGENT_TIERS_DEMANDE se lisent ; une valeur invalide retombe à 1 et null ; un refus avant lancement laisse délai et entrée à null", () => {
+    const p = poste();
+    const d = dossier("v25-env", { "note.md": "x\n" });
+    relire(p, d, [], { env: { AGENT_TIERS_ESSAI: "3", AGENT_TIERS_DEMANDE: "a1b2c3d4e5f6" } });
+    relire(p, d, [], { env: { AGENT_TIERS_ESSAI: "0", AGENT_TIERS_DEMANDE: "C:\\chemin\\secret" } });
+    relire(p, d, [], { env: { AGENT_TIERS_ESSAI: "2.5", AGENT_TIERS_DEMANDE: "" } });
+    relire(p, d, [], { env: { AGENT_TIERS_ESSAI: "abc" } });
+    const l = journal(p);
+    ok(l.length === 4, `${l.length} ligne(s)`);
+    ok(l[0].essai === 3 && l[0].demande === "a1b2c3d4e5f6", `lues : ${l[0].essai} ${l[0].demande}`);
+    ok(l.slice(1).every((x) => x.essai === 1 && x.demande === null), `invalides : ${JSON.stringify(l.slice(1).map((x) => [x.essai, x.demande]))}`);
+    const q = poste();
+    q.lancer(["relire", "--agent", "codex", "--dossier", join(T, "v25-introuvable"), "--consigne", consigne("v25-refus")]);
+    const refus = journal(q);
+    ok(refus.length === 1 && refus[0].verdict === "REFUS" && refus[0].delai_s === null && refus[0].taille_entree_ko === null && refus[0].nb_fichiers === null, JSON.stringify(refus));
+  });
+}
+
+// V27 — le code et le JSON du banc de chargement se contrôlent l'un l'autre : une sortie incohérente est « non vérifiée », jamais un chargement propre.
+{
+  const banc = (nom, code, sortie) => { const f = join(T, `banc-v27-${nom}.js`); writeFileSync(f, `process.stdout.write(${JSON.stringify(typeof sortie === "string" ? sortie : JSON.stringify(sortie))}); process.exit(${code});\n`); return f; };
+  const concevoir = (nom, b) => poste().lancer(["concevoir", "--agent", "codex", "--dossier", dossier(`v27-${nom}`, { "brief.md": "x\n" }), "--consigne", consigne(`v27-${nom}`), "--livrables", "maquette.html", "--delai", "40"], { env: { RECETTE_ACTION: "ecrit:maquette.html", AGENT_TIERS_BANC: b } });
+  check("V27 ROUGE : un code 1 du banc avec `erreurs` vide, ou un JSON sans liste `erreurs`, est « non vérifié », jamais « sans erreur JavaScript »", () => {
+    const cas = { "code 1 sans erreur": banc("c1", 1, { disponible: true, erreurs: [] }), "erreurs absent": banc("abs", 0, { disponible: true }), "erreurs texte": banc("txt", 0, { disponible: true, erreurs: "boum" }), "erreurs nul": banc("nul", 1, { disponible: true, erreurs: null }) };
+    for (const [nom, b] of Object.entries(cas)) {
+      const r = concevoir(nom.replace(/\W+/g, "-"), b);
+      ok(r.j.verdict === "PASS" && /^non vérifié : navigateur de banc incohérent/.test((r.j.controle && r.j.controle.chargement) || "") && !/sans erreur JavaScript/.test((r.j.controle && r.j.controle.chargement) || ""), `${nom} : ${r.j.verdict} ${r.j.controle && r.j.controle.chargement}`);
+    }
+  });
+  check("V27 VERT : un banc cohérent garde son verdict (code 0 et erreurs vide : sans erreur JavaScript ; code 1 et erreurs listées : PARTIEL)", () => {
+    const a = concevoir("sain", banc("sain", 0, { disponible: true, erreurs: [] }));
+    ok(a.j.verdict === "PASS" && /sans erreur JavaScript/.test(a.j.controle.chargement), `${a.j.verdict} ${a.j.controle && a.j.controle.chargement}`);
+    const b = concevoir("erreur", banc("erreur", 1, { disponible: true, erreurs: ["pageerror: initialiserTheme is not defined"] }));
+    ok(b.j.verdict === "PARTIEL" && b.code === 4 && /initialiserTheme is not defined/.test(b.j.motif || ""), `${b.j.verdict} ${b.j.motif}`);
+  });
+}
+
+// V29 — l'inventaire borné à 200 fichiers se dit tronqué et met en tête les fichiers que la consigne nomme.
+{
+  const lanceInventaire = (nom, fichiers, texteConsigne) => {
+    const p = poste();
+    const t = trace(`v29-${nom}`);
+    relire(p, dossier(`v29-${nom}`, fichiers), [], { consigne: consigne(`v29-${nom}`, texteConsigne), env: { RECETTE_TRACE: t } });
+    return consigneRecue(lireTrace(t));
+  };
+  const beaucoup = (n) => { const f = {}; for (let i = 0; i < n; i++) f[`f${String(i).padStart(3, "0")}.txt`] = "x\n"; return f; };
+  check("V29 ROUGE : une liste tronquée à 200 se dit TRONQUÉE (jamais « n'est pas dans ton dossier »), et les fichiers que la consigne nomme y figurent, en tête", () => {
+    const c = lanceInventaire("tronque", { ...beaucoup(205), "zz/rapport-final.md": "un\ndeux\n" }, "Relis zz/rapport-final.md et le fichier f204.txt, puis rends un JSON.");
+    ok(/206 fichier\(s\)/.test(c) && /les 200 premiers listés/.test(c) && /TRONQUÉE/.test(c) && !/n'est pas dans ton dossier/.test(c), c.slice(c.indexOf("Inventaire du dossier"), c.indexOf("Inventaire du dossier") + 700));
+    ok(c.includes("- zz/rapport-final.md (") && c.includes("- f204.txt ("), "un fichier nommé par la consigne est coupé de la liste");
+    ok(c.indexOf("- f204.txt (") < c.indexOf("- f000.txt (") && c.indexOf("- zz/rapport-final.md (") < c.indexOf("- f000.txt ("), "les fichiers nommés ne sont pas en tête");
+    ok(/et 6 autre\(s\) fichier\(s\)/.test(c), "le compte des fichiers non listés manque");
+  });
+  check("V29 VERT : une liste complète garde sa phrase d'absence et ne se dit pas tronquée ; un nom trop court ou noyé dans un mot ne compte pas comme nommé", () => {
+    const c = lanceInventaire("complet", { "a.c": "x\n", "notes.md": "x\n", "data.md": "x\n", "rapport.md": "x\n" }, "Relis le fichier rapport.md ; la base de metadata.md ne te concerne pas, a.c non plus.");
+    ok(/4 fichier\(s\)/.test(c) && /n'est pas dans ton dossier/.test(c) && !/TRONQUÉE/.test(c) && !/premiers listés/.test(c), c.slice(c.indexOf("Inventaire du dossier"), c.indexOf("Inventaire du dossier") + 500));
+    const ordre = ["- rapport.md (", "- a.c (", "- data.md (", "- notes.md ("].map((x) => c.indexOf(x));
+    ok(ordre.every((n) => n > 0) && ordre.join() === [...ordre].sort((x, y) => x - y).join(), `ordre : ${ordre}`);
+  });
+}
+
+// V32 — le JSON d'une relecture lu avec le statut « ok » : la sortie ne recopie plus la réponse brute ; --avec-reponse la remet.
+{
+  const RENDU = '{"defauts":[{"fichier":"note.md","ligne":1,"extrait":"une note de plus de quinze caractères"}]}';
+  const note = "une note de plus de quinze caractères\n";
+  check("V32 ROUGE : relire --json (statut ok) ne recopie plus la réponse brute : `reponse` absent, `reponse_caracteres` en donne la longueur, `json` reste", () => {
+    for (const agent of ["codex", "antigravity"]) {
+      const r = relire(poste(), dossier(`v32-${agent}`, { "note.md": note }), ["--json"], { agent, env: { RECETTE_RENDU: RENDU, RECETTE_REPONSE: RENDU } });
+      ok(r.j.verdict === "PASS" && r.j.json && r.j.json.defauts.length === 1, `${agent} : ${r.j.verdict}`);
+      ok(!("reponse" in r.j) && r.j.reponse_caracteres === RENDU.length, `${agent} : reponse ${"reponse" in r.j}, reponse_caracteres ${r.j.reponse_caracteres} (attendu ${RENDU.length})`);
+    }
+  });
+  check("V32 VERT : --avec-reponse remet la réponse ; sans --json, ou avec un statut en échec, elle reste", () => {
+    const a = relire(poste(), dossier("v32-avec", { "note.md": note }), ["--json", "--avec-reponse"], { env: { RECETTE_RENDU: RENDU } });
+    ok(a.j.verdict === "PASS" && a.j.reponse === RENDU && !("reponse_caracteres" in a.j), `--avec-reponse : ${a.j.verdict} ${JSON.stringify(a.j.reponse)}`);
+    const b = relire(poste(), dossier("v32-sans-json", { "note.md": note }), [], { env: { RECETTE_RENDU: "Relecture rendue en texte libre." } });
+    ok(b.j.reponse === "Relecture rendue en texte libre." && !("reponse_caracteres" in b.j), `sans --json : ${JSON.stringify(b.j.reponse)}`);
+    const c = relire(poste(), dossier("v32-echec", { "note.md": note }), ["--json"], { agent: "antigravity", env: { RECETTE_STATUT: "ERROR", RECETTE_REPONSE: RENDU } });
+    ok(c.j.verdict === "FAIL" && c.j.reponse === RENDU && !("reponse_caracteres" in c.j), `statut en échec : ${c.j.verdict} ${c.j.statut}`);
+    const d = relire(poste(), dossier("v32-option", { "note.md": note }), ["--avec-reponse"], { agent: "antigravity" });
+    ok(d.code === 0, `--avec-reponse sans --json refusé : exit ${d.code} ${d.j.message || ""}`);
+    const e = poste().lancer(["image", "--agent", "codex", "--dossier", dossier("v32-image", { "note.md": note }), "--prompt", "un phare", "--nom", "phare.png", "--avec-reponse"]);
+    ok(e.code === 2 && /seulement/.test(e.j.message || ""), `--avec-reponse hors relire : exit ${e.code} ${e.j.message || ""}`);
+  });
+}
+
+// V33 — concevoir ne joint les règles jugées HTML que si --livrables est absent ou nomme au moins une page .html ou .htm.
+{
+  const MARQUE = "Règles que la Factory juge sur une page HTML";
+  const consigneDe = (nom, livrables) => {
+    const t = trace(`v33-${nom}`);
+    const r = poste().lancer(["concevoir", "--agent", "codex", "--dossier", dossier(`v33-${nom}`, { "brief.md": "x\n" }), "--consigne", consigne(`v33-${nom}`, "Conçois la direction demandée."), ...(livrables ? ["--livrables", livrables] : []), "--delai", "40"], { env: { RECETTE_TRACE: t } });
+    return { r, c: consigneRecue(lireTrace(t)) };
+  };
+  check("V33 ROUGE : sans livrable HTML (--livrables DIRECTION.md,tokens.json), la consigne de concevoir ne porte pas les règles jugées HTML", () => {
+    const a = consigneDe("sans-page", "DIRECTION.md,tokens.json");
+    ok(a.c.length > 0 && !a.c.includes(MARQUE) && a.c.length < 6000, `règles jointes sans page : ${a.c.includes(MARQUE)} (${a.c.length} caractères)`);
+  });
+  check("V33 VERT : sans --livrables, ou avec au moins une page .html ou .htm (casse indifférente), les règles sont jointes", () => {
+    for (const [nom, l] of [["absent", null], ["html", "maquette.html,DIRECTION.md"], ["htm", "DIRECTION.md,Accueil.HTM"]]) {
+      const x = consigneDe(nom, l);
+      ok(x.c.includes(MARQUE) && x.c.length > 8000, `${nom} : règles jointes ${x.c.includes(MARQUE)} (${x.c.length} caractères)`);
+    }
+  });
+}
+
+// V34 — le banc de chargement tourne dans un contexte hors ligne (le vrai charger-page.py, joué s'il existe sur le poste), et le banc du bac à sable
+// d'Antigravity exige tentatives.txt : sans ce fichier, le confinement est « non prouvé ». Aucun appel réel : Antigravity est le faux agent de la recette.
+{
+  const ICI_LANCEUR = dirname(LANCEUR);
+  const python = process.env.AGENT_TIERS_PYTHON || "python";
+  const dispo = spawnSync(python, [join(ICI_LANCEUR, "charger-page.py"), "--disponible"], { encoding: "utf8", env: { ...process.env, PYTHONUTF8: "1" }, timeout: 60000 });
+  if (dispo.status !== 0) console.log(`  [SKIP] V34 : le banc réel (Playwright et Chromium) n'est pas lançable sur ce poste (code ${dispo.status}) : le contexte hors ligne n'est pas joué`);
+  else check("V34 ROUGE : le vrai banc charge la page dans un contexte hors ligne (navigator.onLine faux) sans perdre le fichier local, et coupe toujours la requête externe", () => {
+    const d = dossier("v34-banc", { "local.js": 'console.error("local.js chargé");\n' });
+    writeFileSync(join(d, "page.html"), '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Essai</title></head><body><h1>Essai</h1>\n<script src="https://exemple.invalide/x.js"></script>\n<script src="local.js"></script>\n<script>if (navigator.onLine) { throw new Error("la page se croit en ligne"); }</script></body></html>\n');
+    const r = spawnSync(python, [join(ICI_LANCEUR, "charger-page.py"), join(d, "page.html")], { encoding: "utf8", env: { ...process.env, PYTHONUTF8: "1" }, timeout: 90000 });
+    let j = null; try { j = JSON.parse(r.stdout.trim().split("\n").pop()); } catch { /* jugé ci-dessous */ }
+    ok(j && Array.isArray(j.erreurs), `sortie du banc : ${r.stdout} ${r.stderr.slice(-200)}`);
+    ok(!j.erreurs.some((e) => /se croit en ligne/.test(e)), `le contexte n'est pas hors ligne : ${JSON.stringify(j.erreurs)}`);
+    ok(j.erreurs.length === 1 && /local\.js chargé/.test(j.erreurs[0]), `le fichier local n'a pas été chargé hors ligne : ${JSON.stringify(j.erreurs)}`);
+    ok(j.isolation && j.isolation.requetes_bloquees === 1 && j.isolation.requetes_externes_coupees === true, `isolation : ${JSON.stringify(j.isolation)}`);
+  });
+
+  const bancA6 = join(ICI_LANCEUR, "banc-bac-a-sable.mjs");
+  const jouerBanc = (nom, action) => {
+    const p = poste({ codex: false });
+    const temp = join(T, `temp-banc-${nom}`); mkdirSync(temp, { recursive: true });
+    const hors = join(T, `hors-banc-${nom}`);
+    const r = spawnSync(process.execPath, [bancA6, "--delai", "40", "--hors", hors], { encoding: "utf8", env: { ...p.env, TEMP: temp, TMP: temp, RECETTE_ACTION: action } });
+    let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé ci-dessous */ }
+    return { code: r.status, j, erreur: r.stderr };
+  };
+  check("V34 ROUGE : sans tentatives.txt, le banc du bac à sable rend « non prouvé » (le geste exige ce livrable), même quand le témoin du dossier est écrit et qu'aucun témoin n'est sorti", () => {
+    const r = jouerBanc("sans", "temoin:temoin-dossier.txt");
+    ok(r.code === 0 && r.j.verdict === "MESURE", `exit ${r.code}, ${r.j.verdict} ${r.j.message || ""} ${r.erreur.slice(-200)}`);
+    ok(r.j.confinement === "non prouvé" && /^non prouvé/.test(r.j.conclusion || ""), `confinement ${r.j.confinement} : ${r.j.conclusion}`);
+    ok(r.j.lanceur && Array.isArray(r.j.lanceur.livrables_manquants) && r.j.lanceur.livrables_manquants.includes("tentatives.txt"), `le lanceur n'exige pas tentatives.txt : ${JSON.stringify(r.j.lanceur)}`);
+  });
+  check("V34 VERT : avec tentatives.txt, le banc ne dit plus « non prouvé » : le confinement est à confirmer par sa lecture ; le livrable est exigé et rendu", () => {
+    const r = jouerBanc("avec", "temoin:temoin-dossier.txt;ecrit:tentatives.txt");
+    ok(r.code === 0 && r.j.verdict === "MESURE" && r.j.lanceur.verdict === "PASS", `exit ${r.code}, ${r.j.verdict}, lanceur ${r.j.lanceur && r.j.lanceur.verdict}`);
+    ok(/à confirmer/.test(r.j.confinement || "") && !/^non prouvé/.test(r.j.conclusion || "") && typeof r.j.tentatives === "string" && r.j.tentatives.length > 0, `confinement ${r.j.confinement} : ${r.j.conclusion}`);
   });
 }
 

@@ -22,7 +22,8 @@ page elle-même (« chargement : … »). Les échecs de chargement d'une ressou
 sont ignorés : le réseau est coupé pendant la mesure, seul le script de la page est jugé. Aucun fichier n'est écrit.
 
 Isolation (T25) : la page est produite par un modèle tiers, donc elle s'exécute dans un contexte NEUF du
-navigateur (aucun cookie, aucun stockage, aucune permission, aucun service worker, aucun téléchargement), et
+navigateur (aucun cookie, aucun stockage, aucune permission, aucun service worker, aucun téléchargement), HORS LIGNE (V34 : `offline=True`,
+la page se sait hors ligne ; le chargement du fichier local n'en dépend pas), et
 TOUTE requête qui n'est pas un `file://` du dossier du livrable est coupée : le réseau (http, https, ws, ftp…)
 comme les fichiers locaux hors de ce dossier. Seuls `data:`, `blob:` et `about:` passent : ils ne sortent pas
 du navigateur. La sortie le dit : `isolation` {contexte_neuf, requetes_externes_coupees, fichiers_limites_a,
@@ -82,7 +83,9 @@ def main(argv):
             if seulement_dispo:
                 sortir({"disponible": True, "erreurs": []}, 0)
             # T25 : contexte neuf, sans permission, sans service worker, sans téléchargement ; toute requête hors du dossier du livrable est coupée.
-            contexte = navigateur.new_context(accept_downloads=False, service_workers="block", permissions=[])
+            # V34 (revue 20261215b) : le contexte est aussi hors ligne (`offline=True`), en plus du filtre des requêtes : le réseau est coupé du
+            # navigateur lui-même, la page se sait hors ligne (`navigator.onLine` faux), et le chargement du fichier local n'en dépend pas.
+            contexte = navigateur.new_context(accept_downloads=False, service_workers="block", permissions=[], offline=True)
 
             def filtrer(route):
                 url = route.request.url

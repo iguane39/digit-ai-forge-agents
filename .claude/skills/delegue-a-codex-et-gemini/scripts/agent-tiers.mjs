@@ -30,7 +30,7 @@
  *
  * Usage :
  *   node agent-tiers.mjs etat [--verifier] [--a-blanc]   (--a-blanc : ne pose pas la marque de l'annonce et ne sonde rien)
- *   node agent-tiers.mjs relire    --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--correspondance <table>] [--pseudonymes <table>] [--sortie <f>]
+ *   node agent-tiers.mjs relire    --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--correspondance <table>] [--pseudonymes <table>] [--avec-reponse] [--sortie <f>]
  *   node agent-tiers.mjs concevoir --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--livrables <a,b>] [--pseudonymes <table>] [--sortie <f>]
  *   node agent-tiers.mjs image     --agent codex|antigravity --dossier <d> --prompt "<texte>" --nom <fichier.png> [--sortie <f>]
  *   node agent-tiers.mjs transcrire --agent antigravity --dossier <d> --audio <extrait.mp3> [--nom transcript.json] [--duree <s>] [--contexte "<texte>"] [--sortie <f>]
@@ -60,8 +60,8 @@
  *   T22 : avant le lancement d'une relecture, l'empreinte (SHA-256) de chaque fichier du dossier est relevée ; au verdict, un fichier d'entrée
  *   modifié ou supprimé rend FAIL (code 1, motif et listes `fichiers_entree_modifies`, `fichiers_entree_supprimes`), un fichier neuf ajoute un
  *   `avertissement` sans changer le verdict.
- *   T14 : chaque geste, sauf `etat` et --a-blanc, ajoute une ligne à `agents-tiers-journal.jsonl` du même dossier que la marque : {ts, geste,
- *   agent, modele, effort, duree_s, verdict, statut, extraits, fichiers_ecrits (un nombre), version_skill} ; aucun chemin, aucun contenu,
+ *   T14 : chaque geste d'agent (relire, concevoir, image, transcrire ; ni `etat` ni verifier-extraits, V25) hors --a-blanc ajoute une ligne à `agents-tiers-journal.jsonl` du même dossier que la marque : {ts, geste,
+ *   agent, modele, effort, duree_s, verdict, statut, extraits, fichiers_ecrits (un nombre), version_skill, delai_s, taille_entree_ko, nb_fichiers, essai, demande (V25, interface 5 de la campagne trio-1.14)} ; aucun chemin, aucun contenu,
  *   aucun nom. AGENT_TIERS_JOURNAL=0 le coupe ; une écriture qui échoue ne change pas le verdict.
  *   T18 : `jouerOraclesDesign(dossier, pages)`, en fin de fichier, joue render_page.py et run-oracles-design.mjs côté pilote sur les pages
  *   d'un `concevoir` (120 s au plus par page ; AGENT_TIERS_ORACLES_DESIGN=0 la coupe).
@@ -80,7 +80,7 @@
  *   le dossier et la consigne passent la porte des noms. « _ » borde un nom comme une espace (`client_Acme_v2`), au remplacement comme au
  *   contrôle des RÉSIDUS (un nom réel encore lisible : un emprunt qui le contient, un binaire qui le porte) ; il contrôle aussi les DOUBLONS de
  *   remplacement (« Acme managés » devenu « services managés managés » quand l'emprunt est « services managés ») et les collisions de noms, sans
- *   égard à la casse. Transactionnel (T12) : la copie pseudonymisée s'écrit et se relit dans le dossier temporaire du geste, et ne remplace le
+ *   égard à la casse. Transactionnel (T12) : la copie pseudonymisée s'écrit et se relit dans la zone temporaire du lanceur (V15, distincte du TEMP de l'agent), et ne remplace le
  *   dossier qu'après la porte, juste avant le lancement ; un refus ou un incident laisse le dossier dans son état d'origine, et --a-blanc ne
  *   modifie rien. Un refus donne les comptes et les emplacements (rang du fichier, ligne), jamais un nom. Sortie `pseudonymisation` {entrees,
  *   fichiers, fichiers_modifies, fichiers_renommes, remplacements, consigne_pseudonymisee}.
@@ -92,7 +92,7 @@
  *   --livrables <a,b> (concevoir) : les fichiers que le brief demande, relatifs au dossier ; sans cette
  *   option, les fichiers écrits pendant le geste tiennent lieu de livrables.
  *   concevoir joint aussi à la consigne l'extrait de references/regles-jugees-concevoir.md (TF-2908) :
- *   les règles que les oracles du socle jugent sur une page HTML, et les commandes à rejouer.
+ *   les règles que les oracles du socle jugent sur une page HTML, et les commandes à rejouer. V33 : seulement quand --livrables est absent ou nomme au moins une page .html ou .htm.
  * Sortie : JSON {verdict, geste, agent, modele, dossier, duree_s, code, reponse, json, fichiers_ecrits, sortie}
  *   etat : JSON {verdict PRET|CLAUDE_SEUL, agents:{codex, antigravity}, disponibles, annonce, procedure}
  *   PARTIEL : ajoute {livrables, motif} ; FAIL avec --livrables : ajoute {livrables_manquants}
@@ -173,7 +173,7 @@ const LOC_CHAINE = /^(.+?\.[A-Za-z0-9]{1,8}):L?(\d+)(?:\s*[-–]\s*L?(\d+))?$/;
 const COMMUNES = { "--agent": "valeur", "--dossier": "valeur", "--sortie": "valeur", "--delai": "valeur", "--modele": "valeur", "--effort": "valeur", "--a-blanc": "drapeau" };
 const OPTIONS = {
   etat: { "--verifier": "drapeau", "--a-blanc": "drapeau", "--sortie": "valeur" },
-  relire: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--correspondance": "valeur", "--pseudonymes": "valeur" },
+  relire: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--correspondance": "valeur", "--pseudonymes": "valeur", "--avec-reponse": "drapeau" },
   concevoir: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--livrables": "valeur", "--pseudonymes": "valeur" },
   image: { ...COMMUNES, "--prompt": "valeur", "--nom": "valeur" },
   transcrire: { ...COMMUNES, "--audio": "valeur", "--nom": "valeur", "--duree": "valeur", "--contexte": "valeur" },
@@ -181,6 +181,17 @@ const OPTIONS = {
 };
 const GESTES = Object.keys(OPTIONS);
 const GESTES_AGENTS = ["relire", "concevoir", "image", "transcrire"];
+// V16 (revue 20261215b) : les clés d'API des fournisseurs ne passent jamais à un agent ni à une sonde d'etat --verifier. Un poste qui en porte
+// une pour un produit ferait facturer le geste ; les agents ne travaillent que sur l'abonnement du porteur. La comparaison ignore la casse
+// (l'environnement de Windows la ignore aussi).
+const CLES_API = ["OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_API_KEY", "ANTHROPIC_API_KEY"];
+function envSansClesApi(ajout = {}) {
+  const e = {};
+  for (const [k, v] of Object.entries(process.env)) if (!CLES_API.includes(k.toUpperCase())) e[k] = v;
+  return { ...e, ...ajout };
+}
+// Le suffixe d'effort d'un identifiant de modèle d'Antigravity (`agy models` : gemini-4-neon-low, -medium, -high, -xhigh).
+const SUFFIXE_EFFORT = /^(.*)-(none|low|medium|high|xhigh|max)$/;
 const [geste, ...reste] = process.argv.slice(2);
 const opt = (n) => { const i = reste.indexOf(n); return i >= 0 ? reste[i + 1] : null; };
 const aBlanc = reste.includes("--a-blanc");
@@ -189,7 +200,10 @@ const nomTranscript = opt("--nom") || "transcript.json";   // geste transcrire :
 let controleNoms = null;      // TF-2989 : le verdict de la porte des noms, porté par toute sortie qui suit le contrôle
 let instantane = null;        // T22 : les empreintes des fichiers d'entrée d'une relecture, relevées juste avant le lancement
 let erreurDuLancement = "";   // T9 : l'erreur du lancement (code et message), recopiée dans `erreur`
-let tmpGeste = null;          // le dossier temporaire du geste, retiré par fin() sur toute sortie
+let tmpGeste = null;          // le dossier temporaire du geste (TEMP et TMP de l'agent), retiré par fin() sur toute sortie
+let delaiAccorde = null;      // V25 : le délai accordé à l'agent, posé au lancement, lu par le journal
+let entreeMesuree = null;     // V25 : { ko, n } du dossier jetable au lancement, lu par le journal
+let zoneGeste = null;         // V15 : la zone de travail du lanceur (copie pseudonymisée, copies à poser, sauvegarde des originaux), distincte de tmpGeste, retirée par fin()
 function fin(verdict, corps, code) {
   let v = verdict, c = code;
   const ajout = {};
@@ -214,9 +228,10 @@ function fin(verdict, corps, code) {
   const f = opt("--sortie");
   if (f && !f.startsWith("--") && !aBlanc) writeFileSync(f, s);
   // T14 et T15 : le journal des gestes et le dernier succès, hors de tout dépôt ; ni l'un ni l'autre ne change le verdict.
-  if (!aBlanc && geste !== "etat" && GESTES.includes(geste)) journaliser(sortie);
+  if (!aBlanc && GESTES_AGENTS.includes(geste)) journaliser(sortie);
   if (!aBlanc && v === "PASS" && GESTES_AGENTS.includes(geste) && AGENTS.includes(sortie.agent)) noterSucces(sortie.agent);
-  if (tmpGeste) { try { rmSync(tmpGeste, { recursive: true, force: true }); } catch { /* zone temporaire */ } }
+  // V15 : ni l'un ni l'autre des deux dossiers temporaires ne peut empêcher la sortie JSON (un verrou après l'arrêt de l'agent, sous Windows).
+  for (const d of [tmpGeste, zoneGeste]) { if (d) { try { rmSync(d, { recursive: true, force: true }); } catch { /* zone temporaire */ } } }
   process.stdout.write(s);
   process.exit(c);
 }
@@ -362,17 +377,20 @@ if (reste.includes("--correspondance")) {
   entreesCorrespondance = lireCorrespondance(readFileSync(f, "utf8"));
 }
 
-// Le dossier temporaire du geste : copie pseudonymisée, réglages, dernière réponse, TEMP et TMP de l'agent (T16) ; fin() le retire sur
-// toute sortie.
+// Le dossier temporaire du geste : réglages, dernière réponse, TEMP et TMP de l'agent (T16) ; fin() le retire sur toute sortie.
+// V15 (revue 20261215b) : la copie pseudonymisée, les copies à poser et la sauvegarde des originaux (aux noms réels) vivent dans une AUTRE zone,
+// celle du lanceur, que l'agent ne reçoit jamais en TEMP ni en TMP ; fin() la retire aussi.
 const tmp = mkdtempSync(join(tmpdir(), "agent-tiers-"));
 tmpGeste = tmp;
+const zone = mkdtempSync(join(tmpdir(), "agent-tiers-zone-"));
+zoneGeste = zone;
 // La vue : les fichiers tels que l'agent les verra, { rel, chemin }. Les fichiers réservés que le lanceur va (ré)écrire n'en font pas partie.
 const reserve = (rel) => rel === FICHIER_CONSIGNE || (entreesCorrespondance !== null && rel === FICHIER_CORRESPONDANCE);
-// TF-3135 et T12 : --pseudonymes prépare la copie pseudonymisée dans le dossier temporaire (écrite et relue), sans toucher au dossier ; la
+// TF-3135 et T12 : --pseudonymes prépare la copie pseudonymisée dans la zone temporaire du lanceur (écrite et relue), sans toucher au dossier ; la
 // consigne de l'appelant est pseudonymisée en mémoire. Un résidu, un doublon ou une collision refuse (code 2), le dossier tel quel.
 let pseudonymisation = null, plan = null, vue;
 if (tablePseudonymes) {
-  plan = pseudonymiserDossier(dossier, tablePseudonymes, consigne, tmp);
+  plan = pseudonymiserDossier(dossier, tablePseudonymes, consigne, zone);
   if (plan.message) refus(plan.message);
   pseudonymisation = plan.resume;
   consigne = plan.consigne;
@@ -390,11 +408,18 @@ if (entreesCorrespondance) {
   extras.push({ rel: FICHIER_CORRESPONDANCE, donnees: Buffer.from(`Correspondance des noms d'emprunt du dossier vers les chemins lisibles (un nom d'emprunt => chemin lisible par ligne)\n${entreesCorrespondance.map(([a, l]) => `${a} => ${l}`).join("\n")}\n`, "utf8") });
 }
 
-const effort = opt("--effort") || referentiel.effort[geste];
 // Banc A1 du 15/12/2026 : Antigravity porte l'effort dans l'identifiant du modèle (gemini-4-neon-high, -medium, -low…) et refuse
 // `--model gemini-4-neon-high --effort medium` (« conflicts with --effort=medium », FAIL en 7 s). Le modèle par défaut prend donc le
-// suffixe de l'effort demandé ; un --modele explicite reste tel quel.
-const modele = opt("--modele") || (agent === "antigravity" ? modeleSelonEffort(referentiel.modeles[agent], effort) : referentiel.modeles[agent]);
+// suffixe de l'effort demandé. V17 (revue 20261215b) : un --modele explicite à suffixe d'effort donne son effort quand --effort manque, et un
+// suffixe qui contredit --effort refuse l'appel (code 2) avant tout lancement.
+let effort = opt("--effort") || referentiel.effort[geste];
+const modeleExplicite = opt("--modele");
+if (agent === "antigravity" && modeleExplicite) {
+  const suffixe = (SUFFIXE_EFFORT.exec(modeleExplicite) || [])[2];
+  if (suffixe && opt("--effort") && opt("--effort") !== suffixe) refus(`--modele : le suffixe d'effort du modèle (« ${suffixe} ») contredit --effort ; retirer --effort, ou nommer le modèle au suffixe de l'effort voulu`);
+  if (suffixe && !opt("--effort")) effort = suffixe;
+}
+const modele = modeleExplicite || (agent === "antigravity" ? modeleSelonEffort(referentiel.modeles[agent], effort) : referentiel.modeles[agent]);
 const delai = Number(opt("--delai") || (geste === "concevoir" ? 600 : geste === "transcrire" ? 900 : 400));
 if (!(delai > 0)) refus("--delai : une durée en secondes, positive");
 // TF-2915 : le geste relire n'accorde à Antigravity que read_file (voir `allow` plus bas) ; le mode sans interaction refuse tout
@@ -413,8 +438,11 @@ const prealable = sansCommande && geste === "relire"
 // 911 constats bloquants par page contre 0 à 3 chez Claude, parce que la consigne de concevoir ne transmettait pas les règles
 // jugées. Le geste concevoir joint donc l'extrait du fichier de référence, avec les commandes à rejouer ; {FORGE_ROOT} y est
 // remplacé par la racine du parc quand FORGE_ROOT la donne. Un fichier de référence absent est un refus, jamais un oubli muet.
+// V33 (revue 20261215b) : ces règles jugent une page HTML ; sans livrable HTML elles pèsent 8 762 octets pour rien. Elles ne sont jointes que si
+// --livrables est absent (les fichiers écrits tiennent lieu de livrables) ou nomme au moins une page .html ou .htm.
+const livrablesNommes = (opt("--livrables") || "").split(",").map((f) => f.trim()).filter(Boolean);
 let regles = "";
-if (geste === "concevoir") {
+if (geste === "concevoir" && (!livrablesNommes.length || livrablesNommes.some((f) => /\.html?$/i.test(f)))) {
   if (!existsSync(REGLES_JUGEES)) refus(`fichier de référence absent : ${REGLES_JUGEES} (les règles jugées s'ajoutent à la consigne de concevoir)`);
   const racine = (process.env.FORGE_ROOT || "").replace(/\\/g, "/").replace(/\/+$/, "");
   regles = "\n\n" + readFileSync(REGLES_JUGEES, "utf8").replaceAll("{FORGE_ROOT}", racine || "<racine du parc>").trimEnd();
@@ -443,7 +471,7 @@ const premisses = geste !== "relire" ? ""
 // T17 (revue 20261215a) : en relecture, Antigravity ne lance aucune commande et ne peut donc pas lister son dossier ; le lanceur le connaît. La
 // liste (chemin relatif, taille, lignes pour un texte), triée et bornée à 200 entrées, part dans la consigne des deux agents, avant le rappel
 // d'outil, qui reste la dernière consigne.
-const inventaire = geste !== "relire" ? "" : inventaireDuDossier([...vue, ...extras], 200);
+const inventaire = geste !== "relire" ? "" : inventaireDuDossier([...vue, ...extras], 200, consigne);
 // T1 (campagne trio-1.13, intégration) : `relire --json` ne rend PASS que sur une preuve de lecture (un extrait vérifié ou `fichiers_lus`).
 // Le lanceur la demande donc à tout relecteur, quelle que soit la consigne de l'appelant, juste avant le rappel d'outil.
 const preuveDemandee = geste === "relire" && reste.includes("--json")
@@ -469,7 +497,7 @@ const invite = `Ta consigne complète est dans le fichier ${FICHIER_CONSIGNE} du
 let exe, argv, cwd = dossier;
 const derniere = join(tmp, "derniere.txt");
 // T16 : TEMP et TMP de l'agent désignent le dossier temporaire du geste, jamais le %TEMP% partagé du poste.
-const envAgent = { ...process.env, TEMP: tmp, TMP: tmp };
+const envAgent = envSansClesApi({ TEMP: tmp, TMP: tmp });
 if (agent === "codex") {
   const js = cheminCodexJs();
   const viaNode = /\.(c|m)?js$/i.test(js);
@@ -497,13 +525,14 @@ if (aBlanc) fin("A_BLANC", { agent, modele, effort, dossier, exe, argv, consigne
 // fois, après la porte et juste avant le lancement ; un incident remet le dossier dans son état d'origine et refuse le geste.
 {
   const ecritures = [...(plan ? plan.ecritures : []), ...extras, { rel: FICHIER_CONSIGNE, donnees: Buffer.from(texte, "utf8") }];
-  const pose = appliquerEcritures(dossier, ecritures, plan ? plan.retraits : [], tmp);
+  const pose = appliquerEcritures(dossier, ecritures, plan ? plan.retraits : [], zone);
   if (pose.message) refus(pose.message);
 }
 // T22 : les empreintes des fichiers d'entrée d'une relecture, relevées juste avant le lancement (la consigne du lanceur exclue).
 if (geste === "relire") instantane = releverInstantane(dossier);
 
 // Lancement.
+delaiAccorde = delai; entreeMesuree = mesurerEntree(dossier);   // V25 : pour la ligne du journal
 const avant = new Set(lister(dossier));
 const t0 = Date.now();
 // La marge laissée à l'agent au-delà de son propre délai : 30 s ; AGENT_TIERS_MARGE_S la ramène dans les recettes.
@@ -531,7 +560,8 @@ if (r.error && r.error.code === "ETIMEDOUT") statut = "delai depasse";
 // rend alors n'est pas mesurée ici, d'où la lecture du statut, de la sortie d'erreur et de la fin de sortie).
 const delaiAtteint = statut !== "ok" && (statut === "delai depasse" || /time.?out/i.test(arret) || /print_timeout/i.test(`${(r.stderr || "").slice(-2000)}${(r.stdout || "").slice(-2000)}`));
 const fichiers_ecrits = lister(dossier).filter((f) => !avant.has(f));
-rmSync(tmp, { recursive: true, force: true });
+// V15 : le dossier temporaire de l'agent n'est plus retiré ici sans garde (un verrou Windows après l'arrêt de l'agent faisait planter le lanceur
+// sans JSON et perdait la réponse) : fin() le retire, sous garde, après avoir écrit la sortie.
 
 let json = null;
 if (reste.includes("--json")) {
@@ -548,6 +578,9 @@ const vuRefus = `${reponse}\n${r.stdout || ""}\n${r.stderr || ""}`.match(/requir
 const outilRefuse = vuRefus ? (vuRefus[1] || "inconnu") : null;
 if (outilRefuse && statut !== "ok" && statut !== "delai depasse") statut = `permission refusée (${outilRefuse})`;
 const corps = { agent, modele, effort, dossier, duree_s, code: r.status, statut, reponse, json, fichiers_ecrits, erreur: (r.stderr || "").slice(-1500) };
+// V32 (revue 20261215b) : quand le JSON d'une relecture est lu et que le statut est « ok », la réponse brute n'est plus recopiée à côté de son JSON
+// (le double des octets que Claude relit) ; sa longueur reste dans `reponse_caracteres`, et --avec-reponse la remet.
+if (geste === "relire" && json !== null && statut === "ok" && !reste.includes("--avec-reponse")) { delete corps.reponse; corps.reponse_caracteres = reponse.length; }
 if (correspondance) corps.correspondance = { entrees: correspondance.entrees, alias_absents: correspondance.alias_absents };
 if (pseudonymisation) corps.pseudonymisation = pseudonymisation;
 if (outilRefuse && statut.startsWith("permission refusée")) {
@@ -977,7 +1010,13 @@ function chargerPage(fichierAbs) {
   if (r.error) return { verifie: false, motif: `navigateur de banc indisponible (${r.error.code || r.error.message})` };
   let j = null; try { j = JSON.parse((r.stdout || "").trim().split("\n").pop()); } catch { /* sortie non JSON : jugée par le code */ }
   if (r.status === 3 || (j && j.disponible === false)) return { verifie: false, motif: `navigateur de banc indisponible (${(j && j.motif) || "prérequis absent"})` };
-  if (j && (r.status === 0 || r.status === 1)) return { verifie: true, erreurs: Array.isArray(j.erreurs) ? j.erreurs : [], ...(j.isolation ? { isolation: j.isolation } : {}) };
+  if (j && (r.status === 0 || r.status === 1)) {
+    // V27 (revue 20261215b) : le code et le JSON du banc se contrôlent l'un l'autre. Un JSON dont `erreurs` manque ou n'est pas une liste, ou un code 1
+    // sans aucune erreur, est un banc incohérent : le chargement est dit « non vérifié » (comme un banc absent), jamais lu comme un chargement propre.
+    if (!Array.isArray(j.erreurs)) return { verifie: false, motif: `navigateur de banc incohérent : son JSON ne porte pas de liste \`erreurs\` (code ${r.status})` };
+    if (r.status === 1 && !j.erreurs.length) return { verifie: false, motif: "navigateur de banc incohérent : code 1 sans aucune erreur dans son JSON" };
+    return { verifie: true, erreurs: j.erreurs, ...(j.isolation ? { isolation: j.isolation } : {}) };
+  }
   return { verifie: true, erreurs: [`chargement : le banc a planté sans rendre de verdict (code ${r.status})${(r.stderr || "").trim() ? ` : ${(r.stderr || "").trim().split("\n").pop().slice(-160)}` : ""}`] };
 }
 /** Les livrables d'un concevoir jugés avant PASS : emplacements non remplis, puis chargement sans erreur JavaScript (si `charger`). */
@@ -1118,7 +1157,7 @@ function pseudonymiserDossier(dossier, table, consigne, tmp) {
   if (residus || doublons || collisions) {
     return { message: `pseudonymisation refusée, le dossier n'a pas été modifié : ${residus} résidu(s) d'un nom réel, ${doublons} doublon(s) de remplacement, ${collisions} collision(s) de noms de fichiers${emplacements.length ? ` (${emplacements.join(" ; ")})` : ""}. Corrige la table des pseudonymes, jamais le dossier à la main.` };
   }
-  // La copie validée : chaque fichier qui change s'écrit dans le dossier temporaire du geste, puis se relit octet pour octet.
+  // La copie validée : chaque fichier qui change s'écrit dans la zone temporaire du lanceur, puis se relit octet pour octet.
   const copie = join(tmp, "pseudonymise");
   let modifies = 0, renommes = 0;
   const vue = [], ecritures = [], retraits = [];
@@ -1209,7 +1248,7 @@ function chercherDansPath(candidats) {
  * Un identifiant terminé par un niveau d'effort prend celui demandé ; un identifiant sans suffixe reste tel quel.
  */
 function modeleSelonEffort(modele, effort) {
-  const m = /^(.*)-(none|low|medium|high|xhigh|max)$/.exec(String(modele || ""));
+  const m = SUFFIXE_EFFORT.exec(String(modele || ""));
   return m && effort && m[2] !== effort ? `${m[1]}-${effort}` : modele;
 }
 
@@ -1287,7 +1326,7 @@ async function sonderCodex(modele, borneS) {
   try {
     const js = cheminCodexJs(), viaNode = /\.(c|m)?js$/i.test(js);
     const exeSonde = viaNode ? process.execPath : js, tete = viaNode ? [js] : [];
-    const env = { ...process.env, TEMP: dossierSonde, TMP: dossierSonde };
+    const env = envSansClesApi({ TEMP: dossierSonde, TMP: dossierSonde });
     const statut = await lancerBorne(exeSonde, [...tete, "login", "status"], { cwd: dossierSonde, env, delaiMs: borneS * 1000 });
     if (statut.error) return { ok: false, motif: statut.error.code === "ETIMEDOUT" ? `codex login status sans réponse en ${borneS} s` : `codex login status ne s'est pas lancé (${statut.error.code || "erreur"})` };
     const lu = `${statut.stdout}\n${statut.stderr}`;
@@ -1312,7 +1351,7 @@ async function sonderAntigravity(modele, borneS) {
     const agy = cheminAgy(), viaNode = /\.(c|m)?js$/i.test(agy);
     const reglages = join(dossierSonde, "reglages.json");
     writeFileSync(reglages, JSON.stringify({ permissions: { allow: [`read_file(${dossierSonde})`] } }, null, 2) + "\n");
-    const env = { ...process.env, TEMP: dossierSonde, TMP: dossierSonde };
+    const env = envSansClesApi({ TEMP: dossierSonde, TMP: dossierSonde });
     const r = await lancerBorne(viaNode ? process.execPath : agy, [...(viaNode ? [agy] : []), "-p", "Réponds par le seul mot OK, sans rien lire ni écrire.", "--model", modele, "--mode", "plan", "--sandbox", "--settings", reglages, "--output-format", "json", "--print-timeout", `${Math.max(5, borneS - 5)}s`], { cwd: dossierSonde, env, delaiMs: borneS * 1000 });
     if (r.error) return { ok: false, motif: r.error.code === "ETIMEDOUT" ? `invite minimale sans réponse en ${borneS} s` : `Antigravity ne s'est pas lancé (${r.error.code || "erreur"})` };
     let j = null; try { j = JSON.parse(r.stdout); } catch { /* dit ci-dessous */ }
@@ -1375,9 +1414,23 @@ async function lancerAgent(exeAgent, argvAgent, options) {
   return resultat;
 }
 
-/** T17 : l'inventaire de la vue, trié, `max` entrées au plus : chemin relatif, taille en octets, lignes pour un texte. */
-function inventaireDuDossier(vueInventaire, max = 200) {
-  const tries = [...vueInventaire].sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+/**
+ * T17 : l'inventaire de la vue, `max` entrées au plus : chemin relatif, taille en octets, lignes pour un texte. V29 (revue 20261215b) : les fichiers
+ * que la consigne de l'appelant nomme (leur chemin relatif, ou leur nom de fichier d'au moins 4 caractères, bordé de non-lettres) passent en tête,
+ * le reste suit dans l'ordre alphabétique ; au-delà de `max`, l'inventaire se dit TRONQUÉ et ne prétend plus qu'un fichier hors liste est absent.
+ */
+function inventaireDuDossier(vueInventaire, max = 200, consigneAppelant = "") {
+  const texte = String(consigneAppelant || "").replace(/\\/g, "/").toLowerCase();
+  const echapper = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const nomme = (x) => {
+    const rel = x.rel.toLowerCase();
+    const candidats = [rel, rel.slice(rel.lastIndexOf("/") + 1)].filter((c) => c.length >= 4);
+    return candidats.some((c) => new RegExp(`(?<![\\p{L}\\p{N}_./-])${echapper(c)}(?![\\p{L}\\p{N}_-])`, "u").test(texte));
+  };
+  const alpha = (a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0);
+  const classes = [...vueInventaire].map((x) => ({ x, nomme: nomme(x) }));
+  const nommes = classes.filter((c) => c.nomme).map((c) => c.x).sort(alpha);
+  const tries = [...nommes, ...classes.filter((c) => !c.nomme).map((c) => c.x).sort(alpha)];
   const decrire = (x) => {
     try {
       const taille = x.donnees ? x.donnees.length : statSync(x.chemin).size;
@@ -1391,15 +1444,20 @@ function inventaireDuDossier(vueInventaire, max = 200) {
     } catch { return `- ${x.rel} (illisible)`; }
   };
   const plus = tries.length - max;
-  return `\n\nInventaire du dossier courant, posé par le lanceur : ${tries.length} fichier(s), triés (chemin relatif, taille en octets, nombre de lignes pour un texte)${plus > 0 ? `, les ${max} premiers listés` : ""}. Tu lis chacun avec ton outil de lecture ; un fichier absent de cette liste n'est pas dans ton dossier.\n${tries.slice(0, max).map(decrire).join("\n")}${plus > 0 ? `\n- … et ${plus} autre(s) fichier(s), non listés` : ""}`;
+  const ordre = nommes.length ? "les fichiers que ta consigne nomme d'abord, puis l'ordre alphabétique" : "ordre alphabétique";
+  const fin = plus > 0
+    ? `, les ${max} premiers listés (${ordre}). Cette liste est TRONQUÉE : un fichier absent de cette liste peut exister dans ton dossier, n'en conclus jamais qu'il n'y est pas. Tu lis chacun des fichiers listés avec ton outil de lecture`
+    : `. Tu lis chacun avec ton outil de lecture ; un fichier absent de cette liste n'est pas dans ton dossier`;
+  return `\n\nInventaire du dossier courant, posé par le lanceur : ${tries.length} fichier(s), ${nommes.length ? "ceux que ta consigne nomme d'abord, puis le reste, " : ""}triés (chemin relatif, taille en octets, nombre de lignes pour un texte)${fin}.\n${tries.slice(0, max).map(decrire).join("\n")}${plus > 0 ? `\n- … et ${plus} autre(s) fichier(s), non listés` : ""}`;
 }
 
 /**
  * T12 et T9 : pose dans le dossier jetable, en une fois, ce que le lanceur y écrit. Une écriture `{ rel, source }` (copie déjà écrite et relue
  * dans le dossier temporaire) ou `{ rel, donnees }` (écrite et relue ici d'abord) remplace sa cible ; un retrait (`rel` d'un fichier renommé)
- * quitte le dossier. Les originaux touchés partent d'abord dans une sauvegarde du dossier temporaire ; un incident remet tout en place
- * (fichiers posés retirés, dossiers créés retirés, originaux rendus) et rend { message }. Sinon {} ; les dossiers vidés par un renommage et la
- * sauvegarde (qui porte les originaux, noms réels compris) sont effacés avant le lancement.
+ * quitte le dossier. Les originaux touchés partent d'abord dans une sauvegarde de la zone du lanceur (V15 : `tmpPose`, distincte du TEMP de
+ * l'agent) ; un incident remet tout en place (fichiers posés retirés, dossiers créés retirés, originaux rendus) et rend { message }. Sinon {} ;
+ * les dossiers vidés par un renommage et la sauvegarde (qui porte les originaux, noms réels compris) sont effacés avant le lancement, et une
+ * sauvegarde qui subsiste rend { message } : le lancement est refusé.
  */
 function appliquerEcritures(d, ecritures, retraits, tmpPose) {
   const sous = (base, rel) => join(base, ...rel.split("/"));
@@ -1439,7 +1497,13 @@ function appliquerEcritures(d, ecritures, retraits, tmpPose) {
     return { message: `incident d'écriture dans le dossier jetable (${e.code || e.message}) : rien n'est parti et le dossier a été remis dans son état d'origine. Vérifier qu'aucun fichier n'y est ouvert ou verrouillé, puis relancer.` };
   }
   for (const rel of retraits) for (let x = dirname(rel); x && x !== "."; x = dirname(x)) { try { rmdirSync(sous(d, x)); } catch { break; } }
-  try { rmSync(sauvegarde, { recursive: true, force: true }); rmSync(pose, { recursive: true, force: true }); rmSync(join(tmpPose, "pseudonymise"), { recursive: true, force: true }); } catch { /* zone temporaire */ }
+  // V15 : la sauvegarde porte les originaux aux noms réels ; son effacement ne s'avale plus. Une sauvegarde qui subsiste refuse le lancement
+  // (rien n'est parti à l'agent) ; fin() retente de l'effacer à la sortie du lanceur.
+  let subsiste = "";
+  try { rmSync(sauvegarde, { recursive: true, force: true }); } catch (e) { subsiste = e.code || e.message || "erreur"; }
+  if (!subsiste && existsSync(sauvegarde)) subsiste = "toujours présente après l'effacement";
+  try { rmSync(pose, { recursive: true, force: true }); rmSync(join(tmpPose, "pseudonymise"), { recursive: true, force: true }); } catch { /* zone temporaire */ }
+  if (subsiste) return { message: `la sauvegarde des originaux de la pseudonymisation n'a pas pu être effacée (${subsiste}) : le lancement est refusé, rien n'est parti à l'agent. Le dossier jetable porte déjà la copie pseudonymisée ; les originaux restent dans la zone temporaire du lanceur, hors du dossier de l'agent, que le lanceur retente d'effacer à sa sortie. Relancer depuis une copie neuve de l'entrée.` };
   return {};
 }
 
@@ -1481,9 +1545,19 @@ function versionSkill() {
     return m ? m[1] : null;
   } catch { return null; }
 }
+/** V25 : le nombre et la taille (en Ko, arrondie au-dessus) des fichiers d'entrée du dossier jetable, la consigne du lanceur exclue. */
+function mesurerEntree(d) {
+  let octets = 0, n = 0;
+  for (const rel of lister(d)) {
+    if (rel === FICHIER_CONSIGNE) continue;
+    try { octets += statSync(join(d, ...rel.split("/"))).size; n++; } catch { /* fichier illisible : non compté */ }
+  }
+  return { ko: Math.ceil(octets / 1024), n };
+}
 /**
- * T14 (revue 20261215a) : une ligne par geste dans `agents-tiers-journal.jsonl`, à côté de la marque du poste, hors de tout dépôt : de quoi
- * mesurer l'apport de chaque agent par geste. Aucun chemin, aucun contenu, aucun nom : des identifiants, des comptes et des verdicts.
+ * T14 (revue 20261215a) : une ligne par geste d'agent (relire, concevoir, image, transcrire ; V25 : ni `etat` ni le geste local verifier-extraits,
+ * à agent nul) dans `agents-tiers-journal.jsonl`, à côté de la marque du poste, hors de tout dépôt : de quoi mesurer l'apport de chaque agent
+ * par geste. Aucun chemin, aucun contenu, aucun nom : des identifiants, des comptes et des verdicts.
  */
 function journaliser(sortie) {
   if (process.env.AGENT_TIERS_JOURNAL === "0") return;
@@ -1500,6 +1574,15 @@ function journaliser(sortie) {
       extraits: ce ? { total: nombre(ce.total), verifies: nombre(ce.verifies), introuvables: nombre(ce.introuvables), non_verifiables: nombre(ce.non_verifiables) } : null,
       fichiers_ecrits: Array.isArray(sortie.fichiers_ecrits) ? sortie.fichiers_ecrits.length : 0,
       version_skill: versionSkill(),
+      // V25 (revue 20261215b, interface 5 de la campagne trio-1.14) : de quoi lire le coût d'un geste et relier ses essais. Le délai accordé
+      // (celui de la sortie quand elle le porte, sinon celui du lancement), la taille et le nombre des fichiers d'entrée du dossier jetable
+      // au lancement (null quand le geste a été refusé avant), le numéro d'essai (AGENT_TIERS_ESSAI, 1 par défaut) et l'identifiant de la demande
+      // (AGENT_TIERS_DEMANDE, que trio.mjs pose ; null sinon, ou si la valeur n'a pas la forme d'un identifiant : jamais un chemin ni un nom).
+      delai_s: Number.isFinite(sortie.delai_s) ? sortie.delai_s : delaiAccorde,
+      taille_entree_ko: entreeMesuree ? entreeMesuree.ko : null,
+      nb_fichiers: entreeMesuree ? entreeMesuree.n : null,
+      essai: Number.isInteger(Number(process.env.AGENT_TIERS_ESSAI)) && Number(process.env.AGENT_TIERS_ESSAI) >= 1 ? Number(process.env.AGENT_TIERS_ESSAI) : 1,
+      demande: /^[A-Za-z0-9_-]{1,64}$/.test(process.env.AGENT_TIERS_DEMANDE || "") ? process.env.AGENT_TIERS_DEMANDE : null,
     };
     mkdirSync(dossierUtilisateur(), { recursive: true });
     appendFileSync(join(dossierUtilisateur(), "agents-tiers-journal.jsonl"), JSON.stringify(ligne) + "\n");
