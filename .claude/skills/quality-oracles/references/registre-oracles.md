@@ -1,6 +1,6 @@
 # Registre des oracles de qualité par domaine
 
-> **Vue humaine** (v2.78.0, alignée sur le JSON le 14/12/2026). Source machine (orchestrateur `scripts/run-oracles.mjs`) : `registre-oracles.json`.
+> **Vue humaine** (v2.79.0, alignée sur le JSON le 15/12/2026). Source machine (orchestrateur `scripts/run-oracles.mjs`) : `registre-oracles.json`.
 > Un oracle = un contrôle **déterministe, exécuté, à verdict PASS/FAIL** (standard §3 du SKILL).
 > Ce registre **grandit** : tout domaine sans oracle reçoit un oracle (standard §3) **remonté ici** (règle §4).
 >
@@ -937,3 +937,20 @@ méthode n'a encore été exercée par aucune mission réelle, et ses fixtures s
   téléchargé (valide, puis argument inconnu rattrapé par le schéma du fournisseur), docker injoignable, cible intacte, aucun
   conteneur restant. Le cas TF-1492 (C) du fournisseur non installé rend docker injoignable pour garder la forme sans
   conteneur : son assertion n'a pas changé.
+
+## Correction du 15/12/2026 — oracle-secrets : valeurs factices ancrées, gitleaks en échec et fichiers illisibles dits (œil critique, F-01, F-04, F-05, v2.79.0)
+
+- **F-01, le fait** : l'expression des valeurs factices n'était pas ancrée (`todo`, `example`, `x{3,}`, `env[:.]` cherchés
+  n'importe où dans la valeur). Mesuré le 15/12/2026 : `password: "Prod-example-9fK2!xQ"` et `token = "mastodonR3alS3cret9"`
+  (« mas-todo-n ») rendaient PASS, deux avertissements « valeur non réelle ». **Ce qui change** : une valeur est factice quand
+  elle est exactement un mot factice, une référence d'environnement en tête, faite de gabarits (`${…}`, `{{…}}`, `<…>`) dont le
+  reste ne ressemble pas à un secret, ou porte un mot factice borné (frontières de mot) sans ressembler à un secret (12 caractères
+  ou plus, chiffre et lettre, sans espace). Le reste est une vraie valeur : bloquant. Les valeurs vraiment factices (`changeme`,
+  `${API_KEY}`, `<votre-jeton>`, `xxxxxxxx`) restent des avertissements.
+- **F-04** : seul le code 1 de gitleaks était lu. Un gitleaks qui ne se lance pas (`g.error`) ou sort sur un autre code que 0 et 1
+  est dit au `non_juge` (« gitleaks installé mais en échec : <code> ») ; le verdict ne change pas, le scanner intégré a jugé seul.
+- **F-05** : un fichier illisible (droits, verrou, lien cassé) ou en erreur de scan est compté et nommé au `non_juge`
+  (5 noms au plus, le reste compté) ; il disparaissait sans trace.
+- **Preuve** : fixtures `valeurs-factices-red.txt` (PASS avant, FAIL après) et `valeurs-factices-green.txt` (PASS, 5
+  avertissements) au manifeste ; bloc F-01 / F-04 / F-05 de la recette (faux gitleaks en tête du PATH sous Windows, jonction
+  illisible), joué rouge sur l'ancien code puis vert.

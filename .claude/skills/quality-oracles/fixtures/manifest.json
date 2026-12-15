@@ -70,6 +70,29 @@
    "provenance": "TF-1349, mesure du 24/09/2026 chez un produit — oracle-secrets classait bloquants des mots de passe de fixtures et un libelle d interface (4 bloquants sur 5, tous faux). La verte (valeur dans tests/*.test.js, libelles « Mot de passe ») rendait FAIL avant la correction et rend PASS, ses constats retrogrades en avertissement ; la rouge porte la MEME valeur hors de tout fichier de test."
   },
   {
+   "nom": "secrets-placeholders",
+   "cmd": [
+    "node",
+    "{skilldir}/scripts/oracle-secrets.mjs",
+    "{fixture}"
+   ],
+   "red": "valeurs-factices-red.txt",
+   "green": "valeurs-factices-green.txt",
+   "attendu_red": [
+    "FAIL"
+   ],
+   "attendu_green": [
+    "PASS"
+   ],
+   "attendu_messages_red": [
+    "secret en clair"
+   ],
+   "attendu_messages_green": [
+    "valeur non réelle"
+   ],
+   "provenance": "F-01, oeil critique du 15/12/2026 — l'expression des valeurs factices n'etait pas ancree (todo, example, x{3,}, env[:.] cherches n'importe ou) : `password: \"Prod-example-9fK2!xQ\"` et `token = \"mastodonR3alS3cret9\"` rendaient PASS, retrogrades en « valeur non reelle ». La rouge porte ces deux valeurs (FAIL apres correction, PASS avant, mesure du 15/12/2026) ; la verte porte des valeurs vraiment factices (changeme, ${API_KEY}, <votre-jeton>, xxxxxxxx, env:…) qui restent des avertissements et un PASS."
+  },
+  {
    "nom": "sast",
    "cmd": [
     "node",

@@ -46,7 +46,24 @@ const HIGH = [
   [/\bBearer\s+[A-Za-z0-9\-_.]{24,}\b/, 'jeton Bearer en clair']
 ];
 const ASSIGN = /\b(pass(?:word|wd)?|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret)\b\s*[:=]\s*['"]([^'"]{6,})['"]/gi;
-const PLACEHOLDER = /\{\{|\$\{|<[^>]+>|x{3,}|changeme|example|redacted|\*{3,}|placeholder|todo|env[:.]|process\.env|os\.environ|getenv/i;
+// F-01 (œil critique du 15/12/2026) — LA VALEUR FACTICE SE JUGE SUR LA VALEUR ENTIÈRE. L'ancienne expression, non ancrée, cherchait
+// `todo`, `example`, `x{3,}`, `env[:.]`… N'IMPORTE OÙ dans la valeur : `password: "Prod-example-9fK2!xQ"` et `token = "mastodonR3alS3cret9"`
+// (mas-TODO-n) rendaient PASS, rétrogradés en « valeur non réelle ». Désormais, une valeur est factice quand elle est : 1) EXACTEMENT un
+// mot factice (`changeme`, `example`, `xxxx`, `****`…) ; 2) une référence d'environnement EN TÊTE (`process.env…`, `os.environ…`,
+// `getenv…`, `env:…`, `env.…`) ; 3) faite de gabarits (`${…}`, `{{…}}`, `<…>`) dont le RESTE ne ressemble pas à un secret ; 4) un mot
+// factice entre frontières de mot, dans une valeur qui ne RESSEMBLE PAS à un secret (`RESSEMBLE_A_UN_SECRET`, plus bas). Le reste est lu
+// comme une vraie valeur : bloquant, ou rétrogradé par les autres règles de `scanText`.
+const FACTICE_ENTIER = /^(?:changeme|example|redacted|placeholder|todo|x{3,}|\*{3,})$/i;
+const FACTICE_BORNE = /(?<![A-Za-z0-9])(?:changeme|example|redacted|placeholder|todo|x{3,})(?![A-Za-z0-9])|\*{3,}/i;
+const REFERENCE_ENV = /^(?:process\.env|os\.environ|getenv|env[:.])/i;
+const GABARIT = /\$\{[^}]*\}|\{\{[^}]*\}\}|<[^>]+>/g;
+function estFactice(val) {
+  const v = val.trim();
+  if (FACTICE_ENTIER.test(v) || REFERENCE_ENV.test(v)) return true;
+  const sansGabarit = v.replace(GABARIT, '');
+  if (sansGabarit !== v) return !RESSEMBLE_A_UN_SECRET.test(sansGabarit);
+  return FACTICE_BORNE.test(v) && !RESSEMBLE_A_UN_SECRET.test(v);
+}
 
 // TF-1349 (24/09/2026) — DONNÉES DE TEST ET LIBELLÉS. Mesuré chez un produit : 4 constats bloquants sur
 // 5, tous faux — des mots de passe de FIXTURES et un libellé d'interface (« password: 'Mot de passe' »).
@@ -76,7 +93,7 @@ function scanText(txt, file, findings) {
   let m;
   while ((m = ASSIGN.exec(txt))) {
     const val = m[2];
-    if (PLACEHOLDER.test(val) || /^(true|false|null|none|)$/i.test(val)) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » à valeur non réelle (placeholder/env) — OK', where: file });
+    if (estFactice(val) || /^(true|false|null|none|)$/i.test(val)) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » à valeur non réelle (placeholder/env) — OK', where: file });
     else if (LIBELLE.test(val.trim())) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » à un LIBELLÉ (mots séparés par des espaces), pas à un secret — rétrogradée (TF-1349)', where: file });
     else if (/^token$/i.test(m[1]) && UNITE_DE_MESURE.test(ligneAvant(txt, m.index)) && !RESSEMBLE_A_UN_SECRET.test(val.trim())) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » : le mot désigne ici l\'UNITÉ DE MESURE d\'un modèle de langage (« premier token », « par token »), pas un jeton d\'accès — rétrogradée (TF-2988)', where: file });
     else if (deTest) findings.push({ sev: 'warn', msg: 'valeur en clair dans un fichier de TEST : affectation « ' + m[1] + ' » — rétrogradée en avertissement (TF-1349) ; vérifier qu\'elle n\'ouvre aucun service réel', where: file });
@@ -97,10 +114,20 @@ function listFiles(p) {
 }
 
 const findings = [];
+// F-05 (œil critique du 15/12/2026) — UN FICHIER NON LU N'EST PAS UN FICHIER PROPRE. Un fichier illisible (droits, verrou, lien
+// cassé) et une erreur de scan disparaissaient sans trace : le verdict PASS valait aussi pour ce qui n'avait pas été jugé. Les deux
+// sont désormais comptés et NOMMÉS au non_juge (le verdict ne change pas : le constat est dit, pas inventé).
+const illisibles = [], erreursScan = [];
+const nomRelatif = f => path.relative(fs.statSync(target).isDirectory() ? target : path.dirname(target), path.resolve(f)).split(path.sep).join('/');
 for (const f of listFiles(target).filter(dansPerimetre)) {
-  let buf; try { buf = fs.readFileSync(f); } catch { continue; }
+  let buf; try { buf = fs.readFileSync(f); } catch { illisibles.push(f); continue; }
   if (buf.includes(0)) continue; // binaire
-  try { scanText(new TextDecoder('utf-8', { fatal: false }).decode(buf), f, findings); } catch {}
+  try { scanText(new TextDecoder('utf-8', { fatal: false }).decode(buf), f, findings); } catch { erreursScan.push(f); }
+}
+for (const [liste, quoi] of [[illisibles, 'illisible(s)'], [erreursScan, 'en erreur de scan']]) {
+  if (!liste.length) continue;
+  const noms = liste.map(nomRelatif);
+  NJ.push(noms.length + ' fichier(s) ' + quoi + ', NON jugé(s) (F-05) : ' + noms.slice(0, 5).join(', ') + (noms.length > 5 ? ' (+' + (noms.length - 5) + ')' : ''));
 }
 // gitleaks en complément si présent
 // TF-1701 (lot Produit-82 20261014b, RA-2) — SES CONSTATS SE LISENT UN PAR UN. Le verdict ne lisait
@@ -128,6 +155,10 @@ if (spawnSync(process.platform === 'win32' ? 'where' : 'which', ['gitleaks'], { 
   const g = spawnSync('gitleaks', ['detect', '--no-git', '--no-banner', '-s', target, '--report-format', 'json', '--report-path', rapport], { encoding: 'utf8' });
   let lus = null; try { lus = JSON.parse(fs.readFileSync(rapport, 'utf8')); } catch { /* illisible : bloquant ci-dessous */ }
   try { fs.rmSync(rapport, { force: true }); } catch { /* rapport temporaire : rien à garder */ }
+  // F-04 (œil critique du 15/12/2026) — SEUL `status === 1` était lu : un gitleaks qui ne se lance pas (`g.error`, statut null : binaire
+  // bloqué, délai, signal) ou qui sort sur un autre code laissait le verdict PASS sans dire que le complément n'avait rien jugé. Il
+  // est maintenant dit au non_juge, avec le code seul (ni sortie ni message : ils peuvent citer un fichier ou une valeur).
+  if (g.status !== 0 && g.status !== 1) NJ.push('gitleaks installé mais en échec : ' + (g.error ? (g.error.code || 'erreur de lancement') : g.status !== null ? 'code ' + g.status : 'signal ' + g.signal) + ' — le complément gitleaks n\'a RIEN jugé (F-04), seul le scanner intégré a jugé');
   if (g.status === 1) {
     if (!Array.isArray(lus) || !lus.length) findings.push({ sev: 'bloquant', msg: 'gitleaks a détecté des secrets', where: (g.stdout || g.stderr || '').split('\n').slice(0, 2).join(' | ') });
     else for (const x of lus) {

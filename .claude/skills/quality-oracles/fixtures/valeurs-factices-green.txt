@@ -1,0 +1,5 @@
+password: "changeme"
+api_key = "${API_KEY}"
+token: "<votre-jeton>"
+secret = "xxxxxxxx"
+client_secret = "env:CLIENT_SECRET_1"

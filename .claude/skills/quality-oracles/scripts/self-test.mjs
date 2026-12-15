@@ -4874,6 +4874,81 @@ else {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
+// F-01 / F-04 / F-05 (œil critique du 15/12/2026) — TROIS TROUS D'ORACLE-SECRETS. F-01 : l'expression des valeurs factices n'était pas
+// ancrée (`todo`, `example`, `x{3,}`, `env[:.]` cherchés n'importe où dans la valeur) : `Prod-example-9fK2!xQ` et `mastodonR3alS3cret9`
+// rendaient PASS. F-04 : seul le code 1 de gitleaks était lu, un gitleaks qui ne se lance pas ou sort sur un autre code laissait PASS sans
+// le dire. F-05 : un fichier illisible disparaissait sans trace. Chaque trou a son sens ROUGE (avant la correction : PASS et rien au
+// non_juge) et son sens VERT (après : FAIL, ou la ligne au non_juge, ou le même PASS quand la valeur est vraiment factice). Valeurs
+// assemblées ici ; un gitleaks réel, s'il est installé, ajoute ses propres constats (`gitleaks …`) : le banc F-01 ne lit que ceux du
+// scanner intégré, et F-04 le remplace par un faux placé en tête du PATH.
+{
+  const SECRETS = path.join(SKILLDIR, 'scripts', 'oracle-secrets.mjs');
+  const jouer = (cible, env) => {
+    const r = spawnSync(process.execPath, [SECRETS, cible], { encoding: 'utf8', timeout: 120000, env: env || process.env });
+    try { return JSON.parse(r.stdout); } catch { return null; }
+  };
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-secrets-f01-'));
+  try {
+    // F-01 — un fichier par cas ; les valeurs réelles contiennent un mot factice sans frontière ou dans une valeur qui ressemble à un secret.
+    const R = ['Prod-' + 'example-9fK2!xQ', 'masto' + 'donR3alS3cret9', '${PREFIX}-' + 'Zq8vK2mT9xLp', 'xxxx' + 'Qm7wZ4xT9pLc2Vn'];
+    const V = ['changeme', '${API_KEY}', '<votre-jeton>', 'xxxxxxxx', 'process.env.API_TOKEN_2', 'env:CLIENT_SECRET_1', 'your-example-token', '{{ vault_password }}'];
+    const dossier = path.join(tmp, 'f01'); fs.mkdirSync(dossier);
+    R.forEach((v, i) => fs.writeFileSync(path.join(dossier, `reel-${i}.txt`), `password: "${v}"\n`));
+    V.forEach((v, i) => fs.writeFileSync(path.join(dossier, `factice-${i}.txt`), `password: "${v}"\n`));
+    const j = jouer(dossier);
+    const sev = nom => ((j && j.findings) || []).filter(f => path.basename(String(f.where)) === nom && !/^gitleaks /.test(f.msg)).map(f => f.sev);
+    const reelsPasses = R.map((_, i) => `reel-${i}.txt`).filter(n => sev(n).join() !== 'bloquant');
+    const facticesDurcis = V.map((_, i) => `factice-${i}.txt`).filter(n => sev(n).join() !== 'warn');
+    !j ? ko('F-01 : sortie d\'oracle-secrets illisible')
+      : reelsPasses.length ? ko(`F-01 : ${reelsPasses.length} vraie(s) valeur(s) rétrogradée(s) en « valeur non réelle » au lieu de bloquer : ${reelsPasses.join(', ')}`)
+        : facticesDurcis.length ? ko(`F-01 : ${facticesDurcis.length} valeur(s) vraiment factice(s) devenue(s) bloquante(s) ou perdue(s) : ${facticesDurcis.join(', ')} — le remède ne doit pas durcir les factices`)
+          : j.verdict !== 'FAIL' ? ko(`F-01 : verdict ${j.verdict} au lieu de FAIL avec ${R.length} vraies valeurs`)
+            : ok(`F-01 : ${R.length} vraies valeurs contenant example, x{3,} ou « todo » restent bloquantes (FAIL) ; ${V.length} valeurs factices (mot entier, \${…}, <…>, process.env, env:, mot factice borné) restent des avertissements`);
+
+    // F-04 / F-05 — gitleaks remplacé par un faux placé EN TÊTE du PATH. Windows seulement : un `gitleaks.cmd` seul dans un PATH réduit à
+    // System32 fait échouer le lancement (ENOENT : libuv n'exécute pas un .cmd sans shell), un `gitleaks.exe` (copie de node, qui sort sur 3
+    // par un préchargement) fait sortir sur un autre code que 0 et 1. Ailleurs : dit, non joué.
+    const propre = path.join(tmp, 'propre'); fs.mkdirSync(propre); fs.writeFileSync(path.join(propre, 'a.txt'), 'rien a signaler\n');
+    const njDe = jj => ((jj && jj.non_juge) || []).filter(x => /gitleaks installé mais en échec/.test(x));
+    if (process.platform !== 'win32') ok('F-04 : banc non joué hors Windows (faux gitleaks .cmd/.exe) — rien n\'est dit prouvé ici');
+    else {
+      const sys32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+      const fauxCmd = path.join(tmp, 'faux-cmd'); fs.mkdirSync(fauxCmd); fs.writeFileSync(path.join(fauxCmd, 'gitleaks.cmd'), '@exit /b 0\r\n');
+      const fauxExe = path.join(tmp, 'faux-exe'); fs.mkdirSync(fauxExe); fs.copyFileSync(process.execPath, path.join(fauxExe, 'gitleaks.exe'));
+      const precharge = path.join(tmp, 'sortie3.cjs'); fs.writeFileSync(precharge, "if (require('node:path').basename(process.argv[1] || '') === 'detect') process.exit(3);\n");
+      const fauxZero = path.join(tmp, 'faux-zero'); fs.mkdirSync(fauxZero); fs.copyFileSync(process.execPath, path.join(fauxZero, 'gitleaks.exe'));
+      const precharge0 = path.join(tmp, 'sortie0.cjs'); fs.writeFileSync(precharge0, "if (require('node:path').basename(process.argv[1] || '') === 'detect') process.exit(0);\n");
+      const sansPath = e => { const c = { ...process.env, ...e }; for (const k of Object.keys(c)) if (k.toLowerCase() === 'path') delete c[k]; return c; };
+      const jLancement = jouer(propre, { ...sansPath({}), PATH: fauxCmd + ';' + sys32 });
+      const jCode3 = jouer(propre, { ...sansPath({ NODE_OPTIONS: '--require=' + precharge.split(path.sep).join('/') }), PATH: fauxExe + ';' + sys32 });
+      const jCode0 = jouer(propre, { ...sansPath({ NODE_OPTIONS: '--require=' + precharge0.split(path.sep).join('/') }), PATH: fauxZero + ';' + sys32 });
+      !jLancement || !jCode3 || !jCode0 ? ko('F-04 : sortie d\'oracle-secrets illisible sous faux gitleaks')
+        : njDe(jLancement).length !== 1 || !/ENOENT|EINVAL|EACCES|UNKNOWN/.test(njDe(jLancement)[0]) ? ko(`F-04 : gitleaks qui ne se lance pas n'est pas dit au non_juge (${JSON.stringify(njDe(jLancement))})`)
+          : njDe(jCode3).length !== 1 || !/code 3/.test(njDe(jCode3)[0]) ? ko(`F-04 : gitleaks sorti sur le code 3 n'est pas dit au non_juge (${JSON.stringify(njDe(jCode3))})`)
+            : njDe(jCode0).length ? ko(`F-04 sens vert : gitleaks sorti sur 0 est dit en échec à tort (${JSON.stringify(njDe(jCode0))})`)
+              : [jLancement, jCode3, jCode0].some(x => x.verdict !== 'PASS') ? ko('F-04 : le verdict d\'un fichier propre n\'est plus PASS — la ligne au non_juge ne doit pas changer le verdict')
+                : ok(`F-04 : gitleaks installé mais qui ne se lance pas (${njDe(jLancement)[0].match(/: (\S+)/)[1]}) ou sort sur le code 3 est dit au non_juge, le code 0 ne dit rien ; verdict PASS inchangé`);
+    }
+
+    // F-05 — un lien qui ne se lit pas (jonction sous Windows : EISDIR ; lien cassé ailleurs : ENOENT) est compté et nommé au non_juge.
+    const dos5 = path.join(tmp, 'f05'); fs.mkdirSync(dos5); fs.writeFileSync(path.join(dos5, 'a.txt'), 'rien a signaler\n');
+    let lienPose = true;
+    try {
+      if (process.platform === 'win32') { fs.mkdirSync(path.join(tmp, 'vers')); fs.symlinkSync(path.join(tmp, 'vers'), path.join(dos5, 'illisible.lnk'), 'junction'); }
+      else fs.symlinkSync(path.join(tmp, 'absent'), path.join(dos5, 'illisible.lnk'));
+    } catch (e) { lienPose = false; ko('F-05 : le lien d\'essai n\'a pas pu être posé (' + e.code + ') — banc non joué'); }
+    if (lienPose) {
+      const j5 = jouer(dos5);
+      const nj5 = ((j5 && j5.non_juge) || []).filter(x => /illisible\(s\)/.test(x));
+      const jPropre = jouer(propre);
+      !j5 ? ko('F-05 : sortie d\'oracle-secrets illisible')
+        : nj5.length !== 1 || !/^1 fichier\(s\) illisible\(s\)/.test(nj5[0]) || !nj5[0].includes('illisible.lnk') ? ko(`F-05 : le fichier illisible n'est pas compté et nommé au non_juge (${JSON.stringify(nj5)})`)
+          : ((jPropre && jPropre.non_juge) || []).some(x => /illisible\(s\)|erreur de scan/.test(x)) ? ko('F-05 sens vert : un dossier sans fichier illisible porte une ligne « illisible(s) » à tort')
+            : ok('F-05 : 1 fichier illisible compté et nommé (illisible.lnk) au non_juge ; dossier sans lien cassé : aucune ligne ; verdict ' + j5.verdict);
+    }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
 // TF-3005 (lot Produit-82 20261201m, RT-109, récidive de TF-1056 à 1061) — G10 SUR LE DOM APRÈS EXÉCUTION. Joué sur la page telle que
 // le navigateur la rend, oracle-filtres-tableau voyait le panneau que le composant table-filters pose dans l'en-tête de chaque colonne
 // (input.tf-search, cases input.tf-opt) comme un second contrôle de filtre : « 2 contrôles pour une seule colonne ». La recette ne disait

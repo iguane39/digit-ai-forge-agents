@@ -1,0 +1,2 @@
+password: "Prod-example-9fK2!xQ"
+token = "mastodonR3alS3cret9"
