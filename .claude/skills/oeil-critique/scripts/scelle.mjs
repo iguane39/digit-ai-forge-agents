@@ -70,8 +70,13 @@ export function devoiler(racine, { decision, choix }) {
 
 export function bilan(racine) {
   const lignes = lireScelles(racine);
-  const scellees = lignes.filter((e) => e.type === "scelle").length;
-  const choix = lignes.filter((e) => e.type === "choix");
+  // A7 (œil critique du 15/12/2026) : le journal vit au pilot et s'unit entre 2 postes ; `devoiler` refuse un second
+  // dévoilement sur un poste, mais l'union git en a laissé 2 pour D-106 (29/10 et 10/11), et le bilan rendait -1 en attente.
+  // Une décision compte une fois : son premier scellé, son premier dévoilement.
+  const scellees = new Set(lignes.filter((e) => e.type === "scelle").map((e) => e.decision)).size;
+  const premier = new Map();
+  for (const e of lignes.filter((x) => x.type === "choix").sort((a, b) => String(a.ts).localeCompare(String(b.ts)))) if (!premier.has(e.decision)) premier.set(e.decision, e);
+  const choix = [...premier.values()];
   const accords = choix.filter((e) => e.accord).length;
   return { scellees, devoilees: choix.length, en_attente: scellees - choix.length, accords, taux_adhesion: choix.length ? Math.round((accords / choix.length) * 100) / 100 : null };
 }
@@ -95,8 +100,12 @@ function selfTest() {
     sceller(racine, { decision: "D-94", option: "a", motif: "en attente" });
     const b = bilan(racine);
     if (b.scellees !== 3 || b.devoilees !== 2 || b.en_attente !== 1 || b.accords !== 1 || b.taux_adhesion !== 0.5) casse.push(`bilan faux : ${JSON.stringify(b)}`);
+    // A7 : l'union git de 2 postes ajoute un second dévoilement de D-93, plus tardif et en désaccord ; le bilan ne bouge pas.
+    ajouter(racine, { type: "choix", decision: "D-93", choix: "a", recommandation: "c", accord: false, poste: "AUTRE-POSTE", ts: "2999-01-01T00:00:00.000Z" });
+    const b2 = bilan(racine);
+    if (b2.devoilees !== 2 || b2.en_attente !== 1 || b2.accords !== 1) casse.push(`union de 2 postes : une décision dévoilée 2 fois comptée 2 fois, ${JSON.stringify(b2)}`);
   } finally { rmSync(racine, { recursive: true, force: true }); }
-  console.log(JSON.stringify({ outil: "scelle", self_test: casse.length ? "FAIL" : "PASS", cas: 7, casse }));
+  console.log(JSON.stringify({ outil: "scelle", self_test: casse.length ? "FAIL" : "PASS", cas: 8, casse }));
   process.exit(casse.length ? 1 : 0);
 }
 

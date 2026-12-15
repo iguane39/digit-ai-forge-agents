@@ -51,6 +51,7 @@ export function lire(racine, nom = poste(), maintenant = Date.now()) {
     dernier_palier: dernierPalier,
     palier_du: jours(dernierPalier || BORNE_INITIALE, maintenant) > PALIER_JOURS,
     indicateurs_precedents: (r && r.indicateurs) || null,
+    reference_precedente: (r && r.reference) || null,
   };
 }
 
@@ -73,8 +74,12 @@ export function avancer(racine, { debut, fin, sortie, indicateurs, palier = fals
   const manquants = INDICATEURS.filter((k) => !indicateurs || !Number.isFinite(indicateurs[k]) || indicateurs[k] < 0);
   if (manquants.length) throw new Error(`indicateurs absents ou non numériques : ${manquants.join(", ")} — sans eux, le progrès ne se compare pas`);
   const garde = Object.fromEntries(INDICATEURS.map((k) => [k, indicateurs[k]]));
-  const evol = evolution(avant.indicateurs_precedents, garde);
-  const r = { poste: nom, debut, fin, ts: new Date().toISOString(), palier: palier ? fin : avant.dernier_palier, indicateurs: garde, evolution: evol, sortie: lignes };
+  // A6 (œil critique du 10/11/2026) : un second avancement sur la même fin corrige le premier ; il se compare à
+  // l'exécution d'avant lui, jamais à lui-même, sans quoi toute l'évolution tombe à zéro.
+  const memeFin = !avant.premiere && Date.parse(fin) === Date.parse(avant.depuis);
+  const reference = memeFin ? avant.reference_precedente : avant.indicateurs_precedents;
+  const evol = evolution(reference, garde);
+  const r = { poste: nom, debut, fin, ts: new Date().toISOString(), palier: palier ? fin : avant.dernier_palier, indicateurs: garde, reference: reference || null, evolution: evol, sortie: lignes };
   writeFileSync(avant.fichier, JSON.stringify(r, null, 1) + "\n");
   return r;
 }
@@ -108,8 +113,12 @@ function selfTest() {
     const vieux = { demandes: 10, reprises: 4, consignes_repetees: 1, messages_hors_demande: 2, refus_hook: 3 };
     const ev = evolution(vieux, ind(10, 4));
     if (ev.duree_tour_mediane_min.ecart !== null || ev.duree_tour_mediane_min.avant !== null || ev.reprises.ecart !== 0) casse.push(`indicateur nouveau sans avant : écart nul attendu, ${JSON.stringify(ev.duree_tour_mediane_min)}`);
+    // A6 : le repère est à 40 demandes et 8 reprises (fin 26/11) ; deux avancements sur la même fin du 30/11 se comparent tous deux à 40.
+    avancer(racine, { debut: "2026-11-26T09:00:00+01:00", fin: "2026-11-30T09:00:00+01:00", sortie: "x", indicateurs: ind(30, 6) }, "POSTE-TEST");
+    const r6 = avancer(racine, { debut: "2026-11-26T09:00:00+01:00", fin: "2026-11-30T09:00:00+01:00", sortie: "x corrigé", indicateurs: ind(32, 6) }, "POSTE-TEST");
+    if (r6.evolution.demandes.avant !== 40 || r6.evolution.demandes.ecart !== -8) casse.push(`second avancement sur la même fin : comparé à 40 demandes attendu, ${JSON.stringify(r6.evolution.demandes)}`);
   } finally { rmSync(racine, { recursive: true, force: true }); }
-  console.log(JSON.stringify({ outil: "repere", self_test: casse.length ? "FAIL" : "PASS", cas: 12, casse }));
+  console.log(JSON.stringify({ outil: "repere", self_test: casse.length ? "FAIL" : "PASS", cas: 13, casse }));
   process.exit(casse.length ? 1 : 0);
 }
 

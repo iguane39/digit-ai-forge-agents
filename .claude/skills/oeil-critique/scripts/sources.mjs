@@ -325,6 +325,15 @@ export function pseudonymiserParc(texte, noms, pseudoProduit, composesDes = Infi
   return String(texte).replace(new RegExp(motif, "giu"), (m) => pseudoProduit(parNom.get(m.toLowerCase())));
 }
 
+/** Jetons des relectures d'intention lus au relevé de la flotte ; un relevé illisible rend son motif, jamais un null muet
+ *  (œil critique du 10/11/2026, A5 : le relevé avait rendu null sur un délai dépassé, lu comme « aucune relecture »). */
+export function jetonsRelectures(flotte) {
+  if (!flotte || flotte.illisible) return { jetons: null, motif: `relevé de flotte illisible (exit ${flotte ? flotte.exit : "?"}, délai dépassé ou sortie non JSON) : ${String((flotte && flotte.tete) || "").slice(0, 120)}` };
+  const essai = flotte.indicateurs && flotte.indicateurs.essai_relecture_intention;
+  if (!essai || !Number.isFinite(essai.jetons)) return { jetons: null, motif: "relevé de flotte lu, sans indicateur essai_relecture_intention.jetons" };
+  return { jetons: essai.jetons, motif: null };
+}
+
 export function silencieux(racine, depuis, profils, anonymiser, pseudoProduit, estPublic) {
   // Refuser plutôt que relever en clair : sans pseudonymeur de produit, aucun nom de répertoire ne se masque.
   if (typeof pseudoProduit !== "function" || typeof estPublic !== "function") throw new Error("silencieux : pseudonymeur de produit manquant, relevé refusé");
@@ -335,13 +344,12 @@ export function silencieux(racine, depuis, profils, anonymiser, pseudoProduit, e
   const h = lireHooks(fichiers, depuisMs, (t) => anonymiser(pseudonymiserParc(t, noms, pseudoProduit)));
   // Jetons des relectures d'intention sur la période, par le relevé de la flotte du pilot.
   const jours = Math.max(1, Math.ceil((Date.now() - depuisMs) / 864e5));
-  const flotte = jouer(racine, "scripts/relever-flotte.mjs", ["--jours", String(jours), "--json"]);
-  const essai = flotte.indicateurs && flotte.indicateurs.essai_relecture_intention;
+  const j = jetonsRelectures(jouer(racine, "scripts/relever-flotte.mjs", ["--jours", String(jours), "--json"]));
   return {
     ...h,
     avertissements: rapprocher(h.avertissements, etatRegistre(racine)),
     domaines_sans_echec: domainesMuets(racine, depuis),
-    indicateurs: { decisions_reservees: decisionsReservees(racine, depuisMs), jetons_relectures: essai ? essai.jetons : null, fenetre_jetons_jours: jours },
+    indicateurs: { decisions_reservees: decisionsReservees(racine, depuisMs), jetons_relectures: j.jetons, ...(j.motif ? { jetons_relectures_motif: j.motif } : {}), fenetre_jetons_jours: jours },
   };
 }
 
@@ -472,8 +480,13 @@ async function selfTest() {
     const t = doublons([depA, depB], (d) => (d === depA ? ["lib/a.mjs"] : ["scripts/b.mjs"]));
     if (t.liste.some((x) => x.b === "dep-b:scripts/b.mjs")) casse.push("doublons témoin : une copie altérée au milieu est encore vue comme une fenêtre de 12 commune");
     if (ligneUtile("   // commentaire") !== null || ligneUtile("});") !== null || ligneUtile("  const  a =  1;") !== "const a = 1;") casse.push("doublons : la normalisation d'une ligne ne retire pas commentaires et ponctuation seule, ou ne resserre pas les espaces");
+    // A5 (œil critique du 10/11/2026) : un relevé de flotte illisible rend son motif, un relevé lu rend le nombre.
+    const ji = jetonsRelectures({ illisible: true, exit: null, tete: "" });
+    if (ji.jetons !== null || !/illisible/.test(ji.motif || "")) casse.push(`jetons des relectures : un relevé illisible doit rendre un motif, ${JSON.stringify(ji)}`);
+    const jl = jetonsRelectures({ indicateurs: { essai_relecture_intention: { jetons: 1234 } } });
+    if (jl.jetons !== 1234 || jl.motif !== null) casse.push(`jetons des relectures : 1234 sans motif attendus, ${JSON.stringify(jl)}`);
   } finally { rmSync(tmp, { recursive: true, force: true }); }
-  console.log(JSON.stringify({ outil: "sources", self_test: casse.length ? "FAIL" : "PASS", cas: 29, casse }));
+  console.log(JSON.stringify({ outil: "sources", self_test: casse.length ? "FAIL" : "PASS", cas: 31, casse }));
   process.exit(casse.length ? 1 : 0);
 }
 

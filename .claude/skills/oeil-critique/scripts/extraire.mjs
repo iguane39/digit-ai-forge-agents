@@ -27,7 +27,7 @@
  *       restent nommés. Sans cette liste, l'extraction refuse.
  * Exit 0 / 1 (refus : référentiel de pseudonymisation ou liste des produits du parc absent) / 2 (usage).
  */
-import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
 import { join, basename } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -130,6 +130,16 @@ export function repartition(durees) {
   return { nombre: s.length, mediane_min: q(0.5), p90_min: q(0.9) };
 }
 
+/** A8 (œil critique du 15/12/2026) : Claude Code purge les transcripts non modifiés depuis 30 jours (réglage
+ *  `cleanupPeriodDays`). Un repère de 40,7 jours a extrait 7 sessions du 05/11 au 12/11 sans dire pourquoi : le plus
+ *  ancien transcript restant datait du 15/11. Le bilan dit désormais la date du plus ancien et les jours déjà perdus. */
+export function purge(profils, depuisMs) {
+  let min = Infinity;
+  for (const racine of profils) for (const f of transcripts(racine, 0)) min = Math.min(min, statSync(f).mtimeMs);
+  if (!Number.isFinite(min)) return { plus_ancien_transcript: null, periode_purgee_jours: null };
+  return { plus_ancien_transcript: new Date(min).toISOString(), periode_purgee_jours: Math.max(0, Math.round(((min - depuisMs) / 864e5) * 10) / 10) };
+}
+
 export function extraire({ depuis, jusqu = null, sortie, exclure = null, profils, anonymiser, masque }) {
   // 1.5.1 : refuser plutôt qu'extraire un nom de produit hors table en clair.
   if (!masque || typeof masque.texte !== "function" || typeof masque.projet !== "function") throw new Error("extraire : masque des noms du parc manquant, extraction refusée");
@@ -166,6 +176,7 @@ export function extraire({ depuis, jusqu = null, sortie, exclure = null, profils
     }
   }
   bilan.tours = repartition(durees);
+  Object.assign(bilan, purge(profils, depuisMs));
   return bilan;
 }
 
@@ -261,8 +272,17 @@ function selfTest() {
     // Source absente refusée : sans pseudonymeur, sans parc lisible, ou sans masque, l'extraction n'écrit rien.
     const refuse = (f) => { try { f(); return false; } catch { return true; } };
     if (!refuse(() => masqueurParc(racinePilot, undefined, estPublic)) || !refuse(() => nommesDeLEcosysteme(estPublic, undefined)) || !refuse(() => masqueurParc(join(tmp, "absent", "digit-ai-factory"), pseudoParc, estPublic)) || !refuse(() => entree("out-refus", undefined)) || existsSync(join(tmp, "out-refus"))) casse.push("source absente : pseudonymeur manquant, parc illisible et masque manquant doivent refuser sans rien écrire");
+    // A8 : le plus ancien transcript restant date du 15/11 ; une période partie du 05/11 a 10 jours purgés, une partie du 20/11 aucun.
+    const dirP = join(tmp, "projects-purge", "C--dev-x");
+    mkdirSync(dirP, { recursive: true });
+    writeFileSync(join(dirP, "s-p.jsonl"), "\n");
+    const quinze = Date.parse("2026-11-15T00:00:00Z");
+    utimesSync(join(dirP, "s-p.jsonl"), quinze / 1000, quinze / 1000);
+    const pu = purge([join(tmp, "projects-purge")], Date.parse("2026-11-05T00:00:00Z"));
+    if (pu.periode_purgee_jours !== 10 || pu.plus_ancien_transcript !== "2026-11-15T00:00:00.000Z") casse.push(`purge : 10 jours perdus et plus ancien au 15/11 attendus, ${JSON.stringify(pu)}`);
+    if (purge([join(tmp, "projects-purge")], Date.parse("2026-11-20T00:00:00Z")).periode_purgee_jours !== 0) casse.push("purge : une période postérieure au plus ancien transcript compte des jours perdus");
   } finally { rmSync(tmp, { recursive: true, force: true }); }
-  console.log(JSON.stringify({ outil: "extraire", self_test: casse.length ? "FAIL" : "PASS", cas: 14, casse }));
+  console.log(JSON.stringify({ outil: "extraire", self_test: casse.length ? "FAIL" : "PASS", cas: 16, casse }));
   process.exit(casse.length ? 1 : 0);
 }
 
