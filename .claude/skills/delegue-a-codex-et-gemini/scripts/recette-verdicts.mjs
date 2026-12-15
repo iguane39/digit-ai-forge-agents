@@ -14,7 +14,12 @@
  *   `verifier-extraits` : le geste qui vérifie les citations d'une réponse sans lancer d'agent.
  * Campagne trio-1.14, lot l1a (revue 20261215b), un rouge constaté sur dc606f3 puis un vert par proposition :
  *   V6  extraits : entiers ou par fragments dans l'ordre, 15 caractères comparés au moins, plus de repli sur un passage « » (interface 7) ;
- *   V4  preuve de lecture par le contenu : extrait de constat retrouvé, ou `preuves_lecture` pour une relecture sans constat ; `fichiers_lus` ne prouve plus rien (interface 6).
+ *   V4  preuve de lecture par le contenu : extrait de constat retrouvé, ou `preuves_lecture` pour une relecture sans constat ; `fichiers_lus` ne prouve plus rien (interface 6) ;
+ *   V7  délai atteint, quel que soit le geste : statut « delai depasse », `delai_atteint`, motif qui donne le remède ; `aveu_erreur` sur un FAIL d'aveu (interfaces 2 et 3) ;
+ *   V3  délai par défaut de relire selon la taille du dossier, `delai_s` en sortie (interface 2) ;
+ *   V1, V19  image récupérée chez Antigravity : dans `fichiers_ecrits`, chemins Windows à espace (nus, entre guillemets, en URI), cible ancienne, tolérance d'horloge ;
+ *   V26 PNG lu bloc par bloc jusqu'à IEND ; V2 fichier modifié en place = écrit, livrable déclaré resté identique = non livré (interface 1) ;
+ *   V5, V20  oracles de design : planté n'est plus « aucun FAIL », racine du parc sans FORGE_ROOT, oracle sauté nommé dans le résumé.
  * Le geste `verifier-extraits` et `jouerOraclesDesign` viennent de v2 : tant que l'arbre ne les porte pas, la recette joue une COPIE du lanceur à laquelle
  * elle ajoute l'aiguillage et un double (chemins du skill conservés) ; une fois v2 fusionné, elle joue le lanceur lui-même.
  * Sortie : une ligne par cas, puis « verdicts : N PASS, M FAIL » ; code 0 si aucun FAIL.
@@ -233,8 +238,10 @@ check("T3 VERT : image, un PNG valide de 64x32 écrit pendant le geste → PASS,
 // Banc A1 du 15/12/2026 : l'outil d'image d'Antigravity écrit un JPEG dans son dossier d'artefacts (brain/<conversation>/), et le geste image
 // n'a aucune commande pour le ramener : 2 images sur 2 générées, 0 livrée, FAIL. Le lanceur récupère le dernier chemin cité, sous ce dossier,
 // écrit pendant le geste. Le faux Antigravity écrit l'image dans un dossier d'artefacts factice (AGENT_TIERS_AGY_BRAIN) et cite son chemin.
-const imageAtelier = (nom, { octets, ext = "png", hors = false, vieux = false, env = {} }) => {
-  const atelier = join(T, `atelier-${nom}`), conv = join(hors ? join(T, `ailleurs-${nom}`) : atelier, "conv-1");
+// V19 (trio-1.14) : `atelierNom` nomme le dossier d'artefacts (une espace y simule un profil « Prénom Nom »), `citation(cible)` écrit la réponse à la
+// place de la citation habituelle, `cibleAncienne` pose dans le dossier un phare.png antérieur au geste.
+const imageAtelier = (nom, { octets, ext = "png", hors = false, vieux = false, env = {}, atelierNom = `atelier-${nom}`, citation = null, cibleAncienne = false }) => {
+  const atelier = join(T, atelierNom), conv = join(hors ? join(T, `ailleurs-${nom}`) : atelier, "conv-1");
   mkdirSync(conv, { recursive: true });
   const cible = join(conv, `phare_1797336145641.${ext}`), src = join(T, `source-${nom}.${ext}`); writeFileSync(src, octets);
   const f = join(T, `faux-agy-atelier-${nom}.js`);
@@ -242,10 +249,12 @@ const imageAtelier = (nom, { octets, ext = "png", hors = false, vieux = false, e
 fs.writeFileSync(${JSON.stringify(cible)}, fs.readFileSync(${JSON.stringify(src)}));
 ${vieux ? `const v = new Date(Date.now() - 3600 * 1000); fs.utimesSync(${JSON.stringify(cible)}, v, v);` : ""}
 const lien = "file:///" + ${JSON.stringify(cible.replace(/\\/g, "/"))};
-process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "Génération de l'image en cours.\\n[" + ${JSON.stringify(cible.replace(/\\/g, "/"))} + "](" + lien + ") (non copié : aucune commande autorisée) | ratio 16:9" })); process.exit(0);
+const reponse = ${citation ? JSON.stringify(citation(cible)) : `"Génération de l'image en cours.\\n[" + ${JSON.stringify(cible.replace(/\\/g, "/"))} + "](" + lien + ") (non copié : aucune commande autorisée) | ratio 16:9"`};
+process.stdout.write(JSON.stringify({ status: "SUCCESS", response: reponse })); process.exit(0);
 `);
   const p = poste(`atelier-${nom}`, { agy: true, env: { AGENT_TIERS_MARGE_S: "5", AGENT_TIERS_AGY_JS: f, AGENT_TIERS_AGY_BRAIN: atelier, ...env } });
   const d = join(T, `dossier-atelier-${nom}`); mkdirSync(d);
+  if (cibleAncienne) { writeFileSync(join(d, "phare.png"), png(8, 8)); const v = new Date(Date.now() - 3600 * 1000); utimesSync(join(d, "phare.png"), v, v); }
   return { ...p(SCRIPT, "image", "--agent", "antigravity", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--delai", "40"), d };
 };
 check("A1 ROUGE : image chez Antigravity, PNG écrit dans le dossier d'artefacts et cité par la réponse → récupéré, PASS, 64x32", () => {
@@ -676,13 +685,15 @@ check("T18 VERT : oracles non joués (joue faux) → PASS qui le dit dans contro
   const c = avecOracles("coupe", { joue: true, resultats: [{ page: "maquette.html", verdict: "FAIL", bloquants: 9 }] }, { env: { AGENT_TIERS_ORACLES_DESIGN: "0" } });
   ok(c.j.verdict === "PASS" && c.appels.length === 0 && c.j.controle.oracles_design === undefined, `coupé : ${c.j.verdict}, appels ${c.appels.length}`);
 });
-check("T18 : les oracles ne sont pas appelés quand le contrôle des livrables a déjà un défaut (branche PASS seule), ni sans page HTML ; un oracle qui plante laisse PASS et le dit", () => {
+// V5 (campagne trio-1.14) met à jour la dernière partie de ce cas : un plantage des oracles laissait PASS (« non joués ») ; il rend désormais PARTIEL,
+// aucune page n'étant jugée.
+check("T18, mis à jour par V5 : les oracles ne sont pas appelés quand le contrôle des livrables a déjà un défaut (branche PASS seule), ni sans page HTML ; un plantage des oracles rend PARTIEL et le dit", () => {
   const a = avecOracles("deja-suspect", { joue: true, resultats: [] }, { ecrits: { "maquette.html": PAGE_OK + "<style>/*__CHARTE_CSS__*/</style>", "DIRECTION.md": "# D" } });
   ok(a.j.verdict === "PARTIEL" && a.appels.length === 0, `${a.j.verdict} appels ${a.appels.length}`);
   const b = avecOracles("sans-page", { joue: true, resultats: [] }, { ecrits: { "style.css": "body{}", "DIRECTION.md": "# D" }, livrables: "style.css,DIRECTION.md" });
   ok(b.j.verdict === "PASS" && b.appels.length === 0, `${b.j.verdict} appels ${b.appels.length}`);
   const c = avecOracles("plante", "pas un objet {", { ecrits: { "maquette.html": PAGE_OK, "DIRECTION.md": "# D" } });
-  ok(c.j.verdict === "PASS" && /non joués : les oracles de design ont planté/.test(c.j.controle.oracles_design), `${c.j.verdict} ${JSON.stringify(c.j.controle)}`);
+  ok(c.j.verdict === "PARTIEL" && c.code === 4 && /planté/.test(c.j.motif || "") && /non joués : les oracles de design ont planté/.test(c.j.controle.oracles_design), `${c.j.verdict} ${c.j.motif} ${JSON.stringify(c.j.controle)}`);
 });
 
 // ======================================================================================================================================
@@ -728,6 +739,195 @@ check("V4 ROUGE : la consigne posée demande preuves_lecture (« Preuve de lectu
   relire("codex", enJson({ preuves_lecture: [PREUVE_NOTE] }), { fichiers: { "note.md": NOTE_MD }, apres: `fs.copyFileSync(path.join(d, "CONSIGNE-AGENT.md"), ${JSON.stringify(recue)});` });
   const c = existsSync(recue) ? readFileSync(recue, "utf8") : "";
   ok(/Preuve de lecture, posée par le lanceur/.test(c) && /`preuves_lecture`/.test(c) && /ne prouve aucune lecture/.test(c) && /15 caractères/.test(c), c.slice(-900));
+});
+
+// ======================================================================================================================================
+// V7 (campagne trio-1.14) — délai atteint (interfaces 2 et 3)
+// ======================================================================================================================================
+const TIMEOUT_AGY = { stdout: JSON.stringify({ status: "ERROR", response: "" }), stderr: "Error: print_timeout reached, the turn was stopped\n", code: 1 };
+const DORT = { dort: 60000, delai: 2, env: { AGENT_TIERS_MARGE_S: "1" } };
+check("V7 ROUGE : relire, Antigravity arrêté par son print_timeout → FAIL, statut « delai depasse », delai_atteint, delai_s et un motif « délai atteint » qui donne le remède (délai doublé)", () => {
+  const r = relire("antigravity", null, { ...TIMEOUT_AGY, fichiers: { "note.md": NOTE_MD } });
+  ok(r.j.verdict === "FAIL" && r.code === 1 && r.j.statut === "delai depasse" && r.j.delai_atteint === true && r.j.delai_s === 40, `${r.j.verdict} statut ${r.j.statut} delai_atteint ${r.j.delai_atteint} delai_s ${r.j.delai_s}`);
+  ok(/délai atteint/.test(r.j.motif || "") && /relance avec --delai 80\b/.test(r.j.motif || ""), `motif : ${r.j.motif}`);
+});
+check("V7 ROUGE : relire, Codex coupé par le lanceur au délai → FAIL « delai depasse » avec delai_atteint, delai_s et le remède dans le motif", () => {
+  const r = relire("codex", enJson({ note: 1 }), { ...DORT, fichiers: { "note.md": NOTE_MD } });
+  ok(r.j.verdict === "FAIL" && r.j.statut === "delai depasse" && r.j.delai_atteint === true && r.j.delai_s === 2 && /délai atteint/.test(r.j.motif || "") && /relance avec --delai 4\b/.test(r.j.motif || ""), `${r.j.verdict} ${r.j.statut} ${r.j.delai_atteint} ${r.j.delai_s} ${r.j.motif}`);
+});
+check("V7 ROUGE : image, transcrire et concevoir au délai disent tous « délai atteint » et le remède, avec delai_atteint et statut « delai depasse » — FAIL sans livrable, PARTIEL avec", () => {
+  const sansImage = geste("antigravity", "image", { ...TIMEOUT_AGY });
+  const avecImage = geste("antigravity", "image", { ...TIMEOUT_AGY, ecrits: { "phare.png": png(16, 16) } });
+  const sansTr = geste("antigravity", "transcrire", { ...TIMEOUT_AGY });
+  const avecTr = geste("antigravity", "transcrire", { ...TIMEOUT_AGY, ecrits: { "transcript.json": JSON.stringify({ tours: [{ t: "00:00", locuteur: "A", texte: "Bonjour." }] }) } });
+  const sansLiv = geste("codex", "concevoir", { ...DORT, env: { ...DORT.env, ...SANS_BANC } });
+  const avecLiv = geste("codex", "concevoir", { ...DORT, ecrits: { "maquette.html": PAGE_OK }, env: { ...DORT.env, ...SANS_BANC } });
+  for (const [nom, r, verdict, remede] of [["image sans fichier", sansImage, "FAIL", 80], ["image valide", avecImage, "PARTIEL", 80], ["transcrire sans fichier", sansTr, "FAIL", 80], ["transcrire lisible", avecTr, "PARTIEL", 80], ["concevoir sans livrable", sansLiv, "FAIL", 4], ["concevoir avec livrable", avecLiv, "PARTIEL", 4]]) {
+    ok(r.j.verdict === verdict && r.j.statut === "delai depasse" && r.j.delai_atteint === true && /délai atteint/.test(r.j.motif || "") && new RegExp(`relance avec --delai ${remede}\\b`).test(r.j.motif || ""), `${nom} : ${r.j.verdict} ${r.j.statut} ${r.j.delai_atteint} ${r.j.motif}`);
+  }
+  ok(/image non livrée/.test(sansImage.j.motif) && /aucun transcript/.test(sansTr.j.motif), "la cause propre du geste reste dite à côté du délai");
+});
+check("V7 VERT (V3) : un geste qui finit dans le délai porte delai_s (délai accordé) et aucun delai_atteint ; --a-blanc porte aussi delai_s", () => {
+  const r = relire("codex", enJson({ defauts: [{ fichier: "vues.py", ligne: 8, extrait: "return sum(valeurs)" }] }), { fichiers: { "vues.py": VUES_PY } });
+  ok(r.j.verdict === "PASS" && r.j.delai_s === 40 && r.j.delai_atteint === undefined, `${r.j.verdict} ${r.j.delai_s} ${r.j.delai_atteint}`);
+  const d = join(T, "dossier-v7-blanc"); mkdirSync(d); writeFileSync(join(d, "note.md"), NOTE_MD);
+  const b = poste("v7-blanc")(SCRIPT, "concevoir", "--agent", "codex", "--dossier", d, "--consigne", C, "--a-blanc");
+  ok(b.code === 0 && b.j.delai_s === 600, `a-blanc : ${b.j.verdict} ${b.j.delai_s}`);
+});
+check("V7 ROUGE (interface 3) : le FAIL d'un aveu d'erreur porte aveu_erreur: true ; une erreur à côté d'un constat vérifié n'en porte pas", () => {
+  const a = relire("codex", enJson({ relecteur: "Codex", note_sur_100: 0, propositions: [], erreur: "sans commande" }), { fichiers: { "note.md": NOTE_MD } });
+  ok(a.j.verdict === "FAIL" && a.code === 1 && a.j.aveu_erreur === true, `${a.j.verdict} aveu_erreur ${a.j.aveu_erreur}`);
+  const b = relire("codex", enJson({ defauts: [{ fichier: "vues.py", ligne: 8, extrait: "return sum(valeurs)" }], erreur: "annexe illisible" }), { fichiers: { "vues.py": VUES_PY } });
+  ok(b.j.verdict === "PASS" && b.j.aveu_erreur === undefined, `${b.j.verdict} ${b.j.aveu_erreur}`);
+});
+
+// ======================================================================================================================================
+// V3 (campagne trio-1.14) — délai par défaut de relire selon la taille du dossier (interface 2)
+// ======================================================================================================================================
+const blancRelire = (nom, fichiers, plus = []) => {
+  const d = join(T, `dossier-v3-${nom}`); mkdirSync(d);
+  for (const [f, t] of Object.entries(fichiers)) writeFileSync(join(d, f), t);
+  return poste(`v3-${nom}`)(SCRIPT, "relire", "--agent", "antigravity", "--dossier", d, "--consigne", C, "--a-blanc", ...plus);
+};
+const printTimeout = (r) => { const a = r.j.argv || []; const i = a.indexOf("--print-timeout"); return i >= 0 ? a[i + 1] : null; };
+check("V3 ROUGE : le délai par défaut de relire vaut 400 s plus 1 s par 4 Ko du dossier (400 Ko → 500 s), borné à 1 800 s (6 Mo) ; --delai explicite prime ; delai_s le dit", () => {
+  const ligne = "a".repeat(1023) + "\n";
+  const moyen = blancRelire("moyen", { "gros.txt": ligne.repeat(400) });
+  ok(moyen.code === 0 && printTimeout(moyen) === "500s" && moyen.j.delai_s === 500, `400 Ko : ${printTimeout(moyen)} ${moyen.j.delai_s} ${moyen.j.message || ""}`);
+  const enorme = blancRelire("enorme", { "enorme.txt": ligne.repeat(6 * 1024) });
+  ok(enorme.code === 0 && printTimeout(enorme) === "1800s" && enorme.j.delai_s === 1800, `6 Mo : ${printTimeout(enorme)} ${enorme.j.delai_s}`);
+  const explicite = blancRelire("explicite", { "gros.txt": ligne.repeat(400) }, ["--delai", "45"]);
+  ok(printTimeout(explicite) === "45s" && explicite.j.delai_s === 45, `--delai 45 : ${printTimeout(explicite)}`);
+  const petit = blancRelire("petit", { "note.md": NOTE_MD });
+  ok(printTimeout(petit) === "401s", `petit dossier : ${printTimeout(petit)}`);
+});
+check("V3 VERT : les autres gestes gardent leur délai par défaut (concevoir 600 s, transcrire 900 s, image 400 s)", () => {
+  const d = join(T, "dossier-v3-autres"); mkdirSync(d); writeFileSync(join(d, "extrait.mp3"), "ID3 audio factice"); writeFileSync(join(d, "gros.txt"), "a".repeat(800 * 1024));
+  const p = poste("v3-autres");
+  ok(printTimeout(p(SCRIPT, "concevoir", "--agent", "antigravity", "--dossier", d, "--consigne", C, "--a-blanc")) === "600s", "concevoir");
+  ok(printTimeout(p(SCRIPT, "transcrire", "--agent", "antigravity", "--dossier", d, "--audio", "extrait.mp3", "--a-blanc")) === "900s", "transcrire");
+  ok(printTimeout(p(SCRIPT, "image", "--agent", "antigravity", "--dossier", d, "--prompt", "un phare", "--nom", "p.png", "--a-blanc")) === "400s", "image");
+});
+
+// ======================================================================================================================================
+// V1 et V19 (campagne trio-1.14) — l'image récupérée chez Antigravity (interface 1)
+// ======================================================================================================================================
+check("V1 ROUGE (interface 1) : l'image qu'Antigravity laisse dans son dossier d'artefacts, récupérée par le lanceur sous --nom, entre dans fichiers_ecrits", () => {
+  const r = imageAtelier("v1", { octets: png(64, 32) });
+  ok(r.j.verdict === "PASS" && r.j.recuperation && r.j.recuperation.conversion === "copie", `${r.j.verdict} ${r.j.motif} ${JSON.stringify(r.j.recuperation)}`);
+  ok(Array.isArray(r.j.fichiers_ecrits) && r.j.fichiers_ecrits.join() === "phare.png", `fichiers_ecrits : ${JSON.stringify(r.j.fichiers_ecrits)}`);
+});
+check("V19 ROUGE : un dossier d'artefacts dont le chemin porte une espace (profil « Prénom Nom ») : chemin Windows nu, entre guillemets, ou en URI encodée → récupéré, PASS", () => {
+  const formes = [
+    ["nu", (c) => `Image enregistrée : ${c} (1024x1024, outil natif)`],
+    ["guillemets", (c) => `Image écrite dans "${c}", 1024x1024.`],
+    ["uri", (c) => `Voir [l'image](file:///${encodeURI(c.replace(/\\/g, "/"))}) générée.`],
+  ];
+  for (const [forme, citation] of formes) {
+    const r = imageAtelier(`v19-${forme}`, { octets: png(64, 32), atelierNom: `atelier v19 ${forme} Prénom Nom`, citation });
+    ok(r.j.verdict === "PASS" && r.code === 0 && r.j.recuperation && r.j.recuperation.conversion === "copie" && existsSync(join(r.d, "phare.png")), `${forme} : ${r.j.verdict} ${r.j.motif} ${JSON.stringify(r.j.recuperation)}`);
+  }
+});
+check("V19 ROUGE : une cible plus ancienne que le geste dans le dossier n'empêche plus la récupération : l'image du geste la remplace, PASS", () => {
+  const r = imageAtelier("v19-ancienne", { octets: png(64, 32), cibleAncienne: true });
+  ok(r.j.verdict === "PASS" && r.j.recuperation && r.j.controle.largeur === 64 && r.j.fichiers_ecrits.join() === "phare.png", `${r.j.verdict} ${r.j.motif} ${JSON.stringify(r.j.recuperation)} ${JSON.stringify(r.j.controle)}`);
+});
+check("V19 ROUGE : même tolérance d'horloge (1 000 ms) au contrôle qu'à la récupération : un PNG daté de 900 ms avant le lancement de l'agent est écrit pendant le geste", () => {
+  const r = IMG({ apres: `const v = new Date(Date.now() - 900); fs.utimesSync(path.join(d, "phare.png"), v, v);`, ecrits: { "phare.png": png(16, 16) } });
+  ok(r.j.verdict === "PASS" && r.code === 0, `${r.j.verdict} ${r.j.motif}`);
+});
+
+// ======================================================================================================================================
+// V26 et V2 (campagne trio-1.14) — PNG entier, fichiers écrits par empreinte (interface 1)
+// ======================================================================================================================================
+check("V26 ROUGE : un PNG tronqué juste après IHDR, au milieu de IDAT ou privé de IEND rend FAIL qui le dit ; un PNG entier passe", () => {
+  const entier = png(64, 32);
+  for (const [nom, contenu, motif] of [["après IHDR", entier.subarray(0, 33), /IEND absent/], ["dans IDAT", entier.subarray(0, 45), /tronqué/], ["sans IEND", entier.subarray(0, entier.length - 12), /IEND absent/]]) {
+    const r = IMG({ ecrits: { "phare.png": contenu } });
+    ok(r.j.verdict === "FAIL" && r.code === 1 && motif.test(r.j.motif || ""), `${nom} : ${r.j.verdict} ${r.j.motif}`);
+  }
+  const bon = IMG({ ecrits: { "phare.png": entier } });
+  ok(bon.j.verdict === "PASS" && bon.j.controle.largeur === 64, `entier : ${bon.j.verdict} ${bon.j.motif}`);
+});
+const PAGE_ANCIENNE = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Gabarit</title></head><body><h1>À refondre</h1></body></html>';
+check("V2 ROUGE : sans --livrables, une page de l'entrée réécrite en place par l'agent est un fichier écrit → PASS, fichiers_ecrits la nomme", () => {
+  const r = concevoir({ fichiers: { "maquette.html": PAGE_ANCIENNE, "brief.md": "# Brief" }, ecrits: { "maquette.html": PAGE_OK } });
+  ok(r.j.verdict === "PASS" && r.code === 0 && r.j.fichiers_ecrits.join() === "maquette.html", `${r.j.verdict} ${r.j.motif} ${JSON.stringify(r.j.fichiers_ecrits)}`);
+});
+check("V2 ROUGE : avec --livrables maquette.html, la page réécrite → PASS ; laissée intacte → FAIL (identique à l'entrée) ; à côté d'un autre livrable écrit → PARTIEL qui la nomme", () => {
+  const a = concevoir({ fichiers: { "maquette.html": PAGE_ANCIENNE }, ecrits: { "maquette.html": PAGE_OK }, args: ["--livrables", "maquette.html"] });
+  ok(a.j.verdict === "PASS" && a.code === 0, `réécrite : ${a.j.verdict} ${a.j.motif}`);
+  const b = concevoir({ fichiers: { "maquette.html": PAGE_OK }, ecrits: {}, args: ["--livrables", "maquette.html"] });
+  ok(b.j.verdict === "FAIL" && b.code === 1 && /identique/.test(b.j.motif || "") && (b.j.livrables_inchanges || []).join() === "maquette.html", `intacte : ${b.j.verdict} ${b.j.motif}`);
+  const c = concevoir({ fichiers: { "maquette.html": PAGE_OK }, ecrits: { "DIRECTION.md": "# Direction" }, args: ["--livrables", "maquette.html,DIRECTION.md"] });
+  ok(c.j.verdict === "PARTIEL" && c.code === 4 && c.j.livrables.join() === "DIRECTION.md" && (c.j.livrables_inchanges || []).join() === "maquette.html" && /identique/.test(c.j.motif || ""), `mixte : ${c.j.verdict} ${c.j.motif}`);
+});
+check("V2 VERT : une page réécrite avec le même contenu n'est pas écrite ; la table de correspondance posée par le lanceur n'entre jamais dans fichiers_ecrits", () => {
+  const a = concevoir({ fichiers: { "maquette.html": PAGE_OK }, ecrits: { "maquette.html": PAGE_OK } });
+  ok(a.j.verdict === "FAIL" && !a.j.fichiers_ecrits.length, `même contenu : ${a.j.verdict} ${JSON.stringify(a.j.fichiers_ecrits)}`);
+  const f = join(T, "table-v2.txt"); writeFileSync(f, "f0001.py => app/vues.py\n");
+  const b = relire("codex", enJson({ defauts: [{ fichier: "app/vues.py", ligne: 8, extrait: "return sum(valeurs)" }] }), { fichiers: { "f0001.py": VUES_PY }, args: ["--json", "--correspondance", f] });
+  ok(b.j.verdict === "PASS" && !b.j.fichiers_ecrits.includes("CORRESPONDANCE-CHEMINS.txt"), `${b.j.verdict} ${JSON.stringify(b.j.fichiers_ecrits)}`);
+});
+
+// ======================================================================================================================================
+// V5 et V20 (campagne trio-1.14) — oracles de design : planté n'est plus « aucun FAIL », racine du parc sans FORGE_ROOT, oracle sauté nommé
+// ======================================================================================================================================
+const fauxOracle = (nom, corps) => { const f = join(T, `oracle-${nom}.js`); writeFileSync(f, corps); return f; };
+const PARC_VIDE = join(T, "parc-vide"); mkdirSync(PARC_VIDE, { recursive: true });
+const avecVraisOracles = (nom, render) => geste("codex", "concevoir", { ecrits: { "maquette.html": PAGE_OK }, args: ["--livrables", "maquette.html"],
+  env: { ...SANS_BANC, AGENT_TIERS_ORACLES_DESIGN: "1", AGENT_TIERS_RENDER_PAGE: render, FORGE_ROOT: PARC_VIDE, AGENT_TIERS_ORACLES_BORNE_S: "30" } });
+check("V5 ROUGE : un render_page.py qui sort en 1 sans JSON (plantage) rend la page FAIL d'exécution et concevoir PARTIEL (code 4) ; le résumé dit planté", () => {
+  const r = avecVraisOracles("plante-1", fauxOracle("plante-1", 'process.stderr.write("Traceback (most recent call last): boom\\n"); process.exit(1);'));
+  ok(r.j.verdict === "PARTIEL" && r.code === 4 && /planté/.test(r.j.motif || "") && /render_page\.py/.test(r.j.motif || ""), `${r.j.verdict} ${r.j.motif}`);
+  const p = r.j.oracles_design && r.j.oracles_design.resultats[0];
+  ok(p && p.verdict === "FAIL" && p.oracles.render_page.plante === true, JSON.stringify(r.j.oracles_design));
+  ok(/planté/.test((r.j.controle || {}).oracles_design || "") && !/aucun FAIL/.test((r.j.controle || {}).oracles_design || ""), JSON.stringify(r.j.controle));
+});
+check("V5 ROUGE→VERT : sortie illisible en code 0 et verdict au code incohérent (PASS en 3) → planté, PARTIEL ; verdict SKIP → sauté, PASS qui le dit ; un FAIL en code 1 reste un FAIL de design", () => {
+  const illisible = avecVraisOracles("illisible-0", fauxOracle("illisible-0", 'process.stdout.write("pas du json"); process.exit(0);'));
+  ok(illisible.j.verdict === "PARTIEL" && /planté/.test(illisible.j.motif || ""), `illisible : ${illisible.j.verdict} ${illisible.j.motif}`);
+  const incoherent = avecVraisOracles("incoherent", fauxOracle("incoherent", 'process.stdout.write(JSON.stringify({ verdict: "PASS", breakpoints: {} })); process.exit(3);'));
+  ok(incoherent.j.verdict === "PARTIEL" && /incohérent/.test(incoherent.j.motif || ""), `incohérent : ${incoherent.j.verdict} ${incoherent.j.motif}`);
+  const saute = avecVraisOracles("saute", fauxOracle("saute", 'process.stdout.write(JSON.stringify({ verdict: "SKIP" })); process.exit(1);'));
+  ok(saute.j.verdict === "PASS" && /sauté/.test(saute.j.controle.oracles_design || "") && /render_page\.py/.test(saute.j.controle.oracles_design || ""), `sauté : ${saute.j.verdict} ${JSON.stringify(saute.j.controle)}`);
+  const design = avecVraisOracles("design", fauxOracle("design", 'process.stdout.write(JSON.stringify({ verdict: "FAIL", breakpoints: { "1280": { blocking: 2 } } })); process.exit(1);'));
+  ok(design.j.verdict === "PARTIEL" && /rendent FAIL/.test(design.j.motif || "") && !/planté/.test(design.j.motif || "") && design.j.oracles_design.resultats[0].bloquants === 2, `design : ${design.j.verdict} ${design.j.motif}`);
+});
+// V20 : la fonction extraite du lanceur et jouée avec un faux emplacement de skill, comme recette-lancement.mjs le fait pour T18.
+const sourceLanceur = readFileSync(SCRIPT, "utf8");
+const extraireFonction = (nom) => {
+  const i = sourceLanceur.indexOf(`function ${nom}(`);
+  if (i < 0) return null;
+  let profondeur = 0;
+  for (let k = sourceLanceur.indexOf("{", i); k < sourceLanceur.length; k++) {
+    if (sourceLanceur[k] === "{") profondeur++;
+    else if (sourceLanceur[k] === "}" && --profondeur === 0) return sourceLanceur.slice(i, k + 1);
+  }
+  return null;
+};
+const jouerAvecSkill = (skill, env, dossierPages, pages) => {
+  const garde = {};
+  for (const [k, v] of Object.entries(env)) { garde[k] = process.env[k]; if (v === null) delete process.env[k]; else process.env[k] = v; }
+  try {
+    const f = new Function("spawnSync", "existsSync", "mkdtempSync", "rmSync", "join", "dirname", "tmpdir", "DOSSIER_SKILL", `${extraireFonction("jouerOraclesDesign")}\nreturn jouerOraclesDesign;`)(spawnSync, existsSync, mkdtempSync, rmSync, join, dirname, tmpdir, skill);
+    return f(dossierPages, pages);
+  } finally { for (const [k, v] of Object.entries(garde)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+};
+check("V20 ROUGE : sans FORGE_ROOT, jouerOraclesDesign trouve run-oracles-design.mjs à la racine déduite du skill (<racine>/<dépôt>/.claude/skills/<skill>), et nomme l'oracle sauté", () => {
+  const racine = join(T, "parc-v20"), skill = join(racine, "depot", ".claude", "skills", "delegue-a-codex-et-gemini");
+  mkdirSync(skill, { recursive: true }); mkdirSync(join(racine, "digit-ai-forge-design", "oracles"), { recursive: true });
+  writeFileSync(join(racine, "digit-ai-forge-design", "oracles", "run-oracles-design.mjs"), 'process.stdout.write(JSON.stringify({ verdict: "PASS", oracles: [] })); process.exit(0);\n');
+  const d = join(T, "pages-v20"); mkdirSync(d); writeFileSync(join(d, "maquette.html"), PAGE_OK);
+  const o = jouerAvecSkill(skill, { FORGE_ROOT: null, AGENT_TIERS_ORACLES_DESIGN: "1", AGENT_TIERS_RENDER_PAGE: join(T, "render-absent.py") }, d, ["maquette.html"]);
+  ok(o && o.joue === true && o.resultats[0].oracles.run_oracles_design && o.resultats[0].oracles.run_oracles_design.verdict === "PASS", JSON.stringify(o));
+  ok(o.resultats[0].oracles.render_page && o.resultats[0].oracles.render_page.verdict === "SKIP" && /absent/.test(o.resultats[0].oracles.render_page.motif || ""), `render_page sauté non dit : ${JSON.stringify(o.resultats[0].oracles)}`);
+  ok(o.resultats[0].verdict === "PASS", JSON.stringify(o.resultats[0]));
+});
+check("V20 ROUGE : le résumé de concevoir nomme l'oracle sauté (run-oracles-design.mjs absent) à côté de celui qui a jugé", () => {
+  const r = avecOracles("v20-resume", { joue: true, motif: "1 page(s) jugée(s)", resultats: [{ page: "maquette.html", verdict: "PASS", bloquants: 0, oracles: { render_page: { verdict: "PASS", bloquants: 0 }, run_oracles_design: { verdict: "SKIP", bloquants: null, motif: "absent (C:/parc/digit-ai-forge-design/oracles/run-oracles-design.mjs)" } } }] });
+  const s = (r.j.controle || {}).oracles_design || "";
+  ok(r.j.verdict === "PASS" && /aucun FAIL/.test(s) && /sauté/.test(s) && /run-oracles-design\.mjs/.test(s) && /render_page\.py/.test(s), `${r.j.verdict} ${s}`);
 });
 
 console.log(`verdicts : ${pass} PASS, ${fail} FAIL`);

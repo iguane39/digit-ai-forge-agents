@@ -35,7 +35,7 @@
  *   node agent-tiers.mjs image     --agent codex|antigravity --dossier <d> --prompt "<texte>" --nom <fichier.png> [--sortie <f>]
  *   node agent-tiers.mjs transcrire --agent antigravity --dossier <d> --audio <extrait.mp3> [--nom transcript.json] [--duree <s>] [--contexte "<texte>"] [--sortie <f>]
  *   node agent-tiers.mjs verifier-extraits --json <fichier> --dossier <d> [--correspondance <table>] [--sortie <f>]   (aucun agent lancé, aucune porte des noms)
- *   options communes : --delai <s> (défaut 600 pour concevoir, 900 pour transcrire, 400 sinon) · --modele <id> · --effort <niveau> · --a-blanc
+ *   options communes : --delai <s> (défaut 600 pour concevoir, 900 pour transcrire, 400 pour image ; relire : 400 plus 1 s par 4 Ko du dossier, 1 800 au plus) · --modele <id> · --effort <niveau> · --a-blanc
  *   T20 (revue 20261215a) : chaque geste n'admet que ses options. Une option inconnue du geste (`--pseudo` pour `--pseudonymes`), une option
  *   à valeur sans valeur (absente, ou qui commence par « -- »), une option donnée deux fois ou un argument isolé refusent l'appel (code 2)
  *   avant tout travail ; le message nomme l'option, jamais la valeur.
@@ -98,6 +98,10 @@
  *   PARTIEL : ajoute {livrables, motif} ; FAIL avec --livrables : ajoute {livrables_manquants}
  *   FAIL par permission refusée (TF-2915) : statut `permission refusée (<outil>)`, ajoute {outil_refuse, motif} ;
  *   un refus tenté puis repris, geste réussi : PASS avec {refus_permission_tente}
+ *   Campagne trio-1.14 (lot l1a) : `fichiers_ecrits` liste tout fichier créé OU modifié pendant le geste, d'après les empreintes de contenu, image récupérée
+ *   chez Antigravity comprise (V1, V2) ; `delai_s` (délai accordé) porte sur toute sortie d'un geste lancé et sur --a-blanc (V3) ; au délai atteint, quel
+ *   que soit le geste : `delai_atteint: true`, statut « delai depasse » et un motif qui donne le remède, le délai doublé (V7) ; un FAIL d'aveu d'erreur
+ *   porte `aveu_erreur: true` (V7) ; concevoir dit `livrables_inchanges` quand un livrable déclaré est resté identique à l'entrée (V2).
  * Exit : 0 l'agent a rendu, ou verdict ABSENT (agent non configuré, pas une erreur), ou `etat`
  *        · 1 l'agent a échoué, dépassé le délai sans livrable, ou rendu un JSON illisible avec --json
  *          · 1 aussi (TF-3053) : avec --json, l'agent a rendu un JSON dont la clé `erreur` est renseignée et dont toutes les autres
@@ -395,7 +399,7 @@ const effort = opt("--effort") || referentiel.effort[geste];
 // `--model gemini-4-neon-high --effort medium` (« conflicts with --effort=medium », FAIL en 7 s). Le modèle par défaut prend donc le
 // suffixe de l'effort demandé ; un --modele explicite reste tel quel.
 const modele = opt("--modele") || (agent === "antigravity" ? modeleSelonEffort(referentiel.modeles[agent], effort) : referentiel.modeles[agent]);
-const delai = Number(opt("--delai") || (geste === "concevoir" ? 600 : geste === "transcrire" ? 900 : 400));
+const delai = Number(opt("--delai") || (geste === "concevoir" ? 600 : geste === "transcrire" ? 900 : geste === "relire" ? delaiDeRelecture([...vue, ...extras]) : 400));
 if (!(delai > 0)) refus("--delai : une durée en secondes, positive");
 // TF-2915 : le geste relire n'accorde à Antigravity que read_file (voir `allow` plus bas) ; le mode sans interaction refuse tout
 // autre outil, sans pouvoir le demander, et une commande tentée faisait échouer le geste en « json illisible ». La consigne
@@ -492,7 +496,7 @@ if (agent === "codex") {
 }
 const interdits = argv.filter((a) => /dangerously|danger-full-access|bypass/i.test(a) && a !== invite);
 if (interdits.length) refus(`drapeau interdit construit : ${interdits.join(", ")}`);
-if (aBlanc) fin("A_BLANC", { agent, modele, effort, dossier, exe, argv, consigne_fichier: FICHIER_CONSIGNE, consigne_caracteres: texte.length, ...(pseudonymisation ? { pseudonymisation } : {}) }, 0);
+if (aBlanc) fin("A_BLANC", { agent, modele, effort, dossier, exe, argv, consigne_fichier: FICHIER_CONSIGNE, consigne_caracteres: texte.length, delai_s: delai, ...(pseudonymisation ? { pseudonymisation } : {}) }, 0);
 
 // T12 et T9 : tout ce que le lanceur écrit dans le dossier jetable (copie pseudonymisée, table de correspondance, consigne) s'y pose en une
 // fois, après la porte et juste avant le lancement ; un incident remet le dossier dans son état d'origine et refuse le geste.
@@ -505,7 +509,9 @@ if (aBlanc) fin("A_BLANC", { agent, modele, effort, dossier, exe, argv, consigne
 if (geste === "relire") instantane = releverInstantane(dossier);
 
 // Lancement.
-const avant = new Set(lister(dossier));
+// V2 (interface 1 de la campagne trio-1.14) : les empreintes de contenu de tout le dossier, relevées après les écritures du lanceur et juste avant le
+// lancement (celles de T22 pour une relecture) ; au retour, un fichier créé OU modifié pendant le geste est un fichier écrit.
+const avant = instantane || releverInstantane(dossier);
 const t0 = Date.now();
 // La marge laissée à l'agent au-delà de son propre délai : 30 s ; AGENT_TIERS_MARGE_S la ramène dans les recettes.
 const marge = Number(process.env.AGENT_TIERS_MARGE_S ?? 30);
@@ -531,7 +537,11 @@ if (r.error && r.error.code === "ETIMEDOUT") statut = "delai depasse";
 // (Antigravity : `print_timeout`, relevé au lot Produit-82 20261125b ; la forme exacte du JSON qu'il
 // rend alors n'est pas mesurée ici, d'où la lecture du statut, de la sortie d'erreur et de la fin de sortie).
 const delaiAtteint = statut !== "ok" && (statut === "delai depasse" || /time.?out/i.test(arret) || /print_timeout/i.test(`${(r.stderr || "").slice(-2000)}${(r.stdout || "").slice(-2000)}`));
-const fichiers_ecrits = lister(dossier).filter((f) => !avant.has(f));
+// V7 (interface 2 de la campagne trio-1.14) : un délai atteint se dit de même pour tous les gestes, Antigravity arrêté par son print_timeout compris :
+// statut « delai depasse », `delai_atteint` et un motif qui donne le remède, le délai doublé (le Trio relance une fois sur ce champ, interface 3).
+if (delaiAtteint) statut = "delai depasse";
+const motifDelai = delaiAtteint ? `délai atteint : ${NOMS[agent]} n'a pas rendu sa réponse finale dans les ${delai} s accordées ; relance avec --delai ${2 * delai}` : "";
+const fichiers_ecrits = lister(dossier).filter((f) => !reserve(f) && (!avant.has(f) || empreinteOuNulle(join(dossier, ...f.split("/"))) !== avant.get(f)));
 rmSync(tmp, { recursive: true, force: true });
 
 let json = null;
@@ -551,6 +561,10 @@ if (outilRefuse && statut !== "ok" && statut !== "delai depasse") statut = `perm
 const corps = { agent, modele, effort, dossier, duree_s, code: r.status, statut, reponse, json, fichiers_ecrits, erreur: (r.stderr || "").slice(-1500) };
 if (correspondance) corps.correspondance = { entrees: correspondance.entrees, alias_absents: correspondance.alias_absents };
 if (pseudonymisation) corps.pseudonymisation = pseudonymisation;
+// V3 et V7 (interface 2) : le délai accordé sur toute sortie d'un geste lancé ; au délai atteint, `delai_atteint` et le motif qui donne le remède (les
+// branches qui gardent un fichier y ajoutent leur constat).
+corps.delai_s = delai;
+if (delaiAtteint) Object.assign(corps, { delai_atteint: true, motif: motifDelai });
 if (outilRefuse && statut.startsWith("permission refusée")) {
   corps.outil_refuse = outilRefuse;
   corps.motif = `l'agent a tenté l'outil « ${outilRefuse} », que son mode sans interaction refuse sans pouvoir le demander : ce n'est pas un JSON illisible mais une permission non accordée au geste ${geste}. ${geste === "relire" ? "Le geste relire n'accorde aucune commande ; la consigne les interdit en tête, relance-le tel quel ou, si l'échec revient, fais la relecture par Claude. " : ""}Aucun contournement de permissions n'est employé.`;
@@ -565,10 +579,10 @@ if (erreurProtocole) corps.motif = `${erreurProtocole} : l'enveloppe est la seul
 if (geste === "transcrire") {
   const t = controlerTranscript(join(dossier, nomTranscript), opt("--duree") !== null ? Number(opt("--duree")) : null);
   corps.controle = t.resume;
-  if (t.refus) fin("FAIL", { ...corps, motif: t.refus }, 1);
+  if (t.refus) fin("FAIL", { ...corps, motif: delaiAtteint ? `${t.refus} ; ${motifDelai}` : t.refus }, 1);
   if (statut === "ok" || ((delaiAtteint || erreurProtocole) && t.tours > 0)) {
     const cause = erreurProtocole ? `enveloppe d'Antigravity illisible (${erreurProtocole}) avec un transcript lisible : le geste ne s'est pas terminé proprement, la fin de l'audio peut manquer`
-      : `délai atteint (${statut}) avec un transcript lisible : l'agent n'a pas rendu sa réponse finale, la fin de l'audio peut manquer`;
+      : `${motifDelai} si la fin de l'audio manque au transcript lisible déjà écrit`;
     const defauts = [...t.defauts, ...(statut === "ok" ? [] : [cause])];
     if (defauts.length) fin("PARTIEL", { ...corps, motif: `${defauts.join(" ; ")}. Claude juge le transcript avant usage.` }, 4);
     fin("PASS", corps, 0);
@@ -579,9 +593,12 @@ if (geste === "transcrire") {
 // les dimensions lues dans l'en-tête sont rendues dans `controle`. Un agent qui sort en 0 sans l'avoir écrit rend FAIL, plus jamais PASS.
 if (geste === "image") {
   const debutGeste = typeof t0 === "number" ? t0 : Date.now() - (duree_s + 1) * 1000;
-  if (agent === "antigravity" && !existsSync(join(dossier, opt("--nom")))) {
+  // V19 : la récupération se joue dès que la cible n'a pas été écrite pendant le geste, même si une cible plus ancienne existe dans le dossier.
+  if (agent === "antigravity" && !fichiers_ecrits.includes(opt("--nom"))) {
     const recup = recupererImageAgy(reponse, join(dossier, opt("--nom")), debutGeste);
     if (recup) corps.recuperation = recup;
+    // V1 (interface 1) : l'image que le lanceur a récupérée et enregistrée sous --nom est un fichier écrit du geste (le Trio ne ressort que ceux-là).
+    if (recup && !recup.echec) fichiers_ecrits.push(opt("--nom"));
   }
   const img = controlerImage(join(dossier, opt("--nom")), opt("--nom"), debutGeste);
   corps.controle = img.resume;
@@ -590,9 +607,9 @@ if (geste === "image") {
     fin("PASS", corps, 0);
   }
   if ((delaiAtteint || erreurProtocole) && !img.defauts.length) {
-    fin("PARTIEL", { ...corps, motif: `${erreurProtocole ? `enveloppe d'Antigravity illisible (${erreurProtocole})` : `délai atteint (${statut})`} mais l'image ${opt("--nom")} est écrite et valide (${img.resume.largeur}x${img.resume.hauteur}) : Claude la juge avant usage.` }, 4);
+    fin("PARTIEL", { ...corps, motif: `${erreurProtocole ? `enveloppe d'Antigravity illisible (${erreurProtocole})` : motifDelai}, mais l'image ${opt("--nom")} est écrite et valide (${img.resume.largeur}x${img.resume.hauteur}) : Claude la juge avant usage.` }, 4);
   }
-  if (img.defauts.length && !corps.motif) corps.motif = `image non livrée : ${img.defauts.join(" ; ")}`;
+  if (img.defauts.length && (!corps.motif || delaiAtteint)) corps.motif = `image non livrée : ${img.defauts.join(" ; ")}${delaiAtteint ? ` ; ${motifDelai}` : ""}`;
   fin("FAIL", corps, 1);
 }
 // T4 et T1 : les extraits d'une relecture se comparent d'abord (l'aveu d'erreur et la preuve de lecture s'y adossent).
@@ -611,7 +628,8 @@ if (aveuErreur) {
   // graves et 18 majeurs. L'aveu de l'agent est un échec du geste, dit avec ses mots, et non une relecture sans défaut.
   // T1 : des métadonnées (`relecteur`, `agent`, `modele`, `date`, `version`, `statut`, `avis_global`) ne sont pas un constat : l'erreur reste
   // un aveu tant que la relecture ne porte ni défaut, ni proposition, ni note supérieure à 0, ni extrait vérifié.
-  fin("FAIL", { ...corps, motif: `${NOMS[agent]} déclare une erreur dans son JSON, sans aucun constat substantiel à côté (ni défaut, ni proposition, ni note supérieure à 0, ni extrait vérifié) : « ${aveuErreur} ». Ce n'est pas une relecture sans défaut : rien n'a été lu. Relance le geste une fois après avoir vérifié la consigne d'outil et que le dossier contient le fichier à relire, ou fais la relecture par Claude.` }, 1);
+  // V7 (interface 3 de la campagne trio-1.14) : `aveu_erreur` dit au Trio que ce FAIL est un aveu ; il relance sur ce seul champ, jamais sur une clé `erreur`.
+  fin("FAIL", { ...corps, aveu_erreur: true, motif: `${NOMS[agent]} déclare une erreur dans son JSON, sans aucun constat substantiel à côté (ni défaut, ni proposition, ni note supérieure à 0, ni extrait vérifié) : « ${aveuErreur} ». Ce n'est pas une relecture sans défaut : rien n'a été lu. Relance le geste une fois après avoir vérifié la consigne d'outil et que le dossier contient le fichier à relire, ou fais la relecture par Claude.` }, 1);
 }
 if (statut === "ok" && json !== null && jsonSansValeur(json)) {
   // TF-3047 : un JSON au schéma dont aucune valeur n'est renseignée est la trace d'une relecture qui n'a rien lu, pas une relecture sans défaut :
@@ -638,18 +656,21 @@ if (statut === "ok") {
   if (geste === "concevoir") {
     const declaresOk = (opt("--livrables") || "").split(",").map((f) => f.trim()).filter(Boolean);
     const existe = (f) => { const p = join(dossier, f); return existsSync(p) && statSync(p).isFile() && statSync(p).size > 0; };
-    const aControler = declaresOk.length ? declaresOk.filter(existe) : fichiers_ecrits;
+    // V2 : un livrable déclaré compte s'il a été écrit pendant le geste (créé ou modifié) ; resté identique à l'entrée, il ne prouve aucun travail.
+    const inchanges = declaresOk.filter((f) => existe(f) && !fichiers_ecrits.includes(cheminNorm(f)));
+    const aControler = declaresOk.length ? declaresOk.filter((f) => existe(f) && !inchanges.includes(f)) : fichiers_ecrits;
     const manquants = declaresOk.filter((f) => !existe(f));
+    const dejaLa = inchanges.length ? `${inchanges.join(", ")} identique(s) à l'entrée, non écrit(s) pendant le geste` : "";
     if (!aControler.length) {
-      fin("FAIL", { ...corps, ...(declaresOk.length ? { livrables_manquants: manquants } : {}),
-        motif: declaresOk.length ? `aucun livrable déclaré n'est exploitable : ${manquants.join(", ")} absent(s) ou vide(s), alors que l'agent est sorti en 0. Ce n'est pas un geste réussi : relance-le une fois, ou fais la conception par Claude.`
+      fin("FAIL", { ...corps, ...(declaresOk.length ? { livrables_manquants: manquants } : {}), ...(inchanges.length ? { livrables_inchanges: inchanges } : {}),
+        motif: declaresOk.length ? `aucun livrable déclaré n'est exploitable : ${[manquants.length ? `${manquants.join(", ")} absent(s) ou vide(s)` : "", dejaLa].filter(Boolean).join(" ; ")}, alors que l'agent est sorti en 0. Ce n'est pas un geste réussi : relance-le une fois, ou fais la conception par Claude.`
           : `aucun fichier n'a été écrit dans le dossier pendant le geste, alors que l'agent est sorti en 0. Ce n'est pas un geste réussi : relance-le une fois, ou fais la conception par Claude.` }, 1);
     }
     const controle = controlerLivrables(dossier, aControler);
     corps.controle = controle.resume;
-    const defauts = [...(manquants.length ? [`livrable(s) déclaré(s) absent(s) ou vide(s) : ${manquants.join(", ")}`] : []), ...controle.defauts];
+    const defauts = [...(manquants.length ? [`livrable(s) déclaré(s) absent(s) ou vide(s) : ${manquants.join(", ")}`] : []), ...(dejaLa ? [`livrable(s) déclaré(s) ${dejaLa}`] : []), ...controle.defauts];
     if (defauts.length) {
-      fin("PARTIEL", { ...corps, livrables: aControler, ...(manquants.length ? { livrables_manquants: manquants } : {}), livrables_suspects: controle.suspects, emplacements_non_remplis: controle.emplacements, erreurs_chargement: controle.erreurs,
+      fin("PARTIEL", { ...corps, livrables: aControler, ...(manquants.length ? { livrables_manquants: manquants } : {}), ...(inchanges.length ? { livrables_inchanges: inchanges } : {}), livrables_suspects: controle.suspects, emplacements_non_remplis: controle.emplacements, erreurs_chargement: controle.erreurs,
         motif: `${defauts.join(" ; ")}. Les livrables sont écrits mais pas rendus comme complets : Claude les juge un par un avant tout usage, il ne les livre pas tels quels.` }, 4);
     }
     // T18 (côté lanceur) : les oracles de design se jouent côté pilote sur chaque page HTML livrée ; un verdict FAIL rend PARTIEL, un oracle non joué
@@ -658,13 +679,20 @@ if (statut === "ok") {
       const pages = aControler.filter((x) => /\.html?$/i.test(x));
       if (pages.length) {
         let o;
-        try { o = jouerOraclesDesign(dossier, pages); } catch (e) { o = { joue: false, motif: `les oracles de design ont planté (${String(e && e.message || e).slice(0, 160)})`, resultats: [] }; }
+        // V5 (revue 20261215b) : un plantage de jouerOraclesDesign elle-même n'est pas un « non joué » : aucune page n'est jugée, PARTIEL plus bas.
+        try { o = jouerOraclesDesign(dossier, pages); } catch (e) { o = { joue: false, plante: true, motif: `les oracles de design ont planté (${String(e && e.message || e).slice(0, 160)})`, resultats: [] }; }
         const resultats = Array.isArray(o && o.resultats) ? o.resultats : [];
         const refus = resultats.filter((x) => x && x.verdict === "FAIL");
-        corps.controle = { ...corps.controle, oracles_design: o && o.joue ? `joués sur ${resultats.length} page(s) : ${refus.length ? `${refus.length} en FAIL` : "aucun FAIL"}` : `non joués : ${(o && o.motif) || "motif non dit"}` };
+        // V5 : une page FAIL d'exécution (un oracle planté, illisible ou hors borne) n'est pas un FAIL de design ; le motif dit l'un et l'autre.
+        const plantees = refus.filter((x) => x.plante), design = refus.filter((x) => !x.plante);
+        corps.controle = { ...corps.controle, oracles_design: resumeOraclesDesign(o) };
+        if (o && o.plante) fin("PARTIEL", { ...corps, livrables: aControler, motif: `${o.motif} : aucune page n'est jugée par les oracles de design, elle n'est pas rendue comme sans défaut. Claude juge les livrables un par un avant tout usage, il ne les livre pas tels quels.` }, 4);
         if (refus.length) {
+          const motifs = [];
+          if (design.length) motifs.push(`les oracles de design rendent FAIL sur ${design.map((x) => x.page).join(", ")}${design.some((x) => x.bloquants !== undefined && x.bloquants !== null) ? ` (bloquants : ${design.map((x) => `${x.page} ${Array.isArray(x.bloquants) ? x.bloquants.length : x.bloquants}`).join(", ")})` : ""}`);
+          if (plantees.length) motifs.push(`un oracle de design a planté sur ${plantees.map((x) => `${x.page} (${Object.entries(x.oracles || {}).filter(([, v]) => v && v.plante).map(([k, v]) => `${nomOracleDesign(k)} : ${v.motif}`).join(" ; ") || "cause non dite"})`).join(", ")} : la page n'est pas jugée, elle n'est pas rendue comme sans défaut`);
           fin("PARTIEL", { ...corps, livrables: aControler, oracles_design: o,
-            motif: `les oracles de design rendent FAIL sur ${refus.map((x) => x.page).join(", ")}${refus.some((x) => x.bloquants !== undefined) ? ` (bloquants : ${refus.map((x) => `${x.page} ${Array.isArray(x.bloquants) ? x.bloquants.length : x.bloquants}`).join(", ")})` : ""}. Les livrables sont écrits mais refusés par les oracles du socle : Claude les juge un par un avant tout usage, il ne les livre pas tels quels.` }, 4);
+            motif: `${motifs.join(" ; ")}. Les livrables sont écrits mais pas validés par les oracles du socle : Claude les juge un par un avant tout usage, il ne les livre pas tels quels.` }, 4);
         }
         if (o && o.joue) corps.oracles_design = o;
       }
@@ -691,8 +719,11 @@ if (geste === "concevoir") {
   const declares = (opt("--livrables") || "").split(",").map((f) => f.trim()).filter(Boolean);
   const present = (f) => { const p = join(dossier, f); return existsSync(p) && statSync(p).isFile() && statSync(p).size > 0; };
   if (declares.length) corps.livrables_manquants = declares.filter((f) => !present(f));
-  const livrables = declares.length ? declares.filter(present) : fichiers_ecrits;
-  const complets = declares.length ? !corps.livrables_manquants.length : fichiers_ecrits.length > 0;
+  // V2 : resté identique à l'entrée, un livrable déclaré n'est pas un livrable écrit, au délai comme ailleurs.
+  const inchanges = declares.filter((f) => present(f) && !fichiers_ecrits.includes(cheminNorm(f)));
+  if (inchanges.length) corps.livrables_inchanges = inchanges;
+  const livrables = declares.length ? declares.filter((f) => present(f) && !inchanges.includes(f)) : fichiers_ecrits;
+  const complets = declares.length ? !corps.livrables_manquants.length && !inchanges.length : fichiers_ecrits.length > 0;
   // T23 : une enveloppe d'Antigravity illisible garde PARTIEL les livrables qui survivent à leur contrôle (présents, non vides, sans emplacement
   // de gabarit), et rend FAIL quand aucun ne survit : le geste n'a pas prouvé qu'il s'était terminé, mais ses fichiers peuvent servir.
   if (erreurProtocole && livrables.length) {
@@ -705,7 +736,7 @@ if (geste === "concevoir") {
     // TF-2916 : les emplacements de gabarit non remplis se disent aussi ici (le chargement n'est pas joué : l'agent n'a pas fini).
     const vides = controlerLivrables(dossier, livrables, false);
     fin("PARTIEL", { ...corps, livrables, livrables_declares: declares.length > 0, ...(vides.suspects.length ? { livrables_suspects: vides.suspects, emplacements_non_remplis: vides.emplacements } : {}),
-      motif: `délai atteint (${statut}) avec ${declares.length ? "les livrables déclarés" : "des fichiers"} écrits : l'agent n'a pas rendu sa réponse finale, souvent parce que sa vérification a dépassé le délai. Claude juge les fichiers nommés dans livrables, il ne refait pas le geste.${vides.defauts.length ? ` ${vides.defauts.join(" ; ")}.` : ""}` }, 4);
+      motif: `${motifDelai} si les livrables manquent de finition ; ${declares.length ? "les livrables déclarés" : "des fichiers"} sont écrits, souvent parce que la vérification de l'agent a dépassé le délai. Claude juge les fichiers nommés dans livrables, il ne refait pas le geste.${vides.defauts.length ? ` ${vides.defauts.join(" ; ")}.` : ""}` }, 4);
   }
 }
 fin("FAIL", corps, 1);
@@ -881,6 +912,8 @@ function jugerSeuilsExtraits(v) {
 /**
  * T3 : juge le fichier d'un geste image. Présent, non vide, écrit pendant le geste (nom absent du dossier avant, ou modifié depuis `debut`), signature
  * PNG, en-tête IHDR lisible. Rend { defauts, resume } ; `resume` porte la taille et, quand l'en-tête est lisible, `largeur` et `hauteur`.
+ * V19 : « écrit pendant le geste » suit la même tolérance d'horloge que la récupération de l'image (ecritPendantLeGeste). V26 : le fichier entier se lit
+ * bloc par bloc jusqu'à IEND, 64 Mo au plus : un PNG tronqué après l'en-tête n'est plus valide. Non jugé : les CRC et la décompression des données.
  */
 function controlerImage(chemin, nom, debut) {
   const resume = { fichier: nom };
@@ -889,8 +922,10 @@ function controlerImage(chemin, nom, debut) {
   Object.assign(resume, { present: true, taille_octets: st.size });
   const defauts = [];
   if (st.size === 0) defauts.push(`${nom} est vide`);
-  if (st.mtimeMs < debut) defauts.push(`${nom} existait déjà et n'a pas été écrit pendant le geste`);
-  const tete = readFileSync(chemin).subarray(0, 24);
+  if (!ecritPendantLeGeste(st.mtimeMs, debut)) defauts.push(`${nom} existait déjà et n'a pas été écrit pendant le geste`);
+  if (st.size > 64 * 1024 * 1024) { defauts.push(`${nom} dépasse 64 Mo, la borne du contrôle : l'image n'est pas lue`); return { defauts, resume: { ...resume, defauts } }; }
+  const octets = readFileSync(chemin);
+  const tete = octets.subarray(0, 24);
   const signature = tete.length >= 8 && tete.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
   if (st.size > 0 && !signature) defauts.push(`${nom} ne porte pas la signature PNG (ce n'est pas une image PNG)`);
   else if (signature) {
@@ -899,9 +934,39 @@ function controlerImage(chemin, nom, debut) {
       const largeur = tete.readUInt32BE(16), hauteur = tete.readUInt32BE(20);
       Object.assign(resume, { largeur, hauteur });
       if (!largeur || !hauteur) defauts.push(`${nom} : dimensions nulles dans l'en-tête (${largeur}x${hauteur})`);
+      const blocs = defautDesBlocsPng(octets);
+      if (blocs) defauts.push(`${nom} : ${blocs}`);
     }
   }
   return { defauts, resume: { ...resume, ...(defauts.length ? { defauts } : {}) } };
+}
+/** V26 : parcourt les blocs d'un PNG dont la signature et l'en-tête IHDR sont lus : chaque bloc tient dans le fichier, un IDAT au moins, IEND atteint. Rend '' ou le défaut. */
+function defautDesBlocsPng(o) {
+  let pos = 8, idat = 0;
+  while (pos + 8 <= o.length) {
+    const longueur = o.readUInt32BE(pos), type = o.subarray(pos + 4, pos + 8).toString("latin1");
+    if (!/^[A-Za-z]{4}$/.test(type)) return `bloc illisible à l'octet ${pos} : le fichier est corrompu ou tronqué`;
+    if (longueur > 0x7fffffff || pos + 12 + longueur > o.length) return `fichier tronqué : le bloc ${type} de l'octet ${pos} annonce ${longueur} octets de données, ${Math.max(0, o.length - pos - 12)} présents`;
+    if (type === "IDAT") idat++;
+    if (type === "IEND") return idat ? "" : "aucun bloc de données IDAT avant IEND";
+    pos += 12 + longueur;
+  }
+  return "fichier tronqué : bloc IEND absent (l'image s'arrête avant sa fin)";
+}
+/** V19 : un fichier est écrit pendant le geste quand sa date de modification n'est pas antérieure de plus de 1 000 ms au début du geste (grain d'horloge
+ *  du système de fichiers) ; la même règle vaut à la récupération de l'image d'Antigravity et à son contrôle. */
+function ecritPendantLeGeste(mtimeMs, debutGeste) { return mtimeMs >= debutGeste - 1000; }
+/** V2 : l'empreinte d'un fichier du dossier au retour de l'agent, ou null s'il est illisible (compté alors comme écrit). */
+function empreinteOuNulle(p) { try { return empreinteFichier(p); } catch { return null; } }
+/**
+ * V3 (interface 2 de la campagne trio-1.14) : le délai par défaut de relire suit ce que l'agent lira : 400 s, plus 1 s par 4 Ko (1 Ko = 1 024 octets) du
+ * dossier tel qu'il le verra (copie pseudonymisée et table de correspondance comprises), borné à 1 800 s ; un --delai explicite prime. Le fait : sur 816 Ko,
+ * Codex a fini en 373 s sur 400 et Gemini a été coupé à 404 s ; son second essai a demandé 462 s (revue 20261215b).
+ */
+function delaiDeRelecture(vueDossier) {
+  let octets = 0;
+  for (const x of vueDossier) { try { octets += x.donnees ? x.donnees.length : statSync(x.chemin).size; } catch { /* illisible : compté nul */ } }
+  return Math.min(1800, 400 + Math.ceil(octets / 1024 / 4));
 }
 
 /**
@@ -1237,17 +1302,24 @@ function modeleSelonEffort(modele, effort) {
  * prend le DERNIER chemin d'image que la réponse cite, à la condition qu'il soit sous ce dossier d'artefacts (AGENT_TIERS_AGY_BRAIN pour les
  * recettes) et écrit pendant le geste ; jamais un fichier pris au hasard du dossier, que des gestes parallèles partagent. Un PNG se copie ; un
  * autre format se convertit en PNG par Pillow (AGENT_TIERS_PYTHON), sous `-P` et non `-I`, qui masquerait un Pillow installé pour l'utilisateur. Rend {source, format, conversion} ou {echec}, null si la réponse ne cite rien.
+ * V19 (revue 20261215b) : un profil Windows porte souvent une espace (« Prénom Nom »). Quatre formes se lisent, dans l'ordre où la réponse les cite : un
+ * chemin entre guillemets ou chevrons (espaces admises), une URI file:// (espaces encodées, seule forme décodée), un chemin Windows nu qui commence à sa
+ * lettre de lecteur (espaces admises jusqu'à l'extension), un chemin absolu à barres obliques sans espace. Écrit pendant le geste : ecritPendantLeGeste.
  */
 function recupererImageAgy(reponse, cible, debutGeste) {
   const atelier = resolve(process.env.AGENT_TIERS_AGY_BRAIN || join(homedir(), ".gemini", "antigravity-cli", "brain"));
   const vus = [];
-  for (const m of String(reponse || "").matchAll(/(?:file:\/\/\/?)?((?:[A-Za-z]:)?[\\/][^\s()<>\[\]"'`|]+?\.(?:png|jpe?g|webp))(?![A-Za-z0-9])/gi)) {
-    let p = m[1];
-    try { p = decodeURIComponent(p); } catch { /* chemin laissé tel quel */ }
+  const formes = /["'`«<]\s*((?:file:\/\/)?\/?(?:[A-Za-z]:)?[\\/][^"'`«»<>\r\n|*?]*?\.(?:png|jpe?g|webp))\s*(?=["'`»>])|(file:\/\/[^\s()<>\[\]"'`|]+?\.(?:png|jpe?g|webp))(?![A-Za-z0-9])|((?<![A-Za-z0-9])[A-Za-z]:[\\/][^\r\n"'`<>|*?()\[\]]*?\.(?:png|jpe?g|webp))(?![A-Za-z0-9])|((?<![^\s(\[])\/[^\s()<>\[\]"'`|]+?\.(?:png|jpe?g|webp))(?![A-Za-z0-9])/gi;
+  for (const m of String(reponse || "").matchAll(formes)) {
+    let p = (m[1] || m[2] || m[3] || m[4]).trim();
+    if (/^file:/i.test(p)) {
+      p = p.replace(/^file:\/\//i, "").replace(/^\/(?=[A-Za-z]:)/, "");
+      try { p = decodeURIComponent(p); } catch { /* chemin laissé tel quel */ }
+    }
     vus.push(resolve(p));
   }
   const prefixe = (atelier.endsWith("\\") || atelier.endsWith("/") ? atelier : atelier + (atelier.includes("\\") ? "\\" : "/")).toLowerCase();
-  const retenus = vus.filter((p) => p.toLowerCase().startsWith(prefixe) && existsSync(p) && statSync(p).isFile() && statSync(p).mtimeMs >= debutGeste - 1000);
+  const retenus = vus.filter((p) => p.toLowerCase().startsWith(prefixe) && existsSync(p) && statSync(p).isFile() && ecritPendantLeGeste(statSync(p).mtimeMs, debutGeste));
   if (!vus.length) return null;
   if (!retenus.length) return { echec: `la réponse cite ${vus.length} chemin(s) d'image, aucun sous le dossier d'artefacts d'Antigravity et écrit pendant le geste` };
   const source = retenus[retenus.length - 1];
@@ -1532,6 +1604,11 @@ function journaliser(sortie) {
  * oracles }] } ; une page FAIL si un oracle dit FAIL ou dépasse la borne, SKIP si aucun n'a jugé. Aucun oracle sur le poste, aucune page HTML,
  * ou AGENT_TIERS_ORACLES_DESIGN=0 : joue false et le motif. Les captures vont dans un dossier temporaire, jamais dans le dossier jetable.
  * Synchrone. Non jugé : au dépassement, seul le chef de l'oracle est arrêté (spawnSync), pas ses descendants.
+ * V5 (revue 20261215b) : chaque oracle est joué (PASS rendu en code 0, FAIL en code 1), sauté (code 2, verdict SKIP, non lancé, absent du poste) ou
+ * planté (sortie illisible, verdict et code incohérents, autre code, borne dépassée) ; un oracle planté rend la page FAIL d'exécution (`plante`),
+ * jamais SKIP. V20 : sans FORGE_ROOT, la racine du parc est le dossier qui porte le dépôt du skill (<racine>/<dépôt>/.claude/skills/<skill>), comme
+ * verifier-regles-jugees.mjs ; un oracle absent figure à chaque page en sauté, avec son chemin. La fonction n'emploie que spawnSync, existsSync,
+ * mkdtempSync, rmSync, join, dirname, tmpdir et DOSSIER_SKILL : recette-lancement.mjs l'extrait et la joue avec ces seuls noms.
  */
 function jouerOraclesDesign(dossierPages, pages) {
   const vide = (motif) => ({ joue: false, motif, resultats: [] });
@@ -1539,22 +1616,25 @@ function jouerOraclesDesign(dossierPages, pages) {
   const html = [...new Set((pages || []).filter((p) => typeof p === "string" && /\.html?$/i.test(p)))];
   if (!html.length) return vide("aucune page HTML parmi les livrables");
   const renderPage = process.env.AGENT_TIERS_RENDER_PAGE || join(dirname(DOSSIER_SKILL), "digit-ai-page-html", "scripts", "render_page.py");
-  const racine = String(process.env.FORGE_ROOT || "").trim();
-  const runOracles = racine ? join(racine, "digit-ai-forge-design", "oracles", "run-oracles-design.mjs") : "";
-  const avecRender = existsSync(renderPage), avecRun = runOracles !== "" && existsSync(runOracles);
-  if (!avecRender && !avecRun) return vide(`aucun oracle de design sur ce poste : render_page.py absent (${renderPage}), run-oracles-design.mjs ${runOracles ? `absent (${runOracles})` : "introuvable (FORGE_ROOT non posé)"}`);
+  const racineDonnee = String(process.env.FORGE_ROOT || "").trim();
+  const runOracles = join(racineDonnee || dirname(dirname(dirname(dirname(DOSSIER_SKILL)))), "digit-ai-forge-design", "oracles", "run-oracles-design.mjs");
+  const avecRender = existsSync(renderPage), avecRun = existsSync(runOracles);
+  const runAbsent = `absent (${runOracles}${racineDonnee ? "" : ", racine du parc déduite du skill, FORGE_ROOT non posé"})`;
+  if (!avecRender && !avecRun) return vide(`aucun oracle de design sur ce poste : render_page.py absent (${renderPage}), run-oracles-design.mjs ${runAbsent}`);
   const borneMs = (Number(process.env.AGENT_TIERS_ORACLES_BORNE_S) > 0 ? Number(process.env.AGENT_TIERS_ORACLES_BORNE_S) : 120) * 1000;
   const jouer = (script, args, delaiMs, compter) => {
     const viaNode = /\.(c|m)?js$/i.test(script);
     const r = spawnSync(viaNode ? process.execPath : (process.env.AGENT_TIERS_PYTHON || "python"), [script, ...args], { encoding: "utf8", timeout: Math.max(1000, delaiMs), stdio: ["ignore", "pipe", "pipe"], windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, PYTHONUTF8: "1" } });
-    if (r.error && r.error.code === "ETIMEDOUT") return { verdict: "FAIL", bloquants: null, motif: `borne de ${Math.round(delaiMs / 1000)} s dépassée : la page n'est pas jugée, elle n'est pas rendue comme sans défaut` };
+    if (r.error && r.error.code === "ETIMEDOUT") return { verdict: "FAIL", plante: true, bloquants: null, motif: `borne de ${Math.round(delaiMs / 1000)} s dépassée : la page n'est pas jugée, elle n'est pas rendue comme sans défaut` };
     if (r.error) return { verdict: "SKIP", bloquants: null, motif: `oracle non lancé (${r.error.code || r.error.message})` };
     const brut = String(r.stdout || "").trim();
     let j = null;
     try { j = JSON.parse(brut); } catch { const a = brut.indexOf("{"), b = brut.lastIndexOf("}"); try { j = a >= 0 && b > a ? JSON.parse(brut.slice(a, b + 1)) : null; } catch { j = null; } }
-    if (r.status === 2 || (j && j.verdict === "SKIP")) return { verdict: "SKIP", bloquants: null, motif: "oracle indisponible ou indéterminé (code 2)" };
-    if (!j || !["PASS", "FAIL"].includes(j.verdict)) return { verdict: "SKIP", bloquants: null, motif: `sortie illisible (code ${r.status})` };
-    return { verdict: j.verdict, bloquants: compter(j) };
+    if (r.status === 2 || (j && j.verdict === "SKIP")) return { verdict: "SKIP", bloquants: null, motif: `oracle indisponible ou indéterminé (${j && j.verdict === "SKIP" ? "verdict SKIP, " : ""}code ${r.status})` };
+    // V5 : PASS en code 0 et FAIL en code 1 sont des verdicts ; toute autre sortie est un plantage, plus jamais un SKIP lu « aucun FAIL ».
+    if (j && ((j.verdict === "PASS" && r.status === 0) || (j.verdict === "FAIL" && r.status === 1))) return { verdict: j.verdict, bloquants: compter(j) };
+    const erreur = String(r.stderr || "").trim().split(/\r?\n/).pop().slice(-160);
+    return { verdict: "FAIL", plante: true, bloquants: null, motif: j && ["PASS", "FAIL"].includes(j.verdict) ? `verdict ${j.verdict} rendu avec le code ${r.status} : verdict et code incohérents` : `sortie illisible (code ${r.status}${erreur ? ` : ${erreur}` : ""})` };
   };
   const blocsRender = (j) => Object.values(j.breakpoints || {}).reduce((n, x) => n + (Number(x && x.blocking) || 0), 0);
   const blocsRun = (j) => (Array.isArray(j.oracles) ? j.oracles : []).reduce((n, o) => n + (Array.isArray(o && o.findings) ? o.findings.filter((f) => f && f.sev === "bloquant").length : 0), 0);
@@ -1565,17 +1645,39 @@ function jouerOraclesDesign(dossierPages, pages) {
       const abs = join(dossierPages, ...page.split("/"));
       const debut = Date.now();
       const oracles = {};
-      if (avecRender) oracles.render_page = jouer(renderPage, [abs, "--output", "json", "--out", join(captures, String(resultats.length + 1))], borneMs, blocsRender);
+      oracles.render_page = avecRender ? jouer(renderPage, [abs, "--output", "json", "--out", join(captures, String(resultats.length + 1))], borneMs, blocsRender) : { verdict: "SKIP", bloquants: null, motif: `absent (${renderPage})` };
       if (avecRun) {
         const resteMs = borneMs - (Date.now() - debut);
         oracles.run_oracles_design = resteMs < 5000 ? { verdict: "SKIP", bloquants: null, motif: `borne de ${Math.round(borneMs / 1000)} s par page atteinte avant cet oracle` } : jouer(runOracles, [abs, "--maquette", "--json-only"], resteMs, blocsRun);
-      }
+      } else oracles.run_oracles_design = { verdict: "SKIP", bloquants: null, motif: runAbsent };
       const vs = Object.values(oracles);
       const comptes = vs.map((o) => o.bloquants).filter((n) => Number.isFinite(n));
-      resultats.push({ page, verdict: vs.some((o) => o.verdict === "FAIL") ? "FAIL" : vs.some((o) => o.verdict === "PASS") ? "PASS" : "SKIP", bloquants: comptes.length ? comptes.reduce((a, b) => a + b, 0) : null, oracles });
+      resultats.push({ page, verdict: vs.some((o) => o.verdict === "FAIL") ? "FAIL" : vs.some((o) => o.verdict === "PASS") ? "PASS" : "SKIP", bloquants: comptes.length ? comptes.reduce((a, b) => a + b, 0) : null, ...(vs.some((o) => o.plante) ? { plante: true } : {}), oracles });
     }
   } finally { try { rmSync(captures, { recursive: true, force: true }); } catch { /* zone temporaire */ } }
   return { joue: true, motif: `${resultats.length} page(s) jugée(s) par ${[avecRender ? "render_page.py" : "", avecRun ? "run-oracles-design.mjs" : ""].filter(Boolean).join(" et ")}, ${Math.round(borneMs / 1000)} s au plus par page`, resultats };
+}
+/** V5 et V20 : le nom lisible d'un oracle de design, d'après sa clé dans `oracles`. */
+function nomOracleDesign(cle) { return { render_page: "render_page.py", run_oracles_design: "run-oracles-design.mjs" }[cle] || cle; }
+/**
+ * V5 et V20 (revue 20261215b) : le résumé des oracles de design dans `controle.oracles_design` de concevoir. Il ne dit « aucun FAIL » que si aucune page
+ * n'est en FAIL, d'exécution comprise, et distingue les oracles joués, sautés (motif dit, l'oracle absent nommé) et plantés (avec la page).
+ */
+function resumeOraclesDesign(o) {
+  if (!o || !o.joue) return `non joués : ${(o && o.motif) || "motif non dit"}`;
+  const resultats = Array.isArray(o.resultats) ? o.resultats : [];
+  const refus = resultats.filter((x) => x && x.verdict === "FAIL"), plantees = refus.filter((x) => x.plante);
+  const joues = new Set(), sautes = new Set(), plantes = [];
+  for (const x of resultats) {
+    for (const [k, v] of Object.entries((x && x.oracles) || {})) {
+      if (!v) continue;
+      if (v.plante) plantes.push(`${nomOracleDesign(k)} sur ${x.page}`);
+      else if (v.verdict === "SKIP") sautes.add(`${nomOracleDesign(k)}, ${v.motif || "motif non dit"}`);
+      else joues.add(nomOracleDesign(k));
+    }
+  }
+  const detail = joues.size + sautes.size + plantes.length ? ` ; oracle(s) joué(s) : ${[...joues].join(", ") || "aucun"} ; sauté(s) : ${[...sautes].join(" ; ") || "aucun"} ; planté(s) : ${plantes.join(", ") || "aucun"}` : "";
+  return `joués sur ${resultats.length} page(s) : ${refus.length ? `${refus.length} en FAIL${plantees.length ? `, dont ${plantees.length} d'exécution (oracle planté)` : ""}` : "aucun FAIL"}${detail}`;
 }
 
 function sansBom(s) { return s.charCodeAt(0) === 0xFEFF ? s.slice(1) : s; }
