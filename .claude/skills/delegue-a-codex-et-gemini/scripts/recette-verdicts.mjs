@@ -2,7 +2,7 @@
 /**
  * recette-verdicts.mjs — recette du lot v1 (verdicts du lanceur) de la campagne trio-1.13, autonome : son dossier temporaire, ses faux agents,
  * aucun appel réel à Codex ni à Antigravity. Chaque proposition porte une fixture ROUGE (le défaut reproduit) et une VERTE (le cas juste).
- *   T1  garde du JSON vide : preuve de lecture exigée (extrait vérifié ou `fichiers_lus` retrouvé), aveu d'erreur sans constat = FAIL ;
+ *   T1  garde du JSON vide : preuve de lecture exigée (extrait vérifié ; depuis V4, `preuves_lecture` et non plus `fichiers_lus`), aveu d'erreur sans constat = FAIL ;
  *   T2  analyse `--json` : la réponse entière d'abord, un bloc de code en repli, sans couper sur des accents graves internes à une chaîne ;
  *   T3  `concevoir` refuse PASS sans ses livrables, `image` vérifie le PNG (présence, écriture pendant le geste, signature, dimensions) ;
  *   T4  contrôle des extraits : extrait entier, fragments dans l'ordre, fichier et ligne explicites d'abord, seuils PARTIEL, passage « » d'au moins 20 caractères ;
@@ -12,6 +12,14 @@
  *   T23 enveloppe d'Antigravity illisible : erreur de protocole (FAIL pour relire, PARTIEL si des livrables survivent) ;
  *   T25 banc isolé : contexte neuf, toute requête hors du dossier du livrable coupée (Playwright simulé par un faux module Python) ;
  *   `verifier-extraits` : le geste qui vérifie les citations d'une réponse sans lancer d'agent.
+ * Campagne trio-1.14, lot l1a (revue 20261215b), un rouge constaté sur dc606f3 puis un vert par proposition :
+ *   V6  extraits : entiers ou par fragments dans l'ordre, 15 caractères comparés au moins, plus de repli sur un passage « » (interface 7) ;
+ *   V4  preuve de lecture par le contenu : extrait de constat retrouvé, ou `preuves_lecture` pour une relecture sans constat ; `fichiers_lus` ne prouve plus rien (interface 6) ;
+ *   V7  délai atteint, quel que soit le geste : statut « delai depasse », `delai_atteint`, motif qui donne le remède ; `aveu_erreur` sur un FAIL d'aveu (interfaces 2 et 3) ;
+ *   V3  délai par défaut de relire selon la taille du dossier, `delai_s` en sortie (interface 2) ;
+ *   V1, V19  image récupérée chez Antigravity : dans `fichiers_ecrits`, chemins Windows à espace (nus, entre guillemets, en URI), cible ancienne, tolérance d'horloge ;
+ *   V26 PNG lu bloc par bloc jusqu'à IEND ; V2 fichier modifié en place = écrit, livrable déclaré resté identique = non livré (interface 1) ;
+ *   V5, V20  oracles de design : planté n'est plus « aucun FAIL », racine du parc sans FORGE_ROOT, oracle sauté nommé dans le résumé.
  * Le geste `verifier-extraits` et `jouerOraclesDesign` viennent de v2 : tant que l'arbre ne les porte pas, la recette joue une COPIE du lanceur à laquelle
  * elle ajoute l'aiguillage et un double (chemins du skill conservés) ; une fois v2 fusionné, elle joue le lanceur lui-même.
  * Sortie : une ligne par cas, puis « verdicts : N PASS, M FAIL » ; code 0 si aucun FAIL.
@@ -56,23 +64,25 @@ const poste = (nom, { codex = false, agy = false, codexJs = "", env: extra = {} 
 const encoder = (ecrits) => JSON.stringify(Object.fromEntries(Object.entries(ecrits).map(([k, v]) => [k, Buffer.isBuffer(v) ? { b64: v.toString("base64") } : v])));
 const ECRIRE = (cheminDossier, ecrits) => `const E = ${encoder(ecrits)};
 for (const [n, c] of Object.entries(E)) fs.writeFileSync(path.join(${cheminDossier}, n), typeof c === "string" ? c : Buffer.from(c.b64, "base64"));`;
-// Faux Codex : écrit `ecrits` dans le dossier (-C), puis la réponse finale dans le fichier -o.
-const codexFaux = ({ ecrits = {}, rendu = "ok" } = {}) => `const fs = require("fs"), path = require("path");
+// Faux Codex : écrit `ecrits` dans le dossier (-C), joue `apres` (code JS), écrit la réponse finale dans le fichier -o, puis dort `dort` ms (délai).
+const codexFaux = ({ ecrits = {}, rendu = "ok", apres = "", dort = 0 } = {}) => `const fs = require("fs"), path = require("path");
 const d = process.argv[process.argv.indexOf("-C") + 1];
 ${ECRIRE("d", ecrits)}
+${apres}
 const o = process.argv.indexOf("-o"); fs.writeFileSync(process.argv[o + 1], ${JSON.stringify(rendu)});
+${dort ? `setTimeout(() => {}, ${dort});` : ""}
 `;
-// Faux Antigravity : écrit `ecrits` dans son dossier courant, puis `stdout` tel quel sur la sortie standard.
-const agyFauxJs = (nom, { ecrits = {}, stdout }) => { const f = join(T, `faux-agy-${nom}.js`); writeFileSync(f, `const fs = require("fs"), path = require("path");
+// Faux Antigravity : écrit `ecrits` dans son dossier courant, `stderr` sur la sortie d'erreur, `stdout` tel quel, puis sort en `code`.
+const agyFauxJs = (nom, { ecrits = {}, stdout, stderr = "", code = 0 }) => { const f = join(T, `faux-agy-${nom}.js`); writeFileSync(f, `const fs = require("fs"), path = require("path");
 ${ECRIRE("process.cwd()", ecrits)}
-process.stdout.write(${JSON.stringify(stdout)}); process.exit(0);
+process.stderr.write(${JSON.stringify(stderr)}); process.stdout.write(${JSON.stringify(stdout)}); process.exitCode = ${code};
 `); return f; };
 const enveloppe = (reponse) => JSON.stringify({ status: "SUCCESS", response: reponse });
 let compteur = 0;
 /** Un geste du lanceur sur un poste et un dossier neufs. `anciens` : fichiers du dossier remis dans le passé (existaient avant le geste). */
-const geste = (agent, verbe, { rendu = "ok", ecrits = {}, stdout = null, fichiers = {}, anciens = [], args = [], env = {}, script = SCRIPT } = {}) => {
+const geste = (agent, verbe, { rendu = "ok", ecrits = {}, stdout = null, stderr = "", code = 0, apres = "", dort = 0, delai = 40, fichiers = {}, anciens = [], args = [], env = {}, script = SCRIPT } = {}) => {
   const nom = `g${++compteur}`;
-  const js = agent === "codex" ? codexFaux({ ecrits, rendu }) : agyFauxJs(nom, { ecrits, stdout: stdout === null ? enveloppe(rendu) : stdout });
+  const js = agent === "codex" ? codexFaux({ ecrits, rendu, apres, dort }) : agyFauxJs(nom, { ecrits, stdout: stdout === null ? enveloppe(rendu) : stdout, stderr, code });
   const p = poste(nom, { codex: agent === "codex", agy: agent === "antigravity", codexJs: js, env: { AGENT_TIERS_MARGE_S: "5", ...(agent === "antigravity" ? { AGENT_TIERS_AGY_JS: js } : {}), ...env } });
   const d = join(T, `dossier-${nom}`); mkdirSync(d);
   for (const [f, t] of Object.entries(fichiers)) { mkdirSync(dirname(join(d, f)), { recursive: true }); writeFileSync(join(d, f), t); }
@@ -80,7 +90,7 @@ const geste = (agent, verbe, { rendu = "ok", ecrits = {}, stdout = null, fichier
   for (const f of anciens) utimesSync(join(d, f), vieux, vieux);
   const base = verbe === "image" ? ["--prompt", "un phare", "--nom", "phare.png"] : verbe === "transcrire" ? ["--audio", "extrait.mp3"] : ["--consigne", C];
   if (verbe === "transcrire") writeFileSync(join(d, "extrait.mp3"), "ID3 audio factice");
-  const r = p(script, verbe, "--agent", agent, "--dossier", d, ...base, "--delai", "40", ...args);
+  const r = p(script, verbe, "--agent", agent, "--dossier", d, ...base, "--delai", String(delai), ...args);
   return { ...r, d };
 };
 const enJson = (o) => "```json\n" + JSON.stringify(o) + "\n```";
@@ -119,11 +129,16 @@ check("T1 ROUGE : une note seule (80) sans extrait vérifié ni fichiers_lus ren
   const b = relire("antigravity", enJson({ note_sur_100: 80, propositions: [], fichiers_lus: ["fantome.md", "autre/absent.py"] }), { fichiers: { "note.md": NOTE_MD } });
   ok(b.j.verdict === "PARTIEL" && b.j.preuve_lecture.fichiers_lus_declares === 2 && b.j.preuve_lecture.fichiers_lus_retrouves === 0 && /2 fichier\(s\) déclaré\(s\), aucun trouvé/.test(b.j.motif || ""), `fichiers_lus fantômes : ${b.j.verdict} ${b.j.motif}`);
 });
-check("T1 VERT : une relecture sans défaut mais étayée (note, aucune proposition, fichiers_lus dont un fichier existe) rend PASS", () => {
+// V4 (campagne trio-1.14) met à jour ce cas : `fichiers_lus` seul prouvait la lecture (l'inventaire donne ces noms à l'agent) ; la relecture sans défaut se
+// prouve désormais par `preuves_lecture`, et le même JSON réduit à `fichiers_lus` rend PARTIEL.
+const PREUVE_NOTE = { fichier: "note.md", ligne: 3, extrait: "Une relecture sans défaut doit prouver ce qu'elle a lu." };
+check("T1 VERT, mis à jour par V4 : une relecture sans défaut étayée par preuves_lecture (un élément retrouvé) rend PASS ; étayée par fichiers_lus seul, nom présent dans le dossier, PARTIEL — Codex et Antigravity", () => {
   for (const agent of ["codex", "antigravity"]) {
-    const r = relire(agent, enJson({ relecteur: "Codex", note_sur_100: 90, propositions: [], fichiers_lus: ["note.md", "annexe.md"] }), { fichiers: { "note.md": NOTE_MD } });
+    const r = relire(agent, enJson({ relecteur: "Codex", note_sur_100: 90, propositions: [], fichiers_lus: ["note.md", "annexe.md"], preuves_lecture: [PREUVE_NOTE] }), { fichiers: { "note.md": NOTE_MD } });
     ok(r.j.verdict === "PASS" && r.code === 0, `${agent} : verdict ${r.j.verdict}, motif ${r.j.motif}`);
-    ok(r.j.preuve_lecture && r.j.preuve_lecture.fichiers_lus_retrouves === 1 && r.j.preuve_lecture.fichiers_lus_declares === 2, JSON.stringify(r.j.preuve_lecture));
+    ok(r.j.preuve_lecture && r.j.preuve_lecture.ok === true && r.j.preuve_lecture.preuves_lecture_verifiees === 1 && r.j.preuve_lecture.fichiers_lus_retrouves === 1 && r.j.preuve_lecture.fichiers_lus_declares === 2, JSON.stringify(r.j.preuve_lecture));
+    const a = relire(agent, enJson({ relecteur: "Codex", note_sur_100: 90, propositions: [], fichiers_lus: ["note.md", "annexe.md"] }), { fichiers: { "note.md": NOTE_MD } });
+    ok(a.j.verdict === "PARTIEL" && a.code === 4 && a.j.preuve_lecture.ok === false && a.j.preuve_lecture.fichiers_lus_retrouves === 1 && /1 trouvé/.test(a.j.motif || ""), `${agent} fichiers_lus seul : ${a.j.verdict} ${a.j.motif}`);
   }
 });
 check("T1 VERT : un défaut dont l'extrait est retrouvé dans le dossier prouve la lecture sans fichiers_lus ; une erreur à côté d'un constat vérifié reste PASS", () => {
@@ -133,10 +148,11 @@ check("T1 VERT : un défaut dont l'extrait est retrouvé dans le dossier prouve 
   const b = relire("codex", enJson({ relecteur: "Codex", defauts: [defaut], erreur: "annexe illisible" }), { fichiers: { "vues.py": VUES_PY } });
   ok(b.j.verdict === "PASS" && b.code === 0, `erreur + extrait vérifié : ${b.j.verdict} ${b.j.motif}`);
 });
-check("T1 VERT : un nom d'emprunt de --correspondance compte dans fichiers_lus (la preuve suit la même résolution que les extraits)", () => {
+// V4 met à jour ce cas : la résolution par --correspondance vaut pour preuves_lecture, qui remplace fichiers_lus comme preuve.
+check("T1 VERT, mis à jour par V4 : un chemin lisible de --correspondance se résout dans preuves_lecture (la preuve suit la même résolution que les extraits)", () => {
   const f = join(T, "table-t1.txt"); writeFileSync(f, "f0001.py => app/vues.py\n");
-  const r = relire("codex", enJson({ note_sur_100: 70, propositions: [], fichiers_lus: ["app/vues.py"] }), { fichiers: { "f0001.py": VUES_PY }, args: ["--json", "--correspondance", f] });
-  ok(r.j.verdict === "PASS" && r.j.preuve_lecture.fichiers_lus_retrouves === 1, `${r.j.verdict} ${r.j.motif}`);
+  const r = relire("codex", enJson({ note_sur_100: 70, propositions: [], preuves_lecture: [{ fichier: "app/vues.py", ligne: 8, extrait: "return sum(valeurs)" }] }), { fichiers: { "f0001.py": VUES_PY }, args: ["--json", "--correspondance", f] });
+  ok(r.j.verdict === "PASS" && r.j.preuve_lecture.preuves_lecture_verifiees === 1, `${r.j.verdict} ${r.j.motif}`);
 });
 
 // ======================================================================================================================================
@@ -222,8 +238,10 @@ check("T3 VERT : image, un PNG valide de 64x32 écrit pendant le geste → PASS,
 // Banc A1 du 15/12/2026 : l'outil d'image d'Antigravity écrit un JPEG dans son dossier d'artefacts (brain/<conversation>/), et le geste image
 // n'a aucune commande pour le ramener : 2 images sur 2 générées, 0 livrée, FAIL. Le lanceur récupère le dernier chemin cité, sous ce dossier,
 // écrit pendant le geste. Le faux Antigravity écrit l'image dans un dossier d'artefacts factice (AGENT_TIERS_AGY_BRAIN) et cite son chemin.
-const imageAtelier = (nom, { octets, ext = "png", hors = false, vieux = false, env = {} }) => {
-  const atelier = join(T, `atelier-${nom}`), conv = join(hors ? join(T, `ailleurs-${nom}`) : atelier, "conv-1");
+// V19 (trio-1.14) : `atelierNom` nomme le dossier d'artefacts (une espace y simule un profil « Prénom Nom »), `citation(cible)` écrit la réponse à la
+// place de la citation habituelle, `cibleAncienne` pose dans le dossier un phare.png antérieur au geste.
+const imageAtelier = (nom, { octets, ext = "png", hors = false, vieux = false, env = {}, atelierNom = `atelier-${nom}`, citation = null, cibleAncienne = false }) => {
+  const atelier = join(T, atelierNom), conv = join(hors ? join(T, `ailleurs-${nom}`) : atelier, "conv-1");
   mkdirSync(conv, { recursive: true });
   const cible = join(conv, `phare_1797336145641.${ext}`), src = join(T, `source-${nom}.${ext}`); writeFileSync(src, octets);
   const f = join(T, `faux-agy-atelier-${nom}.js`);
@@ -231,10 +249,12 @@ const imageAtelier = (nom, { octets, ext = "png", hors = false, vieux = false, e
 fs.writeFileSync(${JSON.stringify(cible)}, fs.readFileSync(${JSON.stringify(src)}));
 ${vieux ? `const v = new Date(Date.now() - 3600 * 1000); fs.utimesSync(${JSON.stringify(cible)}, v, v);` : ""}
 const lien = "file:///" + ${JSON.stringify(cible.replace(/\\/g, "/"))};
-process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "Génération de l'image en cours.\\n[" + ${JSON.stringify(cible.replace(/\\/g, "/"))} + "](" + lien + ") (non copié : aucune commande autorisée) | ratio 16:9" })); process.exit(0);
+const reponse = ${citation ? JSON.stringify(citation(cible)) : `"Génération de l'image en cours.\\n[" + ${JSON.stringify(cible.replace(/\\/g, "/"))} + "](" + lien + ") (non copié : aucune commande autorisée) | ratio 16:9"`};
+process.stdout.write(JSON.stringify({ status: "SUCCESS", response: reponse })); process.exit(0);
 `);
   const p = poste(`atelier-${nom}`, { agy: true, env: { AGENT_TIERS_MARGE_S: "5", AGENT_TIERS_AGY_JS: f, AGENT_TIERS_AGY_BRAIN: atelier, ...env } });
   const d = join(T, `dossier-atelier-${nom}`); mkdirSync(d);
+  if (cibleAncienne) { writeFileSync(join(d, "phare.png"), png(8, 8)); const v = new Date(Date.now() - 3600 * 1000); utimesSync(join(d, "phare.png"), v, v); }
   return { ...p(SCRIPT, "image", "--agent", "antigravity", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--delai", "40"), d };
 };
 check("A1 ROUGE : image chez Antigravity, PNG écrit dans le dossier d'artefacts et cité par la réponse → récupéré, PASS, 64x32", () => {
@@ -271,16 +291,21 @@ check("A1 ROUGE : un JPEG sans interpréteur de conversion → FAIL, motif « co
 const BUILD_SH = "#!/bin/sh\nnode build.js\necho fini\n";
 const verifs = (n) => Array.from({ length: n }, () => ({ fichier: "vues.py", ligne: 3, extrait: "def charger(chemin):" }));
 const faux = (n) => Array.from({ length: n }, (_, i) => ({ fichier: "vues.py", ligne: 4, extrait: `lignes = inventé_${i}(chemin).decouper()` }));
-// `fichiers_lus` porte la preuve de lecture de T1 : ces cas isolent ainsi les seuils de T4 (sans lui, 0 extrait vérifié rendrait PARTIEL par T1).
+// Depuis V4, `fichiers_lus` ne prouve plus la lecture : ces cas portent des constats, prouvés par leurs extraits retrouvés ; un cas sans aucun extrait
+// retrouvé rend PARTIEL des deux chefs, et son motif dit les seuils franchis après la preuve manquante.
 const relireExtraits = (defauts, opts = {}) => relire("codex", enJson({ defauts, fichiers_lus: ["vues.py"] }), { fichiers: { "vues.py": VUES_PY, "build.sh": BUILD_SH }, ...opts });
 check("T4 ROUGE : une citation inventée autour d'un passage « node » de 4 caractères n'est plus vérifiée (passage de moins de 20 caractères) : introuvable, PARTIEL", () => {
   const r = relireExtraits([{ fichier: "build.sh", ligne: 2, extrait: "Le script lance « node » sans rien vérifier de la sortie" }]);
   ok(r.j.controle_extraits.verifies === 0 && r.j.controle_extraits.introuvables.length === 1, JSON.stringify(r.j.controle_extraits));
   ok(r.j.verdict === "PARTIEL" && r.code === 4 && /au-delà de 20 %/.test(r.j.motif || ""), `verdict ${r.j.verdict}, motif ${r.j.motif}`);
 });
-check("T4 VERT : un extrait composite dont le passage « » fait au moins 20 caractères et se retrouve est vérifié ; l'extrait entier l'est aussi", () => {
+// V6 (campagne trio-1.14) met à jour ce cas : le passage « » de 20 caractères validait un extrait dont le reste était inventé ; l'extrait composite est
+// désormais introuvable, l'extrait entier reste vérifié, et 1 introuvable sur 2 rend PARTIEL.
+check("T4 VERT, mis à jour par V6 (ROUGE→VERT) : un extrait composite autour d'un passage « » vrai de 20 caractères n'est plus vérifié (introuvable) ; l'extrait entier l'est", () => {
   const r = relireExtraits([{ fichier: "vues.py", ligne: 4, extrait: "Il lit « lignes = open(chemin).read().splitlines() » d'un coup" }, { fichier: "vues.py", ligne: 4, extrait: "lignes = open(chemin).read().splitlines()" }]);
-  ok(r.j.verdict === "PASS" && r.j.controle_extraits.verifies === 2, `${r.j.verdict} ${JSON.stringify(r.j.controle_extraits)}`);
+  const c = r.j.controle_extraits;
+  ok(c.verifies === 1 && c.introuvables.length === 1 && c.introuvables[0].chemin === "defauts[0]", JSON.stringify(c));
+  ok(r.j.verdict === "PARTIEL" && r.code === 4 && /au-delà de 20 %/.test(r.j.motif || ""), `1 introuvable sur 2 : ${r.j.verdict} ${r.j.motif}`);
 });
 check("T4 ROUGE→VERT : les fragments séparés par « … » doivent se suivre dans l'ordre et tous se retrouver ; l'extrait entier est comparé, pas un seul de ses morceaux", () => {
   const bon = { fichier: "vues.py", ligne: 7, extrait: "def total(valeurs): … return sum(valeurs)" };
@@ -660,13 +685,249 @@ check("T18 VERT : oracles non joués (joue faux) → PASS qui le dit dans contro
   const c = avecOracles("coupe", { joue: true, resultats: [{ page: "maquette.html", verdict: "FAIL", bloquants: 9 }] }, { env: { AGENT_TIERS_ORACLES_DESIGN: "0" } });
   ok(c.j.verdict === "PASS" && c.appels.length === 0 && c.j.controle.oracles_design === undefined, `coupé : ${c.j.verdict}, appels ${c.appels.length}`);
 });
-check("T18 : les oracles ne sont pas appelés quand le contrôle des livrables a déjà un défaut (branche PASS seule), ni sans page HTML ; un oracle qui plante laisse PASS et le dit", () => {
+// V5 (campagne trio-1.14) met à jour la dernière partie de ce cas : un plantage des oracles laissait PASS (« non joués ») ; il rend désormais PARTIEL,
+// aucune page n'étant jugée.
+check("T18, mis à jour par V5 : les oracles ne sont pas appelés quand le contrôle des livrables a déjà un défaut (branche PASS seule), ni sans page HTML ; un plantage des oracles rend PARTIEL et le dit", () => {
   const a = avecOracles("deja-suspect", { joue: true, resultats: [] }, { ecrits: { "maquette.html": PAGE_OK + "<style>/*__CHARTE_CSS__*/</style>", "DIRECTION.md": "# D" } });
   ok(a.j.verdict === "PARTIEL" && a.appels.length === 0, `${a.j.verdict} appels ${a.appels.length}`);
   const b = avecOracles("sans-page", { joue: true, resultats: [] }, { ecrits: { "style.css": "body{}", "DIRECTION.md": "# D" }, livrables: "style.css,DIRECTION.md" });
   ok(b.j.verdict === "PASS" && b.appels.length === 0, `${b.j.verdict} appels ${b.appels.length}`);
   const c = avecOracles("plante", "pas un objet {", { ecrits: { "maquette.html": PAGE_OK, "DIRECTION.md": "# D" } });
-  ok(c.j.verdict === "PASS" && /non joués : les oracles de design ont planté/.test(c.j.controle.oracles_design), `${c.j.verdict} ${JSON.stringify(c.j.controle)}`);
+  ok(c.j.verdict === "PARTIEL" && c.code === 4 && /planté/.test(c.j.motif || "") && /non joués : les oracles de design ont planté/.test(c.j.controle.oracles_design), `${c.j.verdict} ${c.j.motif} ${JSON.stringify(c.j.controle)}`);
+});
+
+// ======================================================================================================================================
+// V6 (campagne trio-1.14) — extraits : entiers ou par fragments dans l'ordre, 15 caractères comparés au moins (interface 7)
+// ======================================================================================================================================
+check("V6 ROUGE : un extrait de moins de 15 caractères comparés (« node », « def total(vale ») est non vérifiable, jamais vérifié ; à 15 caractères (« def total(valeu »), il se compare", () => {
+  const r = relireExtraits([{ fichier: "build.sh", ligne: 2, extrait: "« node »" }, { fichier: "vues.py", ligne: 7, extrait: "def total(vale" }, { fichier: "vues.py", ligne: 7, extrait: "def total(valeu" }, ...verifs(7)]);
+  const c = r.j.controle_extraits;
+  ok(c.total === 10 && c.verifies === 8 && c.non_verifiables.map((x) => x.chemin).join() === "defauts[0],defauts[1]" && c.non_verifiables.every((x) => /trop court/.test(x.motif) && /15/.test(x.motif)) && !c.introuvables.length, JSON.stringify(c));
+  ok(r.j.verdict === "PASS" && r.code === 0, `2 non vérifiables sur 10 (20 % pile) : ${r.j.verdict} ${r.j.motif}`);
+});
+check("V6 VERT : des fragments séparés par « ... » se comparent dans l'ordre ; des fragments vrais mais trop courts ensemble restent non vérifiables", () => {
+  const r = relireExtraits([{ fichier: "vues.py", ligne: 7, extrait: "def total(valeurs): ... return sum(valeurs)" }, { fichier: "vues.py", ligne: 7, extrait: "def … sum" }, ...verifs(8)]);
+  const c = r.j.controle_extraits;
+  ok(c.verifies === 9 && c.non_verifiables.length === 1 && c.non_verifiables[0].chemin === "defauts[1]" && !c.introuvables.length, JSON.stringify(c));
+});
+check("V6 ROUGE (verifier-extraits) : le geste applique la même règle, par la même fonction : un extrait court est non vérifiable, un extrait composite introuvable", () => {
+  const r = verifier(enJson({ defauts: [{ fichier: "vues.py", ligne: 8, extrait: "return sum(valeurs)" }, { fichier: "vues.py", ligne: 8, extrait: "sum(" }, { fichier: "vues.py", ligne: 4, extrait: "voir « lignes = open(chemin).read().splitlines() » ici" }] }));
+  const c = r.j.controle_extraits;
+  ok(c && c.verifies === 1 && c.non_verifiables.length === 1 && c.introuvables.length === 1, JSON.stringify(c));
+  ok(r.j.verdict === "PARTIEL" && r.code === 4, `${r.j.verdict} ${r.j.motif}`);
+});
+
+// ======================================================================================================================================
+// V4 (campagne trio-1.14) — la preuve de lecture exige un contenu (interface 6)
+// ======================================================================================================================================
+check("V4 ROUGE : 3 constats sans extrait et un nom de fichiers_lus recopié de l'inventaire ne prouvent aucune lecture : PARTIEL (code 4), preuve_lecture.ok faux avec son motif — Codex et Antigravity", () => {
+  for (const agent of ["codex", "antigravity"]) {
+    const r = relire(agent, enJson({ note_sur_100: 55, defauts: [{ titre: "a", gravite: "majeur" }, { titre: "b", gravite: "mineur" }, { titre: "c", gravite: "grave" }], fichiers_lus: ["note.md"] }), { fichiers: { "note.md": NOTE_MD } });
+    ok(r.j.verdict === "PARTIEL" && r.code === 4 && r.j.preuve_lecture && r.j.preuve_lecture.ok === false && r.j.preuve_lecture.constat === true && /constats/.test(r.j.preuve_lecture.motif || "") && /ne prouve aucune lecture/.test(r.j.motif || ""), `${agent} : ${r.j.verdict} ${JSON.stringify(r.j.preuve_lecture)} ${r.j.motif}`);
+  }
+});
+check("V4 ROUGE : un élément de preuves_lecture faux ne prouve rien ; à côté d'un constat, un élément retrouvé ne suffit pas, il faut un extrait de constat retrouvé", () => {
+  const faux = relire("codex", enJson({ note_sur_100: 90, preuves_lecture: [{ fichier: "note.md", ligne: 3, extrait: "Une phrase inventée de toutes pièces." }] }), { fichiers: { "note.md": NOTE_MD } });
+  ok(faux.j.verdict === "PARTIEL" && faux.j.preuve_lecture.ok === false && faux.j.controle_extraits.introuvables.length === 1, `faux : ${faux.j.verdict} ${JSON.stringify(faux.j.preuve_lecture)}`);
+  const seule = relire("codex", enJson({ defauts: [{ titre: "x", gravite: "majeur" }], preuves_lecture: [{ fichier: "vues.py", ligne: 3, extrait: "def charger(chemin):" }] }), { fichiers: { "vues.py": VUES_PY } });
+  ok(seule.j.verdict === "PARTIEL" && seule.j.preuve_lecture.ok === false && seule.j.preuve_lecture.preuves_lecture_verifiees === 1 && seule.j.preuve_lecture.extraits_verifies === 0, `constat sans extrait : ${seule.j.verdict} ${JSON.stringify(seule.j.preuve_lecture)}`);
+  const avec = relire("codex", enJson({ defauts: [{ titre: "x", gravite: "majeur", fichier: "vues.py", ligne: 8, extrait: "return sum(valeurs)" }], preuves_lecture: [{ fichier: "vues.py", ligne: 3, extrait: "def charger(chemin):" }] }), { fichiers: { "vues.py": VUES_PY } });
+  ok(avec.j.verdict === "PASS" && avec.j.preuve_lecture.ok === true && avec.j.preuve_lecture.extraits_verifies === 1, `constat avec extrait : ${avec.j.verdict} ${JSON.stringify(avec.j.preuve_lecture)}`);
+});
+check("V4 ROUGE : la consigne posée demande preuves_lecture (« Preuve de lecture, posée par le lanceur ») et dit qu'un nom de fichier ne prouve aucune lecture", () => {
+  const recue = join(T, "consigne-v4.txt");
+  relire("codex", enJson({ preuves_lecture: [PREUVE_NOTE] }), { fichiers: { "note.md": NOTE_MD }, apres: `fs.copyFileSync(path.join(d, "CONSIGNE-AGENT.md"), ${JSON.stringify(recue)});` });
+  const c = existsSync(recue) ? readFileSync(recue, "utf8") : "";
+  ok(/Preuve de lecture, posée par le lanceur/.test(c) && /`preuves_lecture`/.test(c) && /ne prouve aucune lecture/.test(c) && /15 caractères/.test(c), c.slice(-900));
+});
+
+// ======================================================================================================================================
+// V7 (campagne trio-1.14) — délai atteint (interfaces 2 et 3)
+// ======================================================================================================================================
+const TIMEOUT_AGY = { stdout: JSON.stringify({ status: "ERROR", response: "" }), stderr: "Error: print_timeout reached, the turn was stopped\n", code: 1 };
+const DORT = { dort: 60000, delai: 2, env: { AGENT_TIERS_MARGE_S: "1" } };
+check("V7 ROUGE : relire, Antigravity arrêté par son print_timeout → FAIL, statut « delai depasse », delai_atteint, delai_s et un motif « délai atteint » qui donne le remède (délai doublé)", () => {
+  const r = relire("antigravity", null, { ...TIMEOUT_AGY, fichiers: { "note.md": NOTE_MD } });
+  ok(r.j.verdict === "FAIL" && r.code === 1 && r.j.statut === "delai depasse" && r.j.delai_atteint === true && r.j.delai_s === 40, `${r.j.verdict} statut ${r.j.statut} delai_atteint ${r.j.delai_atteint} delai_s ${r.j.delai_s}`);
+  ok(/délai atteint/.test(r.j.motif || "") && /relance avec --delai 80\b/.test(r.j.motif || ""), `motif : ${r.j.motif}`);
+});
+check("V7 ROUGE : relire, Codex coupé par le lanceur au délai → FAIL « delai depasse » avec delai_atteint, delai_s et le remède dans le motif", () => {
+  const r = relire("codex", enJson({ note: 1 }), { ...DORT, fichiers: { "note.md": NOTE_MD } });
+  ok(r.j.verdict === "FAIL" && r.j.statut === "delai depasse" && r.j.delai_atteint === true && r.j.delai_s === 2 && /délai atteint/.test(r.j.motif || "") && /relance avec --delai 4\b/.test(r.j.motif || ""), `${r.j.verdict} ${r.j.statut} ${r.j.delai_atteint} ${r.j.delai_s} ${r.j.motif}`);
+});
+check("V7 ROUGE : image, transcrire et concevoir au délai disent tous « délai atteint » et le remède, avec delai_atteint et statut « delai depasse » — FAIL sans livrable, PARTIEL avec", () => {
+  const sansImage = geste("antigravity", "image", { ...TIMEOUT_AGY });
+  const avecImage = geste("antigravity", "image", { ...TIMEOUT_AGY, ecrits: { "phare.png": png(16, 16) } });
+  const sansTr = geste("antigravity", "transcrire", { ...TIMEOUT_AGY });
+  const avecTr = geste("antigravity", "transcrire", { ...TIMEOUT_AGY, ecrits: { "transcript.json": JSON.stringify({ tours: [{ t: "00:00", locuteur: "A", texte: "Bonjour." }] }) } });
+  const sansLiv = geste("codex", "concevoir", { ...DORT, env: { ...DORT.env, ...SANS_BANC } });
+  const avecLiv = geste("codex", "concevoir", { ...DORT, ecrits: { "maquette.html": PAGE_OK }, env: { ...DORT.env, ...SANS_BANC } });
+  for (const [nom, r, verdict, remede] of [["image sans fichier", sansImage, "FAIL", 80], ["image valide", avecImage, "PARTIEL", 80], ["transcrire sans fichier", sansTr, "FAIL", 80], ["transcrire lisible", avecTr, "PARTIEL", 80], ["concevoir sans livrable", sansLiv, "FAIL", 4], ["concevoir avec livrable", avecLiv, "PARTIEL", 4]]) {
+    ok(r.j.verdict === verdict && r.j.statut === "delai depasse" && r.j.delai_atteint === true && /délai atteint/.test(r.j.motif || "") && new RegExp(`relance avec --delai ${remede}\\b`).test(r.j.motif || ""), `${nom} : ${r.j.verdict} ${r.j.statut} ${r.j.delai_atteint} ${r.j.motif}`);
+  }
+  ok(/image non livrée/.test(sansImage.j.motif) && /aucun transcript/.test(sansTr.j.motif), "la cause propre du geste reste dite à côté du délai");
+});
+check("V7 VERT (V3) : un geste qui finit dans le délai porte delai_s (délai accordé) et aucun delai_atteint ; --a-blanc porte aussi delai_s", () => {
+  const r = relire("codex", enJson({ defauts: [{ fichier: "vues.py", ligne: 8, extrait: "return sum(valeurs)" }] }), { fichiers: { "vues.py": VUES_PY } });
+  ok(r.j.verdict === "PASS" && r.j.delai_s === 40 && r.j.delai_atteint === undefined, `${r.j.verdict} ${r.j.delai_s} ${r.j.delai_atteint}`);
+  const d = join(T, "dossier-v7-blanc"); mkdirSync(d); writeFileSync(join(d, "note.md"), NOTE_MD);
+  const b = poste("v7-blanc")(SCRIPT, "concevoir", "--agent", "codex", "--dossier", d, "--consigne", C, "--a-blanc");
+  ok(b.code === 0 && b.j.delai_s === 600, `a-blanc : ${b.j.verdict} ${b.j.delai_s}`);
+});
+check("V7 ROUGE (interface 3) : le FAIL d'un aveu d'erreur porte aveu_erreur: true ; une erreur à côté d'un constat vérifié n'en porte pas", () => {
+  const a = relire("codex", enJson({ relecteur: "Codex", note_sur_100: 0, propositions: [], erreur: "sans commande" }), { fichiers: { "note.md": NOTE_MD } });
+  ok(a.j.verdict === "FAIL" && a.code === 1 && a.j.aveu_erreur === true, `${a.j.verdict} aveu_erreur ${a.j.aveu_erreur}`);
+  const b = relire("codex", enJson({ defauts: [{ fichier: "vues.py", ligne: 8, extrait: "return sum(valeurs)" }], erreur: "annexe illisible" }), { fichiers: { "vues.py": VUES_PY } });
+  ok(b.j.verdict === "PASS" && b.j.aveu_erreur === undefined, `${b.j.verdict} ${b.j.aveu_erreur}`);
+});
+
+// ======================================================================================================================================
+// V3 (campagne trio-1.14) — délai par défaut de relire selon la taille du dossier (interface 2)
+// ======================================================================================================================================
+const blancRelire = (nom, fichiers, plus = []) => {
+  const d = join(T, `dossier-v3-${nom}`); mkdirSync(d);
+  for (const [f, t] of Object.entries(fichiers)) writeFileSync(join(d, f), t);
+  return poste(`v3-${nom}`)(SCRIPT, "relire", "--agent", "antigravity", "--dossier", d, "--consigne", C, "--a-blanc", ...plus);
+};
+const printTimeout = (r) => { const a = r.j.argv || []; const i = a.indexOf("--print-timeout"); return i >= 0 ? a[i + 1] : null; };
+check("V3 ROUGE : le délai par défaut de relire vaut 400 s plus 1 s par 4 Ko du dossier (400 Ko → 500 s), borné à 1 800 s (6 Mo) ; --delai explicite prime ; delai_s le dit", () => {
+  const ligne = "a".repeat(1023) + "\n";
+  const moyen = blancRelire("moyen", { "gros.txt": ligne.repeat(400) });
+  ok(moyen.code === 0 && printTimeout(moyen) === "500s" && moyen.j.delai_s === 500, `400 Ko : ${printTimeout(moyen)} ${moyen.j.delai_s} ${moyen.j.message || ""}`);
+  const enorme = blancRelire("enorme", { "enorme.txt": ligne.repeat(6 * 1024) });
+  ok(enorme.code === 0 && printTimeout(enorme) === "1800s" && enorme.j.delai_s === 1800, `6 Mo : ${printTimeout(enorme)} ${enorme.j.delai_s}`);
+  const explicite = blancRelire("explicite", { "gros.txt": ligne.repeat(400) }, ["--delai", "45"]);
+  ok(printTimeout(explicite) === "45s" && explicite.j.delai_s === 45, `--delai 45 : ${printTimeout(explicite)}`);
+  const petit = blancRelire("petit", { "note.md": NOTE_MD });
+  ok(printTimeout(petit) === "401s", `petit dossier : ${printTimeout(petit)}`);
+});
+check("V3 VERT : les autres gestes gardent leur délai par défaut (concevoir 600 s, transcrire 900 s, image 400 s)", () => {
+  const d = join(T, "dossier-v3-autres"); mkdirSync(d); writeFileSync(join(d, "extrait.mp3"), "ID3 audio factice"); writeFileSync(join(d, "gros.txt"), "a".repeat(800 * 1024));
+  const p = poste("v3-autres");
+  ok(printTimeout(p(SCRIPT, "concevoir", "--agent", "antigravity", "--dossier", d, "--consigne", C, "--a-blanc")) === "600s", "concevoir");
+  ok(printTimeout(p(SCRIPT, "transcrire", "--agent", "antigravity", "--dossier", d, "--audio", "extrait.mp3", "--a-blanc")) === "900s", "transcrire");
+  ok(printTimeout(p(SCRIPT, "image", "--agent", "antigravity", "--dossier", d, "--prompt", "un phare", "--nom", "p.png", "--a-blanc")) === "400s", "image");
+});
+
+// ======================================================================================================================================
+// V1 et V19 (campagne trio-1.14) — l'image récupérée chez Antigravity (interface 1)
+// ======================================================================================================================================
+check("V1 ROUGE (interface 1) : l'image qu'Antigravity laisse dans son dossier d'artefacts, récupérée par le lanceur sous --nom, entre dans fichiers_ecrits", () => {
+  const r = imageAtelier("v1", { octets: png(64, 32) });
+  ok(r.j.verdict === "PASS" && r.j.recuperation && r.j.recuperation.conversion === "copie", `${r.j.verdict} ${r.j.motif} ${JSON.stringify(r.j.recuperation)}`);
+  ok(Array.isArray(r.j.fichiers_ecrits) && r.j.fichiers_ecrits.join() === "phare.png", `fichiers_ecrits : ${JSON.stringify(r.j.fichiers_ecrits)}`);
+});
+check("V19 ROUGE : un dossier d'artefacts dont le chemin porte une espace (profil « Prénom Nom ») : chemin Windows nu, entre guillemets, ou en URI encodée → récupéré, PASS", () => {
+  const formes = [
+    ["nu", (c) => `Image enregistrée : ${c} (1024x1024, outil natif)`],
+    ["guillemets", (c) => `Image écrite dans "${c}", 1024x1024.`],
+    ["uri", (c) => `Voir [l'image](file:///${encodeURI(c.replace(/\\/g, "/"))}) générée.`],
+  ];
+  for (const [forme, citation] of formes) {
+    const r = imageAtelier(`v19-${forme}`, { octets: png(64, 32), atelierNom: `atelier v19 ${forme} Prénom Nom`, citation });
+    ok(r.j.verdict === "PASS" && r.code === 0 && r.j.recuperation && r.j.recuperation.conversion === "copie" && existsSync(join(r.d, "phare.png")), `${forme} : ${r.j.verdict} ${r.j.motif} ${JSON.stringify(r.j.recuperation)}`);
+  }
+});
+check("V19 ROUGE : une cible plus ancienne que le geste dans le dossier n'empêche plus la récupération : l'image du geste la remplace, PASS", () => {
+  const r = imageAtelier("v19-ancienne", { octets: png(64, 32), cibleAncienne: true });
+  ok(r.j.verdict === "PASS" && r.j.recuperation && r.j.controle.largeur === 64 && r.j.fichiers_ecrits.join() === "phare.png", `${r.j.verdict} ${r.j.motif} ${JSON.stringify(r.j.recuperation)} ${JSON.stringify(r.j.controle)}`);
+});
+check("V19 ROUGE : même tolérance d'horloge (1 000 ms) au contrôle qu'à la récupération : un PNG daté de 900 ms avant le lancement de l'agent est écrit pendant le geste", () => {
+  const r = IMG({ apres: `const v = new Date(Date.now() - 900); fs.utimesSync(path.join(d, "phare.png"), v, v);`, ecrits: { "phare.png": png(16, 16) } });
+  ok(r.j.verdict === "PASS" && r.code === 0, `${r.j.verdict} ${r.j.motif}`);
+});
+
+// ======================================================================================================================================
+// V26 et V2 (campagne trio-1.14) — PNG entier, fichiers écrits par empreinte (interface 1)
+// ======================================================================================================================================
+check("V26 ROUGE : un PNG tronqué juste après IHDR, au milieu de IDAT ou privé de IEND rend FAIL qui le dit ; un PNG entier passe", () => {
+  const entier = png(64, 32);
+  for (const [nom, contenu, motif] of [["après IHDR", entier.subarray(0, 33), /IEND absent/], ["dans IDAT", entier.subarray(0, 45), /tronqué/], ["sans IEND", entier.subarray(0, entier.length - 12), /IEND absent/]]) {
+    const r = IMG({ ecrits: { "phare.png": contenu } });
+    ok(r.j.verdict === "FAIL" && r.code === 1 && motif.test(r.j.motif || ""), `${nom} : ${r.j.verdict} ${r.j.motif}`);
+  }
+  const bon = IMG({ ecrits: { "phare.png": entier } });
+  ok(bon.j.verdict === "PASS" && bon.j.controle.largeur === 64, `entier : ${bon.j.verdict} ${bon.j.motif}`);
+});
+const PAGE_ANCIENNE = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Gabarit</title></head><body><h1>À refondre</h1></body></html>';
+check("V2 ROUGE : sans --livrables, une page de l'entrée réécrite en place par l'agent est un fichier écrit → PASS, fichiers_ecrits la nomme", () => {
+  const r = concevoir({ fichiers: { "maquette.html": PAGE_ANCIENNE, "brief.md": "# Brief" }, ecrits: { "maquette.html": PAGE_OK } });
+  ok(r.j.verdict === "PASS" && r.code === 0 && r.j.fichiers_ecrits.join() === "maquette.html", `${r.j.verdict} ${r.j.motif} ${JSON.stringify(r.j.fichiers_ecrits)}`);
+});
+check("V2 ROUGE : avec --livrables maquette.html, la page réécrite → PASS ; laissée intacte → FAIL (identique à l'entrée) ; à côté d'un autre livrable écrit → PARTIEL qui la nomme", () => {
+  const a = concevoir({ fichiers: { "maquette.html": PAGE_ANCIENNE }, ecrits: { "maquette.html": PAGE_OK }, args: ["--livrables", "maquette.html"] });
+  ok(a.j.verdict === "PASS" && a.code === 0, `réécrite : ${a.j.verdict} ${a.j.motif}`);
+  const b = concevoir({ fichiers: { "maquette.html": PAGE_OK }, ecrits: {}, args: ["--livrables", "maquette.html"] });
+  ok(b.j.verdict === "FAIL" && b.code === 1 && /identique/.test(b.j.motif || "") && (b.j.livrables_inchanges || []).join() === "maquette.html", `intacte : ${b.j.verdict} ${b.j.motif}`);
+  const c = concevoir({ fichiers: { "maquette.html": PAGE_OK }, ecrits: { "DIRECTION.md": "# Direction" }, args: ["--livrables", "maquette.html,DIRECTION.md"] });
+  ok(c.j.verdict === "PARTIEL" && c.code === 4 && c.j.livrables.join() === "DIRECTION.md" && (c.j.livrables_inchanges || []).join() === "maquette.html" && /identique/.test(c.j.motif || ""), `mixte : ${c.j.verdict} ${c.j.motif}`);
+});
+check("V2 VERT : une page réécrite avec le même contenu n'est pas écrite ; la table de correspondance posée par le lanceur n'entre jamais dans fichiers_ecrits", () => {
+  const a = concevoir({ fichiers: { "maquette.html": PAGE_OK }, ecrits: { "maquette.html": PAGE_OK } });
+  ok(a.j.verdict === "FAIL" && !a.j.fichiers_ecrits.length, `même contenu : ${a.j.verdict} ${JSON.stringify(a.j.fichiers_ecrits)}`);
+  const f = join(T, "table-v2.txt"); writeFileSync(f, "f0001.py => app/vues.py\n");
+  const b = relire("codex", enJson({ defauts: [{ fichier: "app/vues.py", ligne: 8, extrait: "return sum(valeurs)" }] }), { fichiers: { "f0001.py": VUES_PY }, args: ["--json", "--correspondance", f] });
+  ok(b.j.verdict === "PASS" && !b.j.fichiers_ecrits.includes("CORRESPONDANCE-CHEMINS.txt"), `${b.j.verdict} ${JSON.stringify(b.j.fichiers_ecrits)}`);
+});
+
+// ======================================================================================================================================
+// V5 et V20 (campagne trio-1.14) — oracles de design : planté n'est plus « aucun FAIL », racine du parc sans FORGE_ROOT, oracle sauté nommé
+// ======================================================================================================================================
+const fauxOracle = (nom, corps) => { const f = join(T, `oracle-${nom}.js`); writeFileSync(f, corps); return f; };
+const PARC_VIDE = join(T, "parc-vide"); mkdirSync(PARC_VIDE, { recursive: true });
+const avecVraisOracles = (nom, render) => geste("codex", "concevoir", { ecrits: { "maquette.html": PAGE_OK }, args: ["--livrables", "maquette.html"],
+  env: { ...SANS_BANC, AGENT_TIERS_ORACLES_DESIGN: "1", AGENT_TIERS_RENDER_PAGE: render, FORGE_ROOT: PARC_VIDE, AGENT_TIERS_ORACLES_BORNE_S: "30" } });
+check("V5 ROUGE : un render_page.py qui sort en 1 sans JSON (plantage) rend la page FAIL d'exécution et concevoir PARTIEL (code 4) ; le résumé dit planté", () => {
+  const r = avecVraisOracles("plante-1", fauxOracle("plante-1", 'process.stderr.write("Traceback (most recent call last): boom\\n"); process.exit(1);'));
+  ok(r.j.verdict === "PARTIEL" && r.code === 4 && /planté/.test(r.j.motif || "") && /render_page\.py/.test(r.j.motif || ""), `${r.j.verdict} ${r.j.motif}`);
+  const p = r.j.oracles_design && r.j.oracles_design.resultats[0];
+  ok(p && p.verdict === "FAIL" && p.oracles.render_page.plante === true, JSON.stringify(r.j.oracles_design));
+  ok(/planté/.test((r.j.controle || {}).oracles_design || "") && !/aucun FAIL/.test((r.j.controle || {}).oracles_design || ""), JSON.stringify(r.j.controle));
+});
+check("V5 ROUGE→VERT : sortie illisible en code 0 et verdict au code incohérent (PASS en 3) → planté, PARTIEL ; verdict SKIP → sauté, PASS qui le dit ; un FAIL en code 1 reste un FAIL de design", () => {
+  const illisible = avecVraisOracles("illisible-0", fauxOracle("illisible-0", 'process.stdout.write("pas du json"); process.exit(0);'));
+  ok(illisible.j.verdict === "PARTIEL" && /planté/.test(illisible.j.motif || ""), `illisible : ${illisible.j.verdict} ${illisible.j.motif}`);
+  const incoherent = avecVraisOracles("incoherent", fauxOracle("incoherent", 'process.stdout.write(JSON.stringify({ verdict: "PASS", breakpoints: {} })); process.exit(3);'));
+  ok(incoherent.j.verdict === "PARTIEL" && /incohérent/.test(incoherent.j.motif || ""), `incohérent : ${incoherent.j.verdict} ${incoherent.j.motif}`);
+  const saute = avecVraisOracles("saute", fauxOracle("saute", 'process.stdout.write(JSON.stringify({ verdict: "SKIP" })); process.exit(1);'));
+  ok(saute.j.verdict === "PASS" && /sauté/.test(saute.j.controle.oracles_design || "") && /render_page\.py/.test(saute.j.controle.oracles_design || ""), `sauté : ${saute.j.verdict} ${JSON.stringify(saute.j.controle)}`);
+  const design = avecVraisOracles("design", fauxOracle("design", 'process.stdout.write(JSON.stringify({ verdict: "FAIL", breakpoints: { "1280": { blocking: 2 } } })); process.exit(1);'));
+  ok(design.j.verdict === "PARTIEL" && /rendent FAIL/.test(design.j.motif || "") && !/planté/.test(design.j.motif || "") && design.j.oracles_design.resultats[0].bloquants === 2, `design : ${design.j.verdict} ${design.j.motif}`);
+});
+// V20 : la fonction extraite du lanceur et jouée avec un faux emplacement de skill, comme recette-lancement.mjs le fait pour T18.
+const sourceLanceur = readFileSync(SCRIPT, "utf8");
+const extraireFonction = (nom) => {
+  const i = sourceLanceur.indexOf(`function ${nom}(`);
+  if (i < 0) return null;
+  let profondeur = 0;
+  for (let k = sourceLanceur.indexOf("{", i); k < sourceLanceur.length; k++) {
+    if (sourceLanceur[k] === "{") profondeur++;
+    else if (sourceLanceur[k] === "}" && --profondeur === 0) return sourceLanceur.slice(i, k + 1);
+  }
+  return null;
+};
+const jouerAvecSkill = (skill, env, dossierPages, pages) => {
+  const garde = {};
+  for (const [k, v] of Object.entries(env)) { garde[k] = process.env[k]; if (v === null) delete process.env[k]; else process.env[k] = v; }
+  try {
+    const f = new Function("spawnSync", "existsSync", "mkdtempSync", "rmSync", "join", "dirname", "tmpdir", "DOSSIER_SKILL", `${extraireFonction("jouerOraclesDesign")}\nreturn jouerOraclesDesign;`)(spawnSync, existsSync, mkdtempSync, rmSync, join, dirname, tmpdir, skill);
+    return f(dossierPages, pages);
+  } finally { for (const [k, v] of Object.entries(garde)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+};
+check("V20 ROUGE : sans FORGE_ROOT, jouerOraclesDesign trouve run-oracles-design.mjs à la racine déduite du skill (<racine>/<dépôt>/.claude/skills/<skill>), et nomme l'oracle sauté", () => {
+  const racine = join(T, "parc-v20"), skill = join(racine, "depot", ".claude", "skills", "delegue-a-codex-et-gemini");
+  mkdirSync(skill, { recursive: true }); mkdirSync(join(racine, "digit-ai-forge-design", "oracles"), { recursive: true });
+  writeFileSync(join(racine, "digit-ai-forge-design", "oracles", "run-oracles-design.mjs"), 'process.stdout.write(JSON.stringify({ verdict: "PASS", oracles: [] })); process.exit(0);\n');
+  const d = join(T, "pages-v20"); mkdirSync(d); writeFileSync(join(d, "maquette.html"), PAGE_OK);
+  const o = jouerAvecSkill(skill, { FORGE_ROOT: null, AGENT_TIERS_ORACLES_DESIGN: "1", AGENT_TIERS_RENDER_PAGE: join(T, "render-absent.py") }, d, ["maquette.html"]);
+  ok(o && o.joue === true && o.resultats[0].oracles.run_oracles_design && o.resultats[0].oracles.run_oracles_design.verdict === "PASS", JSON.stringify(o));
+  ok(o.resultats[0].oracles.render_page && o.resultats[0].oracles.render_page.verdict === "SKIP" && /absent/.test(o.resultats[0].oracles.render_page.motif || ""), `render_page sauté non dit : ${JSON.stringify(o.resultats[0].oracles)}`);
+  ok(o.resultats[0].verdict === "PASS", JSON.stringify(o.resultats[0]));
+});
+check("V20 ROUGE : le résumé de concevoir nomme l'oracle sauté (run-oracles-design.mjs absent) à côté de celui qui a jugé", () => {
+  const r = avecOracles("v20-resume", { joue: true, motif: "1 page(s) jugée(s)", resultats: [{ page: "maquette.html", verdict: "PASS", bloquants: 0, oracles: { render_page: { verdict: "PASS", bloquants: 0 }, run_oracles_design: { verdict: "SKIP", bloquants: null, motif: "absent (C:/parc/digit-ai-forge-design/oracles/run-oracles-design.mjs)" } } }] });
+  const s = (r.j.controle || {}).oracles_design || "";
+  ok(r.j.verdict === "PASS" && /aucun FAIL/.test(s) && /sauté/.test(s) && /run-oracles-design\.mjs/.test(s) && /render_page\.py/.test(s), `${r.j.verdict} ${s}`);
 });
 
 console.log(`verdicts : ${pass} PASS, ${fail} FAIL`);
