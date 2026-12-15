@@ -16,30 +16,63 @@
  * avant de lire celles des tiers, puis les confronte à l'aveugle par confronter.mjs (T8). Les sorties complètes du lanceur vivent
  * dans `<travail>/sorties/<agent>.json`, chaque essai aussi (`<agent>-essai<N>.json`).
  *
+ * CAMPAGNE TRIO-1.14 (revue « Challenge du Trio 1.13.1 par le Trio », 20261215b, lot l2a).
+ * - V3 : --delai, --modele et --effort passent au lanceur tels quels, pour les 3 gestes ; le lanceur les valide. Ils ne font pas partie
+ *   de la demande : une reprise ou une relance peut les changer.
+ * - V7 : la relance unique se décide sur les champs du lanceur (interface 3), jamais sur un contrôle refait ici : un FAIL au délai
+ *   (`delai_atteint`) se relance avec --delai égal à 2 × `delai_s` ; un PARTIEL de relecture dont `preuve_lecture.ok` est faux et un FAIL
+ *   d'aveu (`aveu_erreur`) se relancent tels quels. Un PARTIEL au délai garde ses livrables sans relance (TF-2856 : la relance effacerait la
+ *   copie). Le résumé recopie `motif`, `statut`, `avertissement` et `alerte_noms` tels quels, et la fin de `erreur` (`erreur_fin`, 300
+ *   caractères) quand le motif manque. Le dossier de travail se nomme sur la sortie d'erreur dès sa création.
+ * - V1 : un agent ressort l'union de `fichiers_ecrits`, des noms de --livrables et de --nom présents et non vides dans sa copie ; chaque
+ *   copie se vérifie par son empreinte, et une copie non vérifiée garde le dossier de l'agent (`copies_non_verifiees`).
+ * - V8 : --relancer <agent> relance un agent fini, en échec ou non ; trio-etat.json (version 2) garde les empreintes de l'entrée, de la
+ *   consigne et de chaque sortie ; la reprise refuse une entrée ou une consigne modifiée au même chemin, et relance une tâche finie dont
+ *   la sortie a disparu ou changé.
+ * - V9 et V13 : le croisement ne porte que des totaux et ne compte que les sorties en PASS ou PARTIEL.
+ * - V18 : un agent dont le dernier succès manque ou date de plus de 24 heures passe par `etat --verifier` ; non vérifié, il n'est pas lancé
+ *   (NON_VERIFIE, motif de la sonde) et Claude fait sa part. Un agent sondé au passage suit sa sonde, l'information la plus récente.
+ * - V21 : un premier lancement refuse un --travail existant non vide ; seules les copies créées par l'exécution s'effacent.
+ * - V25 : chaque lancement pose AGENT_TIERS_DEMANDE (12 hexadécimaux tirés une fois par demande, gardés dans trio-etat.json) et
+ *   AGENT_TIERS_ESSAI (le numéro d'essai de la tâche), que le journal du lanceur recopie (interface 5).
+ *
  * Usage :
  *   node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b]
- *        [--pseudonymes <table>] [--correspondance <table>] [--travail <dossier hors dépôt>] [--garder] [--reprendre] [--sortie <f>]
- *   --travail absent : un dossier neuf sous le dossier temporaire du poste ; --reprendre l'exige.
- *   --reprendre : reprend l'état de --travail ; une tâche finie (un verdict rendu) n'est pas relancée, une tâche interrompue l'est,
- *     sur une copie neuve. Une tâche dont le processus noté vit encore refuse la reprise (code 2), PID nommé.
+ *        [--pseudonymes <table>] [--correspondance <table>] [--delai <s>] [--modele <id>] [--effort <niveau>]
+ *        [--travail <dossier hors dépôt>] [--garder] [--reprendre] [--relancer codex|antigravity] [--sortie <f>]
+ *   --travail absent : un dossier neuf sous le dossier temporaire du poste ; --reprendre et --relancer l'exigent. Donné pour un premier
+ *     lancement, il est absent ou vide.
+ *   --reprendre : reprend l'état de --travail ; une tâche finie (un verdict rendu, sa sortie intacte) n'est pas relancée, une tâche
+ *     interrompue l'est, sur une copie neuve. Une tâche dont le processus noté vit encore refuse la reprise (code 2), PID nommé.
+ *   --relancer <agent> : reprend l'état et relance cet agent même fini, l'essai suivant gardé dans sorties/ ; l'autre suit --reprendre.
  *   TRIO_LANCEUR_JS (recettes seulement) : un faux lanceur à la place d'agent-tiers.mjs.
  * Sortie : {verdict, geste, travail, agents: {codex, antigravity}, croisement, annonce, consigne}
- *   croisement (relire --json) : {vu_par_1, vu_par_2, constats_par_agent, seuls_par_agent} ; (concevoir, image) : {livrables}.
- * Exit : 0 PASS ou CLAUDE_SEUL (aucun agent prêt : Claude fait le geste seul, ce n'est pas une erreur) · 1 FAIL (tous les agents
- *   lancés ont échoué) · 2 REFUS (usage, dossier sous un dépôt git, porte des noms, état incompatible) · 3 lanceur absent ·
- *   4 PARTIEL (un agent au moins n'a pas rendu PASS).
+ *   croisement (relire --json) : {vu_par_1, vu_par_2, constats_total, sources} ; (concevoir, image) : {livrables}.
+ *   agents.<agent> : verdict, statut, motif, erreur_fin, message, avertissement, alerte_noms, essais, relance, reprise, livrables,
+ *   copies_non_verifiees… ; NON_VERIFIE : agent qui n'a pas passé `etat --verifier`, avec le motif de sa sonde.
+ * Exit : 0 PASS ou CLAUDE_SEUL (aucun agent prêt ni vérifié : Claude fait le geste seul, ce n'est pas une erreur) · 1 FAIL (tous les
+ *   agents lancés ont échoué) · 2 REFUS (usage, dossier sous un dépôt git, --travail non vide, porte des noms, état incompatible,
+ *   entrée ou consigne modifiée) · 3 lanceur absent · 4 PARTIEL (un agent au moins n'a pas rendu PASS).
+ * Non jugé : une entrée modifiée entre deux essais d'une même exécution (la relance recopie l'entrée telle qu'elle est alors).
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, readdirSync, statSync, copyFileSync, renameSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, readdirSync, statSync, copyFileSync, renameSync, openSync, readSync, closeSync } from "node:fs";
 import { join, resolve, dirname, sep } from "node:path";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { extraireConstats, regrouper, matrice, lanceur } from "./confronter.mjs";
 
 const AGENTS = ["codex", "antigravity"];
+const NOMS = { codex: "Codex", antigravity: "Gemini (par Antigravity)" };
 const GESTES = ["relire", "concevoir", "image"];
-const A_VALEUR = ["--entree", "--consigne", "--prompt", "--nom", "--livrables", "--pseudonymes", "--correspondance", "--travail", "--sortie"];
+const A_VALEUR = ["--entree", "--consigne", "--prompt", "--nom", "--livrables", "--pseudonymes", "--correspondance", "--travail", "--sortie", "--delai", "--modele", "--effort", "--relancer"];
 const DRAPEAUX = ["--json", "--garder", "--reprendre"];
-// Les options de chaque geste, au-delà de --entree, --travail, --garder, --reprendre et --sortie : les autres sont refusées (code 2).
+// Les options admises par tous les gestes ; au-delà, chaque geste n'admet que les siennes (PERMISES), les autres sont refusées (code 2).
+const COMMUNES = ["--entree", "--travail", "--garder", "--reprendre", "--relancer", "--sortie", "--delai", "--modele", "--effort"];
+// V18 : un dernier succès plus ancien que cette fraîcheur fait passer l'agent par `etat --verifier` avant tout lancement.
+const FRAICHEUR_SUCCES_MS = 24 * 3600 * 1000;
+const CONFRONTER = join(dirname(fileURLToPath(import.meta.url)), "confronter.mjs");
 const PERMISES = {
   relire: ["--consigne", "--json", "--pseudonymes", "--correspondance"],
   concevoir: ["--consigne", "--json", "--livrables", "--pseudonymes"],
@@ -69,7 +102,7 @@ for (let i = 0; i < reste.length; i++) {
 }
 sortieDemandee = o["--sortie"] ? resolve(o["--sortie"]) : null;
 for (const k of [...A_VALEUR, ...DRAPEAUX]) {
-  if (o[k] === undefined || ["--entree", "--travail", "--garder", "--reprendre", "--sortie"].includes(k)) continue;
+  if (o[k] === undefined || COMMUNES.includes(k)) continue;
   if (!PERMISES[geste].includes(k)) refus(`${k} : option refusée pour le geste ${geste}`);
 }
 for (const k of REQUISES[geste]) if (!o[k]) refus(`${geste} : ${k} attendu`);
@@ -78,7 +111,10 @@ for (const k of ["--consigne", "--pseudonymes", "--correspondance"]) if (o[k] &&
 if (!o["--entree"]) refus("--entree attendu : le dossier à confier aux agents (document à relire, brief)");
 const entree = resolve(o["--entree"]);
 if (!existsSync(entree) || !statSync(entree).isDirectory()) refus(`--entree : dossier absent (${entree})`);
-if (o["--reprendre"] && !o["--travail"]) refus("--reprendre exige --travail : le dossier dont l'état se reprend");
+if (o["--relancer"] && !AGENTS.includes(o["--relancer"])) refus("--relancer attend codex ou antigravity : l'agent fini à relancer");
+// V8 : --relancer reprend l'état comme --reprendre, et relance en plus l'agent qu'il nomme.
+const reprise = !!(o["--reprendre"] || o["--relancer"]);
+if (reprise && !o["--travail"]) refus(`${o["--relancer"] ? "--relancer" : "--reprendre"} exige --travail : le dossier dont l'état se reprend`);
 
 const sousDepot = (d) => { for (let x = d; ; x = dirname(x)) { if (existsSync(join(x, ".git"))) return x; if (dirname(x) === x) return null; } };
 const dedans = (enfant, parent) => (enfant + sep).toLowerCase().startsWith((parent + sep).toLowerCase());
@@ -87,38 +123,116 @@ if (travail) {
   const depot = sousDepot(travail);
   if (depot) refus(`--travail sous un dépôt git (${depot}) : un dossier jetable hors de tout dépôt est attendu`);
   if (dedans(travail, entree) || dedans(entree, travail)) refus("--travail et --entree ne s'emboîtent pas : la copie de l'entrée se ferait dans elle-même");
+  // V21 : un premier lancement ne travaille que dans un dossier absent ou vide ; rien de ce qu'un dossier existant porte n'est effacé.
+  if (existsSync(travail) && !statSync(travail).isDirectory()) refus(`--travail n'est pas un dossier (${travail})`);
+  if (!reprise && existsSync(travail) && !existsSync(join(travail, "trio-etat.json")) && readdirSync(travail).length)
+    refus(`--travail est un dossier existant non vide (${travail}) : un premier lancement exige un dossier absent ou vide, rien n'y est effacé`);
 }
 const LANCEUR = lanceur();
 if (!existsSync(LANCEUR)) fin("ABSENT_LANCEUR", { message: `lanceur absent : ${LANCEUR}` }, 3);
 
 // L'état du poste : seuls les agents prêts reçoivent un geste ; un agent absent laisse Claude faire sa part, sans erreur.
-const rEtat = spawnSync(process.execPath, [LANCEUR, "etat"], { encoding: "utf8", timeout: 180000 });
-let etatPoste = null; try { etatPoste = JSON.parse(rEtat.stdout); } catch { /* jugé ci-dessous */ }
-if (!etatPoste || !Array.isArray(etatPoste.disponibles)) fin("FAIL", { message: `le lanceur n'a pas rendu son état (code ${rEtat.status})` }, 1);
+const lireEtatPoste = (verifier) => {
+  const r = spawnSync(process.execPath, [LANCEUR, "etat", ...(verifier ? ["--verifier"] : [])], { encoding: "utf8", timeout: 180000 });
+  let j = null; try { j = JSON.parse(r.stdout); } catch { /* jugé par l'appelant */ }
+  return { j, code: r.status };
+};
+const { j: etatPoste, code: codeEtat } = lireEtatPoste(false);
+if (!etatPoste || !Array.isArray(etatPoste.disponibles)) fin("FAIL", { message: `le lanceur n'a pas rendu son état (code ${codeEtat})` }, 1);
 const annonce = etatPoste.annonce || null;
+
+/** V8 et V1 : l'empreinte SHA-256 du contenu d'un fichier, lu par blocs. */
+function empreinte(p) {
+  const h = createHash("sha256"), tampon = Buffer.alloc(1 << 20), fd = openSync(p, "r");
+  try { for (let n = readSync(fd, tampon, 0, tampon.length, null); n > 0; n = readSync(fd, tampon, 0, tampon.length, null)) h.update(tampon.subarray(0, n)); }
+  finally { closeSync(fd); }
+  return h.digest("hex");
+}
+/** V8 : l'empreinte de l'entrée telle que la copie la voit (sans `.git`, sans lien, sans `.env` ni `.env.*`) : chemins triés, empreinte de chacun. */
+function empreinteEntree(d) {
+  const lignes = [];
+  const marche = (x, rel) => {
+    for (const e of readdirSync(x, { withFileTypes: true })) {
+      if (e.name === ".git" || e.isSymbolicLink()) continue;
+      const p = join(x, e.name), r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) marche(p, r);
+      else if (e.isFile() && !/^\.env(\..*)?$/i.test(e.name)) lignes.push(`${r}\t${empreinte(p)}`);
+    }
+  };
+  marche(d, "");
+  return createHash("sha256").update(lignes.sort().join("\n")).digest("hex");
+}
 
 const signature = { geste, entree, consigne: o["--consigne"] ? resolve(o["--consigne"]) : null, prompt: o["--prompt"] || null, nom: o["--nom"] || null, json: !!o["--json"],
   livrables: o["--livrables"] || null, pseudonymes: o["--pseudonymes"] ? resolve(o["--pseudonymes"]) : null, correspondance: o["--correspondance"] ? resolve(o["--correspondance"]) : null };
+const empreintes = { entree: empreinteEntree(entree), consigne: signature.consigne ? empreinte(signature.consigne) : null };
 let etat = null;
 if (travail && existsSync(join(travail, "trio-etat.json"))) {
-  if (!o["--reprendre"]) refus(`un état du Trio existe déjà dans ${travail} : --reprendre pour le reprendre, ou un autre --travail`);
+  if (!reprise) refus(`un état du Trio existe déjà dans ${travail} : --reprendre pour le reprendre, --relancer <agent> pour relancer un agent, ou un autre --travail`);
   try { etat = JSON.parse(readFileSync(join(travail, "trio-etat.json"), "utf8")); } catch { refus("trio-etat.json illisible : un autre --travail est attendu"); }
+  if (!etat || etat.version !== 2) refus(`l'état de --travail vient d'une autre version de trio.mjs (version ${etat && etat.version}), sans empreintes : la reprise exige un --travail neuf`);
   if (JSON.stringify(etat.signature) !== JSON.stringify(signature)) refus("l'état de --travail porte une autre demande (geste, entrée ou options) : la reprise exige la même commande");
+  // V8 : la reprise compare des contenus, pas des chemins : une entrée ou une consigne réécrite au même chemin est une autre demande.
+  if (!etat.empreintes || etat.empreintes.entree !== empreintes.entree) refus(`l'entrée a été modifiée depuis le premier lancement (${entree}, d'après l'empreinte de son contenu) : la reprise ne mêle pas deux entrées, un --travail neuf est attendu`);
+  if (etat.empreintes.consigne !== empreintes.consigne) refus(`la consigne a été modifiée au même chemin depuis le premier lancement (${signature.consigne}, d'après son empreinte) : la reprise ne mêle pas deux consignes, un --travail neuf est attendu`);
   const vivant = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
   for (const [a, t] of Object.entries(etat.taches)) if (t.etat === "en_cours" && t.pid && vivant(t.pid))
     refus(`la tâche ${a} tourne encore (PID ${t.pid}) : attends sa fin, ou arrête-la par ce PID, puis reprends`);
-} else if (o["--reprendre"]) refus(`aucun état du Trio à reprendre dans ${travail}`);
+} else if (reprise) refus(`aucun état du Trio à reprendre dans ${travail}`);
 
-const finies = etat ? AGENTS.filter((a) => etat.taches[a] && etat.taches[a].etat === "finie") : [];
-const aLancer = AGENTS.filter((a) => !finies.includes(a) && etatPoste.disponibles.includes(a));
-if (!finies.length && !aLancer.length) {
-  fin("CLAUDE_SEUL", { agents: Object.fromEntries(AGENTS.map((a) => [a, { verdict: "ABSENT" }])), croisement: null, annonce,
-    consigne: "Aucun agent n'est prêt sur ce poste : Claude fait le geste seul. Ce n'est pas une erreur, ne le signale pas comme tel." }, 0);
+// V8 : une tâche finie se reprend telle quelle si sa sortie est intacte (empreinte) ; disparue, modifiée, ou nommée par --relancer, elle se relance.
+const relancer = o["--relancer"] || null;
+const finies = [], motifsReprise = {};
+if (etat) for (const a of AGENTS) {
+  const t = etat.taches[a];
+  if (!t || t.etat !== "finie") continue;
+  const f = join(travail, "sorties", `${a}.json`);
+  if (a === relancer) motifsReprise[a] = "relance demandée par --relancer";
+  else if (!existsSync(f)) motifsReprise[a] = "sortie de la tâche finie disparue de sorties/ : tâche relancée";
+  else if (t.empreinte_sortie !== empreinte(f)) motifsReprise[a] = "sortie de la tâche finie modifiée depuis sa fin (empreinte) : tâche relancée";
+  else { finies.push(a); delete t.motif_reprise; }
 }
+if (relancer && !etatPoste.disponibles.includes(relancer)) refus(`--relancer ${relancer} : ${NOMS[relancer]} n'est pas prêt sur ce poste`);
+let aLancer = AGENTS.filter((a) => !finies.includes(a) && etatPoste.disponibles.includes(a));
+// V18 : avant de lancer, un agent sans dernier succès, ou au dernier succès de plus de 24 heures, passe par `etat --verifier` ; un agent
+// non vérifié n'est pas lancé et Claude fait sa part. La sonde vise tous les agents installés : un agent sondé au passage suit sa sonde.
+const nonVerifies = {};
+const perime = (a) => {
+  const s = etatPoste.agents && etatPoste.agents[a] && etatPoste.agents[a].dernier_succes;
+  const t = typeof s === "string" ? Date.parse(s) : NaN;
+  return !Number.isFinite(t) || Date.now() - t > FRAICHEUR_SUCCES_MS;
+};
+if (aLancer.some(perime)) {
+  const { j: verifie, code: codeVerif } = lireEtatPoste(true);
+  for (const a of aLancer) {
+    const v = verifie && verifie.agents && verifie.agents[a] && verifie.agents[a].verifie;
+    if (v ? v.ok === true : !perime(a)) continue;
+    nonVerifies[a] = v && typeof v.motif === "string" && v.motif.trim() ? v.motif : `le lanceur n'a pas rendu la vérification de l'agent (etat --verifier, code ${codeVerif})`;
+  }
+  aLancer = aLancer.filter((a) => !nonVerifies[a]);
+}
+const sansAgent = (a) => (nonVerifies[a]
+  ? { verdict: "NON_VERIFIE", motif: nonVerifies[a], message: `${NOMS[a]} n'a pas passé la vérification de son abonnement (etat --verifier) : il n'est pas lancé, Claude fait sa part. Le motif de la sonde se dit au porteur ; ce n'est pas un échec du geste.` }
+  : { verdict: "ABSENT", message: `${NOMS[a]} n'est pas configuré sur ce poste : Claude fait sa part. Ce n'est pas une erreur.` });
+if (!finies.length && !aLancer.length) {
+  fin("CLAUDE_SEUL", { agents: Object.fromEntries(AGENTS.map((a) => [a, sansAgent(a)])), croisement: null, annonce,
+    consigne: Object.keys(nonVerifies).length
+      ? "Aucun agent n'est à la fois prêt et vérifié sur ce poste : Claude fait le geste seul. Le motif de chaque agent non vérifié est dans agents ; ce n'est pas un échec du geste."
+      : "Aucun agent n'est prêt sur ce poste : Claude fait le geste seul. Ce n'est pas une erreur, ne le signale pas comme tel." }, 0);
+}
+// V21 : une copie d'agent ne s'efface que si le Trio l'a créée ; un dossier au nom d'un agent que l'état ne connaît pas est refusé.
+if (travail) for (const a of aLancer) if (existsSync(join(travail, a)) && !(etat && etat.taches[a] && etat.taches[a].copie))
+  refus(`${join(travail, a)} existe et l'état du Trio ne dit pas l'avoir créé : rien n'y est effacé, un autre --travail est attendu`);
 if (!travail) travail = mkdtempSync(join(tmpdir(), "trio-"));
 mkdirSync(join(travail, "sorties"), { recursive: true });
-if (!etat) etat = { version: 1, signature, debut: new Date().toISOString(), taches: {} };
-for (const a of aLancer) etat.taches[a] = { etat: "a_faire", essais: (etat.taches[a] && etat.taches[a].essais) || 0, relances: (etat.taches[a] && etat.taches[a].relances) || 0 };
+// V7 : le chemin du dossier de travail se dit dès sa création : une commande interrompue a déjà nommé l'état à reprendre.
+process.stderr.write(`trio : dossier de travail ${travail}\n`);
+// V25 : l'identifiant de la demande se tire une fois et se garde : une reprise le conserve, le journal du lanceur le recopie.
+if (!etat) etat = { version: 2, signature, empreintes, demande: randomBytes(6).toString("hex"), debut: new Date().toISOString(), taches: {} };
+for (const a of aLancer) {
+  const p = etat.taches[a] || {};
+  etat.taches[a] = { etat: "a_faire", essais: p.essais || 0, relances: p.relances || 0, ...(p.copie ? { copie: p.copie } : {}), ...(motifsReprise[a] ? { motif_reprise: motifsReprise[a] } : {}) };
+}
 const fichierEtat = join(travail, "trio-etat.json");
 // L'état s'écrit à côté puis se renomme : une interruption ne laisse jamais un état à moitié écrit. Un renommage refusé (fichier ouvert
 // par un lecteur sous Windows) se rejoue, puis l'état s'écrit en place.
@@ -160,12 +274,18 @@ if (o["--json"]) passage.push("--json");
 if (o["--livrables"]) passage.push("--livrables", o["--livrables"]);
 if (o["--pseudonymes"]) passage.push("--pseudonymes", resolve(o["--pseudonymes"]));
 if (o["--correspondance"]) passage.push("--correspondance", resolve(o["--correspondance"]));
+// V3 (interface 4) : --modele et --effort passent tels quels, le lanceur les valide ; --delai aussi, sauf à la relance d'un délai atteint.
+if (o["--modele"]) passage.push("--modele", o["--modele"]);
+if (o["--effort"]) passage.push("--effort", o["--effort"]);
 
-function lancerAgent(agent, dossierAgent) {
+/** Lance le lanceur pour un essai ; `delaiRelance` (V7) remplace --delai. V25 (interface 5) : la demande et l'essai passent par l'environnement. */
+function lancerAgent(agent, dossierAgent, essai, delaiRelance) {
+  const delai = delaiRelance ? String(delaiRelance) : o["--delai"] || null;
   return new Promise((rendre) => {
     let fini = false;
     const finir = (s) => { if (!fini) { fini = true; rendre(s); } };
-    const p = spawn(process.execPath, [LANCEUR, geste, "--agent", agent, "--dossier", dossierAgent, ...passage], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const p = spawn(process.execPath, [LANCEUR, geste, "--agent", agent, "--dossier", dossierAgent, ...passage, ...(delai ? ["--delai", delai] : [])],
+      { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, AGENT_TIERS_DEMANDE: etat.demande, AGENT_TIERS_ESSAI: String(essai) } });
     etat.taches[agent].pid = p.pid; ecrireEtat();
     let out = "", err = "";
     p.stdout.on("data", (d) => { out += d; });
@@ -178,75 +298,103 @@ function lancerAgent(agent, dossierAgent) {
   });
 }
 
-/** T13 : la relance unique. Un PARTIEL de relecture sans preuve de lecture (JSON vide, aucun extrait vérifié, aucun fichier lu qui existe)
- *  ou un FAIL d'aveu (le JSON porte une clé `erreur` renseignée) se relance une fois ; tout autre verdict est rendu tel quel. */
-function motifRelance(s, dossierAgent) {
-  if (geste !== "relire" || !s || s.json === null || s.json === undefined || typeof s.json !== "object") return null;
-  if (s.verdict === "FAIL" && ["erreur", "error"].some((k) => typeof s.json[k] === "string" && s.json[k].trim())) return "FAIL d'aveu : le JSON porte une clé erreur, rien n'a été lu";
-  if (s.verdict !== "PARTIEL") return null;
-  const verifies = s.controle_extraits && Number(s.controle_extraits.verifies) > 0;
-  const lus = Array.isArray(s.json.fichiers_lus) && s.json.fichiers_lus.some((f) => typeof f === "string" && existsSync(join(dossierAgent, f)));
-  return verifies || lus ? null : "PARTIEL sans preuve de lecture : JSON vide, aucun extrait vérifié ni fichier lu";
+/** V7 (interface 3) : la relance unique se décide sur les champs du lanceur, jamais sur un contrôle refait ici ; rend { motif, delai } ou null.
+ *  Un FAIL au délai se relance à délai doublé ; un PARTIEL au délai garde ses livrables (TF-2856), la relance effacerait la copie. Une clé
+ *  `erreur` dans le JSON ne relance rien : seul `aveu_erreur`, posé par le lanceur sur un FAIL d'aveu, le fait. */
+function motifRelance(s) {
+  if (!s || typeof s !== "object") return null;
+  const delaiS = Number(s.delai_s);
+  if (s.verdict === "FAIL" && s.delai_atteint === true && delaiS > 0) return { motif: `délai atteint à ${delaiS} s (delai_atteint du lanceur) : relancé une fois à ${2 * delaiS} s`, delai: 2 * delaiS };
+  if (geste === "relire" && s.verdict === "PARTIEL" && s.preuve_lecture && s.preuve_lecture.ok === false) return { motif: "PARTIEL sans preuve de lecture (preuve_lecture.ok faux du lanceur) : relancé une fois" };
+  if (s.verdict === "FAIL" && s.aveu_erreur === true) return { motif: "FAIL d'aveu d'erreur (aveu_erreur du lanceur) : relancé une fois" };
+  return null;
 }
 
+/** V1 : les livrables d'un agent sont l'union de `fichiers_ecrits`, des noms de --livrables et de --nom, présents et non vides dans sa copie.
+ *  Chaque copie se vérifie par son empreinte avant que la copie de l'agent puisse s'effacer ; une copie non vérifiée se nomme. */
 function sauverLivrables(agent, s) {
-  const dossierAgent = join(travail, agent), sortis = [];
-  for (const f of s.fichiers_ecrits || []) {
-    const src = join(dossierAgent, f);
-    if (!existsSync(src) || !statSync(src).isFile()) continue;
-    const dst = join(travail, "livrables", agent, f);
-    mkdirSync(dirname(dst), { recursive: true });
-    copyFileSync(src, dst);
-    sortis.push(`livrables/${agent}/${f}`);
+  const dossierAgent = join(travail, agent), noms = new Set(), sortis = [], nonVerifiees = [];
+  const ajouter = (f) => { if (typeof f !== "string") return; const n = f.trim().replace(/\\/g, "/").replace(/^(\.\/)+/, ""); if (n) noms.add(n); };
+  for (const f of Array.isArray(s.fichiers_ecrits) ? s.fichiers_ecrits : []) ajouter(f);
+  for (const f of (o["--livrables"] || "").split(",")) ajouter(f);
+  if (o["--nom"]) ajouter(o["--nom"]);
+  for (const f of noms) {
+    const src = join(dossierAgent, ...f.split("/"));
+    if (!dedans(src, dossierAgent)) continue;   // un nom qui sort de la copie n'est pas un livrable
+    let st = null; try { st = statSync(src); } catch { /* absent */ }
+    if (!st || !st.isFile() || st.size === 0) continue;
+    const dst = join(travail, "livrables", agent, ...f.split("/"));
+    try {
+      mkdirSync(dirname(dst), { recursive: true });
+      copyFileSync(src, dst);
+      if (empreinte(dst) !== empreinte(src)) throw new Error("empreinte différente");
+      sortis.push(`livrables/${agent}/${f}`);
+    } catch { nonVerifiees.push(f); }
   }
-  return sortis;
+  return { sortis, nonVerifiees };
 }
 
+// V21 : les copies que cette exécution crée, les seules qu'elle efface à la fin.
+const copiesCreees = new Set();
 async function tache(agent) {
   const t = etat.taches[agent], dossierAgent = join(travail, agent);
+  let delaiRelance = null;
   for (;;) {
+    // La copie précédente de cette tâche (cet essai-ci, ou une exécution reprise dont l'état la note) cède la place à une copie neuve ;
+    // la copie se note dans l'état avant de commencer, pour qu'une interruption en pleine copie la laisse reconnaissable.
     rmSync(dossierAgent, { recursive: true, force: true });
-    t.copie = copier(entree, dossierAgent);
+    t.copie = { git: 0, env: 0, liens: 0 }; copiesCreees.add(agent); ecrireEtat();
+    copier(entree, dossierAgent, t.copie);
     t.copie.env += retirerEnv(dossierAgent);
     t.etat = "en_cours"; t.essais += 1; t.debut = new Date().toISOString(); ecrireEtat();
-    const s = await lancerAgent(agent, dossierAgent);
+    const s = await lancerAgent(agent, dossierAgent, t.essais, delaiRelance);
     writeFileSync(join(travail, "sorties", `${agent}-essai${t.essais}.json`), JSON.stringify(s, null, 1) + "\n");
-    const motif = motifRelance(s, dossierAgent);
-    if (motif && t.relances < 1) { t.relances = 1; t.motif_relance = motif; delete t.pid; ecrireEtat(); continue; }
-    writeFileSync(join(travail, "sorties", `${agent}.json`), JSON.stringify(s, null, 1) + "\n");
-    t.livrables = sauverLivrables(agent, s);
+    const r = motifRelance(s);
+    if (r && t.relances < 1) { t.relances = 1; t.motif_relance = r.motif; if (r.delai) delaiRelance = r.delai; delete t.pid; ecrireEtat(); continue; }
+    const texte = JSON.stringify(s, null, 1) + "\n";
+    writeFileSync(join(travail, "sorties", `${agent}.json`), texte);
+    t.empreinte_sortie = createHash("sha256").update(texte).digest("hex");
+    const l = sauverLivrables(agent, s);
+    t.livrables = l.sortis; t.copies_non_verifiees = l.nonVerifiees;
     t.etat = "finie"; t.verdict = s.verdict; t.fin = new Date().toISOString(); delete t.pid; ecrireEtat();
     return s;
   }
 }
 
 const resultats = {};
-for (const a of finies) {
-  const f = join(travail, "sorties", `${a}.json`);
-  resultats[a] = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : { verdict: etat.taches[a].verdict, motif: "sortie de la tâche finie introuvable dans sorties/" };
-}
+for (const a of finies) resultats[a] = JSON.parse(readFileSync(join(travail, "sorties", `${a}.json`), "utf8"));
 const lances = await Promise.all(aLancer.map((a) => tache(a)));
 aLancer.forEach((a, i) => { resultats[a] = lances[i]; });
-if (!o["--garder"]) for (const a of AGENTS) rmSync(join(travail, a), { recursive: true, force: true });
-for (const a of AGENTS) if (!resultats[a]) resultats[a] = { verdict: "ABSENT", message: `${a === "codex" ? "Codex" : "Gemini (par Antigravity)"} n'est pas configuré sur ce poste : Claude fait sa part. Ce n'est pas une erreur.` };
+// V21 et V1 : seules les copies créées par cette exécution s'effacent, et seulement quand chacun de leurs livrables est copié et vérifié.
+if (!o["--garder"]) for (const a of copiesCreees) if (!(etat.taches[a].copies_non_verifiees || []).length) rmSync(join(travail, a), { recursive: true, force: true });
+for (const a of AGENTS) if (!resultats[a]) resultats[a] = sansAgent(a);
 
-// Ce que Claude lit avant d'avoir confronté : des verdicts et des comptes, jamais le texte d'un constat.
+// Ce que Claude lit avant d'avoir confronté : des verdicts et des comptes, jamais le texte d'un constat. V7 : motif, statut, avertissement et
+// alerte_noms du lanceur passent tels quels ; sans motif, la fin de `erreur` dit la cause (un délai d'Antigravity n'était que là).
 const resume = (a) => {
   const s = resultats[a], t = etat.taches[a] || {};
   if (s.verdict === "ABSENT") return { verdict: "ABSENT", message: s.message };
+  if (s.verdict === "NON_VERIFIE") return { verdict: "NON_VERIFIE", motif: s.motif, message: s.message };
   const ce = s.controle_extraits;
-  return { verdict: s.verdict, statut: s.statut ?? null, motif: s.motif ?? s.message ?? null, modele: s.modele ?? null, duree_s: s.duree_s ?? null,
-    essais: t.essais ?? null, relance: t.motif_relance || null, sortie: `sorties/${a}.json`, livrables: t.livrables || [], fichiers_ecrits: (s.fichiers_ecrits || []).length,
+  const motif = typeof s.motif === "string" && s.motif.trim() ? s.motif : null;
+  const erreur = typeof s.erreur === "string" ? s.erreur.trim() : "";
+  const nonVerifiees = t.copies_non_verifiees || [];
+  return { verdict: s.verdict, statut: s.statut ?? null, motif, ...(motif === null && erreur ? { erreur_fin: erreur.slice(-300) } : {}),
+    ...(s.message ? { message: s.message } : {}), ...(s.avertissement ? { avertissement: s.avertissement } : {}), ...(s.alerte_noms ? { alerte_noms: s.alerte_noms } : {}),
+    modele: s.modele ?? null, duree_s: s.duree_s ?? null, essais: t.essais ?? null, relance: t.motif_relance || null, ...(t.motif_reprise ? { reprise: t.motif_reprise } : {}),
+    sortie: `sorties/${a}.json`, livrables: t.livrables || [],
+    ...(nonVerifiees.length ? { copies_non_verifiees: nonVerifiees, dossier_garde: join(travail, a) } : {}), fichiers_ecrits: (s.fichiers_ecrits || []).length,
     controle_extraits: ce ? { total: ce.total ?? null, verifies: ce.verifies ?? null, introuvables: (ce.introuvables || []).length, non_verifiables: (ce.non_verifiables || []).length } : null,
-    controle_noms: s.controle_noms ? s.controle_noms.verdict : null, ...(s.avertissement ? { avertissement: "voir sorties : extrait(s) introuvable(s)" } : {}) };
+    controle_noms: s.controle_noms ? s.controle_noms.verdict : null };
 };
 let croisement = null;
-const rendus = AGENTS.filter((a) => resultats[a].verdict !== "ABSENT");
+const rendus = AGENTS.filter((a) => !["ABSENT", "NON_VERIFIE"].includes(resultats[a].verdict));
 if (geste === "relire" && o["--json"]) {
-  const parSource = rendus.filter((a) => resultats[a].json && typeof resultats[a].json === "object").map((a) => ({ source: a, constats: extraireConstats(resultats[a].json) }));
+  // V13 : seules les sorties en PASS ou PARTIEL comptent ; V9 (interface 9) : des totaux, jamais un compte par agent nommé avant l'arbitrage.
+  const parSource = rendus.filter((a) => ["PASS", "PARTIEL"].includes(resultats[a].verdict) && resultats[a].json && typeof resultats[a].json === "object")
+    .map((a) => ({ source: a, constats: extraireConstats(resultats[a].json) }));
   const m = matrice(regrouper(parSource), parSource.map((p) => p.source));
-  croisement = { vu_par_1: m.vu_par_1, vu_par_2: m.vu_par_2, constats_par_agent: Object.fromEntries(Object.entries(m.par_source).map(([a, v]) => [a, v.constats])),
-    seuls_par_agent: Object.fromEntries(Object.entries(m.par_source).map(([a, v]) => [a, v.seul])) };
+  croisement = { vu_par_1: m.vu_par_1, vu_par_2: m.vu_par_2, constats_total: parSource.reduce((n, p) => n + p.constats.length, 0), sources: parSource.length };
 } else if (geste !== "relire") croisement = { livrables: Object.fromEntries(rendus.map((a) => [a, (etat.taches[a] && etat.taches[a].livrables) || []])) };
 
 const verdicts = rendus.map((a) => resultats[a].verdict);
@@ -254,7 +402,12 @@ const verdict = !verdicts.length ? "CLAUDE_SEUL" : verdicts.includes("REFUS") ? 
 const code = { CLAUDE_SEUL: 0, PASS: 0, FAIL: 1, REFUS: 2, PARTIEL: 4 }[verdict];
 const remede = verdict === "REFUS" && rendus.some((a) => resultats[a].controle_noms && resultats[a].controle_noms.verdict === "REFUS") && !o["--pseudonymes"]
   ? "la porte des noms a refusé l'envoi : relance avec --pseudonymes <table « nom réel => nom d'emprunt »> (remède par défaut), sur un --travail neuf" : null;
+// La commande de confrontation se donne entière : chemin absolu du script, --dossier vers l'entrée, les seules sources qui ont rendu une sortie.
+const entreGuillemets = (p) => `"${p}"`;
+const commandeConfronter = [`node ${entreGuillemets(CONFRONTER)} --claude <reponse-claude.json>`,
+  ...rendus.filter((a) => existsSync(join(travail, "sorties", `${a}.json`))).map((a) => `--${a} ${entreGuillemets(join(travail, "sorties", `${a}.json`))}`),
+  `--dossier ${entreGuillemets(entree)} --md <tableau.md> --sortie <confrontation.json>`].join(" ");
 fin(verdict, { travail, agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}),
   consigne: geste === "relire"
-    ? "Claude scelle sa propre réponse avant de lire les sorties, puis les confronte à l'aveugle : node confronter.mjs --claude <sa réponse> --codex <travail>/sorties/codex.json --antigravity <travail>/sorties/antigravity.json --dossier <entrée> --md <tableau.md> --sortie <f>"
+    ? `Claude scelle sa propre réponse avant de lire les sorties, puis les confronte à l'aveugle, ses 3 fichiers à la place des emplacements entre chevrons : ${commandeConfronter}`
     : "Les variantes se présentent sous les étiquettes A, B, C, tirées au hasard ; les auteurs se révèlent après la notation." }, code);
