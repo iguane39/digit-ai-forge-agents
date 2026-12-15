@@ -7,7 +7,7 @@ description: >
 # n'empeche jamais l'appel direct par `/digit-ai-page-html`.
 paths: "**/*.html, **/*.md"
 metadata:
-  version: "1.67.0"
+  version: "1.68.0"
 ---
 
 # Page HTML — Socle commun Digit-AI
@@ -138,7 +138,9 @@ repli système, `@media print` + `@page`, responsive, structure sémantique, un 
 1. Copier `assets/boilerplate.html` sous le nom normalisé.
 2. Renseigner `<title>`, `<meta name="description">` et le `<h1>` unique.
 3. Construire le contenu en **balises sémantiques** (`<section>`, listes, `<table>` pour les données),
-   hiérarchie de titres sans saut de niveau.
+   hiérarchie de titres sans saut de niveau. Une liste dont les lignes ont un détail le porte **dans la ligne,
+   dépliable** (`tr[data-detail]`, `assets/table-detail.js`, exemple dans le boilerplate), jamais par un renvoi
+   vers une fiche plus bas : L38 le refuse, bloquant depuis la 1.68.0 (TF-3228).
 4. Décliner via les **tokens `:root`** uniquement ; ne pas écrire de couleur en dur.
 5. Vérifier la cible PDF si concernée (cf. règles print de la référence).
 6. Auditer (workflow ci-dessous) avant livraison, puis jouer le lanceur complet de `quality-oracles` avant tout sceau
