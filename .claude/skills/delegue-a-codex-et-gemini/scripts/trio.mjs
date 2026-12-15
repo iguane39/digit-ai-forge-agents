@@ -379,7 +379,7 @@ const resume = (a) => {
   const motif = typeof s.motif === "string" && s.motif.trim() ? s.motif : null;
   const erreur = typeof s.erreur === "string" ? s.erreur.trim() : "";
   const nonVerifiees = t.copies_non_verifiees || [];
-  return { verdict: s.verdict, statut: s.statut ?? null, motif, ...(motif === null && erreur ? { erreur_fin: erreur.slice(-300) } : {}),
+  return { verdict: s.verdict, statut: s.statut ?? null, motif, ...(motif === null && erreur && s.verdict !== "PASS" ? { erreur_fin: erreur.slice(-300) } : {}),
     ...(s.message ? { message: s.message } : {}), ...(s.avertissement ? { avertissement: s.avertissement } : {}), ...(s.alerte_noms ? { alerte_noms: s.alerte_noms } : {}),
     modele: s.modele ?? null, duree_s: s.duree_s ?? null, essais: t.essais ?? null, relance: t.motif_relance || null, ...(t.motif_reprise ? { reprise: t.motif_reprise } : {}),
     sortie: `sorties/${a}.json`, livrables: t.livrables || [],

@@ -107,6 +107,7 @@ else if (mode === "partiel-delai") { fs.writeFileSync(path.join(dossier, "maquet
 else if (mode === "erreur-cle") [s, code] = [{ ...base, verdict: "FAIL", statut: "ok", json: { defauts: [], erreur: "un fichier d'entrée a changé" }, motif: "relecture en lecture seule : 1 fichier(s) d'entrée modifié(s) (doc.md)", fichiers_entree_modifies: ["doc.md"] }, 1];
 else if (mode === "fail-constats") [s, code] = [{ ...base, verdict: "FAIL", statut: "ok", json: constats("Constat d'un relecteur en échec"), motif: "relecture en lecture seule : 1 fichier(s) d'entrée modifié(s) (doc.md)" }, 1];
 else if (mode === "partiel-avert") [s, code] = [{ ...base, verdict: "PARTIEL", statut: "ok", json: constats("x"), motif: ${JSON.stringify(MOTIF_LANCEUR)}, avertissement: ${JSON.stringify(AVERT_LANCEUR)}, alerte_noms: ${JSON.stringify(ALERTE_LANCEUR)}, preuve_lecture: { ok: true }, controle_extraits: { total: 6, verifies: 3, introuvables: [{ chemin: "propositions[0]" }, { chemin: "propositions[1]" }, { chemin: "propositions[1]" }], non_verifiables: [] } }, 4];
+else if (mode === "pass-avec-trace") [s, code] = [{ ...reussi(), erreur: "Reading additional input from stdin..." }, 0];
 else if (mode === "fail-sans-motif") [s, code] = [{ ...base, verdict: "FAIL", statut: "echec", json: null, erreur: ${JSON.stringify(ERREUR_LANCEUR)} }, 1];
 else if (mode === "sans-liste") {
   // V1 : le geste a écrit ses fichiers, mais fichiers_ecrits ne les nomme pas (le défaut du lanceur, image récupérée ou fichier modifié en place).
@@ -296,6 +297,9 @@ check("V7 ROUGE→VERT : le résumé recopie tels quels motif, statut, avertisse
   ok(x.motif === MOTIF_LANCEUR && x.statut === "ok" && x.avertissement === AVERT_LANCEUR && x.alerte_noms === ALERTE_LANCEUR && !("erreur_fin" in x), JSON.stringify(x));
   ok(g.motif === null && g.statut === "echec" && typeof g.erreur_fin === "string" && g.erreur_fin.length <= 300 && ERREUR_LANCEUR.endsWith(g.erreur_fin) && /print_timeout/.test(g.erreur_fin), JSON.stringify(g));
   ok(!r.brut.includes("Le défaut commun aux deux relecteurs"), "la sortie porte le texte d'un constat");
+  // Essai réel du 15/12/2026 (1.14.0) : un PASS de Codex dont la sortie d'erreur porte une trace ordinaire n'a pas de erreur_fin.
+  const p = relire(nouveau("v7-pass-trace"), [], { FAUX_CODEX: "pass-avec-trace", FAUX_ANTIGRAVITY: "pass" });
+  ok(p.j.agents.codex.verdict === "PASS" && !("erreur_fin" in p.j.agents.codex), JSON.stringify(p.j.agents.codex));
 });
 check("V7 ROUGE→VERT : un FAIL au délai (delai_atteint) est relancé une fois à 2 × delai_s, avec ou sans --delai ; un délai qui récidive s'arrête à 2 essais", () => {
   const c = nouveau("v7-delai");
