@@ -10,24 +10,47 @@ Usage :
   python charger-page.py <page.html>   charge la page, rend un JSON sur la sortie standard
   python charger-page.py --disponible  dit si le banc existe (Playwright et Chromium lançables)
 
-Sortie : {"disponible": true, "erreurs": ["pageerror: …", "console.error: …"]}
+Sortie : {"disponible": true, "erreurs": ["pageerror: …", "console.error: …", "chargement : …"], "isolation": {…}}
          {"disponible": false, "motif": "…"}   quand le banc n'existe pas sur le poste
 Exit : 0 page chargée sans erreur JavaScript, ou banc disponible (--disponible)
-       1 la page a levé au moins une erreur JavaScript (uncaught exception, console.error)
+       1 la page a levé au moins une erreur JavaScript (uncaught exception, console.error), ou n'a pas pu se
+         charger (délai de 20 s dépassé, page qui boucle, toute exception de chargement : T5)
        3 banc indisponible (Playwright absent, Chromium non lançable) : prérequis absent, pas un verdict
 
-Une erreur est un `pageerror` (exception non rattrapée) ou un `console.error`. Les échecs de chargement
-d'une ressource (« Failed to load resource ») sont ignorés : le réseau est coupé pendant la mesure
-(requêtes http(s) abandonnées), seul le script de la page est jugé. Aucun fichier n'est écrit.
+Une erreur est un `pageerror` (exception non rattrapée), un `console.error` ou un échec de chargement de la
+page elle-même (« chargement : … »). Les échecs de chargement d'une ressource (« Failed to load resource »)
+sont ignorés : le réseau est coupé pendant la mesure, seul le script de la page est jugé. Aucun fichier n'est écrit.
+
+Isolation (T25) : la page est produite par un modèle tiers, donc elle s'exécute dans un contexte NEUF du
+navigateur (aucun cookie, aucun stockage, aucune permission, aucun service worker, aucun téléchargement), et
+TOUTE requête qui n'est pas un `file://` du dossier du livrable est coupée : le réseau (http, https, ws, ftp…)
+comme les fichiers locaux hors de ce dossier. Seuls `data:`, `blob:` et `about:` passent : ils ne sortent pas
+du navigateur. La sortie le dit : `isolation` {contexte_neuf, requetes_externes_coupees, fichiers_limites_a,
+requetes_bloquees, exemples}. Non jugé : une page qui s'exécute reste du code tiers dans le Chromium du poste ;
+l'isolation de ce banc n'est pas celle d'une machine virtuelle.
 """
 import json
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 
 def sortir(corps, code):
     sys.stdout.write(json.dumps(corps, ensure_ascii=False) + "\n")
     sys.exit(code)
+
+
+def dans_le_dossier(url, racine):
+    """Vrai seulement pour un `file://` local dont le chemin résolu est sous `racine`."""
+    analyse = urlparse(url)
+    if analyse.scheme != "file" or analyse.netloc not in ("", "localhost"):
+        return False
+    try:
+        Path(url2pathname(analyse.path)).resolve().relative_to(racine)
+        return True
+    except (ValueError, OSError):
+        return False
 
 
 def main(argv):
@@ -48,6 +71,8 @@ def main(argv):
             sys.exit(2)
 
     erreurs = []
+    bloquees = []
+    racine = None if seulement_dispo else page_html.resolve().parent
     with sync_playwright() as p:
         try:
             navigateur = p.chromium.launch()
@@ -56,16 +81,44 @@ def main(argv):
         try:
             if seulement_dispo:
                 sortir({"disponible": True, "erreurs": []}, 0)
-            page = navigateur.new_page()
+            # T25 : contexte neuf, sans permission, sans service worker, sans téléchargement ; toute requête hors du dossier du livrable est coupée.
+            contexte = navigateur.new_context(accept_downloads=False, service_workers="block", permissions=[])
+
+            def filtrer(route):
+                url = route.request.url
+                if url.startswith(("data:", "blob:", "about:")) or dans_le_dossier(url, racine):
+                    route.continue_()
+                else:
+                    bloquees.append(url)
+                    route.abort()
+
+            contexte.route("**/*", filtrer)
+            page = contexte.new_page()
             page.on("pageerror", lambda e: erreurs.append(f"pageerror: {e}"))
             page.on("console", lambda m: erreurs.append(f"console.error: {m.text}")
                     if m.type == "error" and not m.text.startswith("Failed to load resource") else None)
-            page.route("**/*", lambda r: r.abort() if r.request.url.startswith(("http://", "https://")) else r.continue_())
-            page.goto(page_html.resolve().as_uri(), wait_until="load", timeout=20000)
-            page.wait_for_timeout(500)
+            # T5 : une page qui boucle, qui dépasse 20 s ou qui fait échouer la navigation ne fait plus sortir Python sans JSON.
+            try:
+                page.goto(page_html.resolve().as_uri(), wait_until="load", timeout=20000)
+                page.wait_for_timeout(500)
+            except Exception as e:
+                erreurs.append(f"chargement : {type(e).__name__} : {(str(e).splitlines() or [''])[0][:200]}")
+        except Exception as e:  # tout autre plantage du banc se rend comme une erreur de chargement, jamais comme une sortie vide
+            erreurs.append(f"chargement : le banc a levé {type(e).__name__} : {(str(e).splitlines() or [''])[0][:200]}")
         finally:
-            navigateur.close()
-    sortir({"disponible": True, "erreurs": erreurs}, 1 if erreurs else 0)
+            try:
+                navigateur.close()
+            except Exception:
+                pass
+    uniques = list(dict.fromkeys(bloquees))
+    isolation = {
+        "contexte_neuf": True,
+        "requetes_externes_coupees": True,
+        "fichiers_limites_a": str(racine),
+        "requetes_bloquees": len(bloquees),
+        "exemples": [u[:120] for u in uniques[:5]],
+    }
+    sortir({"disponible": True, "erreurs": erreurs, "isolation": isolation}, 1 if erreurs else 0)
 
 
 if __name__ == "__main__":
