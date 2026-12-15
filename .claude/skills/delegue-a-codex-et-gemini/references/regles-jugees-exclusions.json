@@ -1,0 +1,29 @@
+{
+ "lecteur": "le mainteneur du skill delegue-a-codex-et-gemini ; verifier-regles-jugees.mjs lit ce fichier (T18, 15/12/2026)",
+ "regle": "toute règle bloquante d'un oracle qui juge une page de concevoir est citée dans references/regles-jugees-concevoir.md, ou écartée ici avec un motif d'au moins 30 caractères ; une règle neuve d'un oracle rend FAIL tant qu'elle n'est ni l'une ni l'autre",
+ "oracles": [
+  {
+   "oracle": "check_html.py",
+   "motif": "check_html.py juge la conformité d'une page au socle Digit-AI : charte A et G, lisibilité L d'un document, grappes K en avertissement. Il n'est joué ni par le lanceur au retour de concevoir (interface 11 : render_page.py et run-oracles-design.mjs), ni par la rubrique qui compare les variantes, et une variante de produit suit la marque du produit, pas la charte Digit-AI."
+  },
+  {
+   "oracle": "oracle-panneau-tache.mjs",
+   "motif": "ne juge qu'une page qui porte data-panneau-tache ou data-branche, marqueurs du panneau de création d'un produit ; un brief de concevoir ne les demande pas, et celui qui les demanderait joint ses règles à sa consigne."
+  },
+  {
+   "oracle": "oracle-perceptibilite.mjs",
+   "motif": "ne juge qu'une action nommée par une exigence (data-exigence), marqueur tiré du référentiel d'exigences d'un produit ; une variante de concevoir n'en porte pas."
+  },
+  {
+   "oracle": "oracle-textes-application.mjs",
+   "motif": "ne juge qu'une page classée application (meta forge-type-page, --type-page, ou marqueurs data-panneau-tache, data-branche, data-exigence) ; une maquette de concevoir n'est pas classée ainsi, et les textes d'une application se jugent sur l'instance servie du produit."
+  }
+ ],
+ "regles": [
+  {
+   "regle": "I7",
+   "oracle": "oracle-images.mjs",
+   "motif": "ne se pose que sur deux images déclarées variantes l'une de l'autre au manifeste d'images ; la consigne de concevoir ne demande aucune variante d'image dans une page."
+  }
+ ]
+}
