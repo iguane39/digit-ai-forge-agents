@@ -128,6 +128,13 @@ def verifier_contextes(travail, reunion, index, ignorer):
         if porte != attendu:
             # T27 : le contexte d'une autre réunion est un contenu client ; la sortie n'en porte que l'empreinte courte.
             divergentes.append({"tranche": t["tranche"], "dossier": t["dossier"], "cause": "contexte différent", "empreinte": empreinte_contexte(porte)})
+            continue
+        # T24 : la provenance du transcript dit aussi sous quel contexte il a été produit ; si elle en dit un autre que celui de la
+        # réunion, la garde refuse de même (le contexte.txt seul ne suffit pas à le prouver).
+        prov = lire_json(travail / t["dossier"] / "provenance.json")
+        vu = prov.get("contexte_empreinte") if isinstance(prov, dict) else None
+        if isinstance(vu, str) and vu != hashlib.sha256(attendu.encode("utf-8")).hexdigest():
+            divergentes.append({"tranche": t["tranche"], "dossier": t["dossier"], "cause": "contexte différent (provenance)", "empreinte": vu[:12]})
     return verifiees, divergentes
 
 

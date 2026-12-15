@@ -33,8 +33,11 @@
  * Reprise : un dossier de travail déjà découpé du même audio est repris ; une tranche déjà transcrite (PASS ou PARTIEL) n'est pas
  *   refaite, sauf --refaire (toutes) ou --refaire-tranches (celles nommées), retranscrites sous le contexte de cet appel.
  *   Provenance (T24) : chaque transcript retenu porte sa provenance (empreintes de la tranche et du contexte normalisé, modèle
- *   demandé, version du contrat de la chaîne). Elle est vérifiée avant toute reprise : une provenance absente ou qui diffère
- *   (autre contexte, autre --modele, autre version du contrat, autre tranche) FAIT REFAIRE la tranche, dite dans tranches[].refaite_pour.
+ *   demandé, version du contrat de la chaîne). Elle est vérifiée avant toute reprise. Un contexte différent de celui de l'appel (dans
+ *   provenance.json ou contexte.txt) n'est jamais refait en silence : la garde TF-3184 arrête TOUT (code 1, tranches nommées, rien d'écrit,
+ *   remède --refaire-tranches). Les autres écarts (autre --modele, autre version du contrat, autre tranche) font refaire la tranche
+ *   concernée, dite dans tranches[].refaite_pour. Une tranche sans provenance.json mais au contexte.txt égal au contexte de l'appel
+ *   (dossier antérieur au lot) est reprise sans relance ; sans les deux, elle est refaite.
  *   decouper.py réutilise aussi les tranches dont le fichier est intact (empreinte par tranche dans index.json) au lieu de tout réécrire.
  * Parallèle (T24) : --parallele <N> (défaut 1, au plus 3) lance au plus N transcriptions à la fois, chacune par un lancement
  *   asynchrone ; l'ordre des tranches est conservé dans la sortie et à l'assemblage. LE GAIN DE TEMPS N'EST PAS MESURÉ sur le quota
@@ -108,7 +111,7 @@ Le contexte est obligatoire. Une option inconnue, un argument isolé ou une opti
   quota réel de l'abonnement : mesurer sur 2 tranches avant d'en lancer plusieurs dizaines.
 --chevauchement-s : recouvre chaque tranche sur la fin de la précédente ; l'assemblage ne garde chaque tour de la zone que d'une tranche.
 Les sorties ne recopient ni titre, ni participants, ni contexte : une empreinte courte du contexte et les numéros de tranche.
-Reprise : une tranche transcrite n'est reprise que si sa provenance (tranche, contexte, modèle, contrat) est celle de cet appel.
+Reprise : un contexte différent de celui de l'appel arrête tout (code 1, --refaire-tranches pour le lever) ; un autre modèle, contrat ou tranche refait la tranche.
 Exit : 0 PASS ou ABSENT · 1 FAIL · 2 refus d'usage · 3 prérequis absent (Python 3) · 4 PARTIEL.
 `;
 if (present("--aide")) { process.stdout.write(AIDE); process.exit(0); }
@@ -216,13 +219,22 @@ const resumeReunion = { date, debut, contexte_empreinte: contexteEmpreinte };
 
 // 6. Plan : une tranche déjà transcrite est reprise, sauf demande de la refaire ou provenance qui diffère (T24).
 mkdirSync(join(travail, "resultats"), { recursive: true });
-/** Ce qui fait refaire un transcript acquis : sa provenance absente, ou différente de cet appel. null : elle concorde. */
+/** Le contexte d'un transcript acquis diffère-t-il de celui de cet appel ? (provenance.json ou contexte.txt). Ce n'est JAMAIS une raison de
+ *  refaire la tranche : la garde des contextes (TF-3184) refuse alors tout, code 1, et le remède est --refaire-tranches. */
+const contexteDiffere = (t) => {
+  const p = lireJson(join(travail, t.dossier, "provenance.json"));
+  if (p && typeof p.contexte_empreinte === "string" && p.contexte_empreinte !== contexteSha) return true;
+  const f = join(travail, t.dossier, "contexte.txt");
+  return existsSync(f) && readFileSync(f, "utf8").replace(/\r\n/g, "\n").trim() !== contexte;
+};
+/** Ce qui fait refaire d'elle-même un transcript acquis (hors contexte) : sa provenance absente avec aucun contexte.txt pour en tenir lieu, ou
+ *  une provenance dont le contrat, la tranche ou le modèle demandé diffèrent de cet appel. null : elle concorde. Une provenance absente avec un
+ *  contexte.txt (dossier antérieur au lot) ne refait rien : la garde juge ce contexte, sans coût de quota. */
 const ecartProvenance = (t) => {
   const p = lireJson(join(travail, t.dossier, "provenance.json"));
-  if (!p) return "provenance absente (transcript acquis sans trace de ce qui l'a produit)";
+  if (!p) return existsSync(join(travail, t.dossier, "contexte.txt")) ? null : "provenance et contexte.txt absents (transcript acquis sans trace de ce qui l'a produit)";
   if (p.contrat !== CONTRAT) return "version du contrat de la chaîne différente";
   if (p.tranche_empreinte !== (t.empreinte || sha256(readFileSync(join(travail, t.dossier, t.fichier))))) return "tranche différente de celle qui a été transcrite";
-  if (p.contexte_empreinte !== contexteSha) return "contexte différent de celui qui a été transcrit";
   if ((p.modele_demande ?? null) !== (modeleDemande ?? null)) return "modèle demandé différent";
   return null;
 };
@@ -230,7 +242,7 @@ const plan = index.tranches.map((t) => {
   const ancien = lireJson(join(travail, "resultats", `${t.dossier}.json`));
   const aRefaire = refaireTout || refaireListe.includes(t.tranche);
   const acquis = Boolean(ancien && ["PASS", "PARTIEL"].includes(ancien.verdict) && existsSync(join(travail, t.dossier, "transcript.json")));
-  const ecart = acquis && !aRefaire ? ecartProvenance(t) : null;
+  const ecart = acquis && !aRefaire && !contexteDiffere(t) ? ecartProvenance(t) : null;
   return { t, reprise: acquis && !aRefaire && !ecart, ancien, acquis, refaitePour: ecart };
 });
 const inconnues = refaireListe.filter((n) => !index.tranches.some((t) => t.tranche === n));
