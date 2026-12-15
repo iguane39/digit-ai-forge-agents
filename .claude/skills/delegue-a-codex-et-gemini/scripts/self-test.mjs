@@ -977,9 +977,11 @@ check("TF-3184 VERT : SKILL.md documente la chaîne (lanceur, contexte obligatoi
 
 // Campagne trio-1.13 (revue 20261215a) : chaque lot porte ses cas neufs dans sa recette autonome ; le self-test les joue toutes et
 // compte une recette en échec comme un échec. Chacune finit par une ligne « <lot> : N PASS, M FAIL ».
-for (const recette of ["recette-verdicts.mjs", "recette-lancement.mjs", "recette-chaine-audio.mjs", "recette-trio.mjs"]) {
-  check(`campagne trio-1.13 : ${recette} passe en entier`, () => {
-    const r = spawnSync(process.execPath, [join(dirname(SCRIPT), recette)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024, timeout: 900000 });
+// Campagne trio-1.14 (revue 20261215b) : la recette de la confrontation (lot l2b) et la recette d'intégration (V11, lot l2a) s'y ajoutent ;
+// l'intégration se joue avec `--exiger tout` : après la fusion des 5 lots, aucun de ses cas n'est plus « attendu ».
+for (const [recette, ...args] of [["recette-verdicts.mjs"], ["recette-lancement.mjs"], ["recette-chaine-audio.mjs"], ["recette-trio.mjs"], ["recette-confronter.mjs"], ["recette-integration.mjs", "--exiger", "tout"]]) {
+  check(`campagnes trio-1.13 et trio-1.14 : ${recette} passe en entier`, () => {
+    const r = spawnSync(process.execPath, [join(dirname(SCRIPT), recette), ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024, timeout: 900000 });
     const fin = String(r.stdout || "").trim().split("\n").pop();
     ok(r.status === 0 && / 0 FAIL$/.test(fin), `exit ${r.status} : ${fin}${r.error ? ` (${r.error.code})` : ""}`);
     console.log(`    ${fin}`);

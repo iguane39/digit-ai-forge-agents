@@ -261,3 +261,19 @@ commandes ne sont plus demandées aux agents : le pilote les joue à leur retour
   la mesure du banc de la version 1.13.0.
 - Le lanceur ne construit jamais `--dangerously-*`, `danger-full-access` ni de contournement :
   sa recette le vérifie (`node {skilldir}/scripts/self-test.mjs`, 89 cas au 14/12/2026, dont 6 sur le geste `transcrire` et 9 sur la chaîne `transcrire-reunion.mjs` (TF-3184), 6 sur des postes sans agent, avec un seul ou avec les deux, 7 sur un faux Codex qui dépasse son délai, plante ou rend à temps, 6 sur l'extrait des règles jugées joint à `concevoir`, 1 sur la description et le compte des livrables, 6 sur la consigne d'outil de chaque agent et le JSON vide, 7 sur la garde des noms, avec des tables à noms inventés, 6 sur la consigne des noms d'emprunt et la table de correspondance, et 4 sur la vérification des extraits cités).
+
+## Version 1.14.0 : le Trio challengé une seconde fois (revue 20261215b du pilot, 15/12/2026)
+
+Le second challenge, joué sur la 1.13.1, a d'abord vécu ses défauts. Gemini a été coupé à 404 s par le délai fixe de 400 s sur
+une entrée de 816 Ko, réponse vide et motif nul ; sa relance à 900 s, hors de `trio.mjs` qui refusait `--delai`, a abouti en
+462 s. Codex avait fini en 373 s. Le tableau de `confronter.mjs` a laissé reconnaître les étiquettes dès son ouverture, par les
+comptes de constats que `trio.mjs` donnait par agent nommé. Une sonde sur le vrai lanceur a montré que `trio.mjs image`
+rendait PASS et effaçait l'image récupérée de Gemini, absente de `fichiers_ecrits` (relevé avant la récupération) ; le journal
+portait 4 images de Gemini en PASS à 0 fichier écrit.
+
+Les 34 propositions V1 à V34 ont été traitées par la campagne trio-1.14 : 5 lots parallèles, chacun maître de ses fichiers
+(l1a verdicts du lanceur, l1b lancement et journal, l2a commande du Trio et recette d'intégration, l2b confrontation, l3 chaîne
+audio), 9 interfaces fixées avant le lancement, et V22 au pilot (hook de lexique). Chaque proposition a eu son cas rouge,
+constaté sur `dc606f3`, puis son cas vert. La cause commune des graves (V1, V4, V5, V7) était une couture entre lots que
+chaque recette, jouée contre un faux lanceur, ne traversait pas : `recette-integration.mjs` (V11) la traverse désormais. À la
+fusion, elle a trouvé un dernier écart, le PARTIEL d'un JSON vide sans `preuve_lecture`, corrigé avant la publication.

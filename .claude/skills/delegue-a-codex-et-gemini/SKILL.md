@@ -13,7 +13,7 @@ description: >
   juger un livrable par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un
   produit (→ integre-openai-gemini).
 metadata:
-  version: "1.13.1"
+  version: "1.14.0"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir, dessiner et transcrire
@@ -54,27 +54,28 @@ résultat par l'oracle du domaine.
 | un enregistrement audio | le compte rendu tiré du transcript | `transcrire`, Gemini seul |
 | du code | le code et ses commits | `relire` du diff copié dans le dossier jetable, en lecture seule |
 
-**La voie par défaut d'une demande au Trio est `trio.mjs` (T13).** Il copie l'entrée par agent prêt, lance les agents en
-parallèle, relance une fois un JSON sans preuve de lecture ou un aveu d'erreur, reprend une tâche interrompue (`--reprendre`)
-et retire les copies. Le Trio compte pour 3 concepteurs et ne lève aucune borne ; la restitution dit qui a fait quoi.
+**La voie par défaut d'une demande au Trio est `trio.mjs` (T13).** Il sonde un agent sans succès depuis 24 h, copie l'entrée,
+lance les agents en parallèle, relance une fois un délai atteint (délai doublé), une relecture sans preuve de lecture ou un aveu
+d'erreur, reprend (`--reprendre`, `--relancer <agent>`) et ressort les livrables avant de retirer les copies ; `--delai`,
+`--modele` et `--effort` passent au lanceur. Le Trio compte pour 3 concepteurs ; la restitution dit qui fait quoi.
 
 ```
 node {skilldir}/scripts/trio.mjs relire --entree <dossier> --consigne <f.md> --json --travail <dossier hors dépôt>
 node {skilldir}/scripts/trio.mjs concevoir --entree <dossier> --consigne <brief.md> --livrables maquette.html,DIRECTION.md
 ```
 
-**Arbitrer à l'aveugle (T8).** Le 23/11/2026, Gemini a relevé qu'un juge Claude notait seul Claude face aux 2 autres.
+**Arbitrer à l'aveugle (T8).** Le 23/11/2026, Gemini a vu Claude noter seul Claude face aux 2 autres.
 
-1. Claude écrit sa réponse en JSON de constats et la scelle avant de lire les tiers : `trio.mjs` n'affiche que verdicts et comptes.
-2. `node {skilldir}/scripts/confronter.mjs --claude <sa.json> --codex <travail>/sorties/codex.json --antigravity
-   <travail>/sorties/antigravity.json --dossier <entrée> --md <tableau.md> --sortie <conf.json>` regroupe les constats, les
-   étiquette A, B, C au hasard et passe la réponse de Claude au contrôle des extraits (`verifier-extraits`).
+1. Claude écrit sa réponse en JSON de constats et la scelle avant de lire les tiers : `trio.mjs` n'affiche aucun constat.
+2. `confronter.mjs`, dont la commande exacte est dans le champ `consigne` du Trio, regroupe les constats, les étiquette A, B, C
+   au hasard, écarte une source en échec et passe la réponse de Claude à `verifier-extraits` ; `--details <f.md>`
+   détaille chaque étiquette. L'aveugle tient entre Codex et Gemini : Claude reconnaît ses propres titres.
 3. Claude remplit le tableau d'arbitrage des défauts graves et majeurs (constat, source, retenu ou écarté, preuve), puis lit
    `revelation` dans `--sortie`. Ce tableau entre dans toute restitution du Trio.
 4. Un défaut grave écarté par Claude remonte au porteur, avec sa preuve. Aucun constat posé sur un extrait introuvable n'est
    retenu, que l'extrait vienne de Claude ou d'un tiers.
-5. En conception, les variantes se présentent sous A, B, C, tirées au hasard (captures à 375 et 1280 px), notées sur une
-   rubrique figée avant de les voir ; les auteurs se révèlent après la notation.
+5. En conception, `confronter.mjs --variantes` présente les variantes sous A, B, C, tirées au hasard (captures à 375 et
+   1280 px), notées sur une rubrique figée avant de les voir ; les auteurs se révèlent après la notation.
 
 ## Avant le premier fichier : compter les livrables
 
@@ -94,8 +95,8 @@ porte sur ce que la demande nomme, pas sur ce qui est installé ; il se rejoue �
 | `transcrire` | un audio à mettre en texte | Gemini seul, `transcript.json` par locuteur | lit le `controle`, relit les attributions douteuses |
 
 Un agent seul se lance par `agent-tiers.mjs <geste> --agent codex|antigravity --dossier <jetable>` ([references/lanceur.md](references/lanceur.md)) :
-un dossier jetable par agent, hors de tout dépôt git, de 1 à 9 minutes par geste. La consigne d'un relecteur nomme le lecteur
-et les classes de défaut, exige une citation exacte avec fichier et ligne, une liste `fichiers_lus` et un JSON seul. Le
+un dossier jetable par agent, hors de tout dépôt git. La consigne d'un relecteur nomme le lecteur
+et les classes de défaut, exige une citation exacte avec fichier et ligne et un JSON seul. Le
 relecteur tiers ne voit ni l'analyse, ni les passes précédentes, ni l'auteur ; dans une boucle L99, il tient l'une des 2 places
 (`relecteur.type` : `codex` ou `antigravity`).
 
@@ -105,9 +106,11 @@ relecteur tiers ne voit ni l'analyse, ni les passes précédentes, ni l'auteur ;
 |---|---|---|
 | `ABSENT` | agent non configuré | fait sa part, sans le signaler |
 | `REFUS` | un nom de la table des noms dans le dossier ou la consigne | relance avec `--pseudonymes <table>`, remède par défaut |
-| `REFUS` | option inconnue ou sans valeur, dossier sous un dépôt git | corrige l'appel |
-| `PARTIEL` | relecture sans preuve de lecture : aucun extrait vérifié ni fichier lu | relance une fois (`trio.mjs` le fait), sinon relit seul |
-| `FAIL` | aveu d'erreur : une clé `erreur` sans constat | relance une fois (`trio.mjs` le fait), sinon relit seul |
+| `REFUS` | option inconnue ou sans valeur, dossier sous un dépôt git, `--modele` contre `--effort` | corrige l'appel |
+| `NON_VERIFIE` | sonde `etat --verifier` en échec (session expirée, clé d'API) | fait sa part, dit le motif |
+| `FAIL` | délai atteint (`delai_atteint`) | `trio.mjs` relance une fois à délai doublé, sinon fait seul |
+| `PARTIEL` | relecture sans preuve de lecture : aucun extrait vérifié | relance une fois (`trio.mjs` le fait), sinon relit seul |
+| `FAIL` | aveu d'erreur (`aveu_erreur`) | relance une fois (`trio.mjs` le fait), sinon relit seul |
 | `PARTIEL` | plus de 20 % d'extraits introuvables ou non vérifiables, ou 3 introuvables | recompte chaque constat à la source, écarte ceux d'un extrait faux |
 | `FAIL` | un fichier d'entrée modifié pendant la relecture | jette la relecture, relance sur une copie neuve |
 | `FAIL` | JSON ou enveloppe illisible, permission refusée | relance une fois tel quel, sans contournement, sinon fait le geste seul |
@@ -120,14 +123,11 @@ Chaque geste ajoute une ligne sans chemin, contenu ni nom à `~/.digit-ai/agents
 
 ## Concevoir : les règles jugées voyagent avec le brief
 
-Le brief est le même pour les 3 : lecteur, objectif, contraintes, format. Le lanceur y joint
-[references/regles-jugees-concevoir.md](references/regles-jugees-concevoir.md), les règles que les oracles jugeront, chacune
-sous son identifiant. À la réception, le lanceur joue lui-même `render_page.py` et `run-oracles-design.mjs` sur chaque
-page : un FAIL rend PARTIEL avec `oracles_design` ; s'ils manquent (`joue: false`), le PASS le dit dans `controle`, et Claude
-juge chaque page avant de la présenter.
-`node {skilldir}/scripts/verifier-regles-jugees.mjs` rend FAIL quand une règle bloquante d'un oracle n'a ni consigne dans
-l'extrait ni exclusion motivée dans `references/regles-jugees-exclusions.json`. Le choix revient à l'humain quand le skill
-appelant le prévoit (`studio-de-direction`, `systeme-de-marque`), sinon à la rubrique.
+Le brief est le même pour les 3. Quand une page HTML est attendue, le lanceur y joint
+[references/regles-jugees-concevoir.md](references/regles-jugees-concevoir.md).
+Au retour, il joue lui-même `render_page.py` et `run-oracles-design.mjs` sur chaque page : un FAIL ou un oracle planté rend PARTIEL avec `oracles_design`, un oracle absent
+se dit dans `controle`, et Claude juge chaque page avant de la présenter. `verifier-regles-jugees.mjs` rend FAIL quand une
+règle bloquante n'a ni consigne ni exclusion motivée. Le choix revient au skill appelant, sinon à la rubrique.
 
 ## Transcrire : l'abonnement, jamais une clé
 
@@ -147,8 +147,7 @@ exception : la transcription, après un FAIL mesuré du geste `transcrire` et l'
 
 ## Hors du champ et sécurité
 
-- Ni code ni commit dans un dépôt, ni restitution, décision ou publication : un agent tiers n'a aucun hook de la Factory.
-  Aucun quota n'est garanti.
+- Ni code, commit, restitution, décision ni publication : un agent tiers n'a aucun hook de la Factory ; aucun quota garanti.
 - Codex : `workspace-write` dans son dossier, jamais `.git`, `%TEMP%` retiré de ses droits.
 - Antigravity : les commandes pour `concevoir` seul, ni pour `image` ni pour `transcrire` ; le confinement de l'écriture par
   `--sandbox` : non prouvé (`banc-bac-a-sable.mjs`, 2 essais du 15/12 : ni témoin hors du dossier, ni tentative dite).

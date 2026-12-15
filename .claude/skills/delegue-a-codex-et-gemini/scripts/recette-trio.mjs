@@ -653,6 +653,25 @@ check("Documentation : chaque ajout des lots v1, v2 et a, et des T8, T12 à T18,
   ok(SKILL_MD.includes("](references/lanceur.md)") && SKILL_MD.includes("](references/historique.md)"), "SKILL.md ne renvoie pas à lanceur.md et historique.md");
 });
 
+// V12 (revue 20261215b) : lanceur.md se relit contre le code fusionné ; il ne garde ni l'aveu d'une doc écrite sans voir le code, ni les
+// marques internes des lots, et nomme chaque ajout de la campagne trio-1.14.
+check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaque ajout de la campagne trio-1.14 documenté", () => {
+  ok(!/sans que l'auteur de ce fichier ait vu leur code/.test(LANCEUR_MD), "lanceur.md avoue encore une doc écrite sans voir le code");
+  ok(!/\(lots? v[12]|lot v[12]\)|\(lot a\)|interface \d/.test(LANCEUR_MD), "lanceur.md garde des marques internes de lot ou d'interface");
+  const DOCS = SKILL_MD + "\n" + LANCEUR_MD;
+  const attendus = [
+    [/delai_atteint/, "délai atteint (V7)"], [/1 s par 4 Ko/, "délai de relire selon la taille (V3)"], [/preuves_lecture/, "preuve de lecture par contenu (V4)"],
+    [/15 caractères/, "extraits de 15 caractères (V6)"], [/livrables_inchanges/, "livrable inchangé (V2)"], [/aveu_erreur/, "aveu d'erreur (V7)"],
+    [/OPENAI_API_KEY/, "clés d'API retirées (V16)"], [/agent-tiers-zone/, "zone du lanceur (V15)"], [/TRONQUÉE/, "inventaire tronqué (V29)"],
+    [/--avec-reponse/, "réponse brute (V32)"], [/offline=True/, "banc hors ligne (V34)"], [/--relancer/, "relance ciblée (V8)"],
+    [/NON_VERIFIE/, "agent non vérifié (V18)"], [/--details/, "détail anonyme (V9)"], [/--variantes/, "variantes A, B, C (V10)"],
+    [/sources_ecartees/, "source écartée (V13)"], [/couple oracle et règle/, "exclusion par couple (V30)"], [/--fichier-contexte/, "contexte par fichier (V23)"],
+    [/motif_code/, "code de motif (V28)"], [/recette-integration\.mjs/, "recette d'intégration (V11)"],
+  ];
+  const manquent = attendus.filter(([m]) => !m.test(DOCS)).map(([, nom]) => nom);
+  ok(!manquent.length, `non documenté : ${manquent.join(" ; ")}`);
+});
+
 rmSync(T, { recursive: true, force: true });
 console.log(`trio-d : ${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);
