@@ -133,9 +133,11 @@ export function repartition(durees) {
 /** A8 (œil critique du 15/12/2026) : Claude Code purge les transcripts non modifiés depuis 30 jours (réglage
  *  `cleanupPeriodDays`). Un repère de 40,7 jours a extrait 7 sessions du 05/11 au 12/11 sans dire pourquoi : le plus
  *  ancien transcript restant datait du 15/11. Le bilan dit désormais la date du plus ancien et les jours déjà perdus. */
+export const EST_SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$/i;
 export function purge(profils, depuisMs) {
   let min = Infinity;
-  for (const racine of profils) for (const f of transcripts(racine, 0)) min = Math.min(min, statSync(f).mtimeMs);
+  // Seuls les fichiers de session comptent : un `memory/*.oracles-historique.jsonl` du 14/10 a masqué la purge au premier rejeu réel.
+  for (const racine of profils) for (const f of transcripts(racine, 0)) if (EST_SESSION.test(basename(f))) min = Math.min(min, statSync(f).mtimeMs);
   if (!Number.isFinite(min)) return { plus_ancien_transcript: null, periode_purgee_jours: null };
   return { plus_ancien_transcript: new Date(min).toISOString(), periode_purgee_jours: Math.max(0, Math.round(((min - depuisMs) / 864e5) * 10) / 10) };
 }
@@ -275,11 +277,17 @@ function selfTest() {
     // A8 : le plus ancien transcript restant date du 15/11 ; une période partie du 05/11 a 10 jours purgés, une partie du 20/11 aucun.
     const dirP = join(tmp, "projects-purge", "C--dev-x");
     mkdirSync(dirP, { recursive: true });
-    writeFileSync(join(dirP, "s-p.jsonl"), "\n");
+    const sessionP = join(dirP, "0123abcd-0000-4000-8000-0123456789ab.jsonl");
+    writeFileSync(sessionP, "\n");
     const quinze = Date.parse("2026-11-15T00:00:00Z");
-    utimesSync(join(dirP, "s-p.jsonl"), quinze / 1000, quinze / 1000);
+    utimesSync(sessionP, quinze / 1000, quinze / 1000);
+    // Un historique d'oracle plus ancien sous memory/ n'est pas une session : il ne doit pas masquer la purge.
+    mkdirSync(join(dirP, "memory"), { recursive: true });
+    writeFileSync(join(dirP, "memory", "MEMORY.md.oracles-historique.jsonl"), "\n");
+    const quatorzeOct = Date.parse("2026-10-14T00:00:00Z");
+    utimesSync(join(dirP, "memory", "MEMORY.md.oracles-historique.jsonl"), quatorzeOct / 1000, quatorzeOct / 1000);
     const pu = purge([join(tmp, "projects-purge")], Date.parse("2026-11-05T00:00:00Z"));
-    if (pu.periode_purgee_jours !== 10 || pu.plus_ancien_transcript !== "2026-11-15T00:00:00.000Z") casse.push(`purge : 10 jours perdus et plus ancien au 15/11 attendus, ${JSON.stringify(pu)}`);
+    if (pu.periode_purgee_jours !== 10 || pu.plus_ancien_transcript !== "2026-11-15T00:00:00.000Z") casse.push(`purge : 10 jours perdus et plus ancien au 15/11 attendus (l'historique d'oracle du 14/10 sous memory/ ignoré), ${JSON.stringify(pu)}`);
     if (purge([join(tmp, "projects-purge")], Date.parse("2026-11-20T00:00:00Z")).periode_purgee_jours !== 0) casse.push("purge : une période postérieure au plus ancien transcript compte des jours perdus");
   } finally { rmSync(tmp, { recursive: true, force: true }); }
   console.log(JSON.stringify({ outil: "extraire", self_test: casse.length ? "FAIL" : "PASS", cas: 16, casse }));
