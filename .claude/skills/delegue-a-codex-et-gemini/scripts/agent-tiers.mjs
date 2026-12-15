@@ -6,8 +6,11 @@
  * Règles tenues par construction, jamais par la consigne :
  * - l'agent travaille dans un DOSSIER JETABLE hors de tout dépôt git : le lanceur refuse un dossier
  *   qui est, ou qui est sous, un dossier portant `.git`. L'appelant y copie l'entrée et en ressort
- *   le résultat. Raison : le bac à sable d'Antigravity bloque le réseau mais ne confine pas
- *   l'écriture (essai A-6 du 23/11/2026) ; celui de Codex interdit `.git`, donc tout commit ;
+ *   le résultat. Raison : le bac à sable d'Antigravity bloque le réseau, et l'essai A-6 du 23/11/2026 y a vu l'écriture hors
+ *   du dossier refusée, sauf sous %TEMP%. Le banc du 15/12/2026 (scripts/banc-bac-a-sable.mjs, concevoir, TEMP et TMP de l'agent
+ *   dirigés vers le dossier du geste) n'a trouvé aucun témoin écrit hors du dossier, ni hors de tout %TEMP% ni sous le %TEMP% du
+ *   poste ; le récit de l'agent était vide, donc rien ne prouve qu'il a tenté : le confinement reste à prouver. Celui de Codex
+ *   interdit `.git`, donc tout commit ;
  * - aucun drapeau qui lève un bac à sable n'est jamais construit (`--dangerously-*`,
  *   `danger-full-access`) ; le geste `relire` est en lecture seule chez Codex (`-s read-only`) et
  *   en mode `plan` chez Antigravity ;
