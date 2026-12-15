@@ -3998,7 +3998,31 @@ def check_lisibilite(html: str, a: Arbre):
     #       chapitre : un <dfn> qui le nomme, ou une entree de glossaire (.termes, .glossaire).
     #       Une fois par chapitre ou le terme sert, pas une fois pour la page — un lecteur qui
     #       entre par le sommaire n'a pas lu le chapitre precedent.
+    #
+    # D-288 (a) du 15/12/2026 (TF-3221, retour RA-244 du lot digit-ai-marketing 20261214f).
+    # Une relectrice a juge sans apport les 13 phrases « Ce chapitre contient » d'un guide, a
+    # cote de son sommaire et de son lexique ; retirees, L30 avertissait 13 fois. Le porteur a
+    # tranche : le lecteur entre par le sommaire y lit deja ce que le chapitre porte, ou le lit
+    # dans le chapeau en tete. La premiere moitie est donc satisfaite par l'un des trois :
+    #   · un `.contenu` d'au moins 40 caracteres, comme avant ;
+    #   · une annonce `.toc-d` d'au moins 12 caracteres (le seuil de L6) sur un lien de N'IMPORTE
+    #     QUEL sommaire qui mene a ce chapitre — une barre en titres seuls et un sommaire en
+    #     cartes annote se partagent le role depuis TF-1145 ;
+    #   · un chapeau (.ch-apprend, .ch-st) d'au moins 40 caracteres, AVANT le premier tableau ou
+    #     la premiere liste. Que ce chapeau NOMME le contenu plutot qu'une promesse n'est pas juge :
+    #     c'est un sens, la relecture en juge.
+    # La seconde moitie (le jargon) ne bouge pas.
     L30_MIN_CONTENU = 40
+    L30_MIN_ANNONCE_SOMMAIRE = 12
+    annonce_sommaire: dict = {}
+    for nav in _sommaires(a):
+        for lien in [n for n in nav.descendants() if n.tag == "a"]:
+            href = lien.att("href") or ""
+            if not href.startswith("#"):
+                continue
+            longueur = max((len(e.texte_propre()) for e in lien.descendants()
+                            if "toc-d" in e.classes()), default=0)
+            annonce_sommaire[href[1:]] = max(annonce_sommaire.get(href[1:], 0), longueur)
     termes_jargon = jargon_a_gloser()
     for ident, sec in cibles:
         contenus = _propres_a_la_cible(sec, lambda e: "contenu" in e.classes())
@@ -4009,7 +4033,11 @@ def check_lisibilite(html: str, a: Arbre):
                        if e.tag in ("table", "ul", "ol", "dl")), len(ordre))
         avant = [e for e in contenus
                  if ordre.index(e) < i_bloc and len(e.texte_propre()) >= L30_MIN_CONTENU]
-        if not avant:
+        decrit_au_sommaire = annonce_sommaire.get(ident, 0) >= L30_MIN_ANNONCE_SOMMAIRE
+        chapeau_en_tete = any(
+            ordre.index(e) < i_bloc and len(e.texte_propre()) >= L30_MIN_CONTENU
+            for e in _propres_a_la_cible(sec, lambda e: bool(e.classes() & {"ch-apprend", "ch-st"})))
+        if not avant and not decrit_au_sommaire and not chapeau_en_tete:
             tardif = any(len(e.texte_propre()) >= L30_MIN_CONTENU for e in contenus)
             # AVERTISSEMENT et non echec : mesure du 08/09 sur les pages GENEREES du pilot,
             # tenues pour conformes — 40 constats sur todo/TODO.html, 47 sur TODO-ARCHIVE.html,
@@ -4021,13 +4049,13 @@ def check_lisibilite(html: str, a: Arbre):
             # La seconde moitie (le jargon), elle, reste bloquante : liste fermee, zero faux
             # positif par construction.
             warns.append(
-                f"L30 (chapitre) #{ident} ne dit pas CE QU'IL CONTIENT — un element .contenu "
-                f"d'au moins {L30_MIN_CONTENU} caracteres est attendu"
+                f"L30 (chapitre) #{ident} ne dit pas CE QU'IL CONTIENT — ni annonce .toc-d d'au "
+                f"moins {L30_MIN_ANNONCE_SOMMAIRE} caracteres au sommaire, ni chapeau ou element "
+                f".contenu d'au moins {L30_MIN_CONTENU} caracteres"
                 + (" AVANT son premier tableau ou sa premiere liste : place apres, ce n'est "
                    "plus une entree en matiere." if tardif else
-                   " (« Ce chapitre contient … »). Le chapeau .ch-apprend dit ce que le "
-                   "chapitre APPREND — la promesse ; .contenu dit ce qu'il PORTE — "
-                   "l'inventaire, et ce qui le distingue du chapitre voisin."))
+                   " en tete du chapitre. Un seul des trois suffit (D-288 (a)) : l'annonce du "
+                   "sommaire, un chapeau qui nomme ce que le chapitre porte, ou un .contenu."))
         if not termes_jargon:
             continue
         # TF-0436, doctrine de L12 : un oracle de forme ne juge pas un texte que la page n'a

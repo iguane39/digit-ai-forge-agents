@@ -7,7 +7,7 @@ description: >
 # n'empeche jamais l'appel direct par `/digit-ai-page-html`.
 paths: "**/*.html, **/*.md"
 metadata:
-  version: "1.66.0"
+  version: "1.67.0"
 ---
 
 # Page HTML — Socle commun Digit-AI

@@ -423,7 +423,14 @@ CAS_AVERT = {
     # une obligation redactionnelle neuve ; la rendre bloquante d'un commit ferait rougir tout
     # le parc sans migration. L'avertissement propose le geste d'office et se decline en
     # l'ecrivant. La seconde moitie (le jargon) reste un echec, et a sa fixture dans CAS.
-    "l30-chapitre-sans-contenu.html": {"L30 (chapitre)"},
+    # D-288 (a) du 15/12/2026 (TF-3221, retour RA-244) : l'annonce .toc-d du sommaire ou un
+    # chapeau en tete du chapitre suffisent, sans la phrase « Ce chapitre contient ». La page
+    # sans .contenu mais annoncee au sommaire passe donc au vert ; la rouge est le chapitre
+    # decrit nulle part avant sa premiere liste, et la verte jumelle y remonte le chapeau.
+    "l30-chapitre-sans-contenu.html": set(),
+    "l30-chapitre-ni-decrit-ni-annonce.html": {"L30 (chapitre)"},
+    "l30-chapeau-en-tete.html": set(),
+    "l30-annonce-au-sommaire.html": set(),
     "l30-chapitre-annonce.html": set(),
     # RT-119 (lot Produit-02 20261003b, D-55 (a) du 03/10) — L34 : un graphique qui declare deux
     # series dans sa donnee source (data-series-source="2") et n'en trace qu'une (data-serie).
@@ -3964,8 +3971,12 @@ def run_classe_source_machine():
     f, w = check(lire("source-machine-livret.html"))
     vus = sorted(codes(f) & {"L7", "L25"})
     w30 = [x for x in w if x.startswith("L30 (chapitre) #")]
-    cas("source-machine-livret.html (page-lue, défaut)", vus == ["L25", "L7"] and len(w30) == 4,
-        "ROUGE : L7 + L25 en échec, 4 avertissements L30 .contenu", f"{vus}, {len(w30)} L30")
+    # D-288 (a) du 15/12/2026 (TF-3221) : chaque chapitre du livret est annonce au sommaire (.toc-d),
+    # ce qui satisfait desormais la premiere moitie de L30 (chapitre) ; les 4 avertissements .contenu
+    # attendus jusqu'a la 1.66.0 ne sont plus dus. L7 et L25 restent l'objet du cas.
+    cas("source-machine-livret.html (page-lue, défaut)", vus == ["L25", "L7"] and len(w30) == 0,
+        "ROUGE : L7 + L25 en échec ; aucun L30 .contenu, le sommaire annonce chaque chapitre (D-288 (a))",
+        f"{vus}, {len(w30)} L30")
 
     f, w = check(lire("source-machine-livret.html"), classe="source-machine")
     retires = [x for x in f + w if x.startswith(PREF)]

@@ -1292,6 +1292,24 @@ liste n'attrape que ce qui a réellement coûté un aller-retour, et elle grossi
   <p class="ch-apprend">Vous repartez d'ici en sachant ….</p>
 ```
 
+**Assouplissement du 15/12/2026, D-288 (a) (TF-3221).** Une relectrice du produit de
+communication a jugé sans apport les 13 phrases « Ce chapitre contient » d'un guide, à côté de
+son sommaire et de son lexique ; retirées, la règle avertissait 13 fois (retour RA-244, lot
+digit-ai-marketing 20261214f). Le porteur a tranché : la première moitié est satisfaite par
+**l'un des trois**, placé avant le premier tableau ou la première liste du chapitre quand il
+vit dans le chapitre :
+- un `.contenu` d'au moins 40 caractères, comme avant ;
+- une annonce `.toc-d` d'au moins 12 caractères (le seuil de L6) sur un lien de n'importe quel
+  sommaire qui mène au chapitre ;
+- un chapeau `.ch-apprend` ou `.ch-st` d'au moins 40 caractères.
+
+Que ce chapeau nomme le contenu plutôt qu'une promesse n'est pas jugé par l'oracle : c'est un
+sens, la relecture en juge. Le `.contenu` du gabarit reste disponible ; on ne l'écrit que s'il
+apporte autre chose que le sommaire, par exemple ce qui distingue le chapitre de son voisin.
+La seconde moitié, le jargon, ne bouge pas. Fixtures : rouge
+`l30-chapitre-ni-decrit-ni-annonce.html`, vertes `l30-annonce-au-sommaire.html`,
+`l30-chapeau-en-tete.html` et `l30-chapitre-sans-contenu.html` (rouge jusqu'à la 1.66.0).
+
 **Contrôle mécanique.** `L30 (chapitre)` (`check_html.py`, identifiant émis tel quel en tête de ses messages) — les deux moitiés, jugées **par cible du
 sommaire** et sur les descendants **directs** : ce qui vit sous un sous-chapitre lui-même ciblé
 appartient à ce sous-chapitre, jamais à son parent (même partage que L7 depuis TF-0931).
@@ -2142,6 +2160,6 @@ texte coupé, largeur bridée, tooltip vide, barème absent, colonne calculée s
 valeur opaque, table non filtrable, surlignage à padding, collision de nom de classe,
 ancre morte, entrée de sommaire muette, chapitre sans chapeau, lien muet, détail vide,
 table sans mode d'emploi, littéral `null`, promesse de commentaire non tenue — plus une fixture verte qui les passe toutes.
-Une règle sans fixture rouge n'est pas un contrôle. **158 cas de lisibilité, 86 rouges** (comptés le 14/12/2026 dans les tables `CAS` et `CAS_AVERT` de `self_test.py`, que le banc compare à ce chiffre : un cas ajouté sans mettre le compte à jour rend le self-test rouge), auxquels s'ajoutent
+Une règle sans fixture rouge n'est pas un contrôle. **161 cas de lisibilité, 86 rouges** (comptés le 15/12/2026 dans les tables `CAS` et `CAS_AVERT` de `self_test.py`, que le banc compare à ce chiffre : un cas ajouté sans mettre le compte à jour rend le self-test rouge), auxquels s'ajoutent
 neuf fixtures mesurées au rendu (quatre `l2r-*`, cinq `l2g-*`), rejouées par `self_test.py` quand
 playwright est disponible.
