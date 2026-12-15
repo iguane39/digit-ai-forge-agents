@@ -1,27 +1,41 @@
 #!/usr/bin/env python3
 """assembler.py — assemble les tranches transcrites en un transcript Markdown horodaté, la réunion identifiée en tête (TF-3184).
 
-Usage : python -I assembler.py --travail <dossier> --transcript <sortie.md>
-        python -I assembler.py --travail <dossier> --verifier-contextes [--ignorer 2,5]
+Usage : python -I assembler.py --travail <dossier> --transcript <sortie.md> [--reunion <reunion.json>]
+        python -I assembler.py --travail <dossier> --verifier-contextes [--ignorer 2,5] [--reunion <reunion.json>]
 Lit : <travail>/reunion.json (identification écrite par transcrire-reunion.mjs : titre, date, debut, participants, source,
-      contexte), <travail>/index.json (découpe de decouper.py) et, par tranche, tNN/contexte.txt et tNN/transcript.json
+      contexte ; --reunion en désigne un autre, que la chaîne écrit AVANT la garde et ne promeut qu'après), <travail>/index.json
+      (découpe de decouper.py) et, par tranche, tNN/contexte.txt et tNN/transcript.json
       ({"tours":[{"t","locuteur","texte"}]}, écrit par le geste transcrire).
 
-Garde des contextes. Chaque tranche transcrite (au moins un tour) porte dans son dossier le contexte de la réunion, à
+Garde des contextes. Chaque tranche transcrite (au moins un tour valide) porte dans son dossier le contexte de la réunion, à
 l'identique (fins de ligne et espaces de bord exceptés). Une tranche au contexte absent ou différent refuse l'assemblage :
-code 1, les tranches nommées avec leur cause, RIEN n'est écrit. Le fait : le 10/12/2026, chez un produit, 9 tranches sur 23
-sont parties avec le contexte d'un autre client, resté écrit en dur dans un lanceur recopié, et rien ne l'a arrêté.
+code 1, les tranches nommées avec leur cause et l'empreinte courte du contexte qu'elles portent (jamais le contexte), RIEN
+n'est écrit. Le fait : le 10/12/2026, chez un produit, 9 tranches sur 23 sont parties avec le contexte d'un autre client,
+resté écrit en dur dans un lanceur recopié, et rien ne l'a arrêté.
 --verifier-contextes joue la seule garde, sans rien écrire ; --ignorer exclut des tranches (celles qui vont être refaites).
 
-Horodatages : chaque repère est décalé du début de sa tranche ; une tranche dont le dernier repère dépasse sa durée est recalée
-linéairement (dérive mesurée du geste transcrire : 21:57 pour 18:45 d'audio, le 05/12/2026). Une tranche sans transcript
-lisible, ou sans tour, est dite « non transcrite » à sa place. Non jugé : la fidélité du texte au son.
-Sortie : JSON {verdict PASS|PARTIEL|FAIL|REFUS, transcript, tours, mots, tranches, recalees, manquantes, tranches_divergentes, motif}.
-Exit : 0 transcript écrit, toutes les tranches transcrites · 4 transcript écrit, une tranche au moins non transcrite
-       · 1 refus de la garde des contextes, rien n'est écrit · 2 usage (argument, reunion.json ou index.json absent ou illisible).
+Horodatages (interface 8 de la campagne trio-1.13, T11) : un repère admis est `M:SS`, `MM:SS` ou `H:MM:SS`, avec une fraction
+facultative `.mmm` ou `,mmm` ignorée, ou une plage `a-b` ou `a–b` dont seul le début compte ; toute autre forme est illisible
+(« 05:10.500 » vaut 5 min 10 s, jamais 5 h 18 min). Un tour VALIDE porte un `texte` et un `locuteur` non vides après rognage ; seuls
+les tours valides sont assemblés, les autres sont comptés (`tours_ecartes`). Chaque repère est décalé du début de sa tranche ; une
+tranche dont le dernier repère dépasse sa durée est recalée linéairement (dérive mesurée du geste transcrire : 21:57 pour 18:45
+d'audio, le 05/12/2026), mais jamais sur un repère illisible ou supérieur à 3 fois la durée de la tranche : celui-là est écarté et
+compté (`reperes_ecartes`), le tour qui le porte garde la place du tour précédent. Une tranche sans transcript lisible, ou sans tour
+valide, est dite « non transcrite » à sa place.
+Chevauchement (T24) : quand decouper.py a recouvert la fin d'une tranche par le début de la suivante (`recouvrement_s` de l'index),
+chaque tour de la zone recouverte n'est gardé que dans une des deux tranches : celle dont il est le plus loin de la coupe (la
+moitié de la zone est l'arête) ; les autres sont retirés et comptés (`tours_chevauchement`).
+Non jugé : la fidélité du texte au son (voir mesurer-fidelite.mjs).
+Sortie : JSON {verdict PASS|PARTIEL|FAIL|REFUS, transcript, tours, mots, tranches, recalees, manquantes, tours_ecartes, reperes_ecartes,
+        tours_chevauchement, contexte_empreinte, tranches_divergentes, motif}.
+Exit : 0 transcript écrit, toutes les tranches transcrites, aucun tour ni repère écarté · 4 transcript écrit, une tranche au moins
+       non transcrite, ou un tour ou un repère écarté · 1 refus de la garde des contextes, rien n'est écrit · 2 usage (argument,
+       reunion.json ou index.json absent ou illisible).
 """
 import argparse
 import datetime
+import hashlib
 import json
 import pathlib
 import re
@@ -44,14 +58,27 @@ def normaliser(texte):
     return texte.replace("\r\n", "\n").strip()
 
 
+# Interface 8 (campagne trio-1.13, T11) : `M:SS`, `MM:SS` (minutes sur 1 ou 2 chiffres, secondes 00-59) ou `H:MM:SS`, fraction
+# facultative `.mmm` ou `,mmm` ignorée. Une plage sépare ses deux repères par un tiret ou un demi-cadratin (visible, écrit en clair).
+REPERE = re.compile(r"(?:([0-9]{1,2}):([0-5][0-9]):([0-5][0-9])|([0-9]{1,2}):([0-5][0-9]))(?:[.,][0-9]{3})?")
+SEPARATEUR_PLAGE = re.compile(r"\s*[-–]\s*")
+
+
 def secondes(t):
-    """Un repère « MM:SS », « HH:MM:SS » ou « M:SS » en secondes ; None s'il ne porte aucun chiffre."""
-    nombres = [int(x) for x in re.findall(r"\d+", str(t if t is not None else ""))]
-    if len(nombres) >= 3:
-        return nombres[0] * 3600 + nombres[1] * 60 + nombres[2]
-    if len(nombres) == 2:
-        return nombres[0] * 60 + nombres[1]
-    return nombres[0] if nombres else None
+    """Le début d'un repère en secondes, ou None quand la forme est illisible : seules les formes de l'interface 8 sont lues
+    (`M:SS`, `MM:SS`, `H:MM:SS`, fraction ignorée, plage `a-b` ou `a–b` dont seul le début compte)."""
+    if not isinstance(t, str):
+        return None
+    morceaux = SEPARATEUR_PLAGE.split(t.strip())
+    if len(morceaux) > 2:
+        return None
+    lus = [REPERE.fullmatch(m) for m in morceaux]
+    if not all(lus):
+        return None
+    m = lus[0]
+    if m.group(1) is not None:
+        return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+    return int(m.group(4)) * 60 + int(m.group(5))
 
 
 def hms(s):
@@ -59,10 +86,30 @@ def hms(s):
     return f"{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}"
 
 
-def tours_de(dossier):
+def tour_valide(t):
+    """Un tour valide (interface 8) : un dictionnaire dont `texte` et `locuteur` sont des chaînes non vides après rognage."""
+    return (isinstance(t, dict) and isinstance(t.get("texte"), str) and " ".join(t["texte"].split()) != ""
+            and isinstance(t.get("locuteur"), str) and " ".join(t["locuteur"].split()) != "")
+
+
+def lire_tours(dossier):
+    """(tours valides, nombre de tours écartés) d'une tranche ; (liste vide, 0) quand le transcript est absent ou illisible."""
     j = lire_json(dossier / "transcript.json")
     tours = j.get("tours") if isinstance(j, dict) else None
-    return [t for t in tours if isinstance(t, dict) and " ".join(str(t.get("texte", "")).split())] if isinstance(tours, list) else []
+    if not isinstance(tours, list):
+        return [], 0
+    valides = [t for t in tours if tour_valide(t)]
+    return valides, len(tours) - len(valides)
+
+
+def tours_de(dossier):
+    return lire_tours(dossier)[0]
+
+
+def empreinte_contexte(texte):
+    """L'empreinte courte d'un contexte normalisé (T27) : les sorties disent laquelle, jamais le texte du contexte. Le même calcul
+    que transcrire-reunion.mjs (sha256 du texte normalisé en UTF-8, 12 premiers caractères hexadécimaux)."""
+    return hashlib.sha256(normaliser(str(texte or "")).encode("utf-8")).hexdigest()[:12]
 
 
 def verifier_contextes(travail, reunion, index, ignorer):
@@ -79,8 +126,8 @@ def verifier_contextes(travail, reunion, index, ignorer):
             continue
         porte = normaliser(f.read_text(encoding="utf-8-sig"))
         if porte != attendu:
-            extrait = " ".join(porte.split())[:80]
-            divergentes.append({"tranche": t["tranche"], "dossier": t["dossier"], "cause": "contexte différent", "extrait": extrait})
+            # T27 : le contexte d'une autre réunion est un contenu client ; la sortie n'en porte que l'empreinte courte.
+            divergentes.append({"tranche": t["tranche"], "dossier": t["dossier"], "cause": "contexte différent", "empreinte": empreinte_contexte(porte)})
     return verifiees, divergentes
 
 
@@ -103,30 +150,51 @@ def ecrire(travail, reunion, index, sortie):
     debut = reunion.get("debut")
     t0 = datetime.datetime.strptime(f"{reunion['date']} {debut}", "%Y-%m-%d %H:%M:%S") if debut else None
     corps, nb, mots, recalees, manquantes = [], 0, 0, [], []
-    for t in index["tranches"]:
+    tours_ecartes, reperes_ecartes, tours_chevauchement, detail_ecartes = 0, 0, 0, []
+    tranches = index["tranches"]
+    for i, t in enumerate(tranches):
         k, off, du = t["tranche"], float(t["debut_s"]), float(t["duree_s"])
+        # Le chevauchement : la moitié de la zone recouverte est l'arête. Un tour y est gardé par la tranche dont il est le plus
+        # loin de la coupe : la précédente avant l'arête, la suivante à partir d'elle.
+        rec = float(t.get("recouvrement_s") or 0)
+        bas = off + rec / 2 if rec > 0 else float("-inf")
+        suivante = tranches[i + 1] if i + 1 < len(tranches) else None
+        haut = float(suivante["debut_s"]) + float(suivante.get("recouvrement_s") or 0) / 2 if suivante and float(suivante.get("recouvrement_s") or 0) > 0 else float("inf")
         heure = ""
         if t0:
             heure = f" (heure : {(t0 + datetime.timedelta(seconds=off)):%H:%M} à {(t0 + datetime.timedelta(seconds=off + du)):%H:%M})"
         corps.append(f"\n## Tranche {k} — {hms(off)} à {hms(off + du)}{heure}\n")
-        tours = tours_de(travail / t["dossier"])
+        tours, invalides = lire_tours(travail / t["dossier"])
         if not tours:
             manquantes.append(k)
+            if invalides:
+                tours_ecartes += invalides
+                detail_ecartes.append({"tranche": k, "tours": invalides, "reperes": 0})
             corps.append("\n_Tranche non transcrite._\n")
             continue
-        reperes = [s for s in (secondes(x.get("t")) for x in tours) if s is not None]
-        dernier = max(reperes, default=0)
+        # Un repère n'entre dans le recalage que s'il est lisible (interface 8) et au plus 3 fois la durée de la tranche.
+        lus = [secondes(x.get("t")) for x in tours]
+        retenus = [s for s in lus if s is not None and s <= 3 * du]
+        ecartes_ici = len(lus) - len(retenus)
+        dernier = max(retenus, default=0)
         facteur = du / dernier if dernier > du else 1.0
         if facteur != 1.0:
             recalees.append({"tranche": k, "facteur": round(facteur, 3)})
+        if invalides or ecartes_ici:
+            tours_ecartes += invalides
+            reperes_ecartes += ecartes_ici
+            detail_ecartes.append({"tranche": k, "tours": invalides, "reperes": ecartes_ici})
         precedent = 0
-        for x in tours:
-            texte = " ".join(str(x.get("texte", "")).split())
-            s = secondes(x.get("t"))
-            s = precedent if s is None else s
+        for x, s in zip(tours, lus):
+            texte = " ".join(x["texte"].split())
+            s = precedent if s is None or s > 3 * du else s
             precedent = s
-            locuteur = " ".join(str(x.get("locuteur") or "Locuteur ?").split())
-            corps.append(f"\n**[{hms(off + s * facteur)}] {locuteur}** — {texte}\n")   # une ligne vide par tour : un paragraphe chacun
+            locuteur = " ".join(x["locuteur"].split())
+            instant = off + s * facteur
+            if not bas <= instant < haut:
+                tours_chevauchement += 1
+                continue
+            corps.append(f"\n**[{hms(instant)}] {locuteur}** — {texte}\n")   # une ligne vide par tour : un paragraphe chacun
             nb += 1
             mots += len(texte.split())
     participants = [str(p) for p in reunion.get("participants") or []]
@@ -159,6 +227,9 @@ def ecrire(travail, reunion, index, sortie):
         f"mots: {mots}",
         f"tranches_recalees: {q(ligne_recalees)}",
         f"tranches_manquantes: {q(ligne_manquantes)}",
+        f"tours_ecartes: {tours_ecartes}",
+        f"reperes_ecartes: {reperes_ecartes}",
+        f"tours_retires_chevauchement: {tours_chevauchement}",
         f"confidentialite: {q('Transcript brut : il peut porter des noms réels ; il ne sort pas sans pseudonymisation.')}",
         "---",
         "",
@@ -181,11 +252,15 @@ def ecrire(travail, reunion, index, sortie):
         "- Les horodatages du geste de transcription peuvent dériver ; une tranche dont le dernier repère dépassait sa durée a été",
         "  recalée linéairement. Un repère cité se vérifie à l'audio.",
         "- Les noms propres et les termes techniques sont transcrits tels que compris.",
+        *([f"- {tours_ecartes} tour(s) écarté(s) faute de texte ou de locuteur, {reperes_ecartes} repère(s) écarté(s) (illisible ou au-delà de 3 fois la",
+           "  durée de sa tranche) : un tour écarté manque ici, un tour sans repère lisible est placé au repère du précédent."]
+          if tours_ecartes or reperes_ecartes else []),
     ]
     sortie.parent.mkdir(parents=True, exist_ok=True)
     with open(sortie, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(entete) + "\n" + "".join(corps))
-    return nb, mots, recalees, manquantes
+    return {"tours": nb, "mots": mots, "recalees": recalees, "manquantes": manquantes, "tours_ecartes": tours_ecartes,
+            "reperes_ecartes": reperes_ecartes, "tours_chevauchement": tours_chevauchement, "detail_ecartes": detail_ecartes}
 
 
 def main():
@@ -194,9 +269,10 @@ def main():
     p.add_argument("--transcript")
     p.add_argument("--verifier-contextes", action="store_true")
     p.add_argument("--ignorer", default="")
+    p.add_argument("--reunion")
     a = p.parse_args()
     travail = pathlib.Path(a.travail)
-    reunion, index = lire_json(travail / "reunion.json"), lire_json(travail / "index.json")
+    reunion, index = lire_json(pathlib.Path(a.reunion) if a.reunion else travail / "reunion.json"), lire_json(travail / "index.json")
     if not isinstance(reunion, dict) or not reunion.get("titre") or not reunion.get("date") or not normaliser(str(reunion.get("contexte") or "")):
         sortir("REFUS", {"message": f"reunion.json absent, illisible, ou sans titre, date ou contexte ({travail}) : la réunion n'est pas identifiée"}, 2)
     if not isinstance(index, dict) or not isinstance(index.get("tranches"), list):
@@ -206,17 +282,27 @@ def main():
     except ValueError:
         sortir("REFUS", {"message": "--ignorer : des numéros de tranche séparés par des virgules"}, 2)
     verifiees, divergentes = verifier_contextes(travail, reunion, index, ignorer)
+    empreinte = empreinte_contexte(reunion.get("contexte"))
     if divergentes:
-        sortir("FAIL", {"motif": motif_refus(divergentes, verifiees), "tranches_divergentes": divergentes, "tranches_verifiees": verifiees}, 1)
+        sortir("FAIL", {"motif": motif_refus(divergentes, verifiees), "tranches_divergentes": divergentes, "tranches_verifiees": verifiees,
+                        "contexte_empreinte": empreinte}, 1)
     if a.verifier_contextes:
-        sortir("PASS", {"tranches_verifiees": verifiees, "tranches_divergentes": []}, 0)
+        sortir("PASS", {"tranches_verifiees": verifiees, "tranches_divergentes": [], "contexte_empreinte": empreinte}, 0)
     if not a.transcript or not a.transcript.lower().endswith(".md"):
         sortir("REFUS", {"message": "--transcript attendu : le fichier Markdown à écrire (.md)"}, 2)
-    nb, mots, recalees, manquantes = ecrire(travail, reunion, index, pathlib.Path(a.transcript))
-    corps = {"transcript": str(pathlib.Path(a.transcript)), "tours": nb, "mots": mots, "tranches": len(index["tranches"]),
-             "tranches_verifiees": verifiees, "recalees": recalees, "manquantes": manquantes, "tranches_divergentes": []}
-    if manquantes:
-        sortir("PARTIEL", {**corps, "motif": f"{len(manquantes)} tranche(s) non transcrite(s) : {', '.join(map(str, manquantes))} ; le transcript les nomme à leur place"}, 4)
+    e = ecrire(travail, reunion, index, pathlib.Path(a.transcript))
+    corps = {"transcript": str(pathlib.Path(a.transcript)), "tours": e["tours"], "mots": e["mots"], "tranches": len(index["tranches"]),
+             "tranches_verifiees": verifiees, "recalees": e["recalees"], "manquantes": e["manquantes"], "tours_ecartes": e["tours_ecartes"],
+             "reperes_ecartes": e["reperes_ecartes"], "tours_chevauchement": e["tours_chevauchement"], "ecartes": e["detail_ecartes"],
+             "contexte_empreinte": empreinte, "tranches_divergentes": []}
+    motifs = []
+    if e["manquantes"]:
+        motifs.append(f"{len(e['manquantes'])} tranche(s) non transcrite(s) : {', '.join(map(str, e['manquantes']))} ; le transcript les nomme à leur place")
+    if e["tours_ecartes"] or e["reperes_ecartes"]:
+        motifs.append(f"{e['tours_ecartes']} tour(s) écarté(s) faute de texte ou de locuteur, {e['reperes_ecartes']} repère(s) écarté(s) "
+                      "(illisible ou au-delà de 3 fois la durée de sa tranche) : tranches et comptes dans `ecartes`")
+    if motifs:
+        sortir("PARTIEL", {**corps, "motif": " ; ".join(motifs)}, 4)
     sortir("PASS", corps, 0)
 
 

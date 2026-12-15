@@ -828,11 +828,15 @@ const CONTEXTE_AUTRE = "Atelier fictif avec Carole (Société Fictive C), un aut
 // Le faux Antigravity écrit la consigne reçue, compte ses appels dans le dossier de travail, et rend un transcript qui couvre sa tranche
 // (durée lue à 4 000 octets par seconde) ; `etirement` > 1 simule la dérive des horodatages mesurée le 05/12/2026 (21:57 pour 18:45).
 // `planteSur` (un nom de tranche) : l'agent écrit son transcript puis plante sur cette tranche.
+// T7 (campagne trio-1.13) : la chaîne fait écrire à chaque essai SON fichier (--nom essai-K.transcript.json) ; le faux agent écrit le fichier
+// que la consigne lui nomme (« écris le fichier X »), cherché dans l'invite et dans les fichiers texte du dossier, et à défaut transcript.json.
 const fauxTranscripteur = (nom, etirement, planteSur) => fauxAgy(`cr-${nom}`, `const mp3 = fs.readdirSync(process.cwd()).find((f) => f.endsWith(".mp3"));
 fs.appendFileSync(path.join(process.cwd(), "..", "appels.txt"), mp3 + "\\n");
 const d = fs.statSync(path.join(process.cwd(), mp3)).size / 4000 * ${etirement};
 const mmss = (s) => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(Math.floor(s % 60)).padStart(2, "0");
-fs.writeFileSync(path.join(process.cwd(), "transcript.json"), JSON.stringify({ tours: [
+const brut = [process.argv[process.argv.indexOf("-p") + 1], ...fs.readdirSync(process.cwd()).filter((f) => /\\.(txt|md)$/.test(f)).map((f) => fs.readFileSync(path.join(process.cwd(), f), "utf8"))].join("\\n");
+const cible = (/écris le fichier (\\S+\\.json)/.exec(brut) || [])[1] || "transcript.json";
+fs.writeFileSync(path.join(process.cwd(), cible), JSON.stringify({ tours: [
   { t: "00:00", locuteur: "Locuteur 1", texte: "Bonjour, on ouvre " + mp3 + "." },
   { t: mmss(d * 0.4), locuteur: "Alice", texte: "On regarde la feuille de route." },
   { t: mmss(d * 0.92), locuteur: "Locuteur 2", texte: "Merci, à mercredi." }] }));
