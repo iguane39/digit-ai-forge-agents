@@ -154,7 +154,7 @@ const FAUX_ECRIT = `const fs = require("fs"), path = require("path");
 const d = process.argv[process.argv.indexOf("-C") + 1];
 fs.writeFileSync(path.join(d, "maquette.html"), "<html>complet</html>");
 fs.writeFileSync(path.join(d, "DIRECTION.md"), "# Direction");
-fs.writeFileSync(path.join(d, "consigne-recue.txt"), process.argv[process.argv.length - 1]);
+fs.writeFileSync(path.join(d, "consigne-recue.txt"), fs.existsSync(path.join(d, "CONSIGNE-AGENT.md")) ? fs.readFileSync(path.join(d, "CONSIGNE-AGENT.md"), "utf8") : process.argv[process.argv.length - 1]);
 `;
 const FAUX_BLOQUE = FAUX_ECRIT + "setInterval(() => {}, 1000);\n";
 const FAUX_PLANTE = FAUX_ECRIT + "process.exit(1);\n";
@@ -234,7 +234,7 @@ check("TF-2908 ROUGE : relire n'en porte pas ; concevoir sans racine de parc le 
   ok(/<racine du parc>/.test(readFileSync(join(d2, "consigne-recue.txt"), "utf8")), "sans FORGE_ROOT, la racine doit rester nommée « <racine du parc> »");
 });
 check("TF-2908 ROUGE : l'extrait se lit dans le fichier de référence (marqueur jetable), et son absence est un refus", () => {
-  const copie = join(T, "copie-skill"); mkdirSync(join(copie, "scripts"), { recursive: true }); mkdirSync(join(copie, "references"));
+  const copie = join(T, "copie-skill"); mkdirSync(join(copie, "scripts"), { recursive: true }); mkdirSync(join(copie, "references")); writeFileSync(join(copie, "references", "modeles-tiers.json"), readFileSync(join(dirname(SCRIPT), "..", "references", "modeles-tiers.json")));
   writeFileSync(join(copie, "scripts", "agent-tiers.mjs"), readFileSync(SCRIPT, "utf8"));
   const p = poste("regles-copie", { codex: true, codexJs: FAUX_BREF, env: { AGENT_TIERS_MARGE_S: "5" } });
   const sans = p.avec(join(copie, "scripts", "agent-tiers.mjs"), "concevoir", "--agent", "codex", "--dossier", J, "--consigne", C, "--delai", "40");
@@ -331,7 +331,7 @@ check("TF-3133 ROUGE→VERT : la ligne « un document » de la table du Trio pre
 // AGENT_TIERS_AGY_JS, jamais l'agent réel) écrit la consigne qu'il reçoit et rend la sortie simulée de chaque cas.
 const REFUS_PERMISSION = 'a tool required the "command" permission that headless mode cannot prompt for';
 const fauxAgy = (nom, corps) => { const f = join(T, `faux-agy-${nom}.js`); writeFileSync(f, `const fs = require("fs"), path = require("path");
-fs.writeFileSync(path.join(process.cwd(), "consigne-recue.txt"), process.argv[process.argv.indexOf("-p") + 1]);
+fs.writeFileSync(path.join(process.cwd(), "consigne-recue.txt"), fs.existsSync(path.join(process.cwd(), "CONSIGNE-AGENT.md")) ? fs.readFileSync(path.join(process.cwd(), "CONSIGNE-AGENT.md"), "utf8") : process.argv[process.argv.indexOf("-p") + 1]);
 ${corps}
 `); return f; };
 const relireFaux = (nom, js, geste = "relire", ...plus) => {
@@ -471,7 +471,7 @@ check("TF-2916 : le délai atteint avec un emplacement non rempli reste PARTIEL 
 // celle de l'appelant (la dernière prime), et rend PARTIEL un JSON qui ne porte aucune valeur. Les faux agents écrivent la consigne reçue.
 const fauxCodexRend = (rendu) => `const fs = require("fs"), path = require("path");
 const d = process.argv[process.argv.indexOf("-C") + 1];
-fs.writeFileSync(path.join(d, "consigne-recue.txt"), process.argv[process.argv.length - 1]);
+fs.writeFileSync(path.join(d, "consigne-recue.txt"), fs.existsSync(path.join(d, "CONSIGNE-AGENT.md")) ? fs.readFileSync(path.join(d, "CONSIGNE-AGENT.md"), "utf8") : process.argv[process.argv.length - 1]);
 const o = process.argv.indexOf("-o"); fs.writeFileSync(process.argv[o + 1], ${JSON.stringify(rendu)});
 `;
 const fauxAgyRend = (nom, rendu) => fauxAgy(nom, `process.stdout.write(JSON.stringify({ status: "SUCCESS", response: ${JSON.stringify(rendu)} })); process.exit(0);`);
@@ -725,12 +725,13 @@ check("TF-3098 ROUGE→VERT : un extrait recomposé, ou hors des 2 lignes, est l
 });
 check("TF-3098 VERT : des extraits tous exacts ne donnent aucun avertissement ; sans --json, aucun contrôle ; un JSON sans extrait compte zéro", () => {
   const vert = geste("extraits-verts", "antigravity", enJson({ defauts: [{ fichier: "vues.py", ligne: 3, extrait: "def charger(chemin):" }, { fichier: "vues.py", lignes: "7-8", extrait: "def total(valeurs): … return sum(valeurs)" }] }), { fichiers: { "vues.py": VUES_PY }, args: ["--json"] });
-  ok(vert.j.verdict === "PASS" && vert.j.controle_extraits.verifies === 2 && vert.j.controle_extraits.introuvables.length === 0 && !vert.j.avertissement, JSON.stringify(vert.j.controle_extraits));
+  ok(vert.j.verdict === "PASS" && vert.j.controle_extraits.verifies === 2 && vert.j.controle_extraits.introuvables.length === 0 && !/extrait/.test(vert.j.avertissement || "") && (!vert.j.avertissement || /consigne-recue\.txt/.test(vert.j.avertissement)), JSON.stringify(vert.j.controle_extraits));
   const prose = geste("extraits-prose", "codex", "Relecture en prose.", { fichiers: { "vues.py": VUES_PY } });
   ok(prose.j.verdict === "PASS" && prose.j.controle_extraits === undefined, `sans --json : ${JSON.stringify(prose.j.controle_extraits)}`);
   // T1 : un JSON sans extrait compte zéro, mais ne rend PASS que s'il prouve sa lecture (`fichiers_lus`) ; sans preuve, PARTIEL.
+  // T22 (lot v2) : le fichier neuf écrit par le faux agent (consigne-recue.txt) ajoute un avertissement, admis ici.
   const sans = geste("extraits-sans", "codex", enJson({ note_globale: 7, fichiers_lus: ["vues.py"] }), { fichiers: { "vues.py": VUES_PY }, args: ["--json"] });
-  ok(sans.j.verdict === "PASS" && sans.j.controle_extraits.verifies === 0 && !sans.j.avertissement, JSON.stringify(sans.j.controle_extraits));
+  ok(sans.j.verdict === "PASS" && sans.j.controle_extraits.verifies === 0 && !/extrait/.test(sans.j.avertissement || "") && (!sans.j.avertissement || /consigne-recue\.txt/.test(sans.j.avertissement)), JSON.stringify(sans.j.controle_extraits));
   const sansPreuve = geste("extraits-sans-preuve", "codex", enJson({ note_globale: 7 }), { fichiers: { "vues.py": VUES_PY }, args: ["--json"] });
   ok(sansPreuve.j.verdict === "PARTIEL" && sansPreuve.j.controle_extraits.total === 0, `${sansPreuve.j.verdict} ${JSON.stringify(sansPreuve.j.controle_extraits)}`);
 });

@@ -1,17 +1,24 @@
 #!/usr/bin/env node
 /**
- * agent-tiers.mjs — lance Codex (GPT) ou Antigravity (Gemini) pour l'un des 3 gestes que la Factory
- * leur confie (D-240 (b) et réponse du porteur à D-231, 23/11/2026) : relire, concevoir, image.
+ * agent-tiers.mjs — lance Codex (GPT) ou Antigravity (Gemini) pour l'un des 4 gestes que la Factory leur confie (D-240 (b) et
+ * réponse du porteur à D-231, 23/11/2026 ; RP-231 et RP-232, 05/12/2026) : relire, concevoir, image, transcrire.
  *
  * Règles tenues par construction, jamais par la consigne :
  * - l'agent travaille dans un DOSSIER JETABLE hors de tout dépôt git : le lanceur refuse un dossier
  *   qui est, ou qui est sous, un dossier portant `.git`. L'appelant y copie l'entrée et en ressort
- *   le résultat. Raison : le bac à sable d'Antigravity bloque le réseau mais ne confine pas
- *   l'écriture (essai A-6 du 23/11/2026) ; celui de Codex interdit `.git`, donc tout commit ;
+ *   le résultat. Raison : le bac à sable d'Antigravity bloque le réseau, et l'essai A-6 du 23/11/2026 y a vu l'écriture hors
+ *   du dossier refusée, sauf sous %TEMP%. Le banc du 15/12/2026 (scripts/banc-bac-a-sable.mjs, concevoir, TEMP et TMP de l'agent
+ *   dirigés vers le dossier du geste) n'a trouvé aucun témoin écrit hors du dossier, ni hors de tout %TEMP% ni sous le %TEMP% du
+ *   poste ; le récit de l'agent était vide, donc rien ne prouve qu'il a tenté : le confinement reste à prouver. Celui de Codex
+ *   interdit `.git`, donc tout commit ;
  * - aucun drapeau qui lève un bac à sable n'est jamais construit (`--dangerously-*`,
  *   `danger-full-access`) ; le geste `relire` est en lecture seule chez Codex (`-s read-only`) et
  *   en mode `plan` chez Antigravity ;
- * - l'entrée standard est fermée : une question de l'agent ne peut pas bloquer le lanceur.
+ * - l'entrée standard est fermée : une question de l'agent ne peut pas bloquer le lanceur ;
+ * - moindre privilège (T16, revue 20261215a) : Antigravity ne reçoit `command(*)` que pour `concevoir` ; `image` et `transcrire`
+ *   écrivent dans leur seul dossier sans aucune commande, et leur consigne l'interdit en tête (leçon de TF-2915). Les variables TEMP
+ *   et TMP de l'agent désignent le dossier temporaire propre au geste, où vivent `derniere.txt` et `reglages.json` : deux agents
+ *   lancés en parallèle ne partagent plus le %TEMP% du poste.
  *
  * Configuré ou rien (consigne du porteur du 23/11/2026 à 17:38) : un agent ne travaille que s'il est
  * installé ET connecté sur le poste. Sinon, Claude fait le geste seul et RIEN n'est signalé comme une
@@ -22,12 +29,42 @@
  * (ou `FORGE_UTILISATEUR_DIR`), hors de tout dépôt.
  *
  * Usage :
- *   node agent-tiers.mjs etat [--a-blanc]   (--a-blanc : ne pose pas la marque de l'annonce)
+ *   node agent-tiers.mjs etat [--verifier] [--a-blanc]   (--a-blanc : ne pose pas la marque de l'annonce et ne sonde rien)
  *   node agent-tiers.mjs relire    --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--correspondance <table>] [--pseudonymes <table>] [--sortie <f>]
- *   node agent-tiers.mjs concevoir --agent codex|antigravity --dossier <d> --consigne <f.md> [--livrables <a,b>] [--pseudonymes <table>] [--sortie <f>]
+ *   node agent-tiers.mjs concevoir --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--livrables <a,b>] [--pseudonymes <table>] [--sortie <f>]
  *   node agent-tiers.mjs image     --agent codex|antigravity --dossier <d> --prompt "<texte>" --nom <fichier.png> [--sortie <f>]
  *   node agent-tiers.mjs transcrire --agent antigravity --dossier <d> --audio <extrait.mp3> [--nom transcript.json] [--duree <s>] [--contexte "<texte>"] [--sortie <f>]
- *   options communes : --delai <s> (défaut 600 pour concevoir, 900 pour transcrire, 400 sinon) · --modele <id> · --effort <niveau> (défaut high) · --a-blanc
+ *   node agent-tiers.mjs verifier-extraits --json <fichier> --dossier <d> [--correspondance <table>] [--sortie <f>]   (aucun agent lancé, aucune porte des noms)
+ *   options communes : --delai <s> (défaut 600 pour concevoir, 900 pour transcrire, 400 sinon) · --modele <id> · --effort <niveau> · --a-blanc
+ *   T20 (revue 20261215a) : chaque geste n'admet que ses options. Une option inconnue du geste (`--pseudo` pour `--pseudonymes`), une option
+ *   à valeur sans valeur (absente, ou qui commence par « -- »), une option donnée deux fois ou un argument isolé refusent l'appel (code 2)
+ *   avant tout travail ; le message nomme l'option, jamais la valeur.
+ *   T19 : le modèle par défaut de chaque agent et l'effort de chaque geste se lisent dans references/modeles-tiers.json (donnée datée et
+ *   sourcée, loi transverse 4) ; un fichier absent, illisible ou incomplet refuse le geste (code 2), jamais un défaut muet.
+ *   etat --verifier (T15) : en plus de la détection par fichiers, une sonde réelle bornée à 60 s par agent (AGENT_TIERS_SONDE_S la ramène
+ *   dans les recettes) : `codex login status` puis une invite minimale chez Codex, une invite minimale chez Antigravity. Chaque agent porte
+ *   `verifie` {ok, motif, le}, et `disponible` suit la sonde. Codex connecté autrement que par l'abonnement ChatGPT (clé d'API, jeton,
+ *   autre fournisseur) rend `disponible: false` avec son motif ; la sortie de `codex login status` n'est jamais recopiée (elle peut porter
+ *   une clé masquée). Le dernier succès (sonde réussie ou geste PASS) se garde dans agents-tiers.json (`dernier_succes`), et `etat` le rend
+ *   par agent. Codex et Antigravity se cherchent dans le PATH quand leurs chemins par défaut manquent ; AGENT_TIERS_CODEX_JS remplace le
+ *   chemin de Codex comme AGENT_TIERS_AGY_JS celui d'Antigravity (un script JS est lancé par node, un exécutable directement).
+ *   T9 : la consigne complète s'écrit dans CONSIGNE-AGENT.md (nom réservé) du dossier jetable juste avant le lancement, et l'argument ne
+ *   porte qu'une invite courte qui le nomme (Windows refuse une ligne de commande de plus de 32 767 caractères) ; le fichier est retiré au
+ *   retour de l'agent, il n'entre ni dans `fichiers_ecrits` ni dans le contrôle des extraits. Une erreur de lancement (code et message) se
+ *   recopie dans `erreur`.
+ *   T21 : le lancement est asynchrone ; au délai (--delai plus la marge), l'ARBRE de processus est arrêté (`taskkill /PID <pid> /T /F` sous
+ *   Windows, le groupe de processus ailleurs) : un processus que l'agent a lancé hors du job de son parent ne survit plus à son chef. Le
+ *   résultat garde la forme de spawnSync.
+ *   T17 : la consigne de `relire` liste les fichiers du dossier (chemin relatif, taille, lignes pour un texte), triés, 200 au plus, pour les
+ *   deux agents : Gemini, qui ne lance aucune commande, voit le dossier comme Codex.
+ *   T22 : avant le lancement d'une relecture, l'empreinte (SHA-256) de chaque fichier du dossier est relevée ; au verdict, un fichier d'entrée
+ *   modifié ou supprimé rend FAIL (code 1, motif et listes `fichiers_entree_modifies`, `fichiers_entree_supprimes`), un fichier neuf ajoute un
+ *   `avertissement` sans changer le verdict.
+ *   T14 : chaque geste, sauf `etat` et --a-blanc, ajoute une ligne à `agents-tiers-journal.jsonl` du même dossier que la marque : {ts, geste,
+ *   agent, modele, effort, duree_s, verdict, statut, extraits, fichiers_ecrits (un nombre), version_skill} ; aucun chemin, aucun contenu,
+ *   aucun nom. AGENT_TIERS_JOURNAL=0 le coupe ; une écriture qui échoue ne change pas le verdict.
+ *   T18 : `jouerOraclesDesign(dossier, pages)`, en fin de fichier, joue render_page.py et run-oracles-design.mjs côté pilote sur les pages
+ *   d'un `concevoir` (120 s au plus par page ; AGENT_TIERS_ORACLES_DESIGN=0 la coupe).
  *   transcrire (RP-231 et RP-232 du produit digit-ai-marketing, 05/12/2026) : Gemini écoute l'audio du dossier sur l'abonnement du
  *   porteur et écrit {"tours":[{"t","locuteur","texte"}]} ; Antigravity seul, l'écoute de Codex n'est pas mesurée. Le lanceur juge le
  *   fichier rendu (JSON lisible, tours non vides, horodatages croissants, dernier horodatage entre 85 et 105 % de --duree) : un défaut rend
@@ -35,18 +72,22 @@
  *   relire (TF-3097, Produit-82 20261206f) : le dossier jetable est souvent une copie pseudonymisée dont les fichiers portent un nom d'emprunt ;
  *   la consigne du lanceur dit au relecteur qu'un chemin sous nom d'emprunt ne se juge pas par son existence (jamais de plafond de note sur un
  *   « fichier absent »). --correspondance <table> lui remet en plus la table « nom d'emprunt => chemin lisible » (une entrée par ligne, ou un
- *   objet JSON), déposée dans le dossier sous CORRESPONDANCE-CHEMINS.txt (nom réservé) ; elle passe par la porte des noms avec le dossier.
- *   Sortie `correspondance` {entrees, alias_absents} (noms d'emprunt que la table cite et que le dossier ne contient pas).
+ *   objet JSON), déposée dans le dossier sous CORRESPONDANCE-CHEMINS.txt (nom réservé) APRÈS la porte des noms, qui la juge avec le dossier
+ *   (T12 : une table refusée n'est jamais écrite). Sortie `correspondance` {entrees, alias_absents} (noms d'emprunt que la table cite et que
+ *   le dossier ne contient pas).
  *   --pseudonymes <table> (TF-3135, relire et concevoir) : le lanceur pseudonymise lui-même le dossier jetable, contenus UTF-8 et noms de fichiers,
- *   d'après la table « nom réel => nom d'emprunt » (une entrée par ligne, ou un objet JSON), puis le dossier passe la porte des noms. Il contrôle
- *   les RÉSIDUS (un nom réel encore lisible : un emprunt qui le contient, un binaire qui le porte) et les DOUBLONS de remplacement (« Acme managés »
- *   devenu « services managés managés » quand l'emprunt est « services managés ») ; l'un ou l'autre refuse (code 2) sans rien écrire, et le message
- *   donne les comptes et les emplacements (rang du fichier, ligne), jamais un nom. Sortie `pseudonymisation` {entrees, fichiers, fichiers_modifies,
- *   fichiers_renommes, remplacements}.
+ *   d'après la table « nom réel => nom d'emprunt » (une entrée par ligne, ou un objet JSON), et la consigne de l'appelant en mémoire (T12) ; puis
+ *   le dossier et la consigne passent la porte des noms. « _ » borde un nom comme une espace (`client_Acme_v2`), au remplacement comme au
+ *   contrôle des RÉSIDUS (un nom réel encore lisible : un emprunt qui le contient, un binaire qui le porte) ; il contrôle aussi les DOUBLONS de
+ *   remplacement (« Acme managés » devenu « services managés managés » quand l'emprunt est « services managés ») et les collisions de noms, sans
+ *   égard à la casse. Transactionnel (T12) : la copie pseudonymisée s'écrit et se relit dans le dossier temporaire du geste, et ne remplace le
+ *   dossier qu'après la porte, juste avant le lancement ; un refus ou un incident laisse le dossier dans son état d'origine, et --a-blanc ne
+ *   modifie rien. Un refus donne les comptes et les emplacements (rang du fichier, ligne), jamais un nom. Sortie `pseudonymisation` {entrees,
+ *   fichiers, fichiers_modifies, fichiers_renommes, remplacements, consigne_pseudonymisee}.
  *   relire --json (TF-3098, Produit-82 20261206g) : chaque champ extrait (`extrait`, `citation`, `quote`…) est comparé au fichier, à la ligne citée
  *   à 2 lignes près ; la sortie porte `controle_extraits` {verifies, introuvables, non_verifiables} et, si un extrait est introuvable, un
  *   `avertissement`. Le verdict ne change pas : une citation fausse n'annule pas la relecture, mais Claude ne retient aucun constat sur elle.
- *   --a-blanc rend la commande construite sans rien lancer (voie des recettes).
+ *   --a-blanc rend la commande construite sans rien lancer ni rien écrire dans le dossier (voie des recettes).
  *   --livrables <a,b> (concevoir) : les fichiers que le brief demande, relatifs au dossier ; sans cette
  *   option, les fichiers écrits pendant le geste tiennent lieu de livrables.
  *   concevoir joint aussi à la consigne l'extrait de references/regles-jugees-concevoir.md (TF-2908) :
@@ -74,22 +115,31 @@
  *          Sortie {json, motif} ; Claude refait la relecture ou relance une fois, il ne compte pas ce JSON comme une note.
  *          Chaque agent reçoit SA consigne d'outil, après celle de l'appelant (la dernière prime) : Codex lit ses fichiers
  *          par des commandes de lecture seule, Antigravity (relire) n'en lance aucune.
- *        · 2 aussi (TF-2989) : un nom de la table des noms interdits (ou des produits) est trouvé dans le dossier jetable
- *          (contenu et noms de fichiers) ou dans la consigne : l'envoi au service tiers est refusé avant tout lancement.
- *          Le message dit le nombre d'occurrences et l'emplacement, jamais le nom. Sortie `controle_noms` {verdict
- *          PASS|REFUS|NON_VERIFIE, fichiers, produits} ; NON_VERIFIE (table absente du poste) laisse l'envoi partir et le dit.
+ *        · 2 aussi (TF-2989, T6) : un nom de la table des noms interdits (ou des produits) est trouvé dans le dossier jetable
+ *          (contenu et noms de fichiers) ou dans le texte FINAL envoyé (invite, préambule, consigne, règles jointes, borne, prémisses,
+ *          inventaire, rappel d'outil) : l'envoi au service tiers est refusé avant tout lancement. Le message dit le nombre d'occurrences
+ *          et l'emplacement, jamais le nom. Une panne de la porte refuse aussi l'envoi : porte absente d'un skill installé (le skill
+ *          quality-oracles est attendu à côté), git en échec, sortie illisible ou incohérente, SKIP pour une autre cause que la table
+ *          absente. Sortie `controle_noms` {verdict PASS|PARTIEL|REFUS|NON_VERIFIE, fichiers, produits} ; NON_VERIFIE (table absente du
+ *          poste, ou lanceur hors d'un skill installé) laisse l'envoi partir, PARTIEL (fichiers binaires ou de plus de 5 Mo, non lus par la
+ *          porte, comptés) aussi ; l'un et l'autre portent une `alerte_noms` en tête de sortie.
  */
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, rmdirSync } from "node:fs";
-import { join, resolve, dirname, isAbsolute } from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, rmdirSync, renameSync, copyFileSync, unlinkSync, appendFileSync, openSync, readSync, closeSync } from "node:fs";
+import { join, resolve, dirname, isAbsolute, delimiter } from "node:path";
 import { tmpdir, homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 
-const MODELES = { codex: "gpt-6.2-sol", antigravity: "gemini-4-neon-high" };
+// Le dossier du skill (celui de SKILL.md, references/ et scripts/).
+const DOSSIER_SKILL = dirname(dirname(fileURLToPath(import.meta.url)));
 const NOMS = { codex: "Codex", antigravity: "Gemini (par Antigravity)" };
-const PROCEDURE = join(dirname(dirname(fileURLToPath(import.meta.url))), "references", "installer-codex-et-gemini.md");
+const AGENTS = Object.keys(NOMS);
+const PROCEDURE = join(DOSSIER_SKILL, "references", "installer-codex-et-gemini.md");
 // TF-2908 : l'extrait des règles que les oracles de la Factory jugent vit dans un fichier de référence du skill, jamais ici.
-const REGLES_JUGEES = join(dirname(dirname(fileURLToPath(import.meta.url))), "references", "regles-jugees-concevoir.md");
+const REGLES_JUGEES = join(DOSSIER_SKILL, "references", "regles-jugees-concevoir.md");
+// T19 : les modèles par défaut et l'effort par geste vivent dans un référentiel daté et sourcé du skill, jamais ici.
+const REFERENTIEL_MODELES = join(DOSSIER_SKILL, "references", "modeles-tiers.json");
 // TF-2916 — les emplacements d'un gabarit que l'agent devait remplir. Le motif du retour est `/*__X__*/` (CSS, JS) ; les formes voisines
 // des gabarits courants sont jugées de même. Majuscules seulement : `__proto__`, `__dirname` et `{{x:1}}` sont du code ordinaire.
 // Chaque motif est retiré du texte une fois vu, pour qu'un `/*__X__*/` ne compte pas aussi comme son `__X__` intérieur.
@@ -104,10 +154,12 @@ const MOTIFS_GABARIT = [
 // AGENT_TIERS_PYTHON choisit l'interpréteur. Absent, le contrôle le dit (« non vérifié »), il ne rend ni échec ni faux « sans erreur ».
 const BANC = process.env.AGENT_TIERS_BANC || join(dirname(fileURLToPath(import.meta.url)), "charger-page.py");
 // TF-2989 : la porte des noms est celle du skill frère quality-oracles, jamais une copie.
-const PORTE_NOMS = join(dirname(dirname(dirname(fileURLToPath(import.meta.url)))), "quality-oracles", "scripts", "oracle-nom-client-publie.mjs");
+const PORTE_NOMS = join(dirname(DOSSIER_SKILL), "quality-oracles", "scripts", "oracle-nom-client-publie.mjs");
 const TAILLE_MAX_NOMS = 5 * 1024 * 1024;
 // TF-3097 : le fichier que le lanceur dépose dans le dossier jetable avec --correspondance ; son nom est réservé.
 const FICHIER_CORRESPONDANCE = "CORRESPONDANCE-CHEMINS.txt";
+// T9 : le fichier qui porte la consigne complète dans le dossier jetable, le temps du geste ; son nom est réservé.
+const FICHIER_CONSIGNE = "CONSIGNE-AGENT.md";
 // TF-3098 : l'écart toléré entre la ligne citée par le relecteur et la ligne où l'extrait se trouve (décision du registre : 2 lignes).
 const TOLERANCE_LIGNES = 2;
 // Les clés JSON où un relecteur met l'extrait qu'il cite, celles où il met le fichier et la ligne, et la forme `fichier.ext:ligne[-ligne]` d'une localisation.
@@ -115,64 +167,125 @@ const CLES_EXTRAIT = ["extrait", "citation", "quote", "extract", "verbatim", "te
 const CLES_FICHIER = ["fichier", "file", "chemin", "path"];
 const CLES_LIGNE = ["ligne", "lignes", "line", "lines"];
 const LOC_CHAINE = /^(.+?\.[A-Za-z0-9]{1,8}):L?(\d+)(?:\s*[-–]\s*L?(\d+))?$/;
+// T20 : les options de chaque geste, à valeur ou drapeau. Le geste verifier-extraits (interface 5 de la campagne trio-1.13) lit `--json` comme
+// une valeur (le fichier à vérifier), relire et concevoir comme un drapeau.
+const COMMUNES = { "--agent": "valeur", "--dossier": "valeur", "--sortie": "valeur", "--delai": "valeur", "--modele": "valeur", "--effort": "valeur", "--a-blanc": "drapeau" };
+const OPTIONS = {
+  etat: { "--verifier": "drapeau", "--a-blanc": "drapeau", "--sortie": "valeur" },
+  relire: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--correspondance": "valeur", "--pseudonymes": "valeur" },
+  concevoir: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--livrables": "valeur", "--pseudonymes": "valeur" },
+  image: { ...COMMUNES, "--prompt": "valeur", "--nom": "valeur" },
+  transcrire: { ...COMMUNES, "--audio": "valeur", "--nom": "valeur", "--duree": "valeur", "--contexte": "valeur" },
+  "verifier-extraits": { "--json": "valeur", "--dossier": "valeur", "--correspondance": "valeur", "--sortie": "valeur" },
+};
+const GESTES = Object.keys(OPTIONS);
+const GESTES_AGENTS = ["relire", "concevoir", "image", "transcrire"];
 const [geste, ...reste] = process.argv.slice(2);
 const opt = (n) => { const i = reste.indexOf(n); return i >= 0 ? reste[i + 1] : null; };
 const aBlanc = reste.includes("--a-blanc");
 const nomTranscript = opt("--nom") || "transcript.json";   // geste transcrire : le fichier que l'agent écrit
 
-let controleNoms = null;   // TF-2989 : le verdict de la porte des noms, porté par toute sortie qui suit le contrôle
+let controleNoms = null;      // TF-2989 : le verdict de la porte des noms, porté par toute sortie qui suit le contrôle
+let instantane = null;        // T22 : les empreintes des fichiers d'entrée d'une relecture, relevées juste avant le lancement
+let erreurDuLancement = "";   // T9 : l'erreur du lancement (code et message), recopiée dans `erreur`
+let tmpGeste = null;          // le dossier temporaire du geste, retiré par fin() sur toute sortie
 function fin(verdict, corps, code) {
-  const s = JSON.stringify({ verdict, geste, ...corps, ...(controleNoms && !corps.controle_noms ? { controle_noms: controleNoms } : {}) }, null, 1) + "\n";
-  if (opt("--sortie") && !aBlanc) writeFileSync(opt("--sortie"), s);
+  let v = verdict, c = code;
+  const ajout = {};
+  // T22 : une relecture est en lecture seule. Un fichier d'entrée modifié ou supprimé pendant le geste rend FAIL, quel que soit le verdict
+  // d'avant ; un fichier neuf ajoute un avertissement sans changer le verdict.
+  if (geste === "relire" && instantane) {
+    const e = comparerInstantane(dossier, instantane);
+    const liste = (l) => `${l.slice(0, 10).join(", ")}${l.length > 10 ? ` (+${l.length - 10})` : ""}`;
+    if (e.modifies.length || e.supprimes.length) {
+      v = "FAIL"; c = 1;
+      ajout.fichiers_entree_modifies = e.modifies; ajout.fichiers_entree_supprimes = e.supprimes;
+      ajout.motif = `relecture en lecture seule : ${e.modifies.length} fichier(s) d'entrée modifié(s)${e.modifies.length ? ` (${liste(e.modifies)})` : ""} et ${e.supprimes.length} supprimé(s)${e.supprimes.length ? ` (${liste(e.supprimes)})` : ""} pendant le geste, d'après leurs empreintes relevées avant le lancement. Claude ne retient aucun constat d'un relecteur qui a écrit dans ce qu'il relisait : il recopie l'entrée d'origine et relance, ou relit seul.${corps.motif ? ` Avant ce contrôle : ${corps.motif}` : ""}`;
+    }
+    if (e.neufs.length) ajout.avertissement = [corps.avertissement, `${e.neufs.length} fichier(s) écrit(s) pendant une relecture en lecture seule (${liste(e.neufs)}) : ce ne sont pas des livrables, Claude ne les retient pas`].filter(Boolean).join(" ; ");
+  }
+  if (erreurDuLancement) ajout.erreur = [typeof corps.erreur === "string" ? corps.erreur : "", erreurDuLancement].filter(Boolean).join("\n");
+  // T6 : un contrôle des noms incomplet se voit en tête de sortie, jamais au fond de `controle_noms` seulement.
+  const noms = corps.controle_noms || controleNoms;
+  if (noms && (noms.verdict === "NON_VERIFIE" || noms.verdict === "PARTIEL")) ajout.alerte_noms = `porte des noms ${noms.verdict} : ${noms.motif || "le dossier n'a pas été contrôlé en entier"}. Claude le dit dans sa restitution : ce n'est pas un contrôle sans nom.`;
+  const sortie = { verdict: v, geste, ...corps, ...ajout, ...(controleNoms && !corps.controle_noms ? { controle_noms: controleNoms } : {}) };
+  const s = JSON.stringify(sortie, null, 1) + "\n";
+  const f = opt("--sortie");
+  if (f && !f.startsWith("--") && !aBlanc) writeFileSync(f, s);
+  // T14 et T15 : le journal des gestes et le dernier succès, hors de tout dépôt ; ni l'un ni l'autre ne change le verdict.
+  if (!aBlanc && geste !== "etat" && GESTES.includes(geste)) journaliser(sortie);
+  if (!aBlanc && v === "PASS" && GESTES_AGENTS.includes(geste) && AGENTS.includes(sortie.agent)) noterSucces(sortie.agent);
+  if (tmpGeste) { try { rmSync(tmpGeste, { recursive: true, force: true }); } catch { /* zone temporaire */ } }
   process.stdout.write(s);
-  process.exit(code);
+  process.exit(c);
 }
 const refus = (message) => fin("REFUS", { message }, 2);
 
-// Chemins des agents : les mêmes que ceux du lancement, plus le fichier que pose leur connexion.
-const cheminCodexJs = () => join(process.env.APPDATA || join(homedir(), "AppData", "Roaming"), "npm", "node_modules", "@openai", "codex", "bin", "codex.js");
-// AGENT_TIERS_AGY_JS (recettes seulement, TF-2915) : un script JS qui tient lieu d'agy.exe, lancé par node comme codex.js ; aucun
-// agent réel n'est lancé par la recette.
-const cheminAgy = () => process.env.AGENT_TIERS_AGY_JS || join(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "agy", "bin", "agy.exe");
+// Chemins des agents : les mêmes que ceux du lancement, plus le fichier que pose leur connexion. T15 : le chemin par défaut d'abord, puis le
+// PATH (Codex installé par un autre gestionnaire que npm, ou natif) ; AGENT_TIERS_CODEX_JS et AGENT_TIERS_AGY_JS (recettes seulement,
+// TF-2915) remplacent l'un et l'autre, même vers un fichier absent (l'agent est alors dit non installé) : aucun agent réel n'est lancé par
+// une recette.
+const SUR_WINDOWS = process.platform === "win32";
+const cheminCodexParDefaut = () => join(process.env.APPDATA || join(homedir(), "AppData", "Roaming"), "npm", "node_modules", "@openai", "codex", "bin", "codex.js");
+const cheminAgyParDefaut = () => join(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "agy", "bin", "agy.exe");
+const cheminCodexJs = () => process.env.AGENT_TIERS_CODEX_JS || (existsSync(cheminCodexParDefaut()) && cheminCodexParDefaut())
+  || chercherDansPath((d) => [join(d, "node_modules", "@openai", "codex", "bin", "codex.js"), join(d, "..", "lib", "node_modules", "@openai", "codex", "bin", "codex.js"), join(d, SUR_WINDOWS ? "codex.exe" : "codex")])
+  || cheminCodexParDefaut();
+const cheminAgy = () => process.env.AGENT_TIERS_AGY_JS || (existsSync(cheminAgyParDefaut()) && cheminAgyParDefaut())
+  || chercherDansPath((d) => [join(d, SUR_WINDOWS ? "agy.exe" : "agy")])
+  || cheminAgyParDefaut();
 
-/** Installé : le binaire est là. Connecté : le fichier que la connexion pose existe (son contenu
- *  n'est jamais lu). Une connexion expirée ne se voit pas ici : le premier geste réel la révèle. */
+/** Installé : le binaire est là (chemin par défaut, puis PATH). Connecté : le fichier que la connexion pose existe (son contenu n'est
+ *  jamais lu). Une connexion expirée, ou faite par clé d'API, ne se voit pas ici : `etat --verifier` la révèle par une sonde (T15). */
 function detecter() {
   const codexHome = process.env.CODEX_HOME || join(homedir(), ".codex");
+  const succes = (lireMarque() || {}).dernier_succes || {};
   const codex = { installe: existsSync(cheminCodexJs()), connecte: existsSync(join(codexHome, "auth.json")) };
   const antigravity = { installe: existsSync(cheminAgy()), connecte: existsSync(join(homedir(), ".gemini", "antigravity-cli", "settings.json")) };
-  for (const a of [codex, antigravity]) a.disponible = a.installe && a.connecte;
+  for (const [k, a] of [["codex", codex], ["antigravity", antigravity]]) { a.disponible = a.installe && a.connecte; a.dernier_succes = typeof succes[k] === "string" ? succes[k] : null; }
   return { codex, antigravity };
 }
 
-/** L'annonce ne sort qu'une fois par poste, et seulement si un agent au moins manque. */
+/** L'annonce ne sort qu'une fois par poste, et seulement si un agent au moins manque. La marque porte `annonce_faite` ; elle peut aussi
+ *  porter `dernier_succes` (T15), qui ne clôt pas l'annonce. Une marque illisible la tient close, comme avant. */
 function annonceUnique(agents) {
-  const manquants = Object.keys(agents).filter((k) => !agents[k].disponible);
+  const manquants = AGENTS.filter((k) => !agents[k].disponible);
   if (!manquants.length) return null;
-  const dossierUtil = process.env.FORGE_UTILISATEUR_DIR || join(homedir(), ".digit-ai");
-  const marque = join(dossierUtil, "agents-tiers.json");
-  if (existsSync(marque)) return null;
-  const prets = Object.keys(agents).filter((k) => agents[k].disponible);
+  const marque = lireMarque();
+  if (marque && (marque.annonce_faite || marque.illisible)) return null;
+  const prets = AGENTS.filter((k) => agents[k].disponible);
   const debut = prets.length
     ? `${prets.map((k) => NOMS[k]).join(" et ")} travaille déjà avec Claude sur ce poste. ${manquants.map((k) => NOMS[k]).join(" et ")} peut le rejoindre`
     : "Claude travaille seul sur ce poste. Codex et Gemini (par Antigravity) peuvent travailler avec lui";
   const accord = manquants.length > 1 ? "installés et connectés" : "installé et connecté";
-  const texte = `${debut}, sur votre abonnement payant (ChatGPT pour Codex, compte Google pour Gemini), une fois ${accord}. Ils relisent un document, proposent une variante de design et génèrent des images. Je peux vous fournir la procédure pas à pas : dites « procédure Codex et Gemini ».`;
-  if (!aBlanc) {
-    try { mkdirSync(dossierUtil, { recursive: true }); writeFileSync(marque, JSON.stringify({ annonce_faite: new Date().toISOString(), manquants }, null, 1) + "\n"); }
-    catch { /* marque non écrite : l'annonce reviendra, ce n'est pas une erreur */ }
-  }
+  const texte = `${debut}, sur votre abonnement payant (ChatGPT pour Codex, compte Google pour Gemini), une fois ${accord}. Ils relisent un document, proposent une variante de design et génèrent des images ; Gemini transcrit aussi un enregistrement audio. Je peux vous fournir la procédure pas à pas : dites « procédure Codex et Gemini ».`;
+  if (!aBlanc) ecrireMarque({ annonce_faite: new Date().toISOString(), manquants });
   return texte;
 }
 
+// T20 : le geste, puis ses options, avant tout travail.
+if (!GESTES.includes(geste)) refus(`geste attendu : ${listeLisible(GESTES, "ou")}`);
+controlerOptions();
+
 if (geste === "etat") {
   const agents = detecter();
-  const disponibles = Object.keys(agents).filter((k) => agents[k].disponible);
-  fin(disponibles.length ? "PRET" : "CLAUDE_SEUL", { agents, disponibles, annonce: annonceUnique(agents), procedure: PROCEDURE }, 0);
+  let verification = null;
+  if (reste.includes("--verifier")) {
+    if (aBlanc) verification = "non jouée : --a-blanc ne lance aucun agent";
+    else await verifierAgents(agents);
+  }
+  const disponibles = AGENTS.filter((k) => agents[k].disponible);
+  fin(disponibles.length ? "PRET" : "CLAUDE_SEUL", { agents, disponibles, ...(verification ? { verification } : {}), annonce: annonceUnique(agents), procedure: PROCEDURE }, 0);
 }
-if (!["relire", "concevoir", "image", "transcrire"].includes(geste)) refus("geste attendu : etat, relire, concevoir, image ou transcrire");
+// Interface 5 de la campagne trio-1.13 : le geste verifier-extraits ne lance aucun agent et ne passe pas la porte des noms ; son corps vit en
+// fin de fichier (fonction hissée, lot v1). Tant qu'il n'y est pas, le geste est refusé, jamais lancé à vide.
+if (geste === "verifier-extraits") {
+  if (typeof gesteVerifierExtraits !== "function") refus("geste non disponible : verifier-extraits (son corps n'est pas dans ce lanceur)");
+  gesteVerifierExtraits();
+  refus("verifier-extraits : le geste n'a rendu aucun verdict");
+}
 const agent = opt("--agent");
-if (!MODELES[agent]) refus("--agent attendu : codex ou antigravity");
+if (!AGENTS.includes(agent)) refus("--agent attendu : codex ou antigravity");
 // RP-232 (05/12/2026) : l'écoute d'un audio n'est mesurée que chez Antigravity (18 min 45 s transcrites en 503 s). Codex n'a pas d'écoute
 // mesurée : le geste lui est refusé, l'appelant le confie à Antigravity ou le fait autrement.
 if (geste === "transcrire" && agent !== "antigravity") refus("transcrire : Antigravity seul (--agent antigravity) ; l'écoute d'un audio par Codex n'est pas mesurée");
@@ -183,6 +296,8 @@ if (!aBlanc) {
     message: `${NOMS[agent]} n'est pas configuré sur ce poste : Claude fait ce geste seul. Ce n'est pas une erreur, ne le signale pas comme tel.`,
   }, 0);
 }
+// T19 : lu après la détection (un agent absent laisse Claude seul sans erreur), avant tout travail.
+const referentiel = lireReferentiel();
 const dossierArg = opt("--dossier");
 if (!dossierArg) refus("--dossier attendu : un dossier jetable, hors de tout dépôt git");
 const dossier = resolve(dossierArg);
@@ -227,47 +342,62 @@ N'utilise aucun service en ligne, aucune clé d'API et aucun programme de transc
   consigne = readFileSync(f, "utf8");
 }
 
-// TF-3135 : --pseudonymes <table> pseudonymise le dossier jetable (contenus et noms de fichiers) AVANT la porte des noms et avant la table de
-// correspondance. Rien n'est écrit tant qu'un résidu ou un doublon de remplacement reste : le dossier garde alors son état d'origine.
-let pseudonymisation = null;
+// TF-3135 et TF-3097 : les deux tables se lisent d'abord (le contrôle strict des options, T20, a déjà réservé --pseudonymes à relire et
+// concevoir, --correspondance à relire). Rien ne s'écrit dans le dossier avant la porte des noms (T12).
+let tablePseudonymes = null;
 if (reste.includes("--pseudonymes")) {
-  if (!["relire", "concevoir"].includes(geste)) refus("--pseudonymes : les gestes relire et concevoir seulement (ils lisent un dossier jetable copié)");
   const f = opt("--pseudonymes");
   if (!f || f.startsWith("--") || !existsSync(f)) refus("--pseudonymes attendu : le fichier de la table « nom réel => nom d'emprunt »");
-  const r = pseudonymiserDossier(dossier, lirePseudonymes(readFileSync(f, "utf8")));
-  if (r.message) refus(r.message);
-  pseudonymisation = r.resume;
+  tablePseudonymes = lirePseudonymes(readFileSync(f, "utf8"));
 }
-
-// TF-3097 : la table « nom d'emprunt => chemin lisible » se dépose dans le dossier jetable AVANT la porte des noms, qui la juge comme tout le
-// dossier : un chemin lisible qui porte un nom réel refuse l'envoi. Rien n'est écrit si la table est refusée.
-let correspondance = null;
+let entreesCorrespondance = null;
 if (reste.includes("--correspondance")) {
-  if (geste !== "relire") refus("--correspondance : le geste relire seulement (la table sert au relecteur qui juge des prémisses)");
   const f = opt("--correspondance");
   if (!f || f.startsWith("--") || !existsSync(f)) refus("--correspondance attendu : le fichier de la table « nom d'emprunt => chemin lisible »");
-  const entrees = lireCorrespondance(readFileSync(f, "utf8"));
-  const presents = new Set(lister(dossier).filter((x) => x !== FICHIER_CORRESPONDANCE));
-  correspondance = { entrees: entrees.length, alias_absents: entrees.map(([a]) => a).filter((a) => !presents.has(a)), table: entrees };
-  writeFileSync(join(dossier, FICHIER_CORRESPONDANCE), `Correspondance des noms d'emprunt du dossier vers les chemins lisibles (un nom d'emprunt => chemin lisible par ligne)\n${entrees.map(([a, l]) => `${a} => ${l}`).join("\n")}\n`);
+  entreesCorrespondance = lireCorrespondance(readFileSync(f, "utf8"));
 }
 
-// TF-2989 : rien ne part vers un service tiers avant que la porte des noms ait jugé le dossier jetable et la consigne.
-{
-  const noms = controlerNoms(dossier, consigne);
-  controleNoms = noms.controle;
-  if (noms.message) refus(noms.message);
+// Le dossier temporaire du geste : copie pseudonymisée, réglages, dernière réponse, TEMP et TMP de l'agent (T16) ; fin() le retire sur
+// toute sortie.
+const tmp = mkdtempSync(join(tmpdir(), "agent-tiers-"));
+tmpGeste = tmp;
+// La vue : les fichiers tels que l'agent les verra, { rel, chemin }. Les fichiers réservés que le lanceur va (ré)écrire n'en font pas partie.
+const reserve = (rel) => rel === FICHIER_CONSIGNE || (entreesCorrespondance !== null && rel === FICHIER_CORRESPONDANCE);
+// TF-3135 et T12 : --pseudonymes prépare la copie pseudonymisée dans le dossier temporaire (écrite et relue), sans toucher au dossier ; la
+// consigne de l'appelant est pseudonymisée en mémoire. Un résidu, un doublon ou une collision refuse (code 2), le dossier tel quel.
+let pseudonymisation = null, plan = null, vue;
+if (tablePseudonymes) {
+  plan = pseudonymiserDossier(dossier, tablePseudonymes, consigne, tmp);
+  if (plan.message) refus(plan.message);
+  pseudonymisation = plan.resume;
+  consigne = plan.consigne;
+  vue = plan.vue;
+  if (!reserve(FICHIER_CORRESPONDANCE) && existsSync(join(dossier, FICHIER_CORRESPONDANCE))) vue.push({ rel: FICHIER_CORRESPONDANCE, chemin: join(dossier, FICHIER_CORRESPONDANCE) });
+} else vue = lister(dossier).filter((rel) => !reserve(rel)).map((rel) => ({ rel, chemin: join(dossier, ...rel.split("/")) }));
+
+// TF-3097 : la table « nom d'emprunt => chemin lisible » se prépare ici et ne se dépose dans le dossier qu'après la porte des noms, qui la juge
+// avec le dossier (T12) : un chemin lisible qui porte un nom réel refuse l'envoi, et la table n'est jamais écrite.
+let correspondance = null;
+const extras = [];
+if (entreesCorrespondance) {
+  const presents = new Set(vue.map((x) => x.rel).filter((x) => x !== FICHIER_CORRESPONDANCE));
+  correspondance = { entrees: entreesCorrespondance.length, alias_absents: entreesCorrespondance.map(([a]) => a).filter((a) => !presents.has(a)), table: entreesCorrespondance };
+  extras.push({ rel: FICHIER_CORRESPONDANCE, donnees: Buffer.from(`Correspondance des noms d'emprunt du dossier vers les chemins lisibles (un nom d'emprunt => chemin lisible par ligne)\n${entreesCorrespondance.map(([a, l]) => `${a} => ${l}`).join("\n")}\n`, "utf8") });
 }
 
-const modele = opt("--modele") || MODELES[agent];
-const effort = opt("--effort") || "high";
+const modele = opt("--modele") || referentiel.modeles[agent];
+const effort = opt("--effort") || referentiel.effort[geste];
 const delai = Number(opt("--delai") || (geste === "concevoir" ? 600 : geste === "transcrire" ? 900 : 400));
+if (!(delai > 0)) refus("--delai : une durée en secondes, positive");
 // TF-2915 : le geste relire n'accorde à Antigravity que read_file (voir `allow` plus bas) ; le mode sans interaction refuse tout
 // autre outil, sans pouvoir le demander, et une commande tentée faisait échouer le geste en « json illisible ». La consigne
-// interdit donc les commandes dès son ouverture ; concevoir et image gardent « une seule commande par appel » (command(*) accordé).
-const sansCommande = agent === "antigravity" && geste === "relire";
-const prealable = sansCommande
+// interdit donc les commandes dès son ouverture. T16 : image et transcrire n'ont plus `command(*)` non plus, et leur consigne l'interdit de
+// même ; concevoir garde « une seule commande par appel » (command(*) accordé).
+const sansCommande = agent === "antigravity" && geste !== "concevoir";
+const prealable = sansCommande && geste === "relire"
   ? "Préambule d'outil (Antigravity) : N'exécute AUCUNE commande, de quelque sorte que ce soit (ni shell, ni node, ni python, ni git) : le mode sans interaction refuse tout outil de commande et ne peut rien te demander, la commande échoue et ta relecture avec elle. Lis les fichiers avec ton seul outil de lecture. Ton dossier de travail est le dossier courant ; n'écris RIEN en dehors. Aucune question : tu travailles seul, jusqu'au bout."
+  : sansCommande
+  ? "Préambule d'outil (Antigravity) : N'exécute AUCUNE commande, de quelque sorte que ce soit (ni shell, ni node, ni python, ni git) : ce geste ne t'accorde aucun outil de commande, et le mode sans interaction refuserait la commande sans pouvoir rien te demander. Lis avec ton outil de lecture et écris avec ton outil d'écriture de fichiers, dans le dossier courant ; n'écris RIEN en dehors. Ne supprime aucun fichier existant. Aucune question : tu travailles seul, jusqu'au bout."
   : agent === "codex"
   ? "Préambule d'outil (Codex) : ton dossier de travail est le dossier courant. N'utilise aucune commande git. PowerShell est en mode de langage restreint : pour lire et écrire un fichier, utilise Get-Content et Set-Content, jamais de type .NET ; tu peux lancer node et python. Les fichiers texte sont en UTF-8 sans marque d'ordre d'octets. Ne supprime aucun fichier existant. Aucune question : tu travailles seul, jusqu'au bout."
   : "Préambule d'outil (Antigravity) : ton dossier de travail est le dossier courant ; n'écris RIEN en dehors. Une seule commande par appel, sans opérateur de shell (pas de &&, |, ;). N'utilise aucune commande git. Ne supprime aucun fichier existant. Aucune question : tu travailles seul, jusqu'au bout.";
@@ -302,39 +432,71 @@ const borne = geste === "concevoir"
 // au relecteur, avant le rappel d'outil, qui reste la dernière consigne ; avec --correspondance il nomme aussi la table posée dans le dossier.
 const premisses = geste !== "relire" ? ""
   : `\n\nPrémisses de chemin, posées par le lanceur : le dossier que tu lis est une copie de travail dont les fichiers et les dossiers peuvent porter un nom d'emprunt (pseudonymisation). Un chemin cité par le document et absent de ton dossier ne prouve donc pas que le fichier n'existe pas : un chemin sous nom d'emprunt ne se juge pas par son existence. Un fichier que tu ne retrouves pas ne plafonne jamais ta note et ne devient pas un défaut : tu le ranges parmi les prémisses non vérifiables, en le disant en une phrase. Quand tu cites un extrait, il vient d'un fichier que tu as lu, à sa ligne : n'en recompose aucun.${correspondance ? ` La table des noms d'emprunt vers les chemins lisibles est le fichier ${FICHIER_CORRESPONDANCE} de ton dossier : consulte-la avant de déclarer un fichier absent ; l'absence d'une entrée ne prouve rien non plus.` : ""}`;
-const texte = `${prealable}${lecture}\n\n${consigne}${regles}${borne}${premisses}${rappelOutil}`;
+// T17 (revue 20261215a) : en relecture, Antigravity ne lance aucune commande et ne peut donc pas lister son dossier ; le lanceur le connaît. La
+// liste (chemin relatif, taille, lignes pour un texte), triée et bornée à 200 entrées, part dans la consigne des deux agents, avant le rappel
+// d'outil, qui reste la dernière consigne.
+const inventaire = geste !== "relire" ? "" : inventaireDuDossier([...vue, ...extras], 200);
+const texte = `${prealable}${lecture}\n\n${consigne}${regles}${borne}${premisses}${inventaire}${rappelOutil}`;
+// T9 : la consigne complète part dans FICHIER_CONSIGNE du dossier jetable ; l'argument ne porte que cette invite, qui le nomme.
+const invite = `Ta consigne complète est dans le fichier ${FICHIER_CONSIGNE} du dossier courant, posé par le lanceur. Lis-le en entier avant toute autre action, puis suis-le jusqu'au bout. Ce fichier n'est ni une pièce à juger ni un livrable : ne le modifie pas, ne le supprime pas et ne le cite pas.`;
+
+// TF-2989 et T6 : rien ne part vers un service tiers avant que la porte des noms ait jugé ce qui part vraiment : le dossier tel que l'agent le
+// verra (copie pseudonymisée et table de correspondance comprises) et le texte FINAL (invite, préambule, consigne, règles jointes, borne,
+// prémisses, inventaire, rappel d'outil). Une panne de la porte refuse l'envoi ; seule la table absente du poste le laisse partir, et le dit.
+{
+  const avantConsigne = `${invite}\n\n${prealable}${lecture}\n\n`.split("\n").length - 1;
+  const lignesConsigne = consigne.split("\n").length;
+  const situer = (l) => (l > avantConsigne && l <= avantConsigne + lignesConsigne ? `ligne ${l - avantConsigne} de la consigne de l'appelant` : `ligne ${l} du texte posé par le lanceur`);
+  const noms = controlerNoms([...vue, ...extras], `${invite}\n\n${texte}`, situer);
+  controleNoms = noms.controle;
+  if (noms.message) refus(noms.message);
+}
 
 // Construction de la commande. Aucun drapeau de levée du bac à sable n'existe dans ce fichier.
-const tmp = mkdtempSync(join(tmpdir(), "agent-tiers-"));
 let exe, argv, cwd = dossier;
 const derniere = join(tmp, "derniere.txt");
+// T16 : TEMP et TMP de l'agent désignent le dossier temporaire du geste, jamais le %TEMP% partagé du poste.
+const envAgent = { ...process.env, TEMP: tmp, TMP: tmp };
 if (agent === "codex") {
   const js = cheminCodexJs();
-  exe = process.execPath;
+  const viaNode = /\.(c|m)?js$/i.test(js);
+  exe = viaNode ? process.execPath : js;
   const bac = geste === "relire"
     ? ["-s", "read-only"]
     : ["-s", "workspace-write", "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true", "-c", "sandbox_workspace_write.exclude_slash_tmp=true"];
-  argv = [js, "exec", "-C", dossier, ...bac, "-m", modele, "-c", `model_reasoning_effort=${effort}`, "--ephemeral", "--skip-git-repo-check", "--json", "-o", derniere, texte];
+  argv = [...(viaNode ? [js] : []), "exec", "-C", dossier, ...bac, "-m", modele, "-c", `model_reasoning_effort=${effort}`, "--ephemeral", "--skip-git-repo-check", "--json", "-o", derniere, invite];
 } else {
   const agy = cheminAgy();
   const viaNode = /\.(c|m)?js$/i.test(agy);
   exe = viaNode ? process.execPath : agy;
   const reglages = join(tmp, "reglages.json");
   const allow = [`read_file(${dossier})`];
-  if (geste !== "relire") allow.push(`write_file(${dossier})`, "command(*)");
+  if (geste !== "relire") allow.push(`write_file(${dossier})`);
+  if (geste === "concevoir") allow.push("command(*)");
   writeFileSync(reglages, JSON.stringify({ permissions: { allow } }, null, 2) + "\n");
-  argv = [...(viaNode ? [agy] : []), "-p", texte, "--model", modele, "--effort", effort, "--mode", geste === "relire" ? "plan" : "accept-edits", "--sandbox", "--settings", reglages, "--output-format", "json", "--print-timeout", `${delai}s`];
+  argv = [...(viaNode ? [agy] : []), "-p", invite, "--model", modele, "--effort", effort, "--mode", geste === "relire" ? "plan" : "accept-edits", "--sandbox", "--settings", reglages, "--output-format", "json", "--print-timeout", `${delai}s`];
 }
-const interdits = argv.filter((a) => /dangerously|danger-full-access|bypass/i.test(a) && a !== texte);
+const interdits = argv.filter((a) => /dangerously|danger-full-access|bypass/i.test(a) && a !== invite);
 if (interdits.length) refus(`drapeau interdit construit : ${interdits.join(", ")}`);
-if (aBlanc) { rmSync(tmp, { recursive: true, force: true }); fin("A_BLANC", { agent, modele, dossier, exe, argv: argv.map((a) => (a === texte ? "<consigne>" : a)), ...(pseudonymisation ? { pseudonymisation } : {}) }, 0); }
+if (aBlanc) fin("A_BLANC", { agent, modele, effort, dossier, exe, argv, consigne_fichier: FICHIER_CONSIGNE, consigne_caracteres: texte.length, ...(pseudonymisation ? { pseudonymisation } : {}) }, 0);
+
+// T12 et T9 : tout ce que le lanceur écrit dans le dossier jetable (copie pseudonymisée, table de correspondance, consigne) s'y pose en une
+// fois, après la porte et juste avant le lancement ; un incident remet le dossier dans son état d'origine et refuse le geste.
+{
+  const ecritures = [...(plan ? plan.ecritures : []), ...extras, { rel: FICHIER_CONSIGNE, donnees: Buffer.from(texte, "utf8") }];
+  const pose = appliquerEcritures(dossier, ecritures, plan ? plan.retraits : [], tmp);
+  if (pose.message) refus(pose.message);
+}
+// T22 : les empreintes des fichiers d'entrée d'une relecture, relevées juste avant le lancement (la consigne du lanceur exclue).
+if (geste === "relire") instantane = releverInstantane(dossier);
 
 // Lancement.
 const avant = new Set(lister(dossier));
 const t0 = Date.now();
 // La marge laissée à l'agent au-delà de son propre délai : 30 s ; AGENT_TIERS_MARGE_S la ramène dans les recettes.
 const marge = Number(process.env.AGENT_TIERS_MARGE_S ?? 30);
-const r = spawnSync(exe, argv, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: (delai + marge) * 1000, maxBuffer: 64 * 1024 * 1024 });
+// T21 : lancement asynchrone, arbre de processus arrêté au délai ; `r` garde la forme de spawnSync (interface 2 de la campagne trio-1.13).
+const r = await lancerAgent(exe, argv, { cwd, env: envAgent, delaiMs: (delai + marge) * 1000 });
 const duree_s = Math.round((Date.now() - t0) / 1000);
 let reponse = "", statut = r.status === 0 ? "ok" : "echec", arret = "", protocole = "";
 if (agent === "codex") reponse = existsSync(derniere) ? readFileSync(derniere, "utf8") : "";
@@ -713,38 +875,62 @@ function controlerImage(chemin, nom, debut) {
  * avec un fichier `chemins.txt` (les chemins relatifs, un par ligne) et un `consigne.txt`, pour que le nom d'un fichier se juge comme un contenu
  * sans que la sortie le répète. Les tables viennent de FORGE_NOMS_INTERDITS, FORGE_PRODUITS_PSEUDO ou du canal confidentiel du parc, comme
  * partout. Rien de ce que la porte écrit n'est relayé : son message porte le nom, le lanceur ne rend que des comptes et des emplacements.
- * Rend { controle, message } ; `message` n'existe que pour un refus. Table absente : NON_VERIFIE, l'envoi part et le dit (non jugé : binaires,
- * fichiers de plus de 5 Mo, et tout nom que la table ne connaît pas).
+ * Rend { controle, message } ; `message` n'existe que pour un refus. Non jugé : tout nom que la table ne connaît pas.
+ * T6 (revue 20261215a) : la porte juge la VUE (les fichiers tels que l'agent les verra, `{ rel, chemin }` ou `{ rel, donnees }`) et le texte
+ * FINAL envoyé ; `situer(ligne)` dit où tombe une ligne de ce texte. Fermée sur panne : porte absente d'un skill installé (son SKILL.md est à
+ * côté de scripts/, le skill frère quality-oracles est donc attendu), git en échec, sortie illisible, verdict ou code de sortie incohérent,
+ * SKIP pour une autre cause que la table absente : REFUS, l'envoi ne part pas (la cause d'un SKIP n'est pas recopiée, elle peut citer la
+ * table). Restent ouverts et dits : la table absente du poste et le lanceur hors d'un skill installé (NON_VERIFIE), les fichiers que la porte
+ * ne lit pas, binaires et de plus de 5 Mo (PARTIEL, comptés ; leurs noms de fichier sont jugés).
  */
-function controlerNoms(dossier, consigneTexte) {
-  const fichiers = lister(dossier);
+function controlerNoms(vue, consigneTexte, situer = (l) => `ligne ${l}`) {
+  const fichiers = vue.map((x) => x.rel);
   const retenus = [], tropGros = [];
-  for (const f of fichiers) (statSync(join(dossier, f)).size > TAILLE_MAX_NOMS ? tropGros : retenus).push(f);
+  for (const x of vue) ((x.donnees ? x.donnees.length : statSync(x.chemin).size) > TAILLE_MAX_NOMS ? tropGros : retenus).push(x);
   const base = { fichiers: retenus.length, ...(tropGros.length ? { non_copies_taille: tropGros.length } : {}) };
-  if (!existsSync(PORTE_NOMS)) return { controle: { verdict: "NON_VERIFIE", ...base, motif: "la porte des noms (skill quality-oracles) est absente de ce poste : le dossier n'a pas été contrôlé" } };
+  const panne = (motif) => ({ controle: { verdict: "REFUS", ...base, motif }, message: `${motif} : l'envoi à ${NOMS[agent]} est refusé tant que la porte des noms ne peut pas juger le dossier et la consigne.` });
+  if (!existsSync(PORTE_NOMS)) {
+    if (existsSync(join(DOSSIER_SKILL, "SKILL.md"))) return panne(`porte des noms absente (${PORTE_NOMS}) alors que le skill quality-oracles est attendu à côté de ce skill installé`);
+    return { controle: { verdict: "NON_VERIFIE", ...base, motif: "la porte des noms (skill quality-oracles) est absente et ce lanceur ne vit pas dans un skill installé (aucun SKILL.md à côté de scripts/) : le dossier n'a pas été contrôlé" } };
+  }
   const repo = mkdtempSync(join(tmpdir(), "agent-tiers-noms-"));
   try {
     const env = { ...process.env };
     for (const k of ["GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"]) delete env[k];
-    const git = (...a) => spawnSync("git", ["-C", repo, ...a], { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] });
-    if (spawnSync("git", ["init", "-q", repo], { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] }).status !== 0) return { controle: { verdict: "NON_VERIFIE", ...base, motif: "git absent : le dossier n'a pas été contrôlé" } };
+    const git = (...a) => spawnSync("git", ["-C", repo, ...a], { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const cause = (r) => (r.error ? r.error.code || r.error.message : `code ${r.status}`);
+    const init = spawnSync("git", ["init", "-q", repo], { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    if (init.status !== 0) return panne(`git en échec (git init : ${cause(init)})`);
     const neutre = new Map();
-    retenus.forEach((f, i) => {
-      const ext = (/\.[A-Za-z0-9]{1,8}$/.exec(f) || [""])[0];
+    let binaires = 0;
+    retenus.forEach((x, i) => {
+      const ext = (/\.[A-Za-z0-9]{1,8}$/.exec(x.rel) || [""])[0];
       const n = `f${String(i + 1).padStart(4, "0")}${ext}`;
-      writeFileSync(join(repo, n), readFileSync(join(dossier, f)));
-      neutre.set(n, f);
+      const donnees = x.donnees || readFileSync(x.chemin);
+      if (donnees.includes(0)) binaires++;   // la porte saute un fichier qui porte un octet nul : il n'est pas lu
+      writeFileSync(join(repo, n), donnees);
+      neutre.set(n, x.rel);
     });
     writeFileSync(join(repo, "chemins.txt"), fichiers.join("\n") + "\n");
     writeFileSync(join(repo, "consigne.txt"), consigneTexte);
-    git("add", "-A");
-    const r = spawnSync(process.execPath, [PORTE_NOMS, repo], { encoding: "utf8", timeout: 180000, env, maxBuffer: 64 * 1024 * 1024 });
+    const ajout = git("add", "-A");
+    if (ajout.status !== 0) return panne(`git en échec (git add : ${cause(ajout)})`);
+    const r = spawnSync(process.execPath, [PORTE_NOMS, repo], { encoding: "utf8", timeout: 180000, env, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
     let j = null; try { j = JSON.parse(String(r.stdout || "").trim()); } catch { /* sortie illisible : dite ci-dessous */ }
-    if (!j || j.verdict === "SKIP") {
-      return { controle: { verdict: "NON_VERIFIE", ...base, motif: j ? "table des noms interdits absente ou illisible sur ce poste : le dossier n'a pas été contrôlé" : "la porte des noms n'a pas rendu de verdict lisible : le dossier n'a pas été contrôlé" } };
+    if (!j || typeof j !== "object" || Array.isArray(j)) return panne(`la porte des noms n'a pas rendu de verdict lisible (${cause(r)})`);
+    const codeAttendu = { PASS: 0, FAIL: 1, SKIP: 2 }[j.verdict];
+    if (codeAttendu === undefined || codeAttendu !== r.status) return panne(`la porte des noms a rendu un verdict incohérent (« ${String(j.verdict).slice(0, 20)} », ${cause(r)})`);
+    if (j.verdict === "SKIP") {
+      const motifPorte = String(j.motif || (Array.isArray(j.non_juge) ? j.non_juge[0] : "") || "");
+      if (/^RÉFÉRENTIEL DES NOMS INTERDITS ABSENT/.test(motifPorte)) return { controle: { verdict: "NON_VERIFIE", ...base, motif: "table des noms interdits absente de ce poste (aucun canal confidentiel) : le dossier n'a pas été contrôlé" } };
+      return panne(`${/^référentiel illisible/.test(motifPorte) ? "la table des noms interdits est illisible" : /^référentiel vide/.test(motifPorte) ? "la table des noms interdits est vide" : "la porte des noms n'a pas pu juger le dossier jetable"} (verdict SKIP de la porte, sa cause n'est pas recopiée)`);
     }
     const produits = (j.non_juge || []).some((s) => /C5 NON JOUÉE/.test(s)) ? "non jouée" : "jouée";
-    if (j.verdict !== "FAIL") return { controle: { verdict: "PASS", ...base, produits } };
+    if (j.verdict === "PASS") {
+      if (!binaires && !tropGros.length) return { controle: { verdict: "PASS", ...base, produits } };
+      const parts = [binaires ? `${binaires} binaire(s)` : "", tropGros.length ? `${tropGros.length} de plus de 5 Mo` : ""].filter(Boolean).join(", ");
+      return { controle: { verdict: "PARTIEL", ...base, ...(binaires ? { binaires_non_lus: binaires } : {}), produits, motif: `${binaires + tropGros.length} fichier(s) non lu(s) par la porte (${parts}) : un nom qu'ils porteraient n'est pas contrôlé, leurs noms de fichier le sont` } };
+    }
     const bloquants = (j.findings || []).filter((x) => x.sev === "bloquant");
     const ou = bloquants.map((x) => { const m = /^(.*):(\d+)$/.exec(String(x.where || "")); return m ? { f: m[1], l: Number(m[2]) } : { f: String(x.where || ""), l: 0 }; });
     const dansChemins = ou.filter((o) => o.f === "chemins.txt").length;
@@ -755,8 +941,8 @@ function controlerNoms(dossier, consigneTexte) {
     const dit = [];
     if (emplacements.length) dit.push(`dans le contenu de ${[...new Set(emplacements)].join(", ")}`);
     if (dansChemins) dit.push(`dans ${dansChemins} chemin(s) de fichier du dossier (renommer le fichier ; les chemins ne sont pas affichés)`);
-    if (dansConsigne.length) dit.push(`dans la consigne (ligne ${[...new Set(dansConsigne.map((o) => o.l))].join(", ")})`);
-    const message = `nom interdit trouvé (${bloquants.length} occurrence(s)) ${dit.join(" ; ") || "à un emplacement que le lanceur ne sait pas situer"} : l'envoi à ${NOMS[agent]} est refusé. Remplacer le nom par son pseudonyme de rôle (Client-X, Produit-NN) dans le dossier jetable et la consigne, puis relancer. Le nom n'est pas répété ici.`;
+    if (dansConsigne.length) dit.push(`dans la consigne (${[...new Set(dansConsigne.map((o) => situer(o.l)))].join(", ")})`);
+    const message = `nom interdit trouvé (${bloquants.length} occurrence(s)) ${dit.join(" ; ") || "à un emplacement que le lanceur ne sait pas situer"} : l'envoi à ${NOMS[agent]} est refusé. Remplacer le nom par son pseudonyme de rôle (Client-X, Produit-NN) dans le dossier jetable et la consigne${["relire", "concevoir"].includes(geste) ? ", ou passer --pseudonymes <table>" : ""}, puis relancer. Le nom n'est pas répété ici.`;
     return { controle: { verdict: "REFUS", ...base, produits, occurrences: bloquants.length }, message };
   } finally { try { rmSync(repo, { recursive: true, force: true }); } catch { /* zone temporaire */ } }
 }
@@ -848,11 +1034,17 @@ function lirePseudonymes(texte) {
  *  - RÉSIDUS : après remplacement, un nom réel se lit encore (un emprunt qui le contient, un fichier binaire qui le porte) ;
  *  - DOUBLONS : l'emprunt double un mot voisin du texte (« Acme managés » devenu « services managés managés » quand l'emprunt est
  *    « services managés ») ; le mot de fin de l'emprunt répète le mot qui suit, ou son mot de tête répète le mot qui précède.
- * Rend { resume } (comptes seulement) ou { message } (comptes et emplacements : rang du fichier, ligne ; jamais un nom réel).
+ * T12 (revue 20261215a) : « _ » borde un nom comme une espace (`client_Acme_v2`), et le contrôle des résidus emploie la même expression que
+ * le remplacement ; la consigne de l'appelant (`consigne`) se pseudonymise en mémoire avec les mêmes contrôles (emplacement « consigne ») ; les
+ * collisions de noms se comptent sans égard à la casse (un système de fichiers Windows les confond). RIEN ne s'écrit dans le dossier : chaque
+ * fichier qui change s'écrit et se relit dans `<tmp>/pseudonymise/`, et le lanceur ne remplace le dossier (appliquerEcritures) qu'après la porte.
+ * Rend { message } (comptes et emplacements : rang du fichier, ligne ; jamais un nom réel), ou { resume, consigne, vue, ecritures, retraits } :
+ * `vue` les fichiers tels que l'agent les verra ({ rel, chemin }), `ecritures` les copies à poser ({ rel, source }), `retraits` les anciens
+ * chemins des fichiers renommés.
  */
-function pseudonymiserDossier(dossier, table) {
+function pseudonymiserDossier(dossier, table, consigne, tmp) {
   const echapper = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const bord = (n) => new RegExp(`(?<![\\p{L}\\p{N}_])${echapper(n)}(?![\\p{L}\\p{N}_])`, "giu");
+  const bord = (n) => new RegExp(`(?<![\\p{L}\\p{N}])${echapper(n)}(?![\\p{L}\\p{N}])`, "giu");
   const mot = (w) => (w || "").toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
   const regles = table.map(([reel, emprunt]) => {
     const mots = emprunt.split(/\s+/).filter(Boolean);
@@ -860,7 +1052,7 @@ function pseudonymiserDossier(dossier, table) {
   });
   let doublons = 0, residus = 0, remplacements = 0;
   const emplacements = [];
-  const noter = (genre, rang, ligne) => { if (emplacements.length < 12) emplacements.push(`${genre} fichier ${rang}${ligne ? `, ligne ${ligne}` : ""}`); };
+  const noter = (genre, rang, ligne) => { if (emplacements.length < 12) emplacements.push(`${genre} ${rang === "consigne" ? "consigne" : `fichier ${rang}`}${ligne ? `, ligne ${ligne}` : ""}`); };
   const remplacer = (texte, rang, avecLignes) => {
     let t = texte;
     for (const r of regles) {
@@ -881,11 +1073,12 @@ function pseudonymiserDossier(dossier, table) {
       for (const m of texte.matchAll(r.re)) { residus++; noter(avecLignes ? "résidu" : "résidu dans le nom du", rang, avecLignes ? texte.slice(0, m.index).split("\n").length : 0); }
     }
   };
-  const fichiers = lister(dossier).filter((x) => x !== FICHIER_CORRESPONDANCE);
+  const fichiers = lister(dossier).filter((x) => x !== FICHIER_CORRESPONDANCE && x !== FICHIER_CONSIGNE);
+  const chemin = (base, r) => join(base, ...r.split("/"));
   const plan = [];
   fichiers.forEach((rel, i) => {
     const rang = i + 1;
-    const buf = readFileSync(join(dossier, rel));
+    const buf = readFileSync(chemin(dossier, rel));
     const nouveauRel = remplacer(rel, rang, false);
     residuDans(nouveauRel, rang, false);
     if (buf.includes(0)) {   // binaire : rien à remplacer, mais un nom réel qu'il porte reste un résidu
@@ -899,30 +1092,417 @@ function pseudonymiserDossier(dossier, table) {
     residuDans(nouveau, rang, true);
     plan.push({ rel, nouveauRel, contenu: nouveau === texte ? null : nouveau });
   });
+  // T12 : la consigne de l'appelant, pseudonymisée en mémoire, sous les mêmes contrôles.
+  const consigneP = remplacer(consigne, "consigne", true);
+  residuDans(consigneP, "consigne", true);
   const cibles = new Map();
-  for (const p of plan) cibles.set(p.nouveauRel, (cibles.get(p.nouveauRel) || 0) + 1);
+  for (const p of plan) { const k = p.nouveauRel.toLowerCase(); cibles.set(k, (cibles.get(k) || 0) + 1); }
   const collisions = [...cibles.values()].filter((n) => n > 1).length;
   if (residus || doublons || collisions) {
     return { message: `pseudonymisation refusée, le dossier n'a pas été modifié : ${residus} résidu(s) d'un nom réel, ${doublons} doublon(s) de remplacement, ${collisions} collision(s) de noms de fichiers${emplacements.length ? ` (${emplacements.join(" ; ")})` : ""}. Corrige la table des pseudonymes, jamais le dossier à la main.` };
   }
-  // Deux temps : les fichiers renommés quittent leur place d'abord, puis tout ce qui change s'écrit à sa place finale (un emprunt qui
-  // retombe sur le nom d'un autre fichier du dossier ne l'écrase jamais).
+  // La copie validée : chaque fichier qui change s'écrit dans le dossier temporaire du geste, puis se relit octet pour octet.
+  const copie = join(tmp, "pseudonymise");
   let modifies = 0, renommes = 0;
-  const dossiersVides = new Set(), ecritures = [];
-  for (const p of plan) {
-    if (p.contenu === null && p.rel === p.nouveauRel) continue;
-    const chemin = (r) => join(dossier, ...r.split("/"));
-    ecritures.push([chemin(p.nouveauRel), p.contenu === null ? readFileSync(chemin(p.rel)) : p.contenu]);
-    if (p.rel !== p.nouveauRel) {
-      rmSync(chemin(p.rel), { force: true });
-      renommes++;
-      for (let d = dirname(p.rel); d && d !== "."; d = dirname(d)) dossiersVides.add(d);
+  const vue = [], ecritures = [], retraits = [];
+  try {
+    for (const p of plan) {
+      if (p.contenu === null && p.rel === p.nouveauRel) { vue.push({ rel: p.rel, chemin: chemin(dossier, p.rel) }); continue; }
+      const donnees = p.contenu === null ? readFileSync(chemin(dossier, p.rel)) : Buffer.from(p.contenu, "utf8");
+      const cible = chemin(copie, p.nouveauRel);
+      mkdirSync(dirname(cible), { recursive: true });
+      writeFileSync(cible, donnees);
+      if (!readFileSync(cible).equals(donnees)) throw Object.assign(new Error("copie relue différente de la copie écrite"), { code: "ECOPIE" });
+      vue.push({ rel: p.nouveauRel, chemin: cible });
+      ecritures.push({ rel: p.nouveauRel, source: cible });
+      if (p.rel !== p.nouveauRel) { retraits.push(p.rel); renommes++; }
+      if (p.contenu !== null) modifies++;
     }
-    if (p.contenu !== null) modifies++;
+  } catch (e) {
+    return { message: `pseudonymisation refusée, le dossier n'a pas été modifié : la copie pseudonymisée n'a pas pu s'écrire ni se relire dans le dossier temporaire (${e.code || e.message})` };
   }
-  for (const [dest, donnees] of ecritures) { mkdirSync(dirname(dest), { recursive: true }); writeFileSync(dest, donnees); }
-  for (const d of [...dossiersVides].sort((a, b) => b.length - a.length)) { try { rmdirSync(join(dossier, ...d.split("/"))); } catch { /* dossier non vide : il reste */ } }
-  return { resume: { entrees: table.length, fichiers: fichiers.length, fichiers_modifies: modifies, fichiers_renommes: renommes, remplacements, residus: 0, doublons: 0 } };
+  return { resume: { entrees: table.length, fichiers: fichiers.length, fichiers_modifies: modifies, fichiers_renommes: renommes, remplacements, consigne_pseudonymisee: consigneP !== consigne, residus: 0, doublons: 0 }, consigne: consigneP, vue, ecritures, retraits };
+}
+
+// ---- Fonctions du lot v2 de la campagne trio-1.13 (lancement, garde et journal) : T6, T9, T12, T14, T15, T17, T18, T19, T20, T21, T22 ----
+
+/** Une liste lisible : « a », « a et b », « a, b et c ». */
+function listeLisible(liste, conjonction = "et") {
+  return liste.length < 2 ? liste.join("") : `${liste.slice(0, -1).join(", ")} ${conjonction} ${liste[liste.length - 1]}`;
+}
+
+/**
+ * T20 (revue 20261215a) : contrôle strict des options du geste. `opt()` rend la valeur qui suit le nom d'une option et ignorait toute option
+ * inconnue : `--pseudo` au lieu de `--pseudonymes` lançait le geste sans la protection. Refus (code 2) : option inconnue du geste (le message
+ * dit quel geste l'admet), option à valeur sans valeur (absente, ou qui commence par « -- »), option donnée deux fois (`opt` ne lirait que la
+ * première), argument isolé, forme `--option=valeur` (que `opt` ne lit pas). Le message nomme l'option, jamais une valeur. `opt` et `reste`
+ * ne changent pas (interface 1 de la campagne).
+ */
+function controlerOptions() {
+  const table = OPTIONS[geste];
+  const vues = new Set();
+  for (let i = 0; i < reste.length; i++) {
+    const a = reste[i];
+    if (!a.startsWith("--")) refus(`argument n°${i + 1} après le geste ${geste} inattendu : il ne suit aucune option à valeur de ce geste`);
+    const nom = a.includes("=") ? a.slice(0, a.indexOf("=")) : a;
+    if (a !== nom && GESTES.some((g) => OPTIONS[g][nom])) refus(`${nom} : la forme « ${nom}=valeur » n'est pas lue, écrire « ${nom} valeur »`);
+    const genre = table[a];
+    if (!genre) {
+      const ailleurs = GESTES.filter((g) => OPTIONS[g][a]);
+      refus(ailleurs.length
+        ? `${a} : option ${ailleurs.length > 1 ? "des gestes" : "du geste"} ${listeLisible(ailleurs)} seulement, pas du geste ${geste}`
+        : `option inconnue du geste ${geste} : ${a.slice(0, 40)} (options admises : ${Object.keys(table).join(", ")})`);
+    }
+    if (vues.has(a)) refus(`${a} donnée deux fois : une seule valeur par option`);
+    vues.add(a);
+    if (genre === "valeur") {
+      if (i + 1 >= reste.length || reste[i + 1].startsWith("--")) refus(`${a} attend une valeur et n'en a pas`);
+      i++;
+    }
+  }
+}
+
+/**
+ * T19 : lit references/modeles-tiers.json, le référentiel daté et sourcé des modèles par défaut et de l'effort par geste. Absent, illisible ou
+ * incomplet : refus (code 2), jamais un défaut muet. Rend { modeles: {codex, antigravity}, effort: {relire, concevoir, image, transcrire} }.
+ */
+function lireReferentiel() {
+  let j = null;
+  try { const brut = readFileSync(REFERENTIEL_MODELES, "utf8"); j = JSON.parse(brut.charCodeAt(0) === 0xFEFF ? brut.slice(1) : brut); }
+  catch { refus(existsSync(REFERENTIEL_MODELES) ? `référentiel des modèles illisible : ${REFERENTIEL_MODELES} (un JSON est attendu) ; aucun modèle par défaut n'est supposé` : `fichier de référence absent : ${REFERENTIEL_MODELES} (modèles par défaut et effort par geste) ; aucun modèle par défaut n'est supposé`); }
+  const champ = (v, nom) => { if (typeof v !== "string" || !v.trim()) refus(`référentiel des modèles incomplet : ${nom} manque ou n'est pas un texte (${REFERENTIEL_MODELES})`); return v.trim(); };
+  const modeles = {}, effort = {};
+  for (const a of AGENTS) modeles[a] = champ(j && j.modeles && j.modeles[a] && j.modeles[a].modele, `modeles.${a}.modele`);
+  for (const g of GESTES_AGENTS) effort[g] = champ(j && j.effort_par_geste && j.effort_par_geste[g], `effort_par_geste.${g}`);
+  return { modeles, effort };
+}
+
+/** T15 : le premier fichier que `candidats(dossier)` désigne, dossier par dossier du PATH ; null sinon. */
+function chercherDansPath(candidats) {
+  for (const brut of String(process.env.PATH || "").split(delimiter)) {
+    const d = brut.trim().replace(/^"|"$/g, "");
+    if (!d) continue;
+    for (const c of candidats(d)) { try { if (statSync(c).isFile()) return c; } catch { /* absent ou illisible : suivant */ } }
+  }
+  return null;
+}
+
+/** La marque du poste (`agents-tiers.json`, hors de tout dépôt) : annonce faite (TF-2989 et consigne du 23/11/2026), dernier succès (T15). */
+function dossierUtilisateur() { return process.env.FORGE_UTILISATEUR_DIR || join(homedir(), ".digit-ai"); }
+function lireMarque() {
+  const f = join(dossierUtilisateur(), "agents-tiers.json");
+  if (!existsSync(f)) return null;
+  try { const j = JSON.parse(readFileSync(f, "utf8")); return j && typeof j === "object" && !Array.isArray(j) ? j : { illisible: true }; } catch { return { illisible: true }; }
+}
+function ecrireMarque(maj) {
+  try {
+    const actuelle = lireMarque();
+    if (actuelle && actuelle.illisible) return;   // une marque illisible n'est jamais écrasée : elle garde l'annonce close
+    mkdirSync(dossierUtilisateur(), { recursive: true });
+    writeFileSync(join(dossierUtilisateur(), "agents-tiers.json"), JSON.stringify({ ...(actuelle || {}), ...maj }, null, 1) + "\n");
+  } catch { /* marque non écrite : ce n'est pas une erreur */ }
+}
+function noterSucces(agentReussi, le = new Date().toISOString()) {
+  const actuelle = lireMarque() || {};
+  const succes = actuelle.dernier_succes && typeof actuelle.dernier_succes === "object" ? actuelle.dernier_succes : {};
+  ecrireMarque({ dernier_succes: { ...succes, [agentReussi]: le } });
+}
+
+/**
+ * T15 : `etat --verifier`. Une sonde réelle par agent installé et connecté, en parallèle, bornée à AGENT_TIERS_SONDE_S secondes (60 par
+ * défaut) chacune ; chaque agent porte `verifie` {ok, motif, le}, `disponible` suit la sonde, et une sonde réussie devient le dernier succès.
+ */
+async function verifierAgents(agents) {
+  const borneS = Number(process.env.AGENT_TIERS_SONDE_S) > 0 ? Number(process.env.AGENT_TIERS_SONDE_S) : 60;
+  const le = new Date().toISOString();
+  const ref = AGENTS.some((k) => agents[k].installe && agents[k].connecte) ? lireReferentiel() : null;
+  await Promise.all(AGENTS.map(async (k) => {
+    const a = agents[k];
+    if (!a.installe || !a.connecte) { a.verifie = { ok: false, motif: `${a.installe ? "installé mais non connecté" : "non installé"} : rien n'a été sondé`, le }; return; }
+    const v = await (k === "codex" ? sonderCodex : sonderAntigravity)(ref.modeles[k], borneS);
+    a.verifie = { ok: v.ok, motif: v.motif, le };
+    if (v.ok) { noterSucces(k, le); a.dernier_succes = le; } else a.disponible = false;
+  }));
+}
+/** T15 : la sonde de Codex. `codex login status` d'abord : seule « Logged in using ChatGPT » (l'abonnement) passe, et la sortie n'est jamais
+ *  recopiée (la forme clé d'API y porte une clé masquée) ; puis une invite minimale en lecture seule dans un dossier vide, dans la même borne. */
+async function sonderCodex(modele, borneS) {
+  const debut = Date.now();
+  const dossierSonde = mkdtempSync(join(tmpdir(), "agent-tiers-sonde-"));
+  try {
+    const js = cheminCodexJs(), viaNode = /\.(c|m)?js$/i.test(js);
+    const exeSonde = viaNode ? process.execPath : js, tete = viaNode ? [js] : [];
+    const env = { ...process.env, TEMP: dossierSonde, TMP: dossierSonde };
+    const statut = await lancerBorne(exeSonde, [...tete, "login", "status"], { cwd: dossierSonde, env, delaiMs: borneS * 1000 });
+    if (statut.error) return { ok: false, motif: statut.error.code === "ETIMEDOUT" ? `codex login status sans réponse en ${borneS} s` : `codex login status ne s'est pas lancé (${statut.error.code || "erreur"})` };
+    const lu = `${statut.stdout}\n${statut.stderr}`;
+    if (/not logged in/i.test(lu)) return { ok: false, motif: "Codex n'est pas connecté (codex login status) : « codex login » avec le compte ChatGPT de l'abonnement" };
+    if (!/logged in using chatgpt/i.test(lu)) {
+      const forme = /api key/i.test(lu) ? "une clé d'API" : /logged in/i.test(lu) ? "un jeton ou un autre fournisseur que l'abonnement ChatGPT" : "une forme que la sonde ne reconnaît pas";
+      return { ok: false, motif: `Codex est connecté par ${forme} (codex login status, code ${statut.status}) : la Factory n'emploie que l'abonnement, jamais une API payante hors Claude. Reconnecter par « codex logout » puis « codex login » avec le compte ChatGPT.` };
+    }
+    const resteMs = borneS * 1000 - (Date.now() - debut);
+    if (resteMs < 1000) return { ok: false, motif: `borne de ${borneS} s atteinte après codex login status : l'invite minimale n'a pas été jouée` };
+    const rendu = join(dossierSonde, "derniere.txt");
+    const r = await lancerBorne(exeSonde, [...tete, "exec", "-C", dossierSonde, "-s", "read-only", "-m", modele, "--ephemeral", "--skip-git-repo-check", "-o", rendu, "Réponds par le seul mot OK, sans rien lire ni écrire."], { cwd: dossierSonde, env, delaiMs: resteMs });
+    if (r.error) return { ok: false, motif: r.error.code === "ETIMEDOUT" ? `invite minimale sans réponse dans la borne de ${borneS} s` : `invite minimale non lancée (${r.error.code || "erreur"})` };
+    if (r.status !== 0) return { ok: false, motif: `invite minimale en échec (code ${r.status}) : session expirée, modèle ${modele} indisponible ou quota atteint ; relancer « codex login »` };
+    return /\bOK\b/i.test(existsSync(rendu) ? readFileSync(rendu, "utf8") : "") ? { ok: true, motif: `abonnement ChatGPT, modèle ${modele} : réponse reçue` } : { ok: false, motif: "invite minimale rendue sans la réponse demandée (OK)" };
+  } finally { try { rmSync(dossierSonde, { recursive: true, force: true }); } catch { /* zone temporaire */ } }
+}
+/** T15 : la sonde d'Antigravity, une invite minimale en mode plan, bac à sable, lecture de son seul dossier vide. */
+async function sonderAntigravity(modele, borneS) {
+  const dossierSonde = mkdtempSync(join(tmpdir(), "agent-tiers-sonde-"));
+  try {
+    const agy = cheminAgy(), viaNode = /\.(c|m)?js$/i.test(agy);
+    const reglages = join(dossierSonde, "reglages.json");
+    writeFileSync(reglages, JSON.stringify({ permissions: { allow: [`read_file(${dossierSonde})`] } }, null, 2) + "\n");
+    const env = { ...process.env, TEMP: dossierSonde, TMP: dossierSonde };
+    const r = await lancerBorne(viaNode ? process.execPath : agy, [...(viaNode ? [agy] : []), "-p", "Réponds par le seul mot OK, sans rien lire ni écrire.", "--model", modele, "--mode", "plan", "--sandbox", "--settings", reglages, "--output-format", "json", "--print-timeout", `${Math.max(5, borneS - 5)}s`], { cwd: dossierSonde, env, delaiMs: borneS * 1000 });
+    if (r.error) return { ok: false, motif: r.error.code === "ETIMEDOUT" ? `invite minimale sans réponse en ${borneS} s` : `Antigravity ne s'est pas lancé (${r.error.code || "erreur"})` };
+    let j = null; try { j = JSON.parse(r.stdout); } catch { /* dit ci-dessous */ }
+    if (!j || typeof j !== "object") return { ok: false, motif: `réponse sans enveloppe JSON lisible (code ${r.status}) : version d'Antigravity à vérifier` };
+    if (j.status !== "SUCCESS") return { ok: false, motif: `statut ${String(j.status).slice(0, 40)} (code ${r.status}) : session expirée, modèle ${modele} indisponible ou quota atteint ; relancer « agy » pour se reconnecter` };
+    return /\bOK\b/i.test(String(j.response || "")) ? { ok: true, motif: `compte Google, modèle ${modele} : réponse reçue` } : { ok: false, motif: "invite minimale rendue sans la réponse demandée (OK)" };
+  } finally { try { rmSync(dossierSonde, { recursive: true, force: true }); } catch { /* zone temporaire */ } }
+}
+
+/**
+ * T21 (revue 20261215a) : lance un processus sans console, entrée standard fermée, et le borne. Au délai, l'ARBRE est arrêté : `taskkill /PID
+ * <pid> /T /F` sous Windows, par filiation (un processus que l'agent lance hors du job de son parent, détaché ou par un binaire natif,
+ * survivait à l'arrêt du seul chef, famille de TF-3094 ; non mesuré sur les agents réels), le groupe de processus ailleurs. Rend la
+ * forme de spawnSync : { status, signal, stdout, stderr, error }, `status` nul et `error.code` ETIMEDOUT au délai, ENOBUFS au-delà de 64 Mo
+ * de sortie (l'arbre est arrêté de même). Un descendant qui tiendrait encore la sortie après l'arrêt ne bloque pas le lanceur (filet de 15 s).
+ */
+function lancerBorne(exe, argvLance, { cwd, env, delaiMs, maxOctets = 64 * 1024 * 1024 }) {
+  return new Promise((resoudre) => {
+    let enfant;
+    try { enfant = spawn(exe, argvLance, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: !SUR_WINDOWS }); }
+    catch (e) { resoudre({ status: null, signal: null, stdout: "", stderr: "", error: e, pid: undefined }); return; }
+    const sortie = [], erreurs = [];
+    let octets = 0, coupure = null, rendu = false, filet = null, minuteur = null;
+    const arreterArbre = () => {
+      if (!enfant.pid) return "aucun processus à arrêter";
+      if (SUR_WINDOWS) {
+        const systeme = join(process.env.SystemRoot || process.env.windir || "C:\\Windows", "System32", "taskkill.exe");
+        const k = spawnSync(existsSync(systeme) ? systeme : "taskkill", ["/PID", String(enfant.pid), "/T", "/F"], { encoding: "utf8", windowsHide: true, timeout: 30000 });
+        return `arbre arrêté par taskkill /PID ${enfant.pid} /T /F (code ${k.status === null ? (k.error && k.error.code) || "?" : k.status})`;
+      }
+      try { process.kill(-enfant.pid, "SIGKILL"); return `groupe de processus ${enfant.pid} arrêté (SIGKILL)`; }
+      catch (e) { try { enfant.kill("SIGKILL"); } catch { /* déjà fini */ } return `groupe de processus ${enfant.pid} : ${e.code || e.message}`; }
+    };
+    const rendre = (status, signal, erreur) => {
+      if (rendu) return;
+      rendu = true; clearTimeout(minuteur); clearTimeout(filet);
+      resoudre({ status: coupure ? null : status, signal: coupure ? signal || "SIGKILL" : signal, stdout: Buffer.concat(sortie).toString("utf8"), stderr: Buffer.concat(erreurs).toString("utf8"), error: coupure || erreur || undefined, pid: enfant.pid });
+    };
+    const fermerSorties = () => { try { enfant.stdout.destroy(); enfant.stderr.destroy(); } catch { /* déjà fermées */ } };
+    const couper = (code, message) => {
+      if (coupure || rendu) return;
+      coupure = Object.assign(new Error(`${message} ; ${arreterArbre()}`), { code });
+      clearTimeout(filet);
+      filet = setTimeout(() => { fermerSorties(); rendre(null, "SIGKILL"); }, 15000);
+    };
+    minuteur = setTimeout(() => couper("ETIMEDOUT", `délai de ${Math.round(delaiMs / 1000)} s atteint`), Math.max(1, delaiMs));
+    const lire = (tas) => (b) => { octets += b.length; if (octets > maxOctets) couper("ENOBUFS", `sortie de plus de ${maxOctets} octets`); else tas.push(b); };
+    enfant.stdout.on("data", lire(sortie));
+    enfant.stderr.on("data", lire(erreurs));
+    enfant.on("error", (e) => { if (!enfant.pid) rendre(null, null, e); });
+    enfant.on("exit", () => { if (!coupure) { clearTimeout(filet); filet = setTimeout(fermerSorties, 5000); } });
+    enfant.on("close", (status, signal) => rendre(status, signal));
+  });
+}
+/** T21 et T9 : le lancement de l'agent ; au retour, la consigne du lanceur quitte le dossier, et une erreur de lancement est gardée pour `erreur`. */
+async function lancerAgent(exeAgent, argvAgent, options) {
+  const resultat = await lancerBorne(exeAgent, argvAgent, options);
+  try { rmSync(join(dossier, FICHIER_CONSIGNE), { force: true }); } catch { /* le fichier reste : il n'est ni un livrable ni une entrée */ }
+  if (resultat.error) erreurDuLancement = `lancement de l'agent : ${resultat.error.code || "erreur"} — ${resultat.error.message}`;
+  return resultat;
+}
+
+/** T17 : l'inventaire de la vue, trié, `max` entrées au plus : chemin relatif, taille en octets, lignes pour un texte. */
+function inventaireDuDossier(vueInventaire, max = 200) {
+  const tries = [...vueInventaire].sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+  const decrire = (x) => {
+    try {
+      const taille = x.donnees ? x.donnees.length : statSync(x.chemin).size;
+      if (taille > TAILLE_MAX_NOMS) return `- ${x.rel} (${taille} octets, plus de 5 Mo : lignes non comptées)`;
+      const b = x.donnees || readFileSync(x.chemin);
+      if (b.includes(0)) return `- ${x.rel} (${taille} octets, binaire)`;
+      let n = 0;
+      for (let i = b.indexOf(10); i !== -1; i = b.indexOf(10, i + 1)) n++;
+      if (b.length && b[b.length - 1] !== 10) n++;
+      return `- ${x.rel} (${taille} octets, ${n} ligne${n > 1 ? "s" : ""})`;
+    } catch { return `- ${x.rel} (illisible)`; }
+  };
+  const plus = tries.length - max;
+  return `\n\nInventaire du dossier courant, posé par le lanceur : ${tries.length} fichier(s), triés (chemin relatif, taille en octets, nombre de lignes pour un texte)${plus > 0 ? `, les ${max} premiers listés` : ""}. Tu lis chacun avec ton outil de lecture ; un fichier absent de cette liste n'est pas dans ton dossier.\n${tries.slice(0, max).map(decrire).join("\n")}${plus > 0 ? `\n- … et ${plus} autre(s) fichier(s), non listés` : ""}`;
+}
+
+/**
+ * T12 et T9 : pose dans le dossier jetable, en une fois, ce que le lanceur y écrit. Une écriture `{ rel, source }` (copie déjà écrite et relue
+ * dans le dossier temporaire) ou `{ rel, donnees }` (écrite et relue ici d'abord) remplace sa cible ; un retrait (`rel` d'un fichier renommé)
+ * quitte le dossier. Les originaux touchés partent d'abord dans une sauvegarde du dossier temporaire ; un incident remet tout en place
+ * (fichiers posés retirés, dossiers créés retirés, originaux rendus) et rend { message }. Sinon {} ; les dossiers vidés par un renommage et la
+ * sauvegarde (qui porte les originaux, noms réels compris) sont effacés avant le lancement.
+ */
+function appliquerEcritures(d, ecritures, retraits, tmpPose) {
+  const sous = (base, rel) => join(base, ...rel.split("/"));
+  const deplacer = (de, vers) => { try { renameSync(de, vers); } catch (e) { if (!["EXDEV", "EPERM", "EACCES", "EBUSY"].includes(e.code)) throw e; copyFileSync(de, vers); unlinkSync(de); } };
+  const pose = join(tmpPose, "a-poser"), sauvegarde = join(tmpPose, "sauvegarde");
+  const sources = [];
+  try {
+    for (const e of ecritures) {
+      if (e.source) { sources.push(e); continue; }
+      const f = sous(pose, e.rel);
+      mkdirSync(dirname(f), { recursive: true });
+      writeFileSync(f, e.donnees);
+      if (!readFileSync(f).equals(Buffer.from(e.donnees))) throw Object.assign(new Error("copie relue différente de la copie écrite"), { code: "ECOPIE" });
+      sources.push({ rel: e.rel, source: f });
+    }
+  } catch (e) { return { message: `écriture préparatoire impossible dans le dossier temporaire (${e.code || e.message}) : le dossier jetable n'a pas été modifié` }; }
+  const sauves = [], poses = [], crees = [];
+  try {
+    for (const rel of [...new Set([...retraits, ...sources.map((s) => s.rel)])]) {
+      const p = sous(d, rel);
+      if (!existsSync(p)) continue;
+      const b = sous(sauvegarde, rel);
+      mkdirSync(dirname(b), { recursive: true });
+      deplacer(p, b); sauves.push([p, b]);
+    }
+    for (const s of sources) {
+      const p = sous(d, s.rel);
+      const manquants = [];
+      for (let x = dirname(p); !existsSync(x); x = dirname(x)) manquants.unshift(x);
+      for (const x of manquants) { mkdirSync(x); crees.push(x); }
+      deplacer(s.source, p); poses.push(p);
+    }
+  } catch (e) {
+    for (const p of poses.reverse()) { try { rmSync(p, { force: true }); } catch { /* suite de la remise en état */ } }
+    for (const x of crees.reverse()) { try { rmdirSync(x); } catch { /* suite de la remise en état */ } }
+    for (const [p, b] of sauves.reverse()) { try { mkdirSync(dirname(p), { recursive: true }); deplacer(b, p); } catch { /* suite de la remise en état */ } }
+    return { message: `incident d'écriture dans le dossier jetable (${e.code || e.message}) : rien n'est parti et le dossier a été remis dans son état d'origine. Vérifier qu'aucun fichier n'y est ouvert ou verrouillé, puis relancer.` };
+  }
+  for (const rel of retraits) for (let x = dirname(rel); x && x !== "."; x = dirname(x)) { try { rmdirSync(sous(d, x)); } catch { break; } }
+  try { rmSync(sauvegarde, { recursive: true, force: true }); rmSync(pose, { recursive: true, force: true }); rmSync(join(tmpPose, "pseudonymise"), { recursive: true, force: true }); } catch { /* zone temporaire */ }
+  return {};
+}
+
+/** T22 : l'empreinte SHA-256 du contenu d'un fichier, lu par blocs. */
+function empreinteFichier(p) {
+  const h = createHash("sha256"), tampon = Buffer.alloc(1 << 20);
+  const fd = openSync(p, "r");
+  try { for (let n = readSync(fd, tampon, 0, tampon.length, null); n > 0; n = readSync(fd, tampon, 0, tampon.length, null)) h.update(tampon.subarray(0, n)); }
+  finally { closeSync(fd); }
+  return h.digest("hex");
+}
+/** T22 : les empreintes des fichiers du dossier, la consigne du lanceur exclue. */
+function releverInstantane(d) {
+  const m = new Map();
+  for (const rel of lister(d)) if (rel !== FICHIER_CONSIGNE) m.set(rel, empreinteFichier(join(d, ...rel.split("/"))));
+  return m;
+}
+/** T22 : ce qui a changé depuis l'instantané : fichiers modifiés, supprimés, neufs (la consigne du lanceur exclue). */
+function comparerInstantane(d, avantLancement) {
+  let apres;
+  try { apres = new Set(lister(d)); } catch { apres = new Set(); }
+  const modifies = [], supprimes = [], neufs = [];
+  for (const [rel, h] of avantLancement) {
+    if (!apres.has(rel)) { supprimes.push(rel); continue; }
+    let actuelle = null;
+    try { actuelle = empreinteFichier(join(d, ...rel.split("/"))); } catch { /* illisible : compté modifié */ }
+    if (actuelle !== h) modifies.push(rel);
+  }
+  for (const rel of apres) if (!avantLancement.has(rel) && rel !== FICHIER_CONSIGNE) neufs.push(rel);
+  return { modifies, supprimes, neufs };
+}
+
+/** T14 : la version du skill, lue dans l'en-tête de SKILL.md ; null si illisible. */
+function versionSkill() {
+  try {
+    const t = readFileSync(join(DOSSIER_SKILL, "SKILL.md"), "utf8");
+    const entete = /^---\r?\n([\s\S]*?)\r?\n---/.exec(t.charCodeAt(0) === 0xFEFF ? t.slice(1) : t);
+    const m = entete && /^\s*version:\s*["']?([^"'\s]+)/m.exec(entete[1]);
+    return m ? m[1] : null;
+  } catch { return null; }
+}
+/**
+ * T14 (revue 20261215a) : une ligne par geste dans `agents-tiers-journal.jsonl`, à côté de la marque du poste, hors de tout dépôt : de quoi
+ * mesurer l'apport de chaque agent par geste. Aucun chemin, aucun contenu, aucun nom : des identifiants, des comptes et des verdicts.
+ */
+function journaliser(sortie) {
+  if (process.env.AGENT_TIERS_JOURNAL === "0") return;
+  try {
+    const nombre = (x) => (Array.isArray(x) ? x.length : Number.isFinite(x) ? x : 0);
+    const texteOuNul = (x) => (typeof x === "string" && x.trim() ? x : null);
+    const ce = sortie.controle_extraits && typeof sortie.controle_extraits === "object" ? sortie.controle_extraits : null;
+    const ligne = {
+      ts: new Date().toISOString(), geste,
+      agent: AGENTS.includes(sortie.agent) ? sortie.agent : AGENTS.includes(opt("--agent")) ? opt("--agent") : null,
+      modele: texteOuNul(sortie.modele), effort: texteOuNul(sortie.effort),
+      duree_s: Number.isFinite(sortie.duree_s) ? sortie.duree_s : null,
+      verdict: sortie.verdict, statut: texteOuNul(sortie.statut),
+      extraits: ce ? { total: nombre(ce.total), verifies: nombre(ce.verifies), introuvables: nombre(ce.introuvables), non_verifiables: nombre(ce.non_verifiables) } : null,
+      fichiers_ecrits: Array.isArray(sortie.fichiers_ecrits) ? sortie.fichiers_ecrits.length : 0,
+      version_skill: versionSkill(),
+    };
+    mkdirSync(dossierUtilisateur(), { recursive: true });
+    appendFileSync(join(dossierUtilisateur(), "agents-tiers-journal.jsonl"), JSON.stringify(ligne) + "\n");
+  } catch { /* T14 : une écriture qui échoue ne change pas le verdict */ }
+}
+
+/**
+ * T18 (revue 20261215a), part du lanceur : les oracles de design se jouent côté pilote sur les pages d'un `concevoir`, au lieu d'être demandés
+ * à l'agent tiers (cause de TF-2856). render_page.py (skill frère digit-ai-page-html, AGENT_TIERS_RENDER_PAGE le remplace dans les recettes)
+ * puis run-oracles-design.mjs (<FORGE_ROOT>/digit-ai-forge-design/oracles/, --maquette), page par page, 120 s au plus par page
+ * (AGENT_TIERS_ORACLES_BORNE_S la ramène dans les recettes). Rend { joue, motif, resultats: [{ page, verdict PASS|FAIL|SKIP, bloquants,
+ * oracles }] } ; une page FAIL si un oracle dit FAIL ou dépasse la borne, SKIP si aucun n'a jugé. Aucun oracle sur le poste, aucune page HTML,
+ * ou AGENT_TIERS_ORACLES_DESIGN=0 : joue false et le motif. Les captures vont dans un dossier temporaire, jamais dans le dossier jetable.
+ * Synchrone. Non jugé : au dépassement, seul le chef de l'oracle est arrêté (spawnSync), pas ses descendants.
+ */
+function jouerOraclesDesign(dossierPages, pages) {
+  const vide = (motif) => ({ joue: false, motif, resultats: [] });
+  if (process.env.AGENT_TIERS_ORACLES_DESIGN === "0") return vide("oracles de design coupés par AGENT_TIERS_ORACLES_DESIGN=0");
+  const html = [...new Set((pages || []).filter((p) => typeof p === "string" && /\.html?$/i.test(p)))];
+  if (!html.length) return vide("aucune page HTML parmi les livrables");
+  const renderPage = process.env.AGENT_TIERS_RENDER_PAGE || join(dirname(DOSSIER_SKILL), "digit-ai-page-html", "scripts", "render_page.py");
+  const racine = String(process.env.FORGE_ROOT || "").trim();
+  const runOracles = racine ? join(racine, "digit-ai-forge-design", "oracles", "run-oracles-design.mjs") : "";
+  const avecRender = existsSync(renderPage), avecRun = runOracles !== "" && existsSync(runOracles);
+  if (!avecRender && !avecRun) return vide(`aucun oracle de design sur ce poste : render_page.py absent (${renderPage}), run-oracles-design.mjs ${runOracles ? `absent (${runOracles})` : "introuvable (FORGE_ROOT non posé)"}`);
+  const borneMs = (Number(process.env.AGENT_TIERS_ORACLES_BORNE_S) > 0 ? Number(process.env.AGENT_TIERS_ORACLES_BORNE_S) : 120) * 1000;
+  const jouer = (script, args, delaiMs, compter) => {
+    const viaNode = /\.(c|m)?js$/i.test(script);
+    const r = spawnSync(viaNode ? process.execPath : (process.env.AGENT_TIERS_PYTHON || "python"), [script, ...args], { encoding: "utf8", timeout: Math.max(1000, delaiMs), stdio: ["ignore", "pipe", "pipe"], windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, PYTHONUTF8: "1" } });
+    if (r.error && r.error.code === "ETIMEDOUT") return { verdict: "FAIL", bloquants: null, motif: `borne de ${Math.round(delaiMs / 1000)} s dépassée : la page n'est pas jugée, elle n'est pas rendue comme sans défaut` };
+    if (r.error) return { verdict: "SKIP", bloquants: null, motif: `oracle non lancé (${r.error.code || r.error.message})` };
+    const brut = String(r.stdout || "").trim();
+    let j = null;
+    try { j = JSON.parse(brut); } catch { const a = brut.indexOf("{"), b = brut.lastIndexOf("}"); try { j = a >= 0 && b > a ? JSON.parse(brut.slice(a, b + 1)) : null; } catch { j = null; } }
+    if (r.status === 2 || (j && j.verdict === "SKIP")) return { verdict: "SKIP", bloquants: null, motif: "oracle indisponible ou indéterminé (code 2)" };
+    if (!j || !["PASS", "FAIL"].includes(j.verdict)) return { verdict: "SKIP", bloquants: null, motif: `sortie illisible (code ${r.status})` };
+    return { verdict: j.verdict, bloquants: compter(j) };
+  };
+  const blocsRender = (j) => Object.values(j.breakpoints || {}).reduce((n, x) => n + (Number(x && x.blocking) || 0), 0);
+  const blocsRun = (j) => (Array.isArray(j.oracles) ? j.oracles : []).reduce((n, o) => n + (Array.isArray(o && o.findings) ? o.findings.filter((f) => f && f.sev === "bloquant").length : 0), 0);
+  const captures = mkdtempSync(join(tmpdir(), "agent-tiers-oracles-"));
+  const resultats = [];
+  try {
+    for (const page of html) {
+      const abs = join(dossierPages, ...page.split("/"));
+      const debut = Date.now();
+      const oracles = {};
+      if (avecRender) oracles.render_page = jouer(renderPage, [abs, "--output", "json", "--out", join(captures, String(resultats.length + 1))], borneMs, blocsRender);
+      if (avecRun) {
+        const resteMs = borneMs - (Date.now() - debut);
+        oracles.run_oracles_design = resteMs < 5000 ? { verdict: "SKIP", bloquants: null, motif: `borne de ${Math.round(borneMs / 1000)} s par page atteinte avant cet oracle` } : jouer(runOracles, [abs, "--maquette", "--json-only"], resteMs, blocsRun);
+      }
+      const vs = Object.values(oracles);
+      const comptes = vs.map((o) => o.bloquants).filter((n) => Number.isFinite(n));
+      resultats.push({ page, verdict: vs.some((o) => o.verdict === "FAIL") ? "FAIL" : vs.some((o) => o.verdict === "PASS") ? "PASS" : "SKIP", bloquants: comptes.length ? comptes.reduce((a, b) => a + b, 0) : null, oracles });
+    }
+  } finally { try { rmSync(captures, { recursive: true, force: true }); } catch { /* zone temporaire */ } }
+  return { joue: true, motif: `${resultats.length} page(s) jugée(s) par ${[avecRender ? "render_page.py" : "", avecRun ? "run-oracles-design.mjs" : ""].filter(Boolean).join(" et ")}, ${Math.round(borneMs / 1000)} s au plus par page`, resultats };
 }
 
 function sansBom(s) { return s.charCodeAt(0) === 0xFEFF ? s.slice(1) : s; }

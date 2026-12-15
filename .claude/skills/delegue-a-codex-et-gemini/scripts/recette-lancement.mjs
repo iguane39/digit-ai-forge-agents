@@ -1,0 +1,647 @@
+#!/usr/bin/env node
+/**
+ * recette-lancement.mjs — recette du lot v2 de la campagne trio-1.13 : lancement, garde et journal du lanceur agent-tiers.mjs (T6, T9, T12,
+ * T14, T15, T16, T17, T18, T19, T20, T21, T22, T26 et l'aiguillage du geste verifier-extraits, revue 20261215a). Chaque proposition porte
+ * une fixture ROUGE (le défaut reproduit : le cas échoue sur la version 1.12.0 du lanceur) et une VERTE (le cas juste).
+ * Aucun agent réel : un faux Codex et un faux Antigravity (AGENT_TIERS_CODEX_JS, AGENT_TIERS_AGY_JS ; le faux Codex est aussi posé au chemin
+ * npm par défaut du poste factice, pour que la version d'avant le trouve), des postes factices (marque et journal dans des dossiers jetables),
+ * des tables de noms inventées. RECETTE_LANCEUR=<chemin d'agent-tiers.mjs> joue la recette contre un autre exemplaire du lanceur : c'est la
+ * preuve du rouge sur la version de départ.
+ * Sortie : une ligne par cas, puis « lancement : N PASS, M FAIL » ; exit 1 s'il y a un FAIL.
+ */
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname, resolve, sep } from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const ICI = dirname(fileURLToPath(import.meta.url));
+const LANCEUR = process.env.RECETTE_LANCEUR ? resolve(process.env.RECETTE_LANCEUR) : join(ICI, "agent-tiers.mjs");
+const SKILL = dirname(dirname(LANCEUR));
+const SKILL_REEL = dirname(ICI);
+let pass = 0, fail = 0;
+const check = (nom, fn) => { try { fn(); console.log(`  [PASS] ${nom}`); pass++; } catch (e) { console.error(`  [FAIL] ${nom} — ${String(e.message).slice(0, 600)}`); fail++; } };
+const ok = (c, m) => { if (!c) throw new Error(m); };
+
+const T = mkdtempSync(join(tmpdir(), "recette-lancement-"));
+const NOM_FICTIF = "Zorglub-Fictif";
+const TABLE_NOMS = join(T, "table-noms-fictive.json"); writeFileSync(TABLE_NOMS, JSON.stringify({ noms: [NOM_FICTIF], identifiants: [] }));
+const TABLE_PRODUITS = join(T, "table-produits-fictive.json"); writeFileSync(TABLE_PRODUITS, JSON.stringify({ produits: { "Produit-Fictif-Quark": "Produit-00" } }));
+const BASE_ENV = { ...process.env, FORGE_NOMS_INTERDITS: TABLE_NOMS, FORGE_PRODUITS_PSEUDO: TABLE_PRODUITS };
+for (const k of Object.keys(BASE_ENV)) if (/^(AGENT_TIERS_|RECETTE_)/.test(k) && k !== "AGENT_TIERS_PYTHON") delete BASE_ENV[k];
+
+// Les faux agents : un seul script chacun, piloté par des variables RECETTE_*. Ils écrivent une trace hors du dossier jetable (RECETTE_TRACE) :
+// arguments, TEMP et TMP reçus, consigne lue dans CONSIGNE-AGENT.md (ou rien), réglages d'Antigravity.
+const FAUX_CODEX = `const fs = require("fs"), path = require("path"), cp = require("child_process");
+const a = process.argv.slice(2), env = process.env;
+if (a[0] === "login") { process.stderr.write(env.RECETTE_LOGIN || "Logged in using ChatGPT"); process.exit(Number(env.RECETTE_LOGIN_CODE || 0)); }
+const d = a[a.indexOf("-C") + 1];
+const o = a.indexOf("-o") >= 0 ? a[a.indexOf("-o") + 1] : null;
+const cf = path.join(d, "CONSIGNE-AGENT.md");
+if (env.RECETTE_TRACE) fs.writeFileSync(env.RECETTE_TRACE, JSON.stringify({ argv: a, temp: env.TEMP, tmp: env.TMP, consigne: fs.existsSync(cf) ? fs.readFileSync(cf, "utf8") : null, invite: a[a.length - 1], derniereDansTemp: o ? path.dirname(o) === env.TEMP : null }));
+const action = env.RECETTE_ACTION || "";
+for (const pas of action.split(";").filter(Boolean)) {
+  const [verbe, cible] = pas.split(":");
+  if (verbe === "ecrit") fs.writeFileSync(path.join(d, cible), "ajout du faux agent");
+  if (verbe === "modifie") fs.appendFileSync(path.join(d, cible), "modifié par le faux agent");
+  if (verbe === "supprime") fs.rmSync(path.join(d, cible), { force: true });
+}
+if (o) fs.writeFileSync(o, env.RECETTE_RENDU || "OK, relecture rendue");
+if (action.includes("petit-enfant")) { const g = cp.spawn(process.execPath, [env.RECETTE_PETIT_ENFANT], { stdio: env.RECETTE_STDIO === "herite" ? "inherit" : "ignore", detached: true, windowsHide: true }); fs.writeFileSync(env.RECETTE_PID, String(g.pid)); }
+if (action.includes("bloque")) setInterval(() => {}, 1000);
+`;
+const FAUX_AGY = `const fs = require("fs"), path = require("path");
+const a = process.argv.slice(2), env = process.env, d = process.cwd();
+const s = a.indexOf("--settings") >= 0 ? a[a.indexOf("--settings") + 1] : null;
+const cf = path.join(d, "CONSIGNE-AGENT.md");
+if (env.RECETTE_TRACE) fs.writeFileSync(env.RECETTE_TRACE, JSON.stringify({ argv: a, temp: env.TEMP, tmp: env.TMP, invite: a[a.indexOf("-p") + 1], consigne: fs.existsSync(cf) ? fs.readFileSync(cf, "utf8") : null, reglages: s && fs.existsSync(s) ? fs.readFileSync(s, "utf8") : null, reglagesDansTemp: s ? path.dirname(s) === env.TEMP : null }));
+const action = env.RECETTE_ACTION || "";
+for (const pas of action.split(";").filter(Boolean)) {
+  const [verbe, cible] = pas.split(":");
+  if (verbe === "ecrit") fs.writeFileSync(path.join(d, cible), "ajout du faux agent");
+  if (verbe === "modifie") fs.appendFileSync(path.join(d, cible), "modifié par le faux agent");
+  if (verbe === "supprime") fs.rmSync(path.join(d, cible), { force: true });
+}
+if (action.includes("bloque")) setInterval(() => {}, 1000);
+else { process.stdout.write(JSON.stringify({ status: env.RECETTE_STATUT || "SUCCESS", response: env.RECETTE_REPONSE || "OK, relecture rendue" })); process.exit(0); }
+`;
+const PETIT_ENFANT = join(T, "petit-enfant.js"); writeFileSync(PETIT_ENFANT, "setInterval(() => {}, 1000);\n");
+
+let rang = 0;
+/** Un poste factice : Codex et Antigravity faux ou absents, marque et journal à lui. `lancer(args, {env, sans, lanceur, timeout})`. */
+const poste = ({ codex = true, agy = true, env = {} } = {}) => {
+  const H = join(T, `poste-${++rang}`);
+  mkdirSync(H, { recursive: true });
+  const e = { ...BASE_ENV, USERPROFILE: H, HOME: H, APPDATA: join(H, "Roaming"), LOCALAPPDATA: join(H, "Local"), CODEX_HOME: join(H, ".codex"), FORGE_UTILISATEUR_DIR: join(H, ".digit-ai"), AGENT_TIERS_MARGE_S: "2", ...env };
+  const npm = join(e.APPDATA, "npm", "node_modules", "@openai", "codex", "bin");
+  if (codex) {
+    mkdirSync(npm, { recursive: true }); writeFileSync(join(npm, "codex.js"), FAUX_CODEX);
+    mkdirSync(e.CODEX_HOME, { recursive: true }); writeFileSync(join(e.CODEX_HOME, "auth.json"), "{}");
+    e.AGENT_TIERS_CODEX_JS = join(npm, "codex.js");
+  } else e.AGENT_TIERS_CODEX_JS = join(H, "codex-absent.js");
+  if (agy) {
+    writeFileSync(join(H, "faux-agy.js"), FAUX_AGY); e.AGENT_TIERS_AGY_JS = join(H, "faux-agy.js");
+    mkdirSync(join(H, ".gemini", "antigravity-cli"), { recursive: true }); writeFileSync(join(H, ".gemini", "antigravity-cli", "settings.json"), "{}");
+  } else e.AGENT_TIERS_AGY_JS = join(H, "agy-absent.js");
+  Object.assign(e, env);
+  const lancer = (args, o = {}) => {
+    const envCas = { ...e, ...(o.env || {}) };
+    for (const k of o.sans || []) delete envCas[k];
+    const r = spawnSync(process.execPath, [o.lanceur || LANCEUR, ...args], { encoding: "utf8", env: envCas, timeout: o.timeout || 120000 });
+    let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé par le code */ }
+    return { code: r.status, j, sortie: r.stdout || "", erreur: r.stderr || "", delai: r.error && r.error.code === "ETIMEDOUT" };
+  };
+  return { H, env: e, lancer };
+};
+const dossier = (nom, fichiers = {}) => {
+  const d = join(T, `d-${nom}`); mkdirSync(d, { recursive: true });
+  for (const [f, c] of Object.entries(fichiers)) { mkdirSync(dirname(join(d, f)), { recursive: true }); writeFileSync(join(d, f), c); }
+  return d;
+};
+const consigne = (nom, texte = "Relis le fichier note.md et rends un JSON.") => { const f = join(T, `consigne-${nom}.md`); writeFileSync(f, texte); return f; };
+const trace = (nom) => join(T, `trace-${nom}.json`);
+const lireTrace = (f) => (existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null);
+const consigneRecue = (t) => (t ? t.consigne || t.invite || "" : "");
+const lister = (d, pre = "") => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? lister(join(d, e.name), `${pre}${e.name}/`) : [`${pre}${e.name}`])).sort();
+const etatDe = (d) => JSON.stringify(lister(d).map((f) => [f, readFileSync(join(d, f)).toString("base64")]));
+const sansLeNom = (r) => !(r.sortie + r.erreur).includes(NOM_FICTIF) && !/Zorglub/i.test(r.sortie + r.erreur);
+const vivant = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+// Une copie du skill (lanceur et références), pour les cas qui retirent ou remplacent une pièce ; `avecSkillMd` pose un SKILL.md factice.
+const copieSkill = (nom, { avecSkillMd = false, sansReferentiel = false, referentiel = null, porte = null } = {}) => {
+  const racine = join(T, `skills-${nom}`), s = join(racine, "delegue-a-codex-et-gemini");
+  mkdirSync(join(s, "scripts"), { recursive: true }); mkdirSync(join(s, "references"), { recursive: true });
+  writeFileSync(join(s, "scripts", "agent-tiers.mjs"), readFileSync(LANCEUR));
+  for (const f of ["regles-jugees-concevoir.md", "installer-codex-et-gemini.md", "modeles-tiers.json"]) {
+    if (f === "modeles-tiers.json" && sansReferentiel) continue;
+    const src = existsSync(join(SKILL, "references", f)) ? join(SKILL, "references", f) : join(SKILL_REEL, "references", f);
+    if (existsSync(src)) writeFileSync(join(s, "references", f), readFileSync(src));
+  }
+  if (referentiel !== null) writeFileSync(join(s, "references", "modeles-tiers.json"), referentiel);
+  if (avecSkillMd) writeFileSync(join(s, "SKILL.md"), "---\nname: delegue-a-codex-et-gemini\nmetadata:\n  version: \"0.0.0-recette\"\n---\nSkill factice de recette.\n");
+  if (porte !== null) { mkdirSync(join(racine, "quality-oracles", "scripts"), { recursive: true }); writeFileSync(join(racine, "quality-oracles", "scripts", "oracle-nom-client-publie.mjs"), porte); }
+  return join(s, "scripts", "agent-tiers.mjs");
+};
+const relire = (p, d, plus = [], o = {}) => p.lancer(["relire", "--agent", o.agent || "codex", "--dossier", d, "--consigne", o.consigne || consigne(`c${rang}`), "--delai", o.delai || "40", ...plus], o);
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// T20 — contrôle strict des options par geste (interface 1 : `opt` et `reste` inchangés).
+{
+  const p = poste();
+  const d = dossier("t20", { "note.md": "une note\n" });
+  const c = consigne("t20");
+  const blanc = (...a) => p.lancer([...a, "--a-blanc"]);
+  check("T20 ROUGE : une option inconnue (--pseudo pour --pseudonymes) refuse l'appel en code 2, au lieu de lancer sans la protection", () => {
+    const r = blanc("relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--pseudo", TABLE_NOMS);
+    ok(r.code === 2 && r.j.verdict === "REFUS" && /option inconnue du geste relire : --pseudo/.test(r.j.message || ""), `exit ${r.code}, ${r.j.verdict} ${r.j.message || ""}`);
+  });
+  check("T20 ROUGE : une option à valeur sans valeur (en fin d'appel, ou suivie d'une autre option) est refusée", () => {
+    const a = blanc("relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--delai");
+    ok(a.code === 2 && /--delai attend une valeur/.test(a.j.message || ""), `--delai seul : exit ${a.code} ${a.j.message || ""}`);
+    const b = blanc("concevoir", "--agent", "codex", "--dossier", d, "--consigne", c, "--livrables", "--json");
+    ok(b.code === 2 && /--livrables attend une valeur/.test(b.j.message || ""), `--livrables --json : exit ${b.code} ${b.j.message || ""}`);
+  });
+  check("T20 ROUGE : une option répétée, un argument isolé et la forme --option=valeur sont refusés", () => {
+    const a = blanc("relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--delai", "10", "--delai", "20");
+    ok(a.code === 2 && /donnée deux fois/.test(a.j.message || ""), `répétée : exit ${a.code} ${a.j.message || ""}`);
+    const b = blanc("relire", "--agent", "codex", "--dossier", d, "--consigne", c, "parasite");
+    ok(b.code === 2 && /inattendu/.test(b.j.message || "") && !/parasite/.test(b.j.message || ""), `argument isolé : exit ${b.code} ${b.j.message || ""}`);
+    const e = blanc("relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--delai=60");
+    ok(e.code === 2 && /--delai=valeur/.test(e.j.message || ""), `forme = : exit ${e.code} ${e.j.message || ""}`);
+  });
+  check("T20 ROUGE : une option d'un autre geste dit quel geste l'admet (--pseudonymes pour image, --verifier pour relire)", () => {
+    const a = blanc("image", "--agent", "codex", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--pseudonymes", TABLE_NOMS);
+    ok(a.code === 2 && /option des gestes relire et concevoir seulement/.test(a.j.message || ""), `exit ${a.code} ${a.j.message || ""}`);
+    const b = blanc("relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--verifier");
+    ok(b.code === 2 && /du geste etat seulement/.test(b.j.message || ""), `exit ${b.code} ${b.j.message || ""}`);
+  });
+  check("T20 VERT : toutes les options documentées de chaque geste passent (dont celles que la chaîne audio transmet à transcrire)", () => {
+    const sortie = join(T, "sortie-t20.json");
+    const t = writeFileSync(join(d, "extrait.mp3"), "ID3");
+    const cas = [
+      ["relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--json", "--delai", "50", "--modele", "m-1", "--effort", "high", "--sortie", sortie],
+      ["concevoir", "--agent", "antigravity", "--dossier", d, "--consigne", c, "--json", "--livrables", "a.html,b.md"],
+      ["image", "--agent", "codex", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png"],
+      ["transcrire", "--agent", "antigravity", "--dossier", d, "--audio", "extrait.mp3", "--duree", "30", "--contexte", "Atelier fictif", "--nom", "transcript.json", "--sortie", sortie, "--delai", "60", "--modele", "m-2", "--effort", "high"],
+      ["etat", "--verifier"],
+    ];
+    void t;
+    for (const a of cas) { const r = blanc(...a); ok(r.code === 0 && ["A_BLANC", "PRET", "CLAUDE_SEUL"].includes(r.j.verdict), `${a[0]} : exit ${r.code} ${r.j.verdict} ${r.j.message || ""}`); }
+  });
+}
+
+// T19 — modèles par défaut et effort par geste lus dans references/modeles-tiers.json.
+{
+  const p = poste();
+  const d = dossier("t19", { "note.md": "une note\n" });
+  const c = consigne("t19");
+  check("T19 VERT : le référentiel porte modèle, date et source par agent, et l'effort par geste à high avec la mention de medium à mesurer", () => {
+    const j = JSON.parse(readFileSync(join(SKILL_REEL, "references", "modeles-tiers.json"), "utf8"));
+    ok(j.date && j.source && j.modeles.codex.modele === "gpt-6.2-sol" && j.modeles.antigravity.modele === "gemini-4-neon-high", JSON.stringify(j.modeles));
+    ok(["codex", "antigravity"].every((a) => j.modeles[a].date && j.modeles[a].source), "date ou source manquante par agent");
+    ok(["relire", "concevoir", "image", "transcrire"].every((g) => j.effort_par_geste[g] === "high"), JSON.stringify(j.effort_par_geste));
+    ok(/medium/.test(j.a_mesurer || "") && /image/.test(j.a_mesurer || "") && /transcrire/.test(j.a_mesurer || "") && /mesurer/.test(j.a_mesurer || ""), `mention : ${j.a_mesurer}`);
+    const r = p.lancer(["relire", "--agent", "antigravity", "--dossier", d, "--consigne", c, "--a-blanc"]);
+    ok(r.j.modele === "gemini-4-neon-high" && r.j.argv.includes("high"), `${r.j.modele} ${JSON.stringify(r.j.argv)}`);
+  });
+  check("T19 ROUGE : le modèle se lit dans le référentiel (un référentiel au modèle changé le change), jamais dans le code", () => {
+    const ref = JSON.parse(readFileSync(join(SKILL_REEL, "references", "modeles-tiers.json"), "utf8"));
+    ref.modeles.codex.modele = "modele-de-recette-7"; ref.effort_par_geste.image = "medium";
+    const copie = copieSkill("t19-modele", { referentiel: JSON.stringify(ref) });
+    const r = p.lancer(["relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--a-blanc"], { lanceur: copie });
+    ok(r.code === 0 && r.j.modele === "modele-de-recette-7", `modèle : ${r.j.modele} (exit ${r.code} ${r.j.message || ""})`);
+    const i = p.lancer(["image", "--agent", "codex", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--a-blanc"], { lanceur: copie });
+    ok(i.code === 0 && i.j.argv.includes("model_reasoning_effort=medium"), `effort de image : ${JSON.stringify(i.j.argv)}`);
+  });
+  check("T19 ROUGE : un référentiel absent, illisible ou incomplet refuse le geste (code 2), jamais un défaut muet", () => {
+    const a = p.lancer(["relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--a-blanc"], { lanceur: copieSkill("t19-absent", { sansReferentiel: true }) });
+    ok(a.code === 2 && /fichier de référence absent/.test(a.j.message || "") && /modeles-tiers\.json/.test(a.j.message || ""), `absent : exit ${a.code} ${a.j.message || ""}`);
+    const b = p.lancer(["relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--a-blanc"], { lanceur: copieSkill("t19-illisible", { referentiel: "{ pas du JSON" }) });
+    ok(b.code === 2 && /illisible/.test(b.j.message || ""), `illisible : exit ${b.code} ${b.j.message || ""}`);
+    const ref = JSON.parse(readFileSync(join(SKILL_REEL, "references", "modeles-tiers.json"), "utf8")); delete ref.effort_par_geste.image;
+    const e = p.lancer(["image", "--agent", "codex", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--a-blanc"], { lanceur: copieSkill("t19-incomplet", { referentiel: JSON.stringify(ref) }) });
+    ok(e.code === 2 && /effort_par_geste\.image/.test(e.j.message || ""), `incomplet : exit ${e.code} ${e.j.message || ""}`);
+  });
+}
+
+// T26 — l'en-tête et l'annonce disent 4 gestes, transcription comprise.
+check("T26 ROUGE→VERT : l'en-tête du lanceur dit 4 gestes avec transcrire (la ligne d'avant, « 3 gestes », est refusée) et l'annonce cite la transcription", () => {
+  const dit4 = (l) => /4 gestes/.test(l) && !/3 gestes/.test(l);
+  ok(!dit4(" * agent-tiers.mjs — lance Codex (GPT) ou Antigravity (Gemini) pour l'un des 3 gestes que la Factory"), "le prédicat accepte la ligne d'avant");
+  const tete = readFileSync(LANCEUR, "utf8").split("\n").slice(0, 4).join(" ");
+  ok(dit4(tete) && /transcrire/.test(tete), `en-tête : ${tete.slice(0, 300)}`);
+  const r = poste({ codex: false, agy: false }).lancer(["etat"]);
+  ok(r.code === 0 && /transcri/.test(r.j.annonce || ""), `annonce : ${r.j.annonce}`);
+});
+
+// Aiguillage du geste verifier-extraits (interface 5) : avant toute détection d'agent ; corps du lot v1, ou refus « geste non disponible ».
+check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé avant la détection d'agent (poste sans agent, sans --agent)", () => {
+  const p = poste({ codex: false, agy: false });
+  const d = dossier("aiguillage", { "vues.py": "def total(valeurs):\n    return sum(valeurs)\n" });
+  const f = join(T, "extraits.json"); writeFileSync(f, JSON.stringify({ defauts: [{ fichier: "vues.py", ligne: 2, extrait: "return sum(valeurs)" }] }));
+  const r = p.lancer(["verifier-extraits", "--json", f, "--dossier", d]);
+  ok(!/geste attendu|--agent attendu/.test(r.j.message || ""), `le geste n'est pas aiguillé : ${r.j.message}`);
+  ok((r.code === 2 && /geste non disponible/.test(r.j.message || "")) || ["PASS", "PARTIEL", "FAIL"].includes(r.j.verdict), `exit ${r.code}, ${r.j.verdict} ${r.j.message || ""}`);
+  const x = p.lancer(["verifier-extraits", "--json", f, "--dossier", d, "--agent", "codex"]);
+  ok(x.code === 2 && /seulement, pas du geste verifier-extraits/.test(x.j.message || ""), `--agent accepté pour verifier-extraits : ${x.j.message}`);
+});
+
+// T15 — etat --verifier, PATH, AGENT_TIERS_CODEX_JS, dernier succès.
+{
+  check("T15 ROUGE : Codex installé hors du chemin npm par défaut, mais dans le PATH, est trouvé (installé)", () => {
+    const p = poste({ codex: false, agy: false });
+    const npm = join(p.H, "ailleurs");
+    mkdirSync(join(npm, "node_modules", "@openai", "codex", "bin"), { recursive: true });
+    writeFileSync(join(npm, "node_modules", "@openai", "codex", "bin", "codex.js"), FAUX_CODEX);
+    const r = p.lancer(["etat", "--a-blanc"], { env: { PATH: npm }, sans: ["AGENT_TIERS_CODEX_JS"] });
+    ok(r.code === 0 && r.j.agents && r.j.agents.codex.installe === true, `codex : ${JSON.stringify(r.j.agents && r.j.agents.codex)}`);
+  });
+  check("T15 ROUGE : AGENT_TIERS_CODEX_JS remplace le chemin de Codex (vers un faux : installé ; vers un fichier absent : non installé)", () => {
+    const p = poste({ codex: false, agy: false });
+    const faux = join(p.H, "mon-codex.js"); writeFileSync(faux, FAUX_CODEX);
+    const a = p.lancer(["etat", "--a-blanc"], { env: { AGENT_TIERS_CODEX_JS: faux } });
+    ok(a.j.agents.codex.installe === true, `vers un faux : ${JSON.stringify(a.j.agents.codex)}`);
+    const b = p.lancer(["etat", "--a-blanc"], { env: { AGENT_TIERS_CODEX_JS: join(p.H, "absent.js") } });
+    ok(b.j.agents.codex.installe === false, `vers un absent : ${JSON.stringify(b.j.agents.codex)}`);
+  });
+  check("T15 ROUGE : etat --verifier refuse un Codex connecté par clé d'API (disponible false, motif), sans recopier la sortie de login status", () => {
+    const p = poste({ agy: false });
+    const r = p.lancer(["etat", "--verifier"], { env: { RECETTE_LOGIN: "Logged in using an API key - sk-proj-***ab12c" } });
+    const c = r.j.agents && r.j.agents.codex;
+    ok(c && c.verifie && c.verifie.ok === false && c.disponible === false && /clé d'API/.test(c.verifie.motif || ""), `codex : ${JSON.stringify(c)}`);
+    ok(!/sk-proj/.test(r.sortie), "la sortie de login status est recopiée");
+    ok(!r.j.disponibles.includes("codex"), `disponibles : ${r.j.disponibles}`);
+  });
+  check("T15 ROUGE : etat --verifier dit un Codex non connecté (Not logged in) et un Antigravity qui ne répond pas dans la borne", () => {
+    const p = poste();
+    const r = p.lancer(["etat", "--verifier"], { env: { RECETTE_LOGIN: "Not logged in", RECETTE_LOGIN_CODE: "1", RECETTE_ACTION: "bloque", AGENT_TIERS_SONDE_S: "2" }, timeout: 60000 });
+    const c = r.j.agents && r.j.agents.codex, g = r.j.agents && r.j.agents.antigravity;
+    ok(c && c.verifie.ok === false && /pas connecté/.test(c.verifie.motif || ""), `codex : ${JSON.stringify(c)}`);
+    ok(g && g.verifie.ok === false && /sans réponse en 2 s/.test(g.verifie.motif || "") && g.disponible === false, `antigravity : ${JSON.stringify(g)}`);
+    ok(r.j.verdict === "CLAUDE_SEUL", `verdict ${r.j.verdict}`);
+  });
+  check("T15 VERT : etat --verifier, abonnement ChatGPT et invites rendues : verifie.ok, puis etat sans --verifier rend le dernier succès", () => {
+    const p = poste();
+    const r = p.lancer(["etat", "--verifier"]);
+    ok(r.j.verdict === "PRET" && r.j.agents.codex.verifie.ok === true && r.j.agents.antigravity.verifie.ok === true, JSON.stringify(r.j.agents));
+    ok(r.j.agents.codex.verifie.le && r.j.agents.codex.verifie.motif, "le ou motif manquant");
+    const e = p.lancer(["etat"]);
+    ok(typeof e.j.agents.codex.dernier_succes === "string" && typeof e.j.agents.antigravity.dernier_succes === "string" && !e.j.agents.codex.verifie, JSON.stringify(e.j.agents));
+  });
+  check("T15 VERT : --verifier --a-blanc ne sonde rien, et un geste PASS devient le dernier succès de son agent", () => {
+    const p = poste();
+    const t = trace("t15-blanc");
+    const r = p.lancer(["etat", "--verifier", "--a-blanc"], { env: { RECETTE_TRACE: t } });
+    ok(r.code === 0 && /non jouée/.test(r.j.verification || "") && !existsSync(t), `${r.j.verification} ; sonde lancée : ${existsSync(t)}`);
+    const d = dossier("t15-succes", { "note.md": "une note\n" });
+    ok(relire(p, d).j.verdict === "PASS", "geste en échec");
+    const e = p.lancer(["etat"]);
+    ok(typeof e.j.agents.codex.dernier_succes === "string" && e.j.agents.antigravity.dernier_succes === null, JSON.stringify(e.j.agents));
+  });
+}
+
+// T9 — la consigne passe par un fichier réservé du dossier jetable ; r.error se recopie dans `erreur`.
+{
+  check("T9 ROUGE : une consigne de 40 000 caractères aboutit (PASS) ; l'argument ne porte qu'une invite courte qui nomme CONSIGNE-AGENT.md", () => {
+    const p = poste();
+    const d = dossier("t9-long", { "note.md": "une note\n" });
+    const t = trace("t9-long");
+    const r = relire(p, d, [], { consigne: consigne("t9-long", "Relis la note. " + "Contexte de relecture sans nom. ".repeat(1300)), env: { RECETTE_TRACE: t } });
+    const x = lireTrace(t);
+    ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code}, ${r.j.verdict}, statut ${r.j.statut}, erreur ${r.j.erreur}`);
+    ok(x && x.consigne && x.consigne.length > 40000, `consigne lue par l'agent : ${x && x.consigne ? x.consigne.length : 0} caractères`);
+    ok(x.invite.length < 400 && /CONSIGNE-AGENT\.md/.test(x.invite), `invite : ${x.invite.slice(0, 200)}`);
+  });
+  check("T9 ROUGE : une erreur de lancement (exécutable illisible) se recopie dans `erreur` avec son code", () => {
+    const p = poste({ codex: false });
+    const exe = join(p.H, "faux-agy.exe"); writeFileSync(exe, "ceci n'est pas un exécutable");
+    const d = dossier("t9-erreur", { "note.md": "une note\n" });
+    const r = relire(p, d, [], { agent: "antigravity", env: { AGENT_TIERS_AGY_JS: exe } });
+    ok(r.j.verdict === "FAIL" && /lancement de l'agent/.test(r.j.erreur || "") && /[A-Z]{3,}/.test(r.j.erreur || ""), `verdict ${r.j.verdict}, erreur « ${r.j.erreur} »`);
+  });
+  check("T9 VERT : CONSIGNE-AGENT.md quitte le dossier au retour, n'est pas un fichier écrit, et --a-blanc ne l'écrit pas", () => {
+    const p = poste();
+    const d = dossier("t9-retrait", { "note.md": "une note\n" });
+    const r = relire(p, d, [], { agent: "antigravity" });
+    ok(r.j.verdict === "PASS" && !existsSync(join(d, "CONSIGNE-AGENT.md")) && !(r.j.fichiers_ecrits || []).includes("CONSIGNE-AGENT.md"), `verdict ${r.j.verdict}, écrits ${JSON.stringify(r.j.fichiers_ecrits)}`);
+    const b = p.lancer(["concevoir", "--agent", "codex", "--dossier", d, "--consigne", consigne("t9-b"), "--a-blanc"]);
+    ok(b.code === 0 && !existsSync(join(d, "CONSIGNE-AGENT.md")) && b.j.consigne_fichier === "CONSIGNE-AGENT.md", `a-blanc : ${JSON.stringify(b.j).slice(0, 200)}`);
+  });
+}
+
+// T17 — la consigne de relire liste les fichiers du dossier, pour les deux agents.
+{
+  check("T17 ROUGE : relire liste les fichiers du dossier (chemin, taille, lignes, binaire), sous-dossier compris, pour Codex et Antigravity", () => {
+    for (const agent of ["codex", "antigravity"]) {
+      const p = poste();
+      const d = dossier(`t17-${agent}`, { "note.md": "a\nb\n", "references/secret.md": "un\ndeux\ntrois\n" });
+      writeFileSync(join(d, "logo.bin"), Buffer.from([0, 1, 2, 3, 4]));
+      const t = trace(`t17-${agent}`);
+      relire(p, d, [], { agent, env: { RECETTE_TRACE: t } });
+      const c = consigneRecue(lireTrace(t));
+      ok(/Inventaire du dossier courant/.test(c) && /- references\/secret\.md \(14 octets, 3 lignes\)/.test(c) && /- note\.md \(4 octets, 2 lignes\)/.test(c) && /- logo\.bin \(5 octets, binaire\)/.test(c), `${agent} : ${c.slice(-700)}`);
+      ok(c.indexOf("- logo.bin") < c.indexOf("- note.md") && c.indexOf("- note.md") < c.indexOf("- references/secret.md"), `${agent} : liste non triée`);
+      ok(c.lastIndexOf("Rappel d'outil") > c.indexOf("Inventaire du dossier"), `${agent} : le rappel d'outil doit rester la dernière consigne`);
+    }
+  });
+  check("T17 VERT : 200 entrées au plus (le reste compté), et concevoir ne porte pas d'inventaire", () => {
+    const p = poste();
+    const fichiers = {}; for (let i = 0; i < 205; i++) fichiers[`f${String(i).padStart(3, "0")}.txt`] = "x\n";
+    const d = dossier("t17-borne", fichiers);
+    const t = trace("t17-borne");
+    relire(p, d, [], { env: { RECETTE_TRACE: t } });
+    const c = consigneRecue(lireTrace(t));
+    ok(/205 fichier\(s\)/.test(c) && /les 200 premiers listés/.test(c) && /- f199\.txt/.test(c) && !/- f200\.txt/.test(c) && /et 5 autre\(s\) fichier\(s\)/.test(c), c.slice(-400));
+    const t2 = trace("t17-concevoir");
+    p.lancer(["concevoir", "--agent", "codex", "--dossier", dossier("t17-c", { "brief.md": "x\n" }), "--consigne", consigne("t17-c"), "--delai", "40"], { env: { RECETTE_TRACE: t2 } });
+    ok(!/Inventaire du dossier/.test(consigneRecue(lireTrace(t2))), "concevoir porte un inventaire");
+  });
+}
+
+// T6 — la porte des noms fermée sur panne ; PARTIEL pour les fichiers non lus ; le texte FINAL passe la porte.
+{
+  const lanceSansPorte = (nom, avecSkillMd) => copieSkill(nom, { avecSkillMd });
+  check("T6 ROUGE : porte des noms absente d'un skill installé (SKILL.md présent) : REFUS code 2, l'agent n'est pas lancé", () => {
+    const p = poste();
+    const t = trace("t6-absente");
+    const r = relire(p, dossier("t6-absente", { "note.md": "x\n" }), [], { lanceur: lanceSansPorte("t6-absente", true), env: { RECETTE_TRACE: t } });
+    ok(r.code === 2 && r.j.verdict === "REFUS" && /porte des noms absente/.test(r.j.message || "") && !existsSync(t), `exit ${r.code}, ${r.j.message}, lancé ${existsSync(t)}`);
+  });
+  check("T6 VERT : lanceur hors d'un skill installé (copie nue, sans SKILL.md) : NON_VERIFIE, alerte en tête de sortie, l'envoi part", () => {
+    const p = poste();
+    const r = relire(p, dossier("t6-nue", { "note.md": "x\n" }), [], { lanceur: lanceSansPorte("t6-nue", false) });
+    ok(r.j.verdict === "PASS" && r.j.controle_noms.verdict === "NON_VERIFIE" && /porte des noms NON_VERIFIE/.test(r.j.alerte_noms || ""), `${r.j.verdict} ${JSON.stringify(r.j.controle_noms)} ${r.j.alerte_noms}`);
+  });
+  check("T6 ROUGE : git en échec (introuvable dans le PATH) refuse l'envoi", () => {
+    const p = poste();
+    const vide = join(p.H, "path-sans-git"); mkdirSync(vide);
+    const t = trace("t6-git");
+    const r = relire(p, dossier("t6-git", { "note.md": "x\n" }), [], { env: { PATH: vide, RECETTE_TRACE: t } });
+    ok(r.code === 2 && /git en échec/.test(r.j.message || "") && !existsSync(t), `exit ${r.code}, ${r.j.message}`);
+  });
+  check("T6 ROUGE : une porte qui rend une sortie illisible, ou un verdict incohérent avec son code, refuse l'envoi", () => {
+    const p = poste();
+    const illisible = copieSkill("t6-illisible", { avecSkillMd: true, porte: "process.stdout.write('pas du JSON'); process.exit(0);\n" });
+    const a = relire(p, dossier("t6-illisible", { "note.md": "x\n" }), [], { lanceur: illisible });
+    ok(a.code === 2 && /verdict lisible/.test(a.j.message || ""), `illisible : exit ${a.code}, ${a.j.message}`);
+    const incoherent = copieSkill("t6-incoherent", { avecSkillMd: true, porte: "process.stdout.write(JSON.stringify({ verdict: 'PASS', findings: [] })); process.exit(1);\n" });
+    const b = relire(p, dossier("t6-incoherent", { "note.md": "x\n" }), [], { lanceur: incoherent });
+    ok(b.code === 2 && /incohérent/.test(b.j.message || ""), `PASS en code 1 : exit ${b.code}, ${b.j.message}`);
+    const inconnu = copieSkill("t6-inconnu", { avecSkillMd: true, porte: "process.stdout.write(JSON.stringify({ verdict: 'BIZARRE' })); process.exit(0);\n" });
+    const e = relire(p, dossier("t6-inconnu", { "note.md": "x\n" }), [], { lanceur: inconnu });
+    ok(e.code === 2 && /incohérent/.test(e.j.message || ""), `verdict inconnu : exit ${e.code}, ${e.j.message}`);
+  });
+  check("T6 ROUGE : une table des noms illisible (SKIP d'une autre cause que la table absente) refuse l'envoi, sans recopier la table", () => {
+    const p = poste();
+    const f = join(T, "table-illisible.json"); writeFileSync(f, `{ "noms": ["${NOM_FICTIF}" `);
+    const r = relire(p, dossier("t6-table-illisible", { "note.md": "x\n" }), [], { env: { FORGE_NOMS_INTERDITS: f } });
+    ok(r.code === 2 && /table des noms interdits est illisible/.test(r.j.message || "") && sansLeNom(r), `exit ${r.code}, ${r.j.message}`);
+  });
+  check("T6 VERT : la table absente du poste laisse partir l'envoi, NON_VERIFIE et alerte_noms en tête de sortie", () => {
+    const p = poste();
+    const r = relire(p, dossier("t6-sans-table", { "note.md": "x\n" }), [], { env: { FORGE_NOMS_INTERDITS: join(T, "absente.json"), FORGE_PRODUITS_PSEUDO: join(T, "absente.json"), FORGE_ROOT: join(T, "racine-sans-canal") } });
+    ok(r.j.verdict === "PASS" && r.j.controle_noms.verdict === "NON_VERIFIE" && /table des noms interdits absente/.test(r.j.controle_noms.motif || "") && /NON_VERIFIE/.test(r.j.alerte_noms || ""), `${r.j.verdict} ${JSON.stringify(r.j.controle_noms)}`);
+  });
+  check("T6 ROUGE : un fichier binaire et un fichier de plus de 5 Mo, non lus par la porte, rendent controle_noms PARTIEL avec leur compte", () => {
+    const p = poste();
+    const d = dossier("t6-partiel", { "note.md": "x\n" });
+    writeFileSync(join(d, "image.bin"), Buffer.from([0, 1, 2]));
+    writeFileSync(join(d, "gros.txt"), Buffer.alloc(5 * 1024 * 1024 + 10, 0x61));
+    const r = relire(p, d);
+    ok(r.j.controle_noms && r.j.controle_noms.verdict === "PARTIEL" && r.j.controle_noms.binaires_non_lus === 1 && r.j.controle_noms.non_copies_taille === 1, JSON.stringify(r.j.controle_noms));
+    ok(/porte des noms PARTIEL/.test(r.j.alerte_noms || "") && r.j.verdict === "PASS", `${r.j.verdict} ${r.j.alerte_noms}`);
+  });
+  check("T6 ROUGE : un nom présent seulement dans le texte ajouté par le lanceur (règles jointes, racine du parc) refuse l'envoi", () => {
+    const p = poste();
+    const t = trace("t6-final");
+    const r = p.lancer(["concevoir", "--agent", "codex", "--dossier", dossier("t6-final", { "brief.md": "Une maquette.\n" }), "--consigne", consigne("t6-final", "Conçois une maquette."), "--delai", "40"], { env: { FORGE_ROOT: join(T, NOM_FICTIF), RECETTE_TRACE: t } });
+    ok(r.code === 2 && /nom interdit/.test(r.j.message || "") && /texte posé par le lanceur/.test(r.j.message || "") && !existsSync(t) && sansLeNom(r), `exit ${r.code}, ${r.j.message}`);
+  });
+  check("T6 VERT : un dossier et une consigne propres partent, controle_noms PASS, aucune alerte", () => {
+    const r = relire(poste(), dossier("t6-propre", { "note.md": "Une note sans nom de la table.\n" }));
+    ok(r.j.verdict === "PASS" && r.j.controle_noms.verdict === "PASS" && !r.j.alerte_noms, `${r.j.verdict} ${JSON.stringify(r.j.controle_noms)} ${r.j.alerte_noms}`);
+  });
+}
+
+// T12 — pseudonymisation : « _ » frontière, consigne en mémoire, copie validée, rien de modifié sur refus, incident ou --a-blanc.
+{
+  const table = (nom, texte = `${NOM_FICTIF} => Client-Test\n`) => { const f = join(T, `pseudo-${nom}.txt`); writeFileSync(f, texte); return f; };
+  check("T12 ROUGE : « _ » borde un nom (client_<nom>_v2 devient client_Client-Test_v2), au remplacement comme au contrôle des résidus", () => {
+    const p = poste();
+    const d = dossier("t12-souligne", { "note.md": `fichier client_${NOM_FICTIF}_v2.py\n` });
+    const r = relire(p, d, ["--pseudonymes", table("souligne")]);
+    ok(r.code === 0 && readFileSync(join(d, "note.md"), "utf8") === "fichier client_Client-Test_v2.py\n", `exit ${r.code}, ${r.j.message || ""}, contenu ${existsSync(join(d, "note.md")) ? readFileSync(join(d, "note.md"), "utf8") : "absent"}`);
+  });
+  check("T12 ROUGE : la consigne de l'appelant est pseudonymisée en mémoire : l'agent reçoit l'emprunt, la porte laisse passer", () => {
+    const p = poste();
+    const t = trace("t12-consigne");
+    const r = relire(p, dossier("t12-consigne", { "note.md": "x\n" }), ["--pseudonymes", table("consigne")], { consigne: consigne("t12-consigne", `Relis la note du client ${NOM_FICTIF}.`), env: { RECETTE_TRACE: t } });
+    const c = consigneRecue(lireTrace(t));
+    ok(r.code === 0 && r.j.verdict === "PASS" && /client Client-Test\./.test(c) && !c.includes(NOM_FICTIF), `exit ${r.code}, ${r.j.message || ""}`);
+    ok(r.j.pseudonymisation && r.j.pseudonymisation.consigne_pseudonymisee === true && sansLeNom(r), JSON.stringify(r.j.pseudonymisation));
+  });
+  check("T12 ROUGE : un refus de la porte après pseudonymisation (un nom de produit hors de la table) laisse le dossier dans son état d'origine", () => {
+    const p = poste();
+    const d = dossier("t12-refus", { "note.md": `Le client ${NOM_FICTIF} et Produit-Fictif-Quark.\n`, [`${NOM_FICTIF}.md`]: "x\n" });
+    const avant = etatDe(d);
+    const r = relire(p, d, ["--pseudonymes", table("refus")]);
+    ok(r.code === 2 && /nom interdit/.test(r.j.message || ""), `exit ${r.code}, ${r.j.message}`);
+    ok(etatDe(d) === avant, `dossier modifié : ${lister(d).join(", ")}`);
+  });
+  check("T12 ROUGE : un incident d'écriture au remplacement (un dossier à renommer vers le nom d'un fichier) remet le dossier dans son état d'origine", () => {
+    const p = poste();
+    const d = dossier("t12-incident", { [`${NOM_FICTIF}/vues.md`]: "x\n", "Client-Test": "un fichier qui porte le nom de l'emprunt\n" });
+    const avant = etatDe(d);
+    const t = trace("t12-incident");
+    const r = relire(p, d, ["--pseudonymes", table("incident")], { env: { RECETTE_TRACE: t } });
+    ok(r.code === 2 && r.j.verdict === "REFUS" && /incident d'écriture/.test(r.j.message || "") && !existsSync(t), `exit ${r.code}, ${r.j.message || r.erreur.slice(-300)}`);
+    ok(etatDe(d) === avant, `dossier modifié : ${lister(d).join(", ")}`);
+  });
+  check("T12 ROUGE : --correspondance n'écrit pas sa table quand la porte la refuse (un nom dans un chemin lisible)", () => {
+    const p = poste();
+    const f = join(T, "corr-nom.txt"); writeFileSync(f, `f0001.py => clients/${NOM_FICTIF}/vues.py\n`);
+    const d = dossier("t12-corr", { "f0001.py": "x = 1\n" });
+    const r = relire(p, d, ["--correspondance", f]);
+    ok(r.code === 2 && /nom interdit/.test(r.j.message || "") && !existsSync(join(d, "CORRESPONDANCE-CHEMINS.txt")), `exit ${r.code}, table écrite ${existsSync(join(d, "CORRESPONDANCE-CHEMINS.txt"))}`);
+  });
+  check("T12 ROUGE : --a-blanc avec --pseudonymes ne modifie rien et rend les comptes", () => {
+    const p = poste();
+    const d = dossier("t12-blanc", { "note.md": `Le client ${NOM_FICTIF}.\n`, [`${NOM_FICTIF}-vue.py`]: "x = 1\n" });
+    const avant = etatDe(d);
+    const r = p.lancer(["relire", "--agent", "codex", "--dossier", d, "--consigne", consigne("t12-blanc"), "--pseudonymes", table("blanc"), "--a-blanc"]);
+    ok(r.code === 0 && r.j.pseudonymisation && r.j.pseudonymisation.fichiers_renommes === 1 && etatDe(d) === avant, `exit ${r.code}, ${JSON.stringify(r.j.pseudonymisation)}, modifié ${etatDe(d) !== avant}`);
+  });
+  check("T12 VERT : la pseudonymisation remplace contenus, noms de fichiers et sous-dossiers, et ne laisse aucune sauvegarde dans le dossier", () => {
+    const p = poste();
+    const d = dossier("t12-vert", { "note.md": `Le client ${NOM_FICTIF}.\n`, [`${NOM_FICTIF}/vues.py`]: `# vues de ${NOM_FICTIF}\n`, "propre.md": "rien\n" });
+    const r = relire(p, d, ["--pseudonymes", table("vert")]);
+    ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code}, ${r.j.message || ""}`);
+    ok(lister(d).join() === ["Client-Test/vues.py", "note.md", "propre.md"].join(), `fichiers : ${lister(d).join(", ")}`);
+    ok(readFileSync(join(d, "Client-Test", "vues.py"), "utf8") === "# vues de Client-Test\n" && readFileSync(join(d, "note.md"), "utf8") === "Le client Client-Test.\n", "contenus non remplacés");
+  });
+}
+
+// T21 — lancement asynchrone, arbre de processus arrêté au délai, résultat à la forme de spawnSync. Le petit-enfant est lancé détaché : sous
+// Windows, un enfant ordinaire d'un processus Node est dans le job de son parent, qui le tue à sa mort (libuv) ; un processus lancé hors de ce
+// job (détaché, ou par un binaire natif) survivait à l'arrêt du seul chef. Mesuré ici : sans `detached`, le cas ne distinguait pas la version
+// d'avant (le petit-enfant mourait de toute façon) ; avec, il la distingue.
+{
+  check("T21 ROUGE : au délai, le petit-enfant lancé par l'agent est arrêté avec lui (arbre), et le résultat dit « delai depasse », code nul", () => {
+    const p = poste();
+    const pid = join(T, "t21.pid");
+    const r = relire(p, dossier("t21", { "note.md": "x\n" }), [], { delai: "1", env: { RECETTE_ACTION: "petit-enfant;bloque", RECETTE_PETIT_ENFANT: PETIT_ENFANT, RECETTE_PID: pid, AGENT_TIERS_MARGE_S: "1" }, timeout: 90000 });
+    const n = existsSync(pid) ? Number(readFileSync(pid, "utf8")) : 0;
+    const enVie = n > 0 && vivant(n);
+    if (enVie) { try { process.kill(n); } catch { /* déjà arrêté */ } }
+    ok(n > 0, "le faux agent n'a pas lancé son petit-enfant");
+    ok(!enVie, `le petit-enfant ${n} survit au délai`);
+    ok(r.j.verdict === "FAIL" && r.j.statut === "delai depasse" && r.j.code === null, `verdict ${r.j.verdict}, statut ${r.j.statut}, code ${r.j.code}`);
+  });
+  check("T21 VERT : un petit-enfant qui tient la sortie de l'agent ne bloque pas le lanceur au délai", () => {
+    const p = poste();
+    const pid = join(T, "t21-herite.pid");
+    const debut = Date.now();
+    const r = relire(p, dossier("t21-herite", { "note.md": "x\n" }), [], { delai: "1", env: { RECETTE_ACTION: "petit-enfant;bloque", RECETTE_PETIT_ENFANT: PETIT_ENFANT, RECETTE_PID: pid, RECETTE_STDIO: "herite", AGENT_TIERS_MARGE_S: "1" }, timeout: 60000 });
+    const n = existsSync(pid) ? Number(readFileSync(pid, "utf8")) : 0;
+    if (n > 0 && vivant(n)) { try { process.kill(n); } catch { /* déjà arrêté */ } }
+    ok(!r.delai && r.j.statut === "delai depasse" && Date.now() - debut < 45000, `bloqué : ${r.delai ? "délai de la recette atteint" : r.j.statut}, ${Math.round((Date.now() - debut) / 1000)} s`);
+  });
+  check("T21 VERT : un agent qui rend vite reste PASS, code 0, durée courte", () => {
+    const r = relire(poste(), dossier("t21-vite", { "note.md": "x\n" }));
+    ok(r.j.verdict === "PASS" && r.j.code === 0 && r.j.duree_s < 30, `verdict ${r.j.verdict}, code ${r.j.code}, ${r.j.duree_s} s`);
+  });
+}
+
+// T16 — moindre privilège d'Antigravity, TEMP et TMP de l'agent dans le dossier temporaire du geste.
+{
+  const geste = (verbe, agent, t, plus = []) => {
+    const p = poste();
+    const d = dossier(`t16-${verbe}-${agent}`, { "note.md": "x\n", "extrait.mp3": "ID3" });
+    const base = verbe === "image" ? ["--prompt", "un phare", "--nom", "phare.png"] : verbe === "transcrire" ? ["--audio", "extrait.mp3"] : ["--consigne", consigne(`t16-${verbe}`)];
+    p.lancer([verbe, "--agent", agent, "--dossier", d, ...base, "--delai", "40", ...plus], { env: { RECETTE_TRACE: t } });
+    return lireTrace(t);
+  };
+  check("T16 ROUGE : Antigravity ne reçoit command(*) que pour concevoir ; image et transcrire écrivent sans commande, relire lit seulement", () => {
+    const allow = (v) => { const x = geste(v, "antigravity", trace(`t16-${v}`)); return x && x.reglages ? JSON.parse(x.reglages).permissions.allow : null; };
+    const i = allow("image"), t = allow("transcrire"), c = allow("concevoir"), r = allow("relire");
+    ok(i && !i.includes("command(*)") && i.some((a) => a.startsWith("write_file(")), `image : ${JSON.stringify(i)}`);
+    ok(t && !t.includes("command(*)") && t.some((a) => a.startsWith("write_file(")), `transcrire : ${JSON.stringify(t)}`);
+    ok(c && c.includes("command(*)"), `concevoir : ${JSON.stringify(c)}`);
+    ok(r && r.length === 1 && r[0].startsWith("read_file("), `relire : ${JSON.stringify(r)}`);
+  });
+  check("T16 ROUGE : la consigne d'image et de transcrire chez Antigravity interdit toute commande en tête ; concevoir garde une commande par appel", () => {
+    const i = consigneRecue(geste("image", "antigravity", trace("t16-c-image"))), t = consigneRecue(geste("transcrire", "antigravity", trace("t16-c-tr"))), c = consigneRecue(geste("concevoir", "antigravity", trace("t16-c-conc")));
+    for (const [nom, x] of [["image", i], ["transcrire", t]]) ok(x.indexOf("N'exécute AUCUNE commande") >= 0 && x.indexOf("N'exécute AUCUNE commande") < 300 && !/Une seule commande par appel/.test(x), `${nom} : ${x.slice(0, 300)}`);
+    ok(/Une seule commande par appel/.test(c) && !/N'exécute AUCUNE commande/.test(c), `concevoir : ${c.slice(0, 300)}`);
+  });
+  check("T16 ROUGE : TEMP et TMP de l'agent désignent le dossier temporaire du geste (sous le %TEMP% du poste), où vivent reglages.json et derniere.txt", () => {
+    const g = geste("concevoir", "antigravity", trace("t16-temp-agy"));
+    const x = geste("relire", "codex", trace("t16-temp-codex"));
+    for (const [nom, v] of [["antigravity", g], ["codex", x]]) {
+      ok(v && v.temp && v.temp === v.tmp && v.temp !== tmpdir() && v.temp.startsWith(tmpdir()) && /agent-tiers-/.test(v.temp.split(sep).pop()), `${nom} : TEMP ${v && v.temp}, TMP ${v && v.tmp}`);
+    }
+    ok(g.reglagesDansTemp === true && x.derniereDansTemp === true, `reglages.json dans TEMP : ${g.reglagesDansTemp} ; derniere.txt dans TEMP : ${x.derniereDansTemp}`);
+  });
+}
+
+// T22 — une relecture qui écrit dans son entrée n'est plus PASS.
+{
+  check("T22 ROUGE : un relecteur qui modifie un fichier d'entrée rend FAIL (code 1), le fichier nommé", () => {
+    const r = relire(poste(), dossier("t22-modifie", { "note.md": "x\n" }), [], { env: { RECETTE_ACTION: "modifie:note.md" } });
+    ok(r.j.verdict === "FAIL" && r.code === 1 && /modifié/.test(r.j.motif || "") && (r.j.fichiers_entree_modifies || []).join() === "note.md", `verdict ${r.j.verdict}, exit ${r.code}, ${r.j.motif}`);
+  });
+  check("T22 ROUGE : un relecteur qui supprime un fichier d'entrée rend FAIL (code 1)", () => {
+    const r = relire(poste(), dossier("t22-supprime", { "note.md": "x\n", "autre.md": "y\n" }), [], { agent: "antigravity", env: { RECETTE_ACTION: "supprime:autre.md" } });
+    ok(r.j.verdict === "FAIL" && r.code === 1 && (r.j.fichiers_entree_supprimes || []).join() === "autre.md", `verdict ${r.j.verdict}, ${JSON.stringify(r.j.fichiers_entree_supprimes)}`);
+  });
+  check("T22 VERT : un fichier neuf ajoute un avertissement sans changer le verdict ; sans écriture, aucun avertissement ; concevoir n'est pas concerné", () => {
+    const a = relire(poste(), dossier("t22-neuf", { "note.md": "x\n" }), [], { env: { RECETTE_ACTION: "ecrit:brouillon.txt" } });
+    ok(a.j.verdict === "PASS" && a.code === 0 && /brouillon\.txt/.test(a.j.avertissement || "") && /lecture seule/.test(a.j.avertissement || ""), `verdict ${a.j.verdict}, ${a.j.avertissement}`);
+    const b = relire(poste(), dossier("t22-rien", { "note.md": "x\n" }));
+    ok(b.j.verdict === "PASS" && !b.j.avertissement, `sans écriture : ${b.j.avertissement}`);
+    const p = poste();
+    const c = p.lancer(["concevoir", "--agent", "codex", "--dossier", dossier("t22-concevoir", { "brief.md": "x\n" }), "--consigne", consigne("t22-c"), "--delai", "40"], { env: { RECETTE_ACTION: "modifie:brief.md;ecrit:maquette.html" } });
+    ok(c.j.verdict === "PASS" && !c.j.fichiers_entree_modifies, `concevoir : ${c.j.verdict} ${c.j.motif || ""}`);
+  });
+}
+
+// T14 — journal des gestes, sans chemin, sans contenu, sans nom.
+{
+  const journal = (p) => { const f = join(p.env.FORGE_UTILISATEUR_DIR, "agents-tiers-journal.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []; };
+  const CLES = ["ts", "geste", "agent", "modele", "effort", "duree_s", "verdict", "statut", "extraits", "fichiers_ecrits", "version_skill"];
+  check("T14 VERT : un geste ajoute une ligne aux 11 clés de l'interface, sans chemin ni nom de fichier ni contenu", () => {
+    const p = poste();
+    const d = dossier(`t14-${NOM_FICTIF.length}`, { "secret-dossier.md": "contenu secret\n" });
+    const r = relire(p, d, ["--json"], { env: { RECETTE_RENDU: '{"defauts":[{"fichier":"secret-dossier.md","ligne":1,"extrait":"contenu secret"}]}', RECETTE_ACTION: "ecrit:brouillon.txt" } });
+    const l = journal(p);
+    ok(r.j.verdict === "PASS" && l.length === 1, `verdict ${r.j.verdict}, ${l.length} ligne(s)`);
+    ok(Object.keys(l[0]).join() === CLES.join(), `clés : ${Object.keys(l[0]).join()}`);
+    ok(l[0].geste === "relire" && l[0].agent === "codex" && l[0].modele === "gpt-6.2-sol" && l[0].effort === "high" && l[0].verdict === "PASS" && l[0].fichiers_ecrits === 1 && Number.isFinite(l[0].duree_s), JSON.stringify(l[0]));
+    ok(l[0].extraits && l[0].extraits.total === 1 && l[0].extraits.verifies === 1 && l[0].extraits.introuvables === 0, JSON.stringify(l[0].extraits));
+    const brut = JSON.stringify(l[0]);
+    ok(!brut.includes(d) && !brut.includes(d.replace(/\\/g, "\\\\")) && !/secret|brouillon|t14-/.test(brut), `chemin ou contenu dans le journal : ${brut}`);
+  });
+  check("T14 ROUGE : AGENT_TIERS_JOURNAL=0, --a-blanc et etat n'écrivent rien ; un refus s'écrit avec son verdict", () => {
+    const p = poste();
+    const d = dossier("t14-coupe", { "note.md": "x\n" });
+    relire(p, d, [], { env: { AGENT_TIERS_JOURNAL: "0" } });
+    p.lancer(["relire", "--agent", "codex", "--dossier", d, "--consigne", consigne("t14-b"), "--a-blanc"]);
+    p.lancer(["etat"]);
+    ok(journal(p).length === 0, `${journal(p).length} ligne(s) écrite(s)`);
+    p.lancer(["relire", "--agent", "codex", "--dossier", join(T, "dossier-introuvable"), "--consigne", consigne("t14-c")]);
+    const l = journal(p);
+    ok(l.length === 1 && l[0].verdict === "REFUS" && l[0].agent === "codex" && l[0].modele === null, JSON.stringify(l));
+  });
+  check("T14 VERT : une écriture du journal qui échoue ne change pas le verdict", () => {
+    const p = poste();
+    const fichier = join(p.H, "pas-un-dossier"); writeFileSync(fichier, "x");
+    const r = relire(p, dossier("t14-echec", { "note.md": "x\n" }), [], { env: { FORGE_UTILISATEUR_DIR: fichier } });
+    ok(r.j.verdict === "PASS" && r.code === 0, `verdict ${r.j.verdict}, exit ${r.code}`);
+  });
+}
+
+// T18 — jouerOraclesDesign(dossier, pages), extraite du lanceur et jouée telle quelle (le lot v1 l'appelle après concevoir).
+{
+  const source = readFileSync(LANCEUR, "utf8");
+  const extraire = (nom) => {
+    const i = source.indexOf(`function ${nom}(`);
+    if (i < 0) return null;
+    let profondeur = 0;
+    for (let k = source.indexOf("{", i); k < source.length; k++) {
+      if (source[k] === "{") profondeur++;
+      else if (source[k] === "}" && --profondeur === 0) return source.slice(i, k + 1);
+    }
+    return null;
+  };
+  const src = extraire("jouerOraclesDesign");
+  const jouer = (env, dossierPages, pages) => {
+    const garde = {};
+    for (const [k, v] of Object.entries(env)) { garde[k] = process.env[k]; if (v === null) delete process.env[k]; else process.env[k] = v; }
+    try {
+      const f = new Function("spawnSync", "existsSync", "mkdtempSync", "rmSync", "join", "dirname", "tmpdir", "DOSSIER_SKILL", `${src}\nreturn jouerOraclesDesign;`)(spawnSync, existsSync, mkdtempSync, rmSync, join, dirname, tmpdir, SKILL);
+      return f(dossierPages, pages);
+    } finally { for (const [k, v] of Object.entries(garde)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+  };
+  const racine = join(T, "parc-oracles"); mkdirSync(join(racine, "digit-ai-forge-design", "oracles"), { recursive: true });
+  const runOracles = (verdict, bloquants, code) => writeFileSync(join(racine, "digit-ai-forge-design", "oracles", "run-oracles-design.mjs"), `process.stdout.write(JSON.stringify({ verdict: "${verdict}", oracles: [{ oracle: "x", findings: ${JSON.stringify(Array.from({ length: bloquants }, () => ({ sev: "bloquant" })))} }] })); process.exit(${code});\n`);
+  const render = (nom, corps) => { const f = join(T, `render-${nom}.js`); writeFileSync(f, corps); return f; };
+  const d = dossier("t18", { "maquette.html": "<html></html>", "DIRECTION.md": "x" });
+  check("T18 ROUGE→VERT : la fonction existe ; render_page FAIL (3 bloquants) et run-oracles-design PASS rendent la page FAIL, bloquants comptés", () => {
+    ok(src, "jouerOraclesDesign absente du lanceur");
+    runOracles("PASS", 0, 0);
+    const rp = render("fail", `process.stdout.write(JSON.stringify({ verdict: "FAIL", breakpoints: { "1280": { blocking: 2 }, "390": { blocking: 1 } } })); process.exit(1);\n`);
+    const o = jouer({ AGENT_TIERS_RENDER_PAGE: rp, FORGE_ROOT: racine, AGENT_TIERS_ORACLES_DESIGN: null }, d, ["maquette.html", "DIRECTION.md"]);
+    ok(o.joue === true && o.resultats.length === 1 && o.resultats[0].page === "maquette.html" && o.resultats[0].verdict === "FAIL" && o.resultats[0].bloquants === 3, JSON.stringify(o));
+    ok(o.resultats[0].oracles.render_page.verdict === "FAIL" && o.resultats[0].oracles.run_oracles_design.verdict === "PASS", JSON.stringify(o.resultats[0].oracles));
+    ok(!existsSync(join(d, ".oracles")) && lister(d).join() === "DIRECTION.md,maquette.html", `le dossier jetable a reçu des captures : ${lister(d).join()}`);
+  });
+  check("T18 VERT : les deux oracles PASS rendent PASS ; un bloquant de run-oracles-design rend FAIL", () => {
+    ok(src, "jouerOraclesDesign absente du lanceur");
+    const rp = render("pass", `process.stdout.write(JSON.stringify({ verdict: "PASS", breakpoints: { "1280": { blocking: 0 } } })); process.exit(0);\n`);
+    runOracles("PASS", 0, 0);
+    const a = jouer({ AGENT_TIERS_RENDER_PAGE: rp, FORGE_ROOT: racine, AGENT_TIERS_ORACLES_DESIGN: null }, d, ["maquette.html"]);
+    ok(a.joue && a.resultats[0].verdict === "PASS" && a.resultats[0].bloquants === 0, JSON.stringify(a));
+    runOracles("FAIL", 2, 1);
+    const b = jouer({ AGENT_TIERS_RENDER_PAGE: rp, FORGE_ROOT: racine, AGENT_TIERS_ORACLES_DESIGN: null }, d, ["maquette.html"]);
+    ok(b.resultats[0].verdict === "FAIL" && b.resultats[0].bloquants === 2, JSON.stringify(b));
+  });
+  check("T18 ROUGE : un oracle qui dépasse la borne par page rend la page FAIL avec son motif, dans la borne", () => {
+    ok(src, "jouerOraclesDesign absente du lanceur");
+    const rp = render("bloque", "setInterval(() => {}, 1000);\n");
+    const debut = Date.now();
+    const o = jouer({ AGENT_TIERS_RENDER_PAGE: rp, FORGE_ROOT: join(T, "parc-vide"), AGENT_TIERS_ORACLES_BORNE_S: "2", AGENT_TIERS_ORACLES_DESIGN: null }, d, ["maquette.html"]);
+    ok(o.joue && o.resultats[0].verdict === "FAIL" && /borne de 2 s dépassée/.test(o.resultats[0].oracles.render_page.motif || "") && Date.now() - debut < 20000, `${JSON.stringify(o)} en ${Date.now() - debut} ms`);
+  });
+  check("T18 VERT : AGENT_TIERS_ORACLES_DESIGN=0, aucun oracle sur le poste, ou aucune page HTML : joue false, avec son motif", () => {
+    ok(src, "jouerOraclesDesign absente du lanceur");
+    const a = jouer({ AGENT_TIERS_ORACLES_DESIGN: "0" }, d, ["maquette.html"]);
+    ok(a.joue === false && /AGENT_TIERS_ORACLES_DESIGN=0/.test(a.motif), JSON.stringify(a));
+    const b = jouer({ AGENT_TIERS_RENDER_PAGE: join(T, "render-absent.py"), FORGE_ROOT: join(T, "parc-vide"), AGENT_TIERS_ORACLES_DESIGN: null }, d, ["maquette.html"]);
+    ok(b.joue === false && /aucun oracle de design/.test(b.motif), JSON.stringify(b));
+    const e = jouer({ AGENT_TIERS_ORACLES_DESIGN: null }, d, ["DIRECTION.md"]);
+    ok(e.joue === false && /aucune page HTML/.test(e.motif), JSON.stringify(e));
+  });
+}
+
+rmSync(T, { recursive: true, force: true });
+console.log(`lancement : ${pass} PASS, ${fail} FAIL`);
+process.exit(fail ? 1 : 0);
