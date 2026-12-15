@@ -1,0 +1,24 @@
+{
+ "role": "Modèles par défaut des agents tiers et effort par geste du skill delegue-a-codex-et-gemini, lus par scripts/agent-tiers.mjs (T19 de la revue 20261215a, loi transverse 4 : une donnée volatile est une donnée, datée et sourcée, jamais écrite dans le code). --modele et --effort les remplacent pour un appel. Un fichier absent, illisible ou incomplet refuse le geste (code 2).",
+ "date": "2026-12-15",
+ "source": "Valeurs écrites en dur dans agent-tiers.mjs jusqu'à la version 1.12.0 du skill (lignes 88 et 263), reprises telles quelles ; SKILL.md 1.12.0, section des modèles par défaut ; references/installer-codex-et-gemini.md (Codex CLI 0.171.0 mesuré le 21/11/2026, Antigravity 1.5.14).",
+ "modeles": {
+  "codex": {
+   "modele": "gpt-6.2-sol",
+   "date": "2026-11-23",
+   "source": "essais du 23/11/2026 (D-240 (b), réponse du porteur à D-231) : relire 175 s, concevoir plus de 430 s, image 90 s (SKILL.md 1.12.0, table des durées)"
+  },
+  "antigravity": {
+   "modele": "gemini-4-neon-high",
+   "date": "2026-11-23",
+   "source": "essais du 23/11/2026 (relire 261 s, concevoir 326 s, image 162 s) et du 05/12/2026 (transcrire 18 min 45 s en 503 s puis 271 s, RP-231 et RP-232) (SKILL.md 1.12.0, table des durées)"
+  }
+ },
+ "effort_par_geste": {
+  "relire": "high",
+  "concevoir": "high",
+  "image": "high",
+  "transcrire": "high"
+ },
+ "a_mesurer": "medium pour image et transcrire est à mesurer avant bascule (revue 20261215a, T19) : aucune mesure de qualité ni de durée n'existe à cet effort ; toutes les valeurs restent à high jusqu'à cette mesure."
+}
