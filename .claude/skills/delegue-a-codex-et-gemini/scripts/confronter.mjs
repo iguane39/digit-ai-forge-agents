@@ -16,18 +16,28 @@
  * --sortie, champ `revelation`, à lire après l'arbitrage.
  *
  * Usage :
- *   node confronter.mjs --claude <c.json> [--codex <x.json>] [--antigravity <g.json>] --dossier <d> [--sortie <f>] [--md <f>]
+ *   node confronter.mjs --claude <c.json> [--codex <x.json>] [--antigravity <g.json>] --dossier <d> [--correspondance <table>] [--sortie <f>] [--md <f>] [--details <f.md>]
  *   --dossier : le dossier où se lisent les fichiers que cite la réponse de Claude (l'entrée du Trio).
+ *   --correspondance : la table « nom d'emprunt => chemin lisible » du lanceur, relayée à verifier-extraits (V14).
+ *   --details : le détail anonyme de chaque groupe, sous chaque étiquette : titre, lieu, extrait, preuve, proposition (V9).
  *   --sortie absent : le JSON complet s'écrit dans le dossier temporaire du poste, et la sortie standard en donne le chemin.
- *   TRIO_LANCEUR_JS (recettes seulement) : un faux lanceur à la place d'agent-tiers.mjs.
- * Sortie standard : {verdict, sources, constats, matrice, controle_extraits_claude, tableau, revelation: {fichier, consigne}}
- * Exit : 0 PASS · 4 PARTIEL (un extrait de Claude introuvable ou non vérifiable, ou contrôle non joué : motif dit) · 2 usage refusé.
+ *   node confronter.mjs --variantes --claude <dossier> --codex <dossier> --antigravity <dossier> --sortie <dossier> [--revelation <f.json>]   (V10)
+ *     tire les lettres A, B, C, copie chaque dossier de livrables de conception sous <sortie>/A, B, C sans fichier ni texte qui nomme un modèle,
+ *     y joint les captures à 375 et 1280 px (render_page.py du skill frère, quand il est présent), écrit la révélation dans un fichier à part.
+ *   TRIO_LANCEUR_JS (recettes seulement) : un faux lanceur à la place d'agent-tiers.mjs ; AGENT_TIERS_RENDER_PAGE : un faux rendu.
+ * Sortie standard : {verdict, sources, sources_ecartees, constats, matrice (vu par 1, 2, 3 : aucun compte par étiquette, V9), controle_extraits_claude,
+ *   tableau, details, revelation: {fichier, consigne}} ; les comptes par étiquette ne sont que dans le fichier --sortie (champ `comptes_par_etiquette`).
+ * Exit : 0 PASS · 4 PARTIEL (un extrait de Claude introuvable ou non vérifiable dès le premier, une source écartée pour son verdict FAIL ou REFUS,
+ *   ou contrôle non joué : motif dit) · 2 usage refusé.
  * Non jugé : le sens d'un constat. Le regroupement est une proposition : deux constats distincts sur une même ligne se
  * regroupent, deux paraphrases sans lieu commun peuvent rester séparées ; l'arbitrage corrige le tableau, il ne le recopie pas.
+ * --variantes ne juge ni ce que montre une image (un logo, une capture qui écrit un nom de modèle), ni les octets d'un fichier non texte codé
+ * autrement qu'en ASCII ou en latin1 : seuls les noms de fichier, le texte des fichiers texte et les octets ASCII des autres fichiers sont lus.
+ * L'aveugle de V9 tient entre les sources : Claude reconnaît ses propres titres, et un compte par étiquette se refait en comptant les lignes du tableau.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
-import { join, resolve, dirname } from "node:path";
+import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync, mkdirSync, readdirSync, statSync, copyFileSync } from "node:fs";
+import { join, resolve, dirname, extname, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { randomInt } from "node:crypto";
@@ -44,35 +54,49 @@ const LOC_CHAINE = /^(.+?\.[A-Za-z0-9]{1,8}):L?(\d+)(?:\s*[-–]\s*L?(\d+))?$/;
 // Ce qui fait d'un élément de liste un constat : un titre. La gravité se lit sous l'un de ces noms, puis se ramène à 4 classes.
 const CLES_TITRE = ["titre", "title", "constat", "defaut", "défaut", "probleme", "problème", "proposition", "intitule", "intitulé", "resume", "résumé", "description", "texte", "nom"];
 const CLES_GRAVITE = ["gravite", "gravité", "severite", "sévérité", "severity", "classe", "niveau", "priorite", "priorité"];
+// V9 : ce que le détail anonyme rend d'un constat en plus de son titre, de son lieu et de son extrait.
+const CLES_PREUVE = ["preuve", "evidence", "justification", "raison"];
+const CLES_CORRECTION = ["correction", "remede", "remède", "fix", "suggestion", "recommandation", "proposition"];
 export const ECART_LIGNES = 3;
 export const SEUIL_TITRE = 0.5;
 export const SOURCES = ["claude", "codex", "antigravity"];
 const ORDRE_GRAVITE = { grave: 0, majeur: 1, "non classé": 2, mineur: 3 };
+// V14 : les listes d'un JSON de relecture qui ne sont pas des constats (preuve de lecture, ce que le relecteur écarte, ses sources) : un objet
+// `{nom}` de `fichiers_lus` n'est pas un constat, même quand sa clé `nom` ou `texte` ressemble à un titre.
+const LISTES_HORS_CONSTATS = new Set(["fichiers_lus", "preuves_lecture", "non_verifie", "ce_qui_tient", "constats_ecartes", "sources"]);
 
 const premiereChaine = (n, cles) => { for (const k of cles) if (typeof n[k] === "string" && n[k].trim()) return n[k].trim(); return ""; };
 
-/** La gravité d'un constat ramenée à grave, majeur, mineur ou « non classé ». */
+/**
+ * La gravité d'un constat ramenée à grave, majeur, mineur ou « non classé ». V31 : « medium », « moyen », « moyenne » et « modéré » ne sont
+ * plus rangés en majeur : un relecteur qui dit « moyen » n'a pas dit « majeur », et l'arbitrage lit le constat à la source.
+ */
 export function normaliserGravite(g) {
   const s = String(g || "").toLowerCase();
   if (/mineur|minor|faible|low|cosm/.test(s)) return "mineur";
-  if (/majeur|major|high|élev|elev|important|moyen|medium/.test(s)) return "majeur";
+  if (/majeur|major|high|élev|elev|important/.test(s)) return "majeur";
   if (/grave|critique|critical|bloquant|blocker|s[ée]v[èe]re/.test(s)) return "grave";
   return "non classé";
 }
 
-/** Le lieu d'un constat : { fichier, ligne } lu sur le nœud, puis sur ses enfants (une preuve imbriquée), ou null. */
+/**
+ * Le lieu d'un constat : { fichier, ligne } lu sur le nœud, puis sur ses enfants (une preuve imbriquée), ou null. V14, dans l'ordre du lanceur
+ * (`localiser` d'agent-tiers.mjs) : le couple explicite `fichier` et `ligne` d'abord, puis une chaîne « fichier:ligne » d'un autre champ, jamais
+ * celle d'un champ extrait (une citation « v2.1:3 » n'est pas un lieu), puis le fichier seul.
+ */
 function localiser(n) {
-  for (const v of Object.values(n)) {
-    if (typeof v !== "string") continue;
-    const m = LOC_CHAINE.exec(v.trim());
-    if (m) return { fichier: m[1], ligne: Number(m[2]) };
-  }
   const f = premiereChaine(n, CLES_FICHIER);
   if (f) {
     const lg = CLES_LIGNE.map((k) => n[k]).find((v) => v !== undefined && v !== null && v !== "");
     const m = lg === undefined ? null : /^L?(\d+)/.exec(String(lg).trim());
-    return { fichier: f, ligne: m ? Number(m[1]) : null };
+    if (m) return { fichier: f, ligne: Number(m[1]) };
   }
+  for (const [k, v] of Object.entries(n)) {
+    if (CLES_EXTRAIT.includes(k) || typeof v !== "string") continue;
+    const m = LOC_CHAINE.exec(v.trim());
+    if (m) return { fichier: m[1], ligne: Number(m[2]) };
+  }
+  if (f) return { fichier: f, ligne: null };
   for (const v of Object.values(n)) {
     if (v === null || typeof v !== "object") continue;
     for (const x of Array.isArray(v) ? v : [v]) if (x && typeof x === "object" && !Array.isArray(x)) { const l = localiser(x); if (l) return l; }
@@ -98,14 +122,17 @@ export function extraireConstats(json) {
   const marche = (v, chemin, dansListe) => {
     if (Array.isArray(v)) return v.forEach((x, i) => marche(x, `${chemin}[${i}]`, true));
     if (v === null || typeof v !== "object") return;
-    const titre = dansListe ? premiereChaine(v, CLES_TITRE) : "";
+    const cleTitre = dansListe ? CLES_TITRE.find((k) => typeof v[k] === "string" && v[k].trim()) : undefined;
+    const titre = cleTitre ? v[cleTitre].trim() : "";
     if (titre) {
       const loc = localiser(v);
+      // V9 : la preuve et la proposition de correction vont au détail anonyme ; la clé qui a servi de titre ne sert pas de proposition.
       out.push({ chemin: chemin || "(racine)", titre: titre.replace(/\s+/g, " ").slice(0, 200), gravite: normaliserGravite(premiereChaine(v, CLES_GRAVITE)),
-        fichier: loc ? loc.fichier : null, ligne: loc ? loc.ligne : null, extrait: extraitDe(v) || null });
+        fichier: loc ? loc.fichier : null, ligne: loc ? loc.ligne : null, extrait: extraitDe(v) || null,
+        preuve: premiereChaine(v, CLES_PREUVE) || null, correction: premiereChaine(v, CLES_CORRECTION.filter((k) => k !== cleTitre)) || null });
       return;
     }
-    for (const [k, x] of Object.entries(v)) if (x !== null && typeof x === "object") marche(x, chemin ? `${chemin}.${k}` : k, false);
+    for (const [k, x] of Object.entries(v)) if (x !== null && typeof x === "object" && !LISTES_HORS_CONSTATS.has(k)) marche(x, chemin ? `${chemin}.${k}` : k, false);
   };
   marche(json, "", false);
   return out;
@@ -125,9 +152,11 @@ export function dice(a, b) {
   return (2 * n) / (a.size + b.size);
 }
 const normChemin = (f) => String(f).trim().replace(/\\/g, "/").replace(/^(\.\/)+/, "").toLowerCase();
+// V14 : le nom seul ne rapproche 2 chemins que si l'un des deux n'a pas de dossier (« doc.md » et « scripts/doc.md ») : « a/doc.md » et
+// « b/doc.md » sont 2 fichiers. Un chemin qui en prolonge un autre par ses dossiers (« src/scripts/doc.md ») reste le même fichier.
 export function memeFichier(f1, f2) {
   const a = normChemin(f1), b = normChemin(f2);
-  return a === b || a.endsWith("/" + b) || b.endsWith("/" + a) || a.split("/").pop() === b.split("/").pop();
+  return a === b || a.endsWith("/" + b) || b.endsWith("/" + a);
 }
 /** 2 et plus : même fichier, lignes à ECART_LIGNES près ; de SEUIL_TITRE à 1 : titres proches, lieux compatibles ; 0 : sans rapport. */
 export function proximite(c, m) {
@@ -192,11 +221,14 @@ export function etatExtrait(constat, controle) {
   return "vérifié";
 }
 
-/** La réponse de Claude passe par le geste `verifier-extraits` du lanceur (interface 5) : mêmes règles que `relire --json`. */
-export function verifierExtraitsClaude(fichierJson, dossier) {
+/**
+ * La réponse de Claude passe par le geste `verifier-extraits` du lanceur (interface 5) : mêmes règles que `relire --json`. V14 : une entrée tierce
+ * en JSON nu (sans le contrôle d'une sortie du lanceur) y passe aussi, et `--correspondance <table>` lui est relayée.
+ */
+export function verifierExtraitsClaude(fichierJson, dossier, correspondance = null) {
   const l = lanceur();
   if (!existsSync(l)) return { joue: false, motif: `lanceur absent : ${l}` };
-  const r = spawnSync(process.execPath, [l, "verifier-extraits", "--json", fichierJson, "--dossier", dossier], { encoding: "utf8", timeout: 120000, maxBuffer: 16 * 1024 * 1024 });
+  const r = spawnSync(process.execPath, [l, "verifier-extraits", "--json", fichierJson, "--dossier", dossier, ...(correspondance ? ["--correspondance", correspondance] : [])], { encoding: "utf8", timeout: 120000, maxBuffer: 16 * 1024 * 1024 });
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* jugé plus bas */ }
   if (!j || !j.controle_extraits || !["PASS", "PARTIEL"].includes(j.verdict))
     return { joue: false, motif: `le lanceur n'a pas rendu de contrôle des extraits (code ${r.status}${j && j.message ? ` : ${j.message}` : ""})` };
@@ -205,8 +237,30 @@ export function verifierExtraitsClaude(fichierJson, dossier) {
 
 const cellule = (s) => String(s ?? "").replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim();
 
+// V9 : les mots qui nomment une source ou son éditeur se masquent dans le détail anonyme : un titre, un chemin ou une preuve qui dit « Codex »
+// trahit sa source aussi sûrement qu'une clé `relecteur`.
+const MOTS_MODELE = /claude|codex|gemini|antigravity|anthropic|openai|\bgpt[\w.-]*|\bagy\b/gi;
+export const masquer = (s, par = "[masqué]") => String(s ?? "").replace(MOTS_MODELE, par);
+
+/**
+ * V9 : le détail anonyme. Pour chaque groupe du tableau (même numéro), sous chaque étiquette : titre, lieu, extrait, preuve et proposition de la
+ * source, sans clé ni nom de source (l'arbitre ouvre ce fichier, jamais les sorties nommées). Aucun compte par étiquette n'y est écrit.
+ */
+export function detailMarkdown({ groupes, etiquette }) {
+  const v = (s) => (s === null || s === undefined || String(s).trim() === "" ? "—" : masquer(String(s).replace(/\s+/g, " ").trim()));
+  const lieu = (m) => (m.fichier ? `${m.fichier}${m.ligne !== null ? `:${m.ligne}` : ""}` : null);
+  const out = ["# Détail anonyme des constats", "",
+    "Un groupe par constat du tableau d'arbitrage, sous le même numéro ; sous chaque étiquette, ce que la source a écrit. Les mots qui nomment une source sont masqués. La correspondance des étiquettes se lit après l'arbitrage.", ""];
+  groupes.forEach((g, i) => {
+    out.push(`## Constat ${i + 1} (${g.gravite}) : ${v(g.titre)}`, "");
+    for (const m of [...g.membres].sort((a, b) => etiquette[a.source].localeCompare(etiquette[b.source])))
+      out.push(`### ${etiquette[m.source]}`, "", `- Titre : ${v(m.titre)}`, `- Lieu : ${v(lieu(m))}`, `- Extrait : ${v(m.extrait)}`, `- Preuve : ${v(m.preuve)}`, `- Proposition : ${v(m.correction)}`, "");
+  });
+  return out.join("\n");
+}
+
 /** Le tableau d'arbitrage, en Markdown : seules les étiquettes y paraissent. */
-export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation }) {
+export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation, sourcesEcartees = [], details = null }) {
   const lignes = [];
   const lettres = (g) => g.sources.map((s) => etiquette[s]).sort().join(", ");
   const extraits = (g) => g.membres.map((m) => `${etiquette[m.source]} ${m.etat_extrait}`).sort().join(" ; ");
@@ -216,6 +270,8 @@ export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation
   lignes.push("# Arbitrage à l'aveugle du Trio", "",
     `Sources : ${Object.values(etiquette).sort().join(", ")}, tirées au hasard. La correspondance se lit après l'arbitrage, champ \`revelation\` de ${revelation}.`, "",
     `Matrice : vu par 3 : ${mat.vu_par_3} ; vu par 2 : ${mat.vu_par_2} ; vu par 1 : ${mat.vu_par_1}.`, "",
+    ...(details ? [`Détail anonyme de chaque constat, par étiquette (titre, lieu, extrait, preuve, proposition) : ${details}.`, ""] : []),
+    ...(sourcesEcartees.length ? [`Source(s) écartée(s), hors des groupes et de la matrice : ${sourcesEcartees.map((x) => `${x.etiquette} (verdict ${x.verdict} du lanceur)`).join(", ")}.`, ""] : []),
     `Contrôle des extraits de la réponse de Claude : ${ctlClaude.joue ? `${ctlClaude.verdict} (${ctlClaude.controle_extraits.verifies ?? 0} vérifié(s), ${(ctlClaude.controle_extraits.introuvables || []).length} introuvable(s), ${(ctlClaude.controle_extraits.non_verifiables || []).length} non vérifiable(s))` : `non joué : ${ctlClaude.motif}`}.`, "",
     "Règles : un constat vu par une seule source se recompte à la source avant d'être retenu. Aucun constat posé sur un extrait introuvable n'est retenu. Un défaut grave écarté remonte au porteur, avec sa preuve. La colonne Preuve cite le fichier et la ligne relus, ou la mesure rejouée.", "",
     "## Défauts graves, majeurs et non classés", "", entete, ...principaux.map(ligne), "");
@@ -223,17 +279,112 @@ export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation
   return lignes.join("\n");
 }
 
+// L'étiquette de chaque source, tirée au hasard (Fisher-Yates) : A, B, C dans l'ordre du tirage.
+function tirerEtiquettes(sources) {
+  const tirage = [...sources];
+  for (let i = tirage.length - 1; i > 0; i--) { const j = randomInt(i + 1); [tirage[i], tirage[j]] = [tirage[j], tirage[i]]; }
+  return Object.fromEntries(tirage.map((s, i) => [s, "ABC"[i]]));
+}
+
+// V10 : les fichiers dont le contenu se lit comme du texte (nom de modèle masqué dans le contenu) ; les autres se copient tels quels.
+const EXT_TEXTE = new Set([".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".json", ".svg", ".md", ".txt", ".xml", ".csv", ".ts", ".jsx", ".tsx", ".yml", ".yaml", ".webmanifest"]);
+const IGNORES_COPIE = (nom) => nom === ".git" || nom === "node_modules" || nom === ".oracles" || /^\.env(\..*)?$/i.test(nom);
+const MODELE_DANS_OCTETS = new RegExp(MOTS_MODELE.source, "i");
+
+/**
+ * V10 : copie un dossier de livrables de conception vers `dest`, sans fichier ni texte qui nomme un modèle : un nom de fichier ou de dossier, et
+ * le contenu des fichiers texte, passent par `masquer(…, "anon")`, le même mot partout, de sorte que les liens d'une page (feuille de style,
+ * image) se résolvent encore. Ni `.git`, ni `node_modules`, ni `.env` ni `.env.*` (à toute profondeur). Rend { fichiers, binaires } : `binaires`
+ * liste les fichiers non texte dont les octets portent encore un nom de modèle (métadonnées d'image, police) : ils se copient intacts et se signalent.
+ */
+export function copierAnonyme(source, dest) {
+  const binaires = []; let fichiers = 0;
+  const marche = (src, dst, rel) => {
+    mkdirSync(dst, { recursive: true });
+    const pris = new Set();
+    for (const e of readdirSync(src, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (IGNORES_COPIE(e.name)) continue;
+      const nom = masquer(e.name, "anon");
+      if (pris.has(nom.toLowerCase())) throw new Error(`deux fichiers deviennent « ${nom} » une fois anonymisés, sous « ${rel || "." } »`);
+      pris.add(nom.toLowerCase());
+      const s = join(src, e.name), d = join(dst, nom), r = rel ? `${rel}/${nom}` : nom;
+      if (e.isDirectory()) { marche(s, d, r); continue; }
+      if (!e.isFile()) continue;
+      fichiers++;
+      if (EXT_TEXTE.has(extname(e.name).toLowerCase())) writeFileSync(d, masquer(readFileSync(s, "utf8"), "anon"));
+      else { copyFileSync(s, d); if (MODELE_DANS_OCTETS.test(readFileSync(s).toString("latin1"))) binaires.push(r); }
+    }
+  };
+  marche(source, dest, "");
+  return { fichiers, binaires };
+}
+
+/** V10 : les captures à 375 et 1 280 px des pages HTML de la racine d'une copie, par render_page.py du skill frère quand il est présent. */
+export function capturerVariante(dossier) {
+  const rendu = process.env.AGENT_TIERS_RENDER_PAGE || join(dirname(dirname(dirname(ICI))), "digit-ai-page-html", "scripts", "render_page.py");
+  if (!existsSync(rendu)) return { joue: false, motif: "render_page.py absent du poste : aucune capture à 375 ni à 1280 px, la page se rend à la main" };
+  const pages = readdirSync(dossier, { withFileTypes: true }).filter((e) => e.isFile() && /\.html?$/i.test(e.name)).map((e) => e.name).sort().slice(0, 8);
+  if (!pages.length) return { joue: false, motif: "aucune page HTML à la racine de la variante : rien à capturer" };
+  const out = join(dossier, "captures"); mkdirSync(out, { recursive: true });
+  for (const p of pages) {
+    const r = spawnSync(process.env.AGENT_TIERS_PYTHON || "python", [rendu, join(dossier, p), "--widths", "375,1280", "--output", "json", "--out", out], { encoding: "utf8", timeout: 180000, env: { ...process.env, PYTHONUTF8: "1" } });
+    // Code 1 : des mesures bloquantes, mais les captures existent ; code 2 : SKIP, le rendu n'a pas démarré (render_page.py, en tête).
+    if (r.status !== 0 && r.status !== 1) return { joue: false, motif: `render_page.py n'a pas rendu (code ${r.status}) : navigateur ou pilote de rendu non démarré, ou délai dépassé` };
+  }
+  const fichiers = readdirSync(out).filter((f) => /\.png$/i.test(f)).sort();
+  return fichiers.length ? { joue: true, widths: [375, 1280], pages: pages.length, fichiers: fichiers.map((f) => `captures/${f}`) } : { joue: false, motif: "render_page.py n'a écrit aucune capture PNG" };
+}
+
+/** V10 : `--variantes --claude <dossier> --codex <dossier> --antigravity <dossier> --sortie <dossier> [--revelation <f.json>]`. */
+function principalVariantes(opt, refus) {
+  const dossiers = {};
+  for (const s of SOURCES) {
+    const d = opt(`--${s}`);
+    if (!d) continue;
+    if (!existsSync(d) || !statSync(d).isDirectory()) refus(`--${s} : dossier absent (${d})`);
+    dossiers[s] = resolve(d);
+  }
+  const sources = Object.keys(dossiers);
+  if (sources.length < 2) refus("--variantes attend au moins 2 dossiers de livrables (--claude, --codex, --antigravity) : une variante seule ne se compare à rien");
+  if (!opt("--sortie")) refus("--sortie attendu : le dossier où se posent A, B et C");
+  const sortie = resolve(opt("--sortie"));
+  if (existsSync(sortie) && readdirSync(sortie).length) refus(`--sortie : le dossier existe et n'est pas vide (${sortie}) : une variante d'un tirage précédent s'y mêlerait`);
+  const revelation = resolve(opt("--revelation") || `${sortie}.revelation.json`);
+  if (revelation === sortie || revelation.toLowerCase().startsWith(sortie.toLowerCase() + sep)) refus("--revelation : le fichier de révélation se pose hors du dossier des variantes");
+  const etiquette = tirerEtiquettes(sources);
+  const binaires = [], captures = { joue: true, largeurs_px: [375, 1280] };
+  const copies = {};
+  for (const s of sources) {
+    const L = etiquette[s];
+    try { copies[L] = copierAnonyme(dossiers[s], join(sortie, L)); } catch (e) { refus(`variante ${L} : ${e.message}`); }
+    binaires.push(...copies[L].binaires.map((f) => `${L}/${f}`));
+    const c = capturerVariante(join(sortie, L));
+    if (!c.joue && captures.joue) { captures.joue = false; captures.motif = c.motif; delete captures.largeurs_px; }
+  }
+  const lettres = Object.values(etiquette).sort();
+  const avertissements = binaires.length ? [`${binaires.length} fichier(s) non texte portent encore un nom de modèle dans leurs octets (métadonnées d'image ou de police) : copiés tels quels, à vérifier avant de montrer les variantes`] : [];
+  writeFileSync(revelation, JSON.stringify({ revelation: Object.fromEntries(Object.entries(etiquette).map(([s, l]) => [l, s]).sort()), dossiers_source: Object.fromEntries(Object.entries(etiquette).map(([s, l]) => [l, dossiers[s]]).sort()) }, null, 1) + "\n");
+  process.stdout.write(JSON.stringify({ verdict: "PASS", mode: "variantes", dossier: sortie, variantes: lettres, captures, binaires_a_verifier: binaires.sort(), avertissements,
+    revelation: { fichier: revelation, consigne: "la correspondance des lettres se lit après l'arbitrage, jamais avant" } }, null, 1) + "\n");
+  process.exit(0);
+}
+
 function principal() {
   const args = process.argv.slice(2);
   const refus = (message) => { process.stdout.write(JSON.stringify({ verdict: "REFUS", message }, null, 1) + "\n"); process.exit(2); };
-  const CONNUES = ["--claude", "--codex", "--antigravity", "--dossier", "--sortie", "--md"];
+  const variantes = args.includes("--variantes");
+  const CONNUES = variantes ? ["--claude", "--codex", "--antigravity", "--sortie", "--revelation"] : ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md", "--details"];
   for (let i = 0; i < args.length; i += 2) {
-    if (!CONNUES.includes(args[i])) refus(`option inconnue : ${args[i]} (attendues : ${CONNUES.join(", ")})`);
+    if (args[i] === "--variantes") { i--; continue; }
+    if (!CONNUES.includes(args[i])) refus(`option inconnue${variantes ? " avec --variantes" : ""} : ${args[i]} (attendues : ${variantes ? "--variantes, " : ""}${CONNUES.join(", ")})`);
     if (args[i + 1] === undefined || args[i + 1].startsWith("--")) refus(`${args[i]} attend une valeur`);
   }
   const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : null; };
+  if (variantes) principalVariantes(opt, refus);
   if (!opt("--claude")) refus("--claude attendu : la réponse de Claude, écrite et scellée avant de lire celles de Codex et de Gemini");
   if (!opt("--dossier") || !existsSync(opt("--dossier"))) refus("--dossier attendu : le dossier où se lisent les fichiers cités");
+  if (opt("--correspondance") && !existsSync(opt("--correspondance"))) refus(`--correspondance : fichier absent (${opt("--correspondance")}), la table « nom d'emprunt => chemin lisible » du lanceur`);
+  const correspondance = opt("--correspondance") ? resolve(opt("--correspondance")) : null;
   const entrees = {};
   for (const s of SOURCES) {
     const f = opt(`--${s}`);
@@ -242,38 +393,56 @@ function principal() {
     try { entrees[s] = lireEntree(f); } catch { refus(`--${s} : JSON illisible (${f})`); }
   }
   const sources = Object.keys(entrees);
-  // L'étiquette de chaque source, tirée au hasard (Fisher-Yates) : A, B, C dans l'ordre du tirage.
-  const tirage = [...sources];
-  for (let i = tirage.length - 1; i > 0; i--) { const j = randomInt(i + 1); [tirage[i], tirage[j]] = [tirage[j], tirage[i]]; }
-  const etiquette = Object.fromEntries(tirage.map((s, i) => [s, "ABC"[i]]));
+  const etiquette = tirerEtiquettes(sources);
 
   // La réponse de Claude passe le contrôle des extraits du lanceur ; une sortie du lanceur passée pour Claude est ramenée à son JSON.
   let fichierClaude = resolve(opt("--claude")), tmp = null;
   if (entrees.claude.sortie_lanceur) { tmp = mkdtempSync(join(tmpdir(), "confronter-")); fichierClaude = join(tmp, "claude.json"); writeFileSync(fichierClaude, JSON.stringify(entrees.claude.json)); }
-  const ctlClaude = verifierExtraitsClaude(fichierClaude, resolve(opt("--dossier")));
+  const ctlClaude = verifierExtraitsClaude(fichierClaude, resolve(opt("--dossier")), correspondance);
   if (tmp) rmSync(tmp, { recursive: true, force: true });
   if (ctlClaude.joue) entrees.claude.controle = ctlClaude.controle_extraits;
+  // V14 : une entrée tierce en JSON nu n'a pas de contrôle de lanceur : ses extraits passent par verifier-extraits comme ceux de Claude. Un
+  // contrôle non joué laisse l'état « non contrôlé » dans le tableau, sans rien conclure sur la source.
+  for (const s of sources) if (s !== "claude" && !entrees[s].sortie_lanceur) {
+    const ctl = verifierExtraitsClaude(resolve(opt(`--${s}`)), resolve(opt("--dossier")), correspondance);
+    if (ctl.joue) entrees[s].controle = ctl.controle_extraits;
+  }
 
-  const parSource = sources.map((s) => ({ source: s, constats: extraireConstats(entrees[s].json).map((c) => ({ ...c, etat_extrait: etatExtrait(c, entrees[s].controle) })) }));
+  // V13 : une source dont le verdict du lanceur est FAIL ou REFUS n'entre ni dans les groupes ni dans la matrice : son JSON (un aveu d'erreur,
+  // une réponse refusée) ne ferait que faire passer un constat de « vu par 1 » à « vu par 2 ». La sortie la nomme par son étiquette.
+  const ecartees = sources.filter((s) => ["FAIL", "REFUS"].includes(entrees[s].verdict));
+  const retenues = sources.filter((s) => !ecartees.includes(s));
+  const parSource = retenues.map((s) => ({ source: s, constats: extraireConstats(entrees[s].json).map((c) => ({ ...c, etat_extrait: etatExtrait(c, entrees[s].controle) })) }));
   const groupes = regrouper(parSource);
-  const mat = matrice(groupes, sources);
+  const mat = matrice(groupes, retenues);
   const sortie = resolve(opt("--sortie") || join(tmpdir(), `confronter-${new Date().toISOString().replace(/[:.]/g, "-")}.json`));
   const aveugle = (g, i) => ({ n: i + 1, gravite: g.gravite, titre: g.titre, lieu: g.lieu, sources: g.sources.map((s) => etiquette[s]).sort(), vu_par: g.sources.length,
     extraits: Object.fromEntries(g.membres.map((m) => [etiquette[m.source], m.etat_extrait])) });
-  const matAveugle = { ...mat, par_source: Object.fromEntries(Object.entries(mat.par_source).map(([s, v]) => [etiquette[s], v]).sort()) };
+  // V9 (interface 9) : ni la sortie standard ni le tableau ne portent de compte par étiquette (le compte de Claude le désigne) ; ils vont au seul
+  // fichier --sortie, à côté de la révélation.
+  const { par_source: parSourceMat, ...matAveugle } = mat;
+  const comptesParEtiquette = Object.fromEntries(Object.entries(parSourceMat).map(([s, v]) => [etiquette[s], v]).sort());
   const motifs = [];
+  // V13 (interface 8) : PARTIEL au PREMIER extrait faux de Claude, lu dans `introuvables` et `non_verifiables`, et non dans le seul verdict du
+  // lanceur, qui ne passe en PARTIEL qu'au-delà de 20 % ou de 3 introuvables.
+  const introuvablesClaude = ctlClaude.joue ? (ctlClaude.controle_extraits.introuvables || []).length : 0;
+  const nonVerifiablesClaude = ctlClaude.joue ? (ctlClaude.controle_extraits.non_verifiables || []).length : 0;
   if (!ctlClaude.joue) motifs.push(`contrôle des extraits de Claude non joué : ${ctlClaude.motif}`);
-  else if (ctlClaude.verdict !== "PASS") motifs.push("la réponse de Claude cite des extraits introuvables ou non vérifiables : Claude les corrige avant l'arbitrage");
-  const sansJson = sources.filter((s) => entrees[s].json === null || entrees[s].json === undefined).map((s) => etiquette[s]);
+  else if (ctlClaude.verdict !== "PASS" || introuvablesClaude || nonVerifiablesClaude)
+    motifs.push(`la réponse de Claude cite des extraits introuvables ou non vérifiables (${introuvablesClaude} introuvable(s), ${nonVerifiablesClaude} non vérifiable(s)) : Claude les corrige avant l'arbitrage`);
+  const sansJson = retenues.filter((s) => entrees[s].json === null || entrees[s].json === undefined).map((s) => etiquette[s]);
   if (sansJson.length) motifs.push(`source(s) ${sansJson.join(", ")} sans JSON de constats`);
+  const sourcesEcartees = ecartees.map((s) => ({ etiquette: etiquette[s], verdict: entrees[s].verdict })).sort((a, b) => a.etiquette.localeCompare(b.etiquette));
+  if (sourcesEcartees.length) motifs.push(`source(s) ${sourcesEcartees.map((x) => `${x.etiquette} (verdict ${x.verdict} du lanceur)`).join(", ")} écartée(s) : hors des groupes et de la matrice`);
   const corps = {
     verdict: motifs.length ? "PARTIEL" : "PASS", ...(motifs.length ? { motif: motifs.join(" ; ") } : {}),
-    sources: Object.values(etiquette).sort(), constats: groupes.map(aveugle), matrice: matAveugle,
+    sources: Object.values(etiquette).sort(), sources_ecartees: sourcesEcartees.map((x) => x.etiquette), constats: groupes.map(aveugle), matrice: matAveugle,
     controle_extraits_claude: ctlClaude.joue ? { joue: true, verdict: ctlClaude.verdict, verifies: ctlClaude.controle_extraits.verifies ?? 0, introuvables: (ctlClaude.controle_extraits.introuvables || []).length, non_verifiables: (ctlClaude.controle_extraits.non_verifiables || []).length } : ctlClaude,
-    tableau: opt("--md") ? resolve(opt("--md")) : null,
+    tableau: opt("--md") ? resolve(opt("--md")) : null, details: opt("--details") ? resolve(opt("--details")) : null,
   };
-  if (opt("--md")) writeFileSync(opt("--md"), tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation: sortie }) + "\n");
-  writeFileSync(sortie, JSON.stringify({ ...corps, revelation: Object.fromEntries(Object.entries(etiquette).map(([s, l]) => [l, s]).sort()) }, null, 1) + "\n");
+  if (opt("--md")) writeFileSync(opt("--md"), tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation: sortie, sourcesEcartees, details: corps.details }) + "\n");
+  if (opt("--details")) writeFileSync(opt("--details"), detailMarkdown({ groupes, etiquette }) + "\n");
+  writeFileSync(sortie, JSON.stringify({ ...corps, comptes_par_etiquette: comptesParEtiquette, revelation: Object.fromEntries(Object.entries(etiquette).map(([s, l]) => [l, s]).sort()) }, null, 1) + "\n");
   process.stdout.write(JSON.stringify({ ...corps, revelation: { fichier: sortie, consigne: "la correspondance des étiquettes se lit après l'arbitrage, jamais avant" } }, null, 1) + "\n");
   process.exit(motifs.length ? 4 : 0);
 }
