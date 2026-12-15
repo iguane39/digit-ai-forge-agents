@@ -61,11 +61,22 @@ reste un geste humain.
 
 ## 2. Vérifier la fraîcheur
 
-`node bootstrap.mjs --pull` depuis le pilot, à toute ouverture. Il met à jour le pilot puis les
-forges, propage les skills versionnés vers la copie installée du poste, et ne dit « Poste prêt »
-que si tout est à jour. Chaque défaut qu'il nomme porte son remède : l'appliquer avant de
-continuer. Les correctifs arrivent en continu, et un run démarre toujours sur les dernières
-versions, consignées au journal de run.
+`node bootstrap.mjs --pull --pour-produit` depuis le pilot, à toute ouverture. Il met à jour le
+pilot puis les forges, propage les skills versionnés vers la copie installée du poste, et ne dit
+« Poste prêt » que si tout est à jour. Chaque défaut qu'il nomme porte son remède : l'appliquer
+avant de continuer. Les correctifs arrivent en continu, et un run démarre toujours sur les
+dernières versions, consignées au journal de run.
+
+**Le canal confidentiel ne bloque jamais l'installation d'un projet** (TF-1657, TF-3234,
+consigne du porteur du 15/12/2026). Ce dépôt privé (`iguane39/digit-ai-confidentiel`) est du
+**parc**, pas du projet : sous `--pour-produit`, son défaut (accès refusé au compte GitHub actif,
+hébergeur injoignable, oracle en échec) est un avertissement « PARC », jamais un défaut du poste.
+Il ne se corrige pas depuis le projet, ne fait pas déclarer l'installation incomplète et ne pose
+aucune décision au porteur : il se relève au lot de retours. Le 15/12/2026, une session a joué le
+bootstrap sans `--pour-produit`, lu « Poste NON prêt » pour ce seul canal, et déclaré incomplète une
+installation que l'installateur de projet rendait « OPÉRATIONNELLE » au même instant. Sans
+`--pour-produit` (session du pilot), le bootstrap le dit lui-même : « Installation d'un projet NON
+bloquée — seul le parc est en défaut ».
 
 ## 3. Choisir la voie d'entrée — et il y en a DEUX
 
