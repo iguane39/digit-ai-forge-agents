@@ -176,7 +176,7 @@ const OPTIONS = {
   relire: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--correspondance": "valeur", "--pseudonymes": "valeur", "--avec-reponse": "drapeau" },
   concevoir: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--livrables": "valeur", "--pseudonymes": "valeur" },
   image: { ...COMMUNES, "--prompt": "valeur", "--nom": "valeur" },
-  transcrire: { ...COMMUNES, "--audio": "valeur", "--nom": "valeur", "--duree": "valeur", "--contexte": "valeur" },
+  transcrire: { ...COMMUNES, "--audio": "valeur", "--nom": "valeur", "--duree": "valeur", "--contexte": "valeur", "--fichier-contexte": "valeur" },
   "verifier-extraits": { "--json": "valeur", "--dossier": "valeur", "--correspondance": "valeur", "--sortie": "valeur" },
 };
 const GESTES = Object.keys(OPTIONS);
@@ -338,7 +338,18 @@ if (geste === "image") {
   if (!existsSync(join(dossier, audio))) refus(`transcrire : fichier audio absent du dossier : ${audio}`);
   if (/[\\/]/.test(nomTranscript) || !/\.json$/i.test(nomTranscript)) refus("--nom : un nom de fichier .json, sans chemin");
   if (opt("--duree") !== null && !(Number(opt("--duree")) > 0)) refus("--duree : une durée en secondes, positive");
-  const contexte = opt("--contexte") ? `\n\nContexte donné par l'appelant : ${opt("--contexte")}` : "";
+  // V23 (campagne trio-1.14) : le contexte peut venir d'un fichier UTF-8 (--fichier-contexte), lu comme --contexte (marque d'ordre et CRLF retirés,
+  // blancs de bord rognés) : un contexte d'un client ne passe plus en argument de ligne de commande, visible de tout processus du poste.
+  // Les deux options s'excluent ; un fichier absent ou vide est un refus. Les messages ne disent ni le chemin ni le texte.
+  if (reste.includes("--contexte") && reste.includes("--fichier-contexte")) refus("transcrire : --contexte et --fichier-contexte s'excluent : un seul contexte par appel");
+  let texteContexte = opt("--contexte");
+  if (reste.includes("--fichier-contexte")) {
+    const f = opt("--fichier-contexte");
+    if (!existsSync(f) || !statSync(f).isFile()) refus("transcrire : --fichier-contexte : fichier absent");
+    texteContexte = sansBom(readFileSync(f, "utf8")).replace(/\r\n/g, "\n").trim();
+    if (!texteContexte) refus("transcrire : --fichier-contexte : fichier vide (un contexte vide ne se donne pas par fichier)");
+  }
+  const contexte = texteContexte ? `\n\nContexte donné par l'appelant : ${texteContexte}` : "";
   consigne = `Transcription d'un audio. Le fichier ${audio}, dans le dossier courant, est un enregistrement en français, souvent une réunion à plusieurs personnes.${contexte}
 
 Écoute-le avec ta capacité native de lecture audio, puis écris le fichier ${nomTranscript} dans le dossier courant.
