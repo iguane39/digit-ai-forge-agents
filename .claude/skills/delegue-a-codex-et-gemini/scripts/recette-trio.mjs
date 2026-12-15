@@ -347,6 +347,67 @@ if (existsSync(DESIGN_REEL)) {
   });
 } else console.log(`  [SKIP] T18 sur les oracles du poste : ${DESIGN_REEL} absent (ni compté PASS, ni compté FAIL)`);
 
+// ——— T26, T28, T29 et la documentation de ce qu'ajoutent les lots v1, v2 et a ———
+const lireDoc = (f) => readFileSync(join(SKILL, f), "utf8").replace(/\r\n/g, "\n");
+const SKILL_MD = lireDoc("SKILL.md"), LANCEUR_MD = lireDoc(join("references", "lanceur.md"));
+const INSTALLER_MD = lireDoc(join("references", "installer-codex-et-gemini.md")), HISTORIQUE_MD = lireDoc(join("references", "historique.md"));
+check("T26 ROUGE→VERT : SKILL.md pèse moins de 12 000 octets et porte la table « verdict, cause, geste de Claude » ; un texte de 28 317 octets est refusé", () => {
+  const leger = (t) => Buffer.byteLength(t, "utf8") < 12000;
+  ok(!leger("x".repeat(28317)), "le prédicat accepte 28 Ko : le rouge ne prouve rien");
+  const octets = Buffer.byteLength(readFileSync(join(SKILL, "SKILL.md")));
+  ok(octets < 12000, `SKILL.md pèse ${octets} octets`);
+  ok(/\| Verdict \| Cause \| Geste de Claude \|/.test(SKILL_MD), "table « verdict, cause, geste de Claude » absente");
+});
+check("T26 : les récits d'incidents quittent SKILL.md sans rien perdre : chaque référence de la version 1.12.0 se retrouve dans SKILL.md ou references/historique.md", () => {
+  const REFS_1_12 = ["20261123c", "20261127d", "20261127e", "20261201c", "20261205a", "20261206f", "20261206g", "D-231", "D-240", "RP-229", "RP-231", "RP-232", "RT-124", "RT-155", "RT-156", "RT-68", "RT-69", "RT-93", "TF-2908", "TF-2915", "TF-2916", "TF-2989", "TF-3047", "TF-3053", "TF-3097", "TF-3098", "TF-3133", "TF-3184", "TF-3186", "essai A-6"];
+  const perdues = REFS_1_12.filter((r) => !SKILL_MD.includes(r) && !HISTORIQUE_MD.includes(r));
+  ok(!perdues.length, `références perdues : ${perdues.join(", ")}`);
+  // Les phrases se comparent espaces repliés : le texte déplacé garde ses retours à la ligne d'origine.
+  const replier = (t) => t.replace(/\s+/g, " ");
+  ok(!/Le fait, lot Produit-82|ledger seq 1278|168 796 octets|Codex a plafonné/.test(replier(SKILL_MD)), "SKILL.md garde un récit d'incident");
+  for (const phrase of ["Codex a plafonné sa note à 40", "9 tranches sur 23 sont parties", "Codex n'a rien lu et a rendu en 48 s", "un juge Claude notait seul Claude", "168 796 octets", "9 % de sa fenêtre de 5 heures"])
+    ok(replier(HISTORIQUE_MD).includes(phrase), `historique.md a perdu : ${phrase}`);
+});
+check("T26 : 4 gestes partout ; SKILL.md et la procédure d'installation nomment les 4, « 3 gestes » ne paraît plus", () => {
+  ok(/## Les 4 gestes/.test(SKILL_MD) && ["relire", "concevoir", "image", "transcrire"].every((g) => SKILL_MD.includes(`| \`${g}\` |`)), "la table des 4 gestes est incomplète");
+  ok(!/\b3 gestes\b/.test(SKILL_MD + INSTALLER_MD), "un « 3 gestes » subsiste");
+  ok(/4 gestes/.test(INSTALLER_MD) && /transcrire un audio/.test(INSTALLER_MD), "la procédure d'installation ne dit pas les 4 gestes");
+});
+check("T28 ROUGE→VERT : sous un mandat de lecture seule ou de constats seuls, la ligne « un document » prescrit les constats et les corrections proposées, sans écriture", () => {
+  const ligne = (t) => t.split("\n").find((l) => l.startsWith("| un document, un prompt, une analyse |")) || "";
+  const suitLeMandat = (l) => /lecture seule/.test(l) && /constats seuls/.test(l) && /corrections proposées/.test(l) && /sans écriture/.test(l) && /version corrigée/.test(l);
+  ok(!suitLeMandat("| un document, un prompt, une analyse | l'écrit, puis dans le même tour la version corrigée des défauts retenus, sous un nouvel indice, jugée par l'oracle du domaine | `relire` à charge ; un défaut vu par un seul se recompte à la source |"), "le prédicat accepte la ligne de la version 1.12.0 : le rouge ne prouve rien");
+  ok(suitLeMandat(ligne(SKILL_MD)), `la ligne ne suit pas le mandat : ${ligne(SKILL_MD).slice(0, 220)}`);
+});
+check("T29 ROUGE→VERT : la procédure d'installation et SKILL.md disent la même règle sur l'API payante (jamais de clé pour le lanceur ; la transcription seule, après un échec mesuré et l'accord du porteur sur la dépense)", () => {
+  const regle = (t) => /jamais de clé d'API/.test(t) && /transcription/.test(t) && /(échec|FAIL) mesuré/.test(t) && /accord .{0,30}sur la dépense/.test(t);
+  ok(!regle("Chaque agent consomme votre abonnement, jamais une clé d'API : la Factory n'autorise aucune API payante hors de Claude."), "le prédicat accepte la phrase de la version 1.12.0 : le rouge ne prouve rien");
+  ok(regle(SKILL_MD), "SKILL.md ne dit pas la règle");
+  ok(regle(INSTALLER_MD), "la procédure d'installation ne dit pas la règle");
+  ok(/--verifier/.test(INSTALLER_MD) && /Logged in using an API key/.test(INSTALLER_MD), "la procédure ne dit pas que la vérification du poste refuse une connexion par clé");
+});
+check("Documentation : chaque ajout des lots v1, v2 et a, et des T8, T12 à T18, est nommé dans SKILL.md ou references/lanceur.md", () => {
+  const DOCS = SKILL_MD + "\n" + LANCEUR_MD;
+  const attendus = [
+    [/trio\.mjs/, "commande trio (T13)"], [/voie par défaut d'une demande au Trio/, "trio, voie par défaut"],
+    [/confronter\.mjs/, "confronter (T8)"], [/sous A, B, C/, "variantes sous A, B, C (T8)"], [/défaut grave écarté par Claude remonte au porteur/, "grave écarté remonté (T8)"],
+    [/tableau d'arbitrage/, "tableau d'arbitrage (T8)"], [/remède par défaut/, "--pseudonymes, remède par défaut (T12)"],
+    [/agents-tiers-journal\.jsonl/, "journal des gestes (T14)"], [/AGENT_TIERS_JOURNAL=0/, "journal coupé (T14)"],
+    [/etat \[--verifier\]/, "etat --verifier (T15)"], [/Consigne par fichier/, "consigne par fichier (T9)"], [/Contrôle strict des options/, "contrôle strict (T20)"],
+    [/mesure du banc à reporter/, "mesure du banc (T16)"], [/commandes pour `concevoir` seul/, "moindre privilège d'Antigravity (T16)"],
+    [/verifier-extraits/, "geste verifier-extraits"], [/joue lui-même `render_page\.py` et `run-oracles-design\.mjs`/, "oracles de design côté pilote (T18)"],
+    [/oracles_design/, "verdict oracles_design"], [/verifier-regles-jugees\.mjs/, "vérificateur des règles jugées (T18)"],
+    [/preuve de lecture/, "preuve de lecture (T1)"], [/livrable déclaré manquant/, "livrables manquants (T3)"], [/PNG/, "image PNG (T3)"],
+    [/20 %/, "seuils des extraits (T4)"], [/banc de chargement/, "banc de chargement (T5)"], [/enveloppe/, "enveloppe d'Antigravity (T23)"],
+    [/--parallele/, "--parallele (T24)"], [/--chevauchement-s/, "--chevauchement-s (T24)"], [/provenance/, "provenance des tranches"],
+    [/mesurer-fidelite\.mjs/, "mesurer-fidelite (T30)"], [/modeles-tiers\.json/, "référentiel des modèles (T19)"],
+    [/arbre de processus/, "délai qui arrête l'arbre (T21)"], [/fichier d'entrée modifié/, "relecture qui modifie l'entrée (T22)"],
+  ];
+  const manquent = attendus.filter(([m]) => !m.test(DOCS)).map(([, nom]) => nom);
+  ok(!manquent.length, `non documenté : ${manquent.join(" ; ")}`);
+  ok(SKILL_MD.includes("](references/lanceur.md)") && SKILL_MD.includes("](references/historique.md)"), "SKILL.md ne renvoie pas à lanceur.md et historique.md");
+});
+
 rmSync(T, { recursive: true, force: true });
 console.log(`trio-d : ${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

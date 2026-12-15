@@ -4,9 +4,9 @@ lecteur: l'utilisateur de la Factory sous Windows qui veut faire travailler Code
 
 # Installer et connecter Codex et Gemini
 
-Cette procédure vous permet de faire travailler Codex ou Gemini avec Claude sur votre poste. Ils relisent un document, proposent une variante de design et génèrent des images. Claude les lance lui-même et juge leur résultat. Sans eux, Claude fait ces gestes seul, sans erreur.
+Cette procédure vous permet de faire travailler Codex ou Gemini avec Claude sur votre poste. Ils font 4 gestes : relire un document, proposer une variante de design, générer une image et transcrire un audio (Gemini seul). Claude les lance lui-même et juge leur résultat. Sans eux, Claude fait ces gestes seul, sans erreur.
 
-Chaque agent consomme votre abonnement, jamais une clé d'API : la Factory n'autorise aucune API payante hors de Claude. Installez l'un, l'autre ou les deux.
+Chaque agent consomme votre abonnement : le lanceur n'emploie jamais de clé d'API. Une seule exception existe, la transcription d'un audio, après un échec mesuré du geste `transcrire` et votre accord sur la dépense. Installez l'un, l'autre ou les deux.
 
 ## Ce qu'il vous faut
 
@@ -31,7 +31,7 @@ Chaque agent consomme votre abonnement, jamais une clé d'API : la Factory n'aut
    ```powershell
    codex login status
    ```
-   Réponse attendue : « Logged in using ChatGPT ».
+   Réponse attendue : « Logged in using ChatGPT ». Une connexion par clé (« Logged in using an API key ») rend Codex indisponible pour la Factory : une clé facture chaque appel, et la vérification du poste la refuse.
 4. Vérifiez le bac à sable de Windows. Le fichier `~\.codex\config.toml` doit porter :
    ```toml
    [windows]
@@ -72,9 +72,9 @@ Le fichier `~\.codex\auth.json` porte votre connexion. Ne le copiez pas, ne le l
    Le script `scripts/propager-skills-agents.mjs` copie les skills vers `~\.codex\skills` et `~\.gemini\config\skills`. Il ne touche que les agents installés.
 2. Demandez à Claude de vérifier le poste. Il lance :
    ```powershell
-   node <dossier du skill delegue-a-codex-et-gemini>\scripts\agent-tiers.mjs etat
+   node <dossier du skill delegue-a-codex-et-gemini>\scripts\agent-tiers.mjs etat --verifier
    ```
-   Le verdict `PRET` et la liste `disponibles` disent quels agents travailleront. `CLAUDE_SEUL` veut dire qu'aucun n'est prêt : reprenez l'étape qui manque.
+   Le verdict `PRET` et la liste `disponibles` disent quels agents travailleront. `--verifier` envoie à chaque agent une sonde réelle, 60 secondes au plus : une session expirée ou une connexion par clé d'API y paraît, avec son motif. `CLAUDE_SEUL` veut dire qu'aucun n'est prêt : reprenez l'étape qui manque.
 
 ## Revenir en arrière
 

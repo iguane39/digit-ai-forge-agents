@@ -1,0 +1,263 @@
+---
+lecteur: le mainteneur du skill delegue-a-codex-et-gemini qui veut savoir d'où vient une règle du SKILL.md
+---
+
+# Historique des règles du skill delegue-a-codex-et-gemini
+
+Le 15/12/2026 (T26 de la revue « Challenge du Trio par le Trio »), `SKILL.md` pesait 28 Ko et 331 lignes, dont 7 paragraphes de
+récits d'incidents chargés à chaque appel. Ces récits vivent désormais ici, recopiés tels qu'ils étaient dans la version 1.12.0 ;
+`SKILL.md` n'en garde que la table « verdict, cause, geste de Claude ». Une règle du SKILL.md se retrouve ici par son numéro (TF-…, RP-…).
+Les phrases qui décrivent un comportement du lanceur sont celles de la version 1.12.0 : la version 1.13.0 en a changé plusieurs
+(T1 à T7, T9, T11, T22, T23), et la règle en vigueur est celle de `SKILL.md` et de `references/lanceur.md`.
+
+## Configuré ou rien (consigne du porteur du 23/11/2026)
+
+Claude reste le pilote. Codex et Gemini exécutent un geste borné et rendent un résultat que Claude juge
+avant tout usage. Décisions du porteur : D-240 (b) et sa réponse à D-231, le 23/11/2026.
+
+Un geste lancé vers un agent absent rend `ABSENT` en code 0, jamais un refus : l'appelant le traite
+comme `CLAUDE_SEUL` pour cet agent. Installé veut dire que le binaire est là ; connecté, que le
+fichier posé par la connexion existe. Une connexion expirée ne se voit qu'au premier geste réel, qui
+rend alors `FAIL` : Claude fait le geste seul et le dit en une ligne.
+
+## Le Trio (consigne du porteur du 05/12/2026) et la version corrigée (TF-3133)
+
+Consigne du porteur du 05/12/2026, pour la Factory et tous ses produits : « lorsque je parle du Trio,
+j'évoque l'utilisation de Claude, Gemini & Codex pour travailler ensemble sur mes demandes ». Le mot
+s'écrit avec une majuscule ; « un trio d'options » ou « le trio de tête » n'en sont pas. Le hook
+`hook-lexique.mjs` du pilot injecte l'appel de ce skill dès que le mot paraît dans le message.
+
+Pour un document, le challenge du Trio ne s'arrête pas aux défauts relevés : la version corrigée se produit dans
+le même tour, sous un nouvel indice (l'original reste intact), et l'oracle du domaine la juge avant remise
+(TF-3133, consigne du porteur : « C'est bien l'objectif du challenge du Trio. »).
+
+## Compter les livrables (TF-2907, lot Produit-82 20261127d, RT-68)
+
+Une demande qui nomme Codex, Gemini ou « chaque LLM » comme concepteur d'un livrable charge ce skill avant
+toute construction. Le fait, lot Produit-82 20261127d, RT-68 : « 3 maquettes de Dashboard, pour chaque LLM,
+Claude, Codex & Gemini », pour 2 tableaux de bord, a été lue comme « un tableau de bord par modèle suivi ».
+La session a livré 3 pages en 32 minutes sans charger ce skill, et le porteur a répondu : « J'attends au final
+9 maquettes pour le premier Dashboard et 9 maquettes pour le deuxième dashboard. Recommence. »
+
+## Image : le 2e banc du 23/11/2026
+
+Claude ne génère pas d'image : il la dessine par programme. Au 2e banc du 23/11/2026, la relecture
+aveugle a noté l'image de Claude 5, celles de Codex et de Gemini 9.
+
+## PARTIEL de concevoir (TF-2856, RT-50 du lot Produit-82 20261125b)
+
+**`PARTIEL` (code 4), geste `concevoir` (et `relire --json` à JSON vide, plus bas, TF-3047).** L'agent a atteint son délai alors que ses livrables
+étaient écrits, le plus souvent parce que sa propre vérification (rendu, capture) a dépassé le délai :
+le 25/11/2026, Antigravity avait écrit `maquette.html` (168 796 octets) et `DIRECTION.md`, puis sa
+vérification Playwright a dépassé 20 minutes, et le lanceur rendait FAIL sur 2 livrables complets. Le
+verdict nomme les fichiers (`livrables`) et dit pourquoi (`motif`) : Claude les juge, il ne refait pas
+le geste de 20 minutes. Passe `--livrables maquette.html,DIRECTION.md` pour que le lanceur sache ce que
+le brief demande : un livrable déclaré absent ou vide laisse le verdict à FAIL et `livrables_manquants`
+le nomme. Sans `--livrables`, tout fichier écrit pendant le geste tient lieu de livrable. Un agent qui
+plante sans atteindre le délai reste FAIL : un fichier écrit avant un plantage peut être à moitié écrit.
+La consigne de `concevoir` porte aussi une borne de vérification posée par le lanceur : livrables
+d'abord, une seule passe de vérification, au plus le quart du délai, aucune commande de vérification
+au-delà de 60 secondes. Non mesuré : la forme exacte du JSON qu'Antigravity rend sur `print_timeout`
+(le lanceur lit le statut, la sortie d'erreur et la fin de sortie).
+
+## Une permission refusée se dit (TF-2915, lot Produit-79, ledger seq 1278)
+
+**Une permission refusée se dit (TF-2915).** Antigravity tourne sans interaction : un outil qu'aucune
+permission n'accorde échoue, sans qu'il puisse la demander. Le geste `relire` ne lui accorde que la
+lecture ; au lot Produit-79 (ledger seq 1278), le modèle a tenté une commande, et `relire --json` a rendu
+FAIL en 16 s, « json illisible », avec l'erreur `a tool required the "command" permission that headless
+mode cannot prompt for`. Le même geste avait réussi (537 s) quand la consigne interdisait les commandes en
+tête. Le lanceur ajoute désormais cette consigne d'office pour `relire` chez Antigravity, et rend, quand
+l'agent a tout de même tenté un outil refusé, le statut `permission refusée (<outil>)` avec `outil_refuse`
+et un `motif` lisible. Un refus tenté puis repris, qui laisse un geste réussi, reste PASS et se note à
+`refus_permission_tente`. Le remède est la consigne : jamais `--dangerously-skip-permissions`, jamais
+d'autre contournement de permissions, aucun n'est construit par le lanceur.
+
+## Consigne d'outil et JSON vide (TF-3047, RT-124 du lot Produit-82 20261205a)
+
+**Chaque agent reçoit sa consigne d'outil, et un JSON vide n'est pas un PASS (TF-3047).** Antigravity
+ne peut lancer aucune commande en `relire` ; Codex, lui, lit ses fichiers par des commandes de lecture
+(`Get-Content`, `Select-String`). Au lot Produit-82 20261205a (RT-124), une consigne de relecture commune
+interdisait les commandes, comme TF-2915 le demande pour Antigravity : Codex n'a rien lu et a rendu en 48 s
+un JSON au schéma, notes nulles et preuves vides, que le lanceur a classé PASS (un geste perdu et relancé,
+et 5 notes vides qui seraient entrées dans une synthèse à trois modèles). Le lanceur ajoute désormais, APRÈS
+la consigne de l'appelant, un rappel d'outil propre à l'agent, qui prime : commandes de lecture seule
+autorisées chez Codex, aucune commande chez Antigravity. Il rend `PARTIEL` (code 4) un JSON `--json` dont
+aucune valeur n'est renseignée (nulle, à zéro, vide, à toute profondeur) : le JSON reste dans la sortie, avec
+un `motif`, et Claude refait la relecture ou relance une fois. Non jugé : un JSON qui porte une note mais
+aucune preuve, que le lanceur laisse passer, la relecture d'un document sans défaut en portant légitimement.
+
+## Un JSON qui avoue une erreur (TF-3053, RP-229, récidive de TF-3047)
+
+**Un JSON qui avoue une erreur est un FAIL (TF-3053, récidive de TF-3047).** Le 05/12/2026 (RP-229), une consigne
+de relecture interdisait les commandes ; Codex a rendu en 32 s `{defauts: [], verdict: null, erreur: "sans exécuter de
+commande"}`, classé PASS : la phrase d'erreur est une valeur, donc le JSON n'était pas « vide » au sens de TF-3047.
+Relancée avec les commandes de lecture permises, la même relecture a pris 325 s et rendu 3 défauts graves et 18
+majeurs. Un JSON `--json` dont la clé `erreur` (ou `error`) est renseignée et dont toutes les autres valeurs sont
+vides rend désormais `FAIL` (code 1), la phrase de l'agent citée dans le `motif`. Une clé `erreur` à côté d'un défaut
+ou d'une note renseignés reste `PASS` : la lecture a eu lieu.
+
+Le 15/12/2026, les 3 membres du Trio ont trouvé la troisième variante de ce défaut (T1) : un seul champ de forme
+renseigné (`relecteur`, `avis_global`) suffisait à passer. La version 1.13.0 exige une preuve de lecture.
+
+## Chemins sous nom d'emprunt (TF-3097, RT-155 du lot Produit-82 20261206f)
+
+**Un chemin sous nom d'emprunt ne se juge pas par son existence (TF-3097).** Le dossier remis à un relecteur
+tiers est une copie pseudonymisée : les noms de ses fichiers changent. Au lot Produit-82 20261206f (RT-155), Codex
+a plafonné sa note à 40 sur un « fichier absent » qui n'existait que sous son nom d'emprunt (note sans plafond :
+74). Le lanceur ajoute désormais à la consigne de `relire`, avant le rappel d'outil, que ce chemin ne se juge pas
+par son existence, qu'un fichier introuvable ne plafonne jamais la note et se range parmi les prémisses non
+vérifiables. `--correspondance <table>` va plus loin : la table « nom d'emprunt => chemin lisible » (une entrée par
+ligne, ou un objet JSON) est déposée dans le dossier sous `CORRESPONDANCE-CHEMINS.txt` (nom réservé) et la consigne
+la nomme ; la sortie porte `correspondance` {entrees, alias_absents}. La table passe par la porte des noms avec le
+reste du dossier : un chemin lisible qui porte un nom réel refuse l'envoi. Le nom d'emprunt de la table se
+choisit comme le dossier : jamais le nom réel, qui ne part chez aucun tiers.
+
+## Extraits cités (TF-3098, RT-156 du lot Produit-82 20261206g)
+
+**Chaque extrait cité se compare au fichier (TF-3098).** Au lot Produit-82 20261206g (RT-156), `relire --json` a
+rendu PASS alors que Gemini citait, pour `vues.py:3902`, un extrait absent du fichier, recomposé ; le recompte de
+Claude ne porte que sur les graves et les constats d'un seul modèle. Avec `--json`, le lanceur compare chaque
+champ extrait (`extrait`, `citation`, `quote`…, à toute profondeur) au fichier du dossier jetable, à la ligne
+citée à 2 lignes près, espaces repliés, et rend `controle_extraits` {verifies, introuvables, non_verifiables}.
+Un extrait introuvable ajoute un `avertissement` ; le verdict reste PASS, car une citation fausse sur 70 constats
+n'annule pas la relecture, et Claude ne retient aucun constat posé sur elle, même vu par deux modèles. Un extrait
+sans fichier et ligne à côté de lui, ou dont le fichier est absent du dossier, est `non_verifiable` : rien n'est
+conclu. Non jugé : le sens de la citation.
+
+Le 15/12/2026 (T4), un passage de 4 caractères entre « » suffisait à valider un extrait inventé, et aucun extrait
+retrouvé ne changeait le verdict. La version 1.13.0 juge l'extrait entier et rend PARTIEL au-delà de ses seuils.
+
+## Aucun nom réel ne part chez un tiers (TF-2989, RT-93 du lot Produit-82 20261201c)
+
+**Aucun nom réel ne part chez un tiers (TF-2989).** Avant tout lancement, `relire`, `concevoir` et `image`
+passent le dossier jetable (contenus et noms de fichiers) et la consigne à la porte des noms du skill
+`quality-oracles` (`oracle-nom-client-publie.mjs`, tables du poste : `FORGE_NOMS_INTERDITS`,
+`FORGE_PRODUITS_PSEUDO` ou canal confidentiel du parc). Un nom trouvé refuse l'envoi, code 2, verdict `REFUS` :
+le message dit le nombre d'occurrences et l'emplacement (fichier et ligne, la consigne, ou « un chemin » dont
+le nom n'est pas affiché), jamais le nom. Le remède est de remplacer le nom par son pseudonyme de rôle dans le
+dossier jetable puis de relancer. Au lot Produit-82 20261201c (RT-93), un nom de client réel était à un geste
+d'être envoyé à un tiers, neutralisé à la main. Toute sortie porte `controle_noms` : `PASS` (avec le nombre de
+fichiers contrôlés et l'état de la table des produits), ou `NON_VERIFIE` quand la table des noms est absente du
+poste, ce qui laisse l'envoi partir et le dit. Non jugé : un nom que la table ne connaît pas, les fichiers
+binaires, les fichiers de plus de 5 Mo (comptés à `non_copies_taille`). Sur un poste sans table, la garde ne
+voit rien : elle n'est pas un substitut à la relecture du dossier avant l'envoi.
+
+Le remède manuel de cette version a cédé la place, le 15/12/2026 (T12), à `--pseudonymes` (TF-3135), que
+`SKILL.md` ne nommait nulle part.
+
+## Un livrable de concevoir s'ouvre avant le PASS (TF-2916, ledger seq 438 du lot Produit-82)
+
+**Un livrable de `concevoir` s'ouvre avant le PASS (TF-2916).** Au lot Produit-82 (ledger seq 438), 3
+maquettes portaient encore `/*__CHARTE_CSS__*/`, `/*__MOTEUR_JS__*/` et `/*__THEME_JS__*/`, les
+emplacements d'un gabarit que l'agent devait remplir ; le lanceur a rendu PASS parce que les fichiers
+existaient et n'étaient pas vides, et la page plantait au chargement. Avant PASS, le lanceur cherche dans
+les livrables (`.html`, `.css`, `.js`, `.svg`) les emplacements non remplis : `/*__X__*/`, `<!--__X__-->`,
+`{{X}}`, `%%X%%` et `__X__` en majuscules (`__proto__` ou `{{x:1}}` n'en sont pas). Quand un navigateur
+de banc existe (`scripts/charger-page.py`, Playwright et Chromium), il charge chaque page HTML et relève
+les exceptions et les `console.error`. Un emplacement vide ou une erreur JavaScript rend `PARTIEL` (code
+4) avec `livrables_suspects`, `emplacements_non_remplis`, `erreurs_chargement` et un `motif` : Claude
+juge ces livrables un par un avant tout usage. Un PASS porte `controle` ; sans navigateur de banc, il dit
+`non vérifié : navigateur de banc indisponible (…)` au lieu d'affirmer un chargement sans erreur. Non
+jugé : le rendu visuel (→ `render_page.py`), et un livrable déclaré par `--livrables` mais absent, que le
+lanceur ne refuse toujours qu'en cas d'échec de l'agent.
+
+## Modèles et durées mesurées (23/11/2026 et 05/12/2026)
+
+Modèles par défaut : `gpt-6.2-sol` et `gemini-4-neon-high`, effort `high` ; `--modele` et `--effort`
+les changent. Délai : `--delai`, 600 s pour `concevoir`, 900 s pour `transcrire`, 400 s sinon.
+
+Durées mesurées le 23/11/2026 et le 05/12/2026, 1 essai par case :
+
+| Geste | Codex | Gemini |
+|---|---|---|
+| `relire` une note de 100 lignes | 175 s | 261 s |
+| `concevoir` une page d'accueil | plus de 430 s, fichier complet écrit | 326 s |
+| `image` en aquarelle | 90 s, 1536 × 1024 | 162 s, 1376 × 768 |
+| `transcrire` un MP3 de 18 min 45 s (05/12/2026, 2 essais) | refusé, écoute non mesurée | 503 s puis 271 s ; 88,4 % et 88,1 % des mots de l'API retrouvés |
+
+Sur la note 20261123c, les 2 relecteurs tiers ont trouvé, chacun de son côté, les 3 mêmes défauts
+graves, qui ont résisté au recompte. Gemini a ajouté un biais qu'aucun relecteur Claude ne pouvait
+voir : un juge Claude notait seul Claude face aux 2 autres modèles. Ce biais fonde l'arbitrage à l'aveugle (T8, 15/12/2026).
+
+## Transcrire : l'abonnement avant toute clé d'API (RP-231, RP-232)
+
+Le 05/12/2026, faute de ce geste, une session du produit digit-ai-marketing a transcrit 9 h 36 d'audio Plaud par
+l'API Gemini sur une clé, pour environ 2 $, sans accord. Le porteur : « Pourquoi tu utilises les APIs alors que
+j'ai mes comptes Google & Codex connectés ? » (RP-231). Mesuré ensuite (RP-232) : Antigravity, sur l'abonnement,
+transcrit un MP3 de 18 min 45 s en 503 s, et 88,4 % des mots du transcript de l'API se retrouvent dans le sien.
+
+**Une réunion entière passe par la chaîne du skill (TF-3184).** Chez un produit, 3 dossiers datés portaient chacun une
+copie des scripts de découpe et d'assemblage, et un lanceur shell recopié. Le 10/12/2026, 9 tranches sur 23 sont parties
+avec le contexte d'un autre client, resté écrit en dur dans ce lanceur. La chaîne vit désormais dans le skill, et rien ne se
+recopie chez le produit.
+
+1. `decouper.py` lit les trames MPEG une à une, saute les étiquettes ID3 et coupe l'audio en tranches égales d'au plus
+   `--tranche-s` secondes (1 125 par défaut, 1 200 au plus), chacune sur un en-tête de trame, une par dossier jetable.
+   Un MP3 Plaud fait 4 000 octets par seconde : 4,5 Mo pour 18 min 45 s.
+2. Chaque tranche part au geste `transcrire` du lanceur, appelé et jamais recopié, avec `--duree` et le contexte. Le
+   lanceur rend PASS, PARTIEL (code 4 : horodatages en recul, dernier horodatage sous 85 % ou au-delà de 105 % de la
+   durée, ou délai atteint) ou FAIL (aucun fichier, JSON illisible, aucun tour, ou l'agent dit ne pas entendre l'audio,
+   motif cité).
+3. `assembler.py` décale chaque horodatage du début de sa tranche et recale linéairement une tranche dont le dernier
+   repère dépasse sa durée. Il écrit le transcript Markdown, la réunion identifiée en tête : date, titre, participants
+   déclarés et contexte. Les étiquettes « Locuteur N » ne valent que dans leur tranche.
+
+Le contexte de la réunion est obligatoire, par `--contexte` ou `--fichier-contexte` : sans lui, la chaîne refuse l'usage
+(code 2) et ne découpe rien. Il est écrit dans le dossier de chaque tranche (`contexte.txt`) au moment où elle part, et il
+passe la porte des noms avec ce dossier : un nom de la table refuse l'envoi (code 2) et s'écrit sous son pseudonyme de
+rôle. L'assemblage vérifie que toutes les tranches transcrites portent ce même contexte. Des contextes divergents arrêtent
+tout, à l'assemblage comme à la reprise d'un dossier de travail : refus en code 1, chaque tranche nommée avec sa cause
+(contexte absent ou différent), rien d'écrit. Le message donne le remède, que la recette rejoue : `--refaire-tranches 2,3`
+retranscrit ces tranches sous le contexte de l'appel.
+
+À la reprise d'un dossier de travail, une tranche déjà transcrite (PASS ou PARTIEL) n'est pas refaite, sauf `--refaire`.
+La chaîne rend PASS (code 0), PARTIEL (code 4 : une tranche au moins PARTIEL ou non transcrite), FAIL (code 1), REFUS
+(code 2) ou Python absent (code 3). Sans Antigravity configuré, elle rend ABSENT en code 0 : rien n'est transcrit, et
+Claude le dit sans le traiter en erreur. La recette simule le geste par `AGENT_TIERS_AGY_JS`, un faux Antigravity sur un
+poste factice. Non jugé : la fidélité du texte au son, et un contexte faux donné à toute la réunion, que seul l'en-tête
+du transcript montre au lecteur.
+
+Le texte est fiable, les horodatages le sont moins. À la recette réelle du 05/12/2026, le même extrait rejoué par le
+geste a rendu en 271 s un texte aussi fidèle (88,1 % des mots de l'API), mais un dernier horodatage à 21:57 pour
+18:45 d'audio : le lanceur rend ce cas PARTIEL. Un compte rendu qui cite un repère audio le recale sur l'audio, ou
+s'en tient au rang de la tranche.
+
+Le lanceur refuse `transcrire` chez Codex (code 2) : son écoute n'est pas mesurée. La consigne interdit tout
+service en ligne, toute clé et tout programme de transcription installé. Une clé d'API ne sert qu'après un FAIL
+mesuré de ce geste et l'accord du porteur sur la dépense. Non mesuré : le quota consommé, plusieurs tranches en
+parallèle, un audio de plus de 20 minutes en un appel.
+
+## Les règles jugées voyagent avec la consigne (TF-2908, RT-69 ; TF-3186)
+
+**Les règles jugées voyagent avec la consigne (TF-2908, 27/11/2026).** Le lanceur ajoute à la consigne de
+`concevoir`, et à elle seule, l'extrait de `references/regles-jugees-concevoir.md` :
+jetons en `:root` et thème sombre complet, échelle de 4 px, contraste AA, `data-overlap-ok` pour une
+superposition voulue, l'anneau de focus (`--focus-anneau` et `--focus-decalage`, T8), la bascule de thème
+`.theme-toggle` persistée en `localStorage` (B-T1, B-T3), `color-scheme` déclaré par thème (SC4), et les commandes
+à rejouer (`render_page.py`, `run-oracles-design.mjs`). Le fait, lot
+Produit-82 20261127e, RT-69 : sur 12 maquettes de Codex et de Gemini, `render_page.py` comptait de 11 à 911
+constats bloquants par page, contre 0 à 3 chez Claude, parce que leur consigne ne transmettait pas ces règles ;
+la comparaison mesurait en partie la connaissance des oracles. Récidive (TF-3186, 14/12/2026) : sur 6 slides de
+Codex et de Gemini, `oracle-tokens` T8 et `oracle-bascule` B-T3 échouaient 6 fois sur 6, B-T1 et `oracle-surcouche`
+SC4 3 fois sur 3 chez Gemini, parce que l'extrait ne portait ni l'anneau de focus, ni la bascule, ni `color-scheme` ;
+le self-test refuse désormais un extrait qui ne cite pas ces quatre règles avec leur jeton. Le texte se corrige dans le fichier de référence,
+jamais dans le lanceur ; un fichier absent est un refus (code 2). Non mesuré : si le bac à sable de chaque agent
+laisse tourner `render_page.py` (Playwright) et `run-oracles-design.mjs` ; la consigne dit alors d'appliquer les
+règles sans elles, et Claude rejoue les deux commandes sur chaque livrable reçu avant de le présenter.
+
+Le 15/12/2026 (T18), le premier jeu de `verifier-regles-jugees.mjs` a compté 128 règles bloquantes dans les oracles qui
+jugent une page, dont 9 citées par cet extrait. L'extrait cite désormais chaque règle bloquante applicable, et les
+commandes ne sont plus demandées aux agents : le pilote les joue à leur retour.
+
+## Hors du champ et sécurité, mesurés le 23/11/2026
+
+- Pas de quota garanti : Codex sur l'offre Plus a pris 9 % de sa fenêtre de 5 heures pour 10 appels
+  (relu le 23/11/2026) ; le quota de Gemini n'est pas lisible en ligne de commande.
+- Codex, `workspace-write` : écrit dans son dossier, jamais dans `.git` ; `%TEMP%` retiré de ses droits.
+- Antigravity, `--sandbox` : l'écriture hors du dossier est refusée par l'outil comme par le terminal,
+  sauf sous `%TEMP%` ; le réseau des commandes est coupé (essai A-6, 3 appels, témoin intact).
+  L'en-tête du lanceur disait l'inverse pour le même essai (« ne confine pas l'écriture ») : T16 aligne les 2 textes sur
+  la mesure du banc de la version 1.13.0.
+- Le lanceur ne construit jamais `--dangerously-*`, `danger-full-access` ni de contournement :
+  sa recette le vérifie (`node {skilldir}/scripts/self-test.mjs`, 89 cas au 14/12/2026, dont 6 sur le geste `transcrire` et 9 sur la chaîne `transcrire-reunion.mjs` (TF-3184), 6 sur des postes sans agent, avec un seul ou avec les deux, 7 sur un faux Codex qui dépasse son délai, plante ou rend à temps, 6 sur l'extrait des règles jugées joint à `concevoir`, 1 sur la description et le compte des livrables, 6 sur la consigne d'outil de chaque agent et le JSON vide, 7 sur la garde des noms, avec des tables à noms inventés, 6 sur la consigne des noms d'emprunt et la table de correspondance, et 4 sur la vérification des extraits cités).
