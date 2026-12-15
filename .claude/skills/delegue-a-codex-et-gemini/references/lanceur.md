@@ -2,7 +2,7 @@
 lecteur: Claude, quand il lance agent-tiers.mjs, trio.mjs ou confronter.mjs et lit leur verdict ; le mainteneur du skill
 ---
 
-# Le lanceur et ses outils : options et verdicts (version 1.13.0)
+# Le lanceur et ses outils : options et verdicts (version 1.13.1)
 
 `SKILL.md` dit quand lancer et quoi faire du verdict ; ce fichier détaille chaque option et chaque verdict. La campagne
 trio-1.13 du 15/12/2026 a écrit le lanceur en 4 lots parallèles : ce qui porte la marque (lot v1), (lot v2) ou (lot a) est
@@ -27,7 +27,16 @@ options communes : --sortie <f> · --delai <s> · --modele <id> · --effort <niv
   reçoit une invite courte qui la nomme. Windows refuse une ligne de commande de plus de 32 767 caractères ; un lancement
   impossible recopie désormais sa cause (`r.error`) dans la sortie.
 - **Modèles et effort (T19, lot v2).** Les modèles par défaut se lisent dans `modeles-tiers.json`, donnée datée et sourcée ;
-  l'effort s'y règle par geste. `--modele` et `--effort` les remplacent pour un appel.
+  l'effort s'y règle par geste. `--modele` et `--effort` les remplacent pour un appel. Chez Antigravity, l'effort vit aussi
+  dans le nom du modèle (`gemini-4-neon-high`, `-medium`…) et `agy` refuse un effort qui le contredit : le modèle par défaut
+  prend le suffixe de l'effort demandé, un `--modele` explicite reste tel quel (banc A1 du 15/12/2026). Le geste `image`
+  tourne à `medium` depuis ce banc : 2 sujets, 2 agents, 1 essai par case, aucune différence de qualité vue, de 2 à 24 %
+  de temps en moins ; `transcrire` reste à `high`, faute de mesure.
+- **Image de Gemini récupérée par le lanceur (banc A1).** L'outil d'image d'Antigravity écrit un JPEG dans son dossier
+  d'artefacts (`~/.gemini/antigravity-cli/brain/<conversation>/`), et le geste n'accorde aucune commande (T16) : en 1.13.0,
+  2 images générées sur 2 n'étaient pas livrées. Le lanceur prend le dernier chemin d'image que la réponse cite, sous ce
+  dossier et écrit pendant le geste, et le convertit en PNG par Pillow (`python -P`) ; la sortie porte `recuperation`
+  {source, format, conversion}. Sans Pillow, le geste rend FAIL et donne le chemin de l'image.
 - **Délai (T21, lot v2).** Au délai (`--delai`, 600 s pour `concevoir`, 900 s pour `transcrire`, 400 s sinon, plus une marge),
   le lanceur arrête l'arbre de processus de l'agent, et non son seul processus de tête.
 - **Inventaire du dossier (T17, lot v2).** La consigne de `relire` liste les fichiers du dossier jetable, avec leur taille et

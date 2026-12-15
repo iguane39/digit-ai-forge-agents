@@ -17,8 +17,15 @@
  "effort_par_geste": {
   "relire": "high",
   "concevoir": "high",
-  "image": "high",
+  "image": "medium",
   "transcrire": "high"
  },
- "a_mesurer": "medium pour image et transcrire est à mesurer avant bascule (revue 20261215a, T19) : aucune mesure de qualité ni de durée n'existe à cet effort ; toutes les valeurs restent à high jusqu'à cette mesure."
+ "mesures": {
+  "image": {
+   "date": "2026-12-15",
+   "effort_retenu": "medium",
+   "source": "banc A1 du 15/12/2026, 2 sujets (aquarelle d'un phare, atelier isométrique) × Codex et Gemini × high et medium, 1 essai par case, images regardées par Claude : consignes tenues aux 2 efforts, aucune différence de qualité vue. Durées high puis medium : Codex 92 s et 88 s contre 83 s et 67 s ; Gemini 82 s et 79 s contre 80 s et 73 s. Chez Antigravity, l'effort passe par le suffixe du modèle (gemini-4-neon-medium)."
+  }
+ },
+ "a_mesurer": "medium pour transcrire est à mesurer avant bascule (revue 20261215a, T19) : aucune mesure de fidélité ni de durée n'existe à cet effort ; transcrire reste à high jusqu'à cette mesure."
 }

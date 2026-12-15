@@ -312,7 +312,11 @@ let consigne = "";
 if (geste === "image") {
   if (!opt("--prompt") || !opt("--nom")) refus("image : --prompt et --nom attendus");
   if (/[\\/]/.test(opt("--nom")) || !/\.png$/i.test(opt("--nom"))) refus("--nom : un nom de fichier .png, sans chemin");
-  consigne = `Génère une image avec ton outil natif de génération d'images, puis enregistre-la en PNG sous le nom ${opt("--nom")} dans le dossier courant. Ne dessine pas par programme. Demande : ${opt("--prompt")}\n\nRends en une ligne : le fichier écrit, ses dimensions et l'outil employé.`;
+  // Banc A1 du 15/12/2026 : chez Antigravity, l'outil natif écrit l'image en JPEG dans son dossier d'artefacts, et le geste n'accorde aucune
+  // commande (T16) ; l'agent ne peut ni la copier ni la convertir, et il a refait 3 images en 180 s à le tenter. Le lanceur la récupère lui-même.
+  consigne = agent === "antigravity"
+    ? `Génère UNE image avec ton outil natif de génération d'images. Ne dessine pas par programme. Si ton outil l'écrit hors du dossier courant ou dans un autre format que PNG, ne cherche ni à la copier ni à la convertir : le lanceur la récupère et l'enregistre sous ${opt("--nom")}. Demande : ${opt("--prompt")}\n\nRends en une ligne : le chemin complet du fichier produit, ses dimensions et l'outil employé.`
+    : `Génère une image avec ton outil natif de génération d'images, puis enregistre-la en PNG sous le nom ${opt("--nom")} dans le dossier courant. Ne dessine pas par programme. Demande : ${opt("--prompt")}\n\nRends en une ligne : le fichier écrit, ses dimensions et l'outil employé.`;
 } else if (geste === "transcrire") {
   const audio = opt("--audio");
   if (!audio || /[\\/]/.test(audio)) refus("transcrire : --audio attendu, un nom de fichier du dossier, sans chemin");
@@ -386,8 +390,11 @@ if (entreesCorrespondance) {
   extras.push({ rel: FICHIER_CORRESPONDANCE, donnees: Buffer.from(`Correspondance des noms d'emprunt du dossier vers les chemins lisibles (un nom d'emprunt => chemin lisible par ligne)\n${entreesCorrespondance.map(([a, l]) => `${a} => ${l}`).join("\n")}\n`, "utf8") });
 }
 
-const modele = opt("--modele") || referentiel.modeles[agent];
 const effort = opt("--effort") || referentiel.effort[geste];
+// Banc A1 du 15/12/2026 : Antigravity porte l'effort dans l'identifiant du modèle (gemini-4-neon-high, -medium, -low…) et refuse
+// `--model gemini-4-neon-high --effort medium` (« conflicts with --effort=medium », FAIL en 7 s). Le modèle par défaut prend donc le
+// suffixe de l'effort demandé ; un --modele explicite reste tel quel.
+const modele = opt("--modele") || (agent === "antigravity" ? modeleSelonEffort(referentiel.modeles[agent], effort) : referentiel.modeles[agent]);
 const delai = Number(opt("--delai") || (geste === "concevoir" ? 600 : geste === "transcrire" ? 900 : 400));
 if (!(delai > 0)) refus("--delai : une durée en secondes, positive");
 // TF-2915 : le geste relire n'accorde à Antigravity que read_file (voir `allow` plus bas) ; le mode sans interaction refuse tout
@@ -571,10 +578,14 @@ if (geste === "transcrire") {
 // les dimensions lues dans l'en-tête sont rendues dans `controle`. Un agent qui sort en 0 sans l'avoir écrit rend FAIL, plus jamais PASS.
 if (geste === "image") {
   const debutGeste = typeof t0 === "number" ? t0 : Date.now() - (duree_s + 1) * 1000;
+  if (agent === "antigravity" && !existsSync(join(dossier, opt("--nom")))) {
+    const recup = recupererImageAgy(reponse, join(dossier, opt("--nom")), debutGeste);
+    if (recup) corps.recuperation = recup;
+  }
   const img = controlerImage(join(dossier, opt("--nom")), opt("--nom"), debutGeste);
   corps.controle = img.resume;
   if (statut === "ok") {
-    if (img.defauts.length) fin("FAIL", { ...corps, motif: `image non livrée : ${img.defauts.join(" ; ")}. Le geste n'a pas produit le fichier demandé : ne le compte pas comme livré.` }, 1);
+    if (img.defauts.length) fin("FAIL", { ...corps, motif: `image non livrée : ${img.defauts.join(" ; ")}${corps.recuperation && corps.recuperation.echec ? ` ; récupération dans le dossier d'artefacts : ${corps.recuperation.echec}` : ""}. Le geste n'a pas produit le fichier demandé : ne le compte pas comme livré.` }, 1);
     fin("PASS", corps, 0);
   }
   if ((delaiAtteint || erreurProtocole) && !img.defauts.length) {
@@ -1191,6 +1202,44 @@ function chercherDansPath(candidats) {
     for (const c of candidats(d)) { try { if (statSync(c).isFile()) return c; } catch { /* absent ou illisible : suivant */ } }
   }
   return null;
+}
+
+/**
+ * Banc A1 du 15/12/2026 : Antigravity porte l'effort dans l'identifiant du modèle (`agy models` : gemini-4-neon-low, -medium, -high, -xhigh).
+ * Un identifiant terminé par un niveau d'effort prend celui demandé ; un identifiant sans suffixe reste tel quel.
+ */
+function modeleSelonEffort(modele, effort) {
+  const m = /^(.*)-(none|low|medium|high|xhigh|max)$/.exec(String(modele || ""));
+  return m && effort && m[2] !== effort ? `${m[1]}-${effort}` : modele;
+}
+
+/**
+ * Banc A1 du 15/12/2026 : l'outil d'image natif d'Antigravity écrit un JPEG dans son dossier d'artefacts
+ * (`~/.gemini/antigravity-cli/brain/<conversation>/`), et le geste n'accorde aucune commande (T16) : l'agent ne peut pas le ramener. Le lanceur
+ * prend le DERNIER chemin d'image que la réponse cite, à la condition qu'il soit sous ce dossier d'artefacts (AGENT_TIERS_AGY_BRAIN pour les
+ * recettes) et écrit pendant le geste ; jamais un fichier pris au hasard du dossier, que des gestes parallèles partagent. Un PNG se copie ; un
+ * autre format se convertit en PNG par Pillow (AGENT_TIERS_PYTHON), sous `-P` et non `-I`, qui masquerait un Pillow installé pour l'utilisateur. Rend {source, format, conversion} ou {echec}, null si la réponse ne cite rien.
+ */
+function recupererImageAgy(reponse, cible, debutGeste) {
+  const atelier = resolve(process.env.AGENT_TIERS_AGY_BRAIN || join(homedir(), ".gemini", "antigravity-cli", "brain"));
+  const vus = [];
+  for (const m of String(reponse || "").matchAll(/(?:file:\/\/\/?)?((?:[A-Za-z]:)?[\\/][^\s()<>\[\]"'`|]+?\.(?:png|jpe?g|webp))(?![A-Za-z0-9])/gi)) {
+    let p = m[1];
+    try { p = decodeURIComponent(p); } catch { /* chemin laissé tel quel */ }
+    vus.push(resolve(p));
+  }
+  const prefixe = (atelier.endsWith("\\") || atelier.endsWith("/") ? atelier : atelier + (atelier.includes("\\") ? "\\" : "/")).toLowerCase();
+  const retenus = vus.filter((p) => p.toLowerCase().startsWith(prefixe) && existsSync(p) && statSync(p).isFile() && statSync(p).mtimeMs >= debutGeste - 1000);
+  if (!vus.length) return null;
+  if (!retenus.length) return { echec: `la réponse cite ${vus.length} chemin(s) d'image, aucun sous le dossier d'artefacts d'Antigravity et écrit pendant le geste` };
+  const source = retenus[retenus.length - 1];
+  const tete = readFileSync(source).subarray(0, 8);
+  const estPng = tete.length === 8 && tete.equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (estPng) { copyFileSync(source, cible); return { source, format: "png", conversion: "copie" }; }
+  const format = tete[0] === 0xff && tete[1] === 0xd8 ? "jpeg" : /\.webp$/i.test(source) ? "webp" : "inconnu";
+  const r = spawnSync(process.env.AGENT_TIERS_PYTHON || "python", ["-P", "-c", "import sys\nfrom PIL import Image\nImage.open(sys.argv[1]).save(sys.argv[2], 'PNG')", source, cible], { encoding: "utf8", timeout: 60000, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+  if (r.error || r.status !== 0) return { source, format, echec: `conversion en PNG impossible (${r.error ? r.error.code || r.error.message : (r.stderr || "").trim().split(/\r?\n/).pop()}) : l'image reste à ${source}` };
+  return { source, format, conversion: "Pillow" };
 }
 
 /** La marque du poste (`agents-tiers.json`, hors de tout dépôt) : annonce faite (TF-2989 et consigne du 23/11/2026), dernier succès (T15). */

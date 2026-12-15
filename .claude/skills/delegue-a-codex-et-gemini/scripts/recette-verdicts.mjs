@@ -219,6 +219,52 @@ check("T3 VERT : image, un PNG valide de 64x32 écrit pendant le geste → PASS,
   }
 });
 
+// Banc A1 du 15/12/2026 : l'outil d'image d'Antigravity écrit un JPEG dans son dossier d'artefacts (brain/<conversation>/), et le geste image
+// n'a aucune commande pour le ramener : 2 images sur 2 générées, 0 livrée, FAIL. Le lanceur récupère le dernier chemin cité, sous ce dossier,
+// écrit pendant le geste. Le faux Antigravity écrit l'image dans un dossier d'artefacts factice (AGENT_TIERS_AGY_BRAIN) et cite son chemin.
+const imageAtelier = (nom, { octets, ext = "png", hors = false, vieux = false, env = {} }) => {
+  const atelier = join(T, `atelier-${nom}`), conv = join(hors ? join(T, `ailleurs-${nom}`) : atelier, "conv-1");
+  mkdirSync(conv, { recursive: true });
+  const cible = join(conv, `phare_1797336145641.${ext}`), src = join(T, `source-${nom}.${ext}`); writeFileSync(src, octets);
+  const f = join(T, `faux-agy-atelier-${nom}.js`);
+  writeFileSync(f, `const fs = require("fs");
+fs.writeFileSync(${JSON.stringify(cible)}, fs.readFileSync(${JSON.stringify(src)}));
+${vieux ? `const v = new Date(Date.now() - 3600 * 1000); fs.utimesSync(${JSON.stringify(cible)}, v, v);` : ""}
+const lien = "file:///" + ${JSON.stringify(cible.replace(/\\/g, "/"))};
+process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "Génération de l'image en cours.\\n[" + ${JSON.stringify(cible.replace(/\\/g, "/"))} + "](" + lien + ") (non copié : aucune commande autorisée) | ratio 16:9" })); process.exit(0);
+`);
+  const p = poste(`atelier-${nom}`, { agy: true, env: { AGENT_TIERS_MARGE_S: "5", AGENT_TIERS_AGY_JS: f, AGENT_TIERS_AGY_BRAIN: atelier, ...env } });
+  const d = join(T, `dossier-atelier-${nom}`); mkdirSync(d);
+  return { ...p(SCRIPT, "image", "--agent", "antigravity", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--delai", "40"), d };
+};
+check("A1 ROUGE : image chez Antigravity, PNG écrit dans le dossier d'artefacts et cité par la réponse → récupéré, PASS, 64x32", () => {
+  const r = imageAtelier("png", { octets: png(64, 32) });
+  ok(r.j.verdict === "PASS" && r.code === 0, `${r.j.verdict} ${r.j.motif}`);
+  ok(r.j.recuperation && r.j.recuperation.conversion === "copie" && r.j.controle.largeur === 64 && existsSync(join(r.d, "phare.png")), JSON.stringify(r.j.recuperation));
+});
+check("A1 ROUGE : une image citée hors du dossier d'artefacts, ou écrite avant le geste, n'est jamais prise → FAIL, motif qui le dit", () => {
+  const a = imageAtelier("hors", { octets: png(64, 32), hors: true });
+  ok(a.j.verdict === "FAIL" && a.code === 1 && /aucun sous le dossier d'artefacts/.test(a.j.motif || "") && !existsSync(join(a.d, "phare.png")), `hors : ${a.j.verdict} ${a.j.motif}`);
+  const b = imageAtelier("vieux", { octets: png(64, 32), vieux: true });
+  ok(b.j.verdict === "FAIL" && b.code === 1 && /écrit pendant le geste/.test(b.j.motif || ""), `vieux : ${b.j.verdict} ${b.j.motif}`);
+});
+check("A1 ROUGE : un JPEG sans interpréteur de conversion → FAIL, motif « conversion en PNG impossible », chemin de l'image donné", () => {
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64)]);
+  const r = imageAtelier("sanspy", { octets: jpeg, ext: "jpg", env: { AGENT_TIERS_PYTHON: join(T, "python-absent.exe") } });
+  ok(r.j.verdict === "FAIL" && /conversion en PNG impossible/.test(r.j.motif || "") && r.j.recuperation.format === "jpeg", `${r.j.verdict} ${r.j.motif}`);
+});
+{
+  const py = process.env.AGENT_TIERS_PYTHON || "python";
+  const sonde = spawnSync(py, ["-P", "-c", "import sys\nfrom PIL import Image\nImage.new('RGB', (48, 24), (200, 40, 40)).save(sys.argv[1], 'JPEG')", join(T, "sonde.jpg")], { encoding: "utf8" });
+  if (sonde.status === 0) check("A1 VERT : un JPEG du dossier d'artefacts est converti en PNG par Pillow → PASS, 48x24", () => {
+    // Le poste factice déplace APPDATA, où vit le Pillow installé pour l'utilisateur : PYTHONUSERBASE garde celui du vrai poste.
+    const r = imageAtelier("jpeg", { octets: readFileSync(join(T, "sonde.jpg")), ext: "jpg", env: process.env.APPDATA ? { PYTHONUSERBASE: process.env.PYTHONUSERBASE || join(process.env.APPDATA, "Python") } : {} });
+    ok(r.j.verdict === "PASS" && r.code === 0 && r.j.recuperation.conversion === "Pillow" && r.j.recuperation.format === "jpeg", `${r.j.verdict} ${r.j.motif} ${JSON.stringify(r.j.recuperation)}`);
+    ok(r.j.controle.largeur === 48 && r.j.controle.hauteur === 24, JSON.stringify(r.j.controle));
+  });
+  else console.log("  [NON JOUÉ] A1 VERT : conversion JPEG → PNG, Pillow absent de cet interpréteur");
+}
+
 // ======================================================================================================================================
 // T4 — contrôle des extraits (interface 6) et geste verifier-extraits
 // ======================================================================================================================================

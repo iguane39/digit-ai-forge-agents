@@ -178,8 +178,10 @@ const relire = (p, d, plus = [], o = {}) => p.lancer(["relire", "--agent", o.age
     const j = JSON.parse(readFileSync(join(SKILL_REEL, "references", "modeles-tiers.json"), "utf8"));
     ok(j.date && j.source && j.modeles.codex.modele === "gpt-6.2-sol" && j.modeles.antigravity.modele === "gemini-4-neon-high", JSON.stringify(j.modeles));
     ok(["codex", "antigravity"].every((a) => j.modeles[a].date && j.modeles[a].source), "date ou source manquante par agent");
-    ok(["relire", "concevoir", "image", "transcrire"].every((g) => j.effort_par_geste[g] === "high"), JSON.stringify(j.effort_par_geste));
-    ok(/medium/.test(j.a_mesurer || "") && /image/.test(j.a_mesurer || "") && /transcrire/.test(j.a_mesurer || "") && /mesurer/.test(j.a_mesurer || ""), `mention : ${j.a_mesurer}`);
+    ok(["relire", "concevoir", "transcrire"].every((g) => j.effort_par_geste[g] === "high"), JSON.stringify(j.effort_par_geste));
+    // Banc A1 du 15/12/2026 : image passe à medium sur mesure ; la mesure est datée et sourcée, transcrire reste à mesurer.
+    ok(j.effort_par_geste.image === "medium" && j.mesures && j.mesures.image && j.mesures.image.date && /A1/.test(j.mesures.image.source || ""), `image : ${JSON.stringify(j.mesures)}`);
+    ok(/medium/.test(j.a_mesurer || "") && /transcrire/.test(j.a_mesurer || "") && /mesurer/.test(j.a_mesurer || ""), `mention : ${j.a_mesurer}`);
     const r = p.lancer(["relire", "--agent", "antigravity", "--dossier", d, "--consigne", c, "--a-blanc"]);
     ok(r.j.modele === "gemini-4-neon-high" && r.j.argv.includes("high"), `${r.j.modele} ${JSON.stringify(r.j.argv)}`);
   });
@@ -191,6 +193,18 @@ const relire = (p, d, plus = [], o = {}) => p.lancer(["relire", "--agent", o.age
     ok(r.code === 0 && r.j.modele === "modele-de-recette-7", `modèle : ${r.j.modele} (exit ${r.code} ${r.j.message || ""})`);
     const i = p.lancer(["image", "--agent", "codex", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--a-blanc"], { lanceur: copie });
     ok(i.code === 0 && i.j.argv.includes("model_reasoning_effort=medium"), `effort de image : ${JSON.stringify(i.j.argv)}`);
+  });
+  check("A1 ROUGE : chez Antigravity, l'effort demandé change le suffixe du modèle par défaut (gemini-4-neon-high --effort medium était refusé par agy en 7 s) ; un --modele explicite reste tel quel", () => {
+    const m = p.lancer(["image", "--agent", "antigravity", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--effort", "medium", "--a-blanc"]);
+    ok(m.code === 0 && m.j.modele === "gemini-4-neon-medium" && m.j.argv.includes("gemini-4-neon-medium") && !m.j.argv.includes("gemini-4-neon-high"), `medium : ${m.j.modele} ${JSON.stringify(m.j.argv)}`);
+    const h = p.lancer(["image", "--agent", "antigravity", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--effort", "high", "--a-blanc"]);
+    ok(h.code === 0 && h.j.modele === "gemini-4-neon-high", `high : ${h.j.modele}`);
+    const def = p.lancer(["image", "--agent", "antigravity", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--a-blanc"]);
+    ok(def.code === 0 && def.j.effort === "medium" && def.j.modele === "gemini-4-neon-medium", `défaut du référentiel : ${def.j.effort} ${def.j.modele}`);
+    const x = p.lancer(["image", "--agent", "antigravity", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--modele", "gemini-4-carbon-high", "--effort", "low", "--a-blanc"]);
+    ok(x.code === 0 && x.j.modele === "gemini-4-carbon-high", `explicite : ${x.j.modele}`);
+    const c2 = p.lancer(["image", "--agent", "codex", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--effort", "medium", "--a-blanc"]);
+    ok(c2.code === 0 && c2.j.modele === "gpt-6.2-sol", `codex : ${c2.j.modele}`);
   });
   check("T19 ROUGE : un référentiel absent, illisible ou incomplet refuse le geste (code 2), jamais un défaut muet", () => {
     const a = p.lancer(["relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--a-blanc"], { lanceur: copieSkill("t19-absent", { sansReferentiel: true }) });
