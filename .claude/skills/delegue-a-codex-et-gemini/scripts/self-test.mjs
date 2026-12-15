@@ -39,6 +39,9 @@ const NOM_FICTIF = "Zorglub-Fictif";
 const TABLE_NOMS = join(T, "table-noms-fictive.json"); writeFileSync(TABLE_NOMS, JSON.stringify({ noms: [NOM_FICTIF], identifiants: [] }));
 const TABLE_PRODUITS = join(T, "table-produits-fictive.json"); writeFileSync(TABLE_PRODUITS, JSON.stringify({ produits: { "Produit-Fictif-Quark": "Produit-00" } }));
 process.env.FORGE_NOMS_INTERDITS = TABLE_NOMS; process.env.FORGE_PRODUITS_PSEUDO = TABLE_PRODUITS;
+// T18 (campagne trio-1.13) : quand le lanceur porte jouerOraclesDesign (lot v2), le geste concevoir joue les oracles de design du pilote sur chaque page
+// HTML livrée. Les cas de cette recette jugent le lanceur, pas ces oracles : la variable coupe l'appel, pour tous les cas (recette-verdicts.mjs le teste).
+process.env.AGENT_TIERS_ORACLES_DESIGN = "0";
 const J = join(T, "jetable"); mkdirSync(J);
 const D = join(T, "depot", "sous"); mkdirSync(join(T, "depot", ".git"), { recursive: true }); mkdirSync(D, { recursive: true });
 const C = join(T, "consigne.md"); writeFileSync(C, "Relis le fichier et rends un JSON.");
@@ -334,14 +337,15 @@ ${corps}
 const relireFaux = (nom, js, geste = "relire", ...plus) => {
   const p = poste(`agy-${nom}`, { agy: true, env: { AGENT_TIERS_AGY_JS: js, AGENT_TIERS_MARGE_S: "5" } });
   const d = join(T, `dossier-agy-${nom}`); mkdirSync(d);
+  writeFileSync(join(d, "note.md"), "Note à relire.\n");   // T1 : un JSON de relecture ne rend PASS que s'il prouve sa lecture ; le fichier que les faux agents déclarent lire
   const r = p(geste, "--agent", "antigravity", "--dossier", d, "--consigne", C, "--delai", "40", ...plus);
   return { ...r, d, consigne: existsSync(join(d, "consigne-recue.txt")) ? readFileSync(join(d, "consigne-recue.txt"), "utf8") : "" };
 };
 const FAUX_AGY_REFUS_STDERR = fauxAgy("refus-stderr", `process.stderr.write(${JSON.stringify(`Error: ${REFUS_PERMISSION}\n`)}); process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "Je n'ai pas pu terminer la relecture." })); process.exit(0);`);
 const FAUX_AGY_REFUS_ECHEC = fauxAgy("refus-echec", `process.stdout.write(JSON.stringify({ status: "ERROR", response: 'Error: ${REFUS_PERMISSION}' })); process.exit(1);`);
-const FAUX_AGY_JSON = fauxAgy("json", `process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "\`\`\`json\\n{\\"score\\": 8}\\n\`\`\`" })); process.exit(0);`);
+const FAUX_AGY_JSON = fauxAgy("json", `process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "\`\`\`json\\n{\\"score\\": 8, \\"fichiers_lus\\": [\\"note.md\\"]}\\n\`\`\`" })); process.exit(0);`);
 const FAUX_AGY_PROSE = fauxAgy("prose", `process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "Voici ma relecture en prose, sans JSON." })); process.exit(0);`);
-const FAUX_AGY_REPRIS = fauxAgy("repris", `process.stderr.write(${JSON.stringify(`Warning: ${REFUS_PERMISSION}\n`)}); process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "\`\`\`json\\n{\\"score\\": 7}\\n\`\`\`" })); process.exit(0);`);
+const FAUX_AGY_REPRIS = fauxAgy("repris", `process.stderr.write(${JSON.stringify(`Warning: ${REFUS_PERMISSION}\n`)}); process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "\`\`\`json\\n{\\"score\\": 7, \\"fichiers_lus\\": [\\"note.md\\"]}\\n\`\`\`" })); process.exit(0);`);
 check("TF-2915 ROUGE→VERT : une commande refusée en mode sans interaction (erreur sur stderr) rend un motif lisible, plus « json illisible »", () => {
   const r = relireFaux("refus-stderr", FAUX_AGY_REFUS_STDERR, "relire", "--json");
   ok(r.j.verdict === "FAIL" && r.code === 1, `verdict ${r.j.verdict}, exit ${r.code}`);
@@ -482,8 +486,11 @@ const geste = (nom, agent, rendu, { consigne = "Relis le fichier et rends un JSO
   return { ...r, d, lance: existsSync(recue), consigne: existsSync(recue) ? readFileSync(recue, "utf8") : "" };
 };
 const JSON_VIDE = '```json\n{"note_globale": null, "notes": {"clarte": null, "rigueur": 0}, "defauts": [], "preuves": [""], "citations": [], "premisses_verifiees": 0, "details": {"vu": false}}\n```';
-const JSON_PLEIN = '```json\n{"note_globale": 7, "defauts": [{"citation": "ligne 12 : « N\'exécute aucune commande »", "gravite": "majeur"}]}\n```';
-const JSON_NOTE_SANS_DEFAUT = '```json\n{"note_globale": null, "defauts": [], "preuves": ["ligne 3 relue : rien à signaler"]}\n```';
+// T1 : une relecture ne rend PASS que si le JSON prouve la lecture (un extrait vérifié, ou `fichiers_lus` dont un fichier existe dans le dossier). Ces JSON
+// déclarent donc les fichiers que les cas qui les emploient posent dans leur dossier (note.md, f0001.py, racine.md) : un seul suffit, les autres sont ignorés.
+// Leur défaut porte une `description` et non une `citation` : une citation sans fichier ni ligne est « non vérifiable » et, au-delà de 20 % (T4), rend PARTIEL.
+const JSON_PLEIN = '```json\n{"note_globale": 7, "defauts": [{"description": "ligne 12 : « N\'exécute aucune commande »", "gravite": "majeur"}], "fichiers_lus": ["note.md", "f0001.py", "racine.md"]}\n```';
+const JSON_NOTE_SANS_DEFAUT = '```json\n{"note_globale": null, "defauts": [], "preuves": ["ligne 3 relue : rien à signaler"], "fichiers_lus": ["note.md"]}\n```';
 const CONSIGNE_SANS_COMMANDE = "N'exécute aucune commande, de quelque sorte que ce soit. Relis le fichier note.md et rends un JSON.";
 check("TF-3047 ROUGE→VERT : une consigne d'appelant qui interdit les commandes ne vaut pas pour Codex, le lanceur ajoute la consigne inverse APRÈS la sienne", () => {
   const r = geste("codex-sans-commande", "codex", JSON_PLEIN, { consigne: CONSIGNE_SANS_COMMANDE, args: ["--json"] });
@@ -518,7 +525,7 @@ check("TF-3047 ROUGE→VERT : le même JSON vide rend PARTIEL chez Antigravity",
 // {defauts: [], verdict: null, erreur: "sans exécuter de commande"}, classé PASS ; relancé avec les commandes de lecture : 3 graves, 18 majeurs.
 // La phrase d'erreur est une valeur, donc le JSON n'était pas « vide » au sens de TF-3047. Un JSON qui avoue une erreur et ne porte rien d'autre rend FAIL.
 const JSON_ERREUR_SEULE = '```json\n{"defauts": [], "verdict": null, "erreur": "sans exécuter de commande"}\n```';
-const JSON_ERREUR_ET_DEFAUT = '```json\n{"defauts": [{"citation": "ligne 4 : « N\'exécute aucune commande »", "gravite": "majeur"}], "verdict": null, "erreur": "relecture partielle, le fichier annexe était illisible"}\n```';
+const JSON_ERREUR_ET_DEFAUT = '```json\n{"defauts": [{"description": "ligne 4 : « N\'exécute aucune commande »", "gravite": "majeur"}], "verdict": null, "erreur": "relecture partielle, le fichier annexe était illisible", "fichiers_lus": ["note.md"]}\n```';
 check("TF-3053 ROUGE→VERT : un JSON qui porte une clé erreur et un verdict nul, sans autre valeur, rend FAIL (code 1), jamais PASS — Codex et Antigravity", () => {
   for (const [nom, agent] of [["codex-json-erreur", "codex"], ["agy-json-erreur", "antigravity"]]) {
     const r = geste(nom, agent, JSON_ERREUR_SEULE, { args: ["--json"] });
@@ -528,14 +535,14 @@ check("TF-3053 ROUGE→VERT : un JSON qui porte une clé erreur et un verdict nu
   }
 });
 check("TF-3053 VERT : une clé erreur à côté d'un défaut renseigné reste PASS (la lecture a eu lieu) ; sans --json aucun contrôle", () => {
-  const a = geste("codex-json-erreur-et-defaut", "codex", JSON_ERREUR_ET_DEFAUT, { args: ["--json"] });
+  const a = geste("codex-json-erreur-et-defaut", "codex", JSON_ERREUR_ET_DEFAUT, { args: ["--json"], fichiers: { "note.md": "Note à relire.\n" } });
   ok(a.j.verdict === "PASS" && a.code === 0, `un défaut renseigné prouve la lecture : verdict ${a.j.verdict}, exit ${a.code}`);
   const b = geste("codex-erreur-sans-json", "codex", JSON_ERREUR_SEULE);
   ok(b.j.verdict === "PASS" && b.j.json === null, `sans --json : ${b.j.verdict}`);
 });
 check("TF-3047 VERT : un JSON qui porte une note, ou une seule preuve, reste PASS (code 0) ; sans --json aucun contrôle de JSON", () => {
-  ok(geste("codex-json-plein", "codex", JSON_PLEIN, { args: ["--json"] }).j.verdict === "PASS", "JSON plein refusé");
-  const b = geste("codex-json-une-preuve", "codex", JSON_NOTE_SANS_DEFAUT, { args: ["--json"] });
+  ok(geste("codex-json-plein", "codex", JSON_PLEIN, { args: ["--json"], fichiers: { "note.md": "Note à relire.\n" } }).j.verdict === "PASS", "JSON plein refusé");
+  const b = geste("codex-json-une-preuve", "codex", JSON_NOTE_SANS_DEFAUT, { args: ["--json"], fichiers: { "note.md": "Note à relire.\n" } });
   ok(b.j.verdict === "PASS" && b.code === 0, `une preuve non vide suffit : verdict ${b.j.verdict}, exit ${b.code}`);
   const c = geste("codex-sans-json", "codex", "Relecture en prose : rien à signaler.");
   ok(c.j.verdict === "PASS" && c.j.json === null, `sans --json : ${c.j.verdict}`);
@@ -705,9 +712,10 @@ const CITATIONS_MIXTES = enJson({ defauts: [
   { fichier: "absent.py", ligne: 3, extrait: "def x():", gravite: "mineur" },
   { citation: "ligne 12 sans nom de fichier", gravite: "mineur" },
 ] });
-check("TF-3098 ROUGE→VERT : un extrait recomposé, ou hors des 2 lignes, est listé dans controle_extraits ; les extraits exacts et à 2 lignes près sont vérifiés ; le verdict reste PASS", () => {
+// T4 (campagne trio-1.13) : 4 extraits sur 7 sont introuvables ou non vérifiables (plus de 20 %, et 2 introuvables) : le verdict n'est plus PASS mais PARTIEL.
+check("TF-3098 ROUGE→VERT : un extrait recomposé, ou hors des 2 lignes, est listé dans controle_extraits ; les extraits exacts et à 2 lignes près sont vérifiés ; le verdict est PARTIEL (T4)", () => {
   const r = geste("extraits-mixtes", "codex", CITATIONS_MIXTES, { fichiers: { "vues.py": VUES_PY }, args: ["--json"] });
-  ok(r.j.verdict === "PASS" && r.code === 0, `verdict ${r.j.verdict}, exit ${r.code}`);
+  ok(r.j.verdict === "PARTIEL" && r.code === 4, `verdict ${r.j.verdict}, exit ${r.code}`);
   const c = r.j.controle_extraits;
   ok(c && c.verifies === 3, `3 extraits vérifiés attendus : ${JSON.stringify(c)}`);
   ok(c.introuvables.map((x) => x.chemin).join() === "defauts[3],defauts[4]", `introuvables attendus defauts[3] (recomposé) et defauts[4] (à 7 lignes) : ${JSON.stringify(c.introuvables)}`);
@@ -720,8 +728,11 @@ check("TF-3098 VERT : des extraits tous exacts ne donnent aucun avertissement ; 
   ok(vert.j.verdict === "PASS" && vert.j.controle_extraits.verifies === 2 && vert.j.controle_extraits.introuvables.length === 0 && !vert.j.avertissement, JSON.stringify(vert.j.controle_extraits));
   const prose = geste("extraits-prose", "codex", "Relecture en prose.", { fichiers: { "vues.py": VUES_PY } });
   ok(prose.j.verdict === "PASS" && prose.j.controle_extraits === undefined, `sans --json : ${JSON.stringify(prose.j.controle_extraits)}`);
-  const sans = geste("extraits-sans", "codex", enJson({ note_globale: 7 }), { fichiers: { "vues.py": VUES_PY }, args: ["--json"] });
+  // T1 : un JSON sans extrait compte zéro, mais ne rend PASS que s'il prouve sa lecture (`fichiers_lus`) ; sans preuve, PARTIEL.
+  const sans = geste("extraits-sans", "codex", enJson({ note_globale: 7, fichiers_lus: ["vues.py"] }), { fichiers: { "vues.py": VUES_PY }, args: ["--json"] });
   ok(sans.j.verdict === "PASS" && sans.j.controle_extraits.verifies === 0 && !sans.j.avertissement, JSON.stringify(sans.j.controle_extraits));
+  const sansPreuve = geste("extraits-sans-preuve", "codex", enJson({ note_globale: 7 }), { fichiers: { "vues.py": VUES_PY }, args: ["--json"] });
+  ok(sansPreuve.j.verdict === "PARTIEL" && sansPreuve.j.controle_extraits.total === 0, `${sansPreuve.j.verdict} ${JSON.stringify(sansPreuve.j.controle_extraits)}`);
 });
 check("TF-3098 BORNE : la tolérance est de 2 lignes, dans les deux sens (l'extrait de la ligne 8 passe cité à 6 et à 10, échoue cité à 5 et à 11)", () => {
   const cite = (ligne) => geste(`extraits-borne-${ligne}`, "codex", enJson({ defauts: [{ fichier: "vues.py", ligne, extrait: "return sum(valeurs)" }] }), { fichiers: { "vues.py": VUES_PY }, args: ["--json"] }).j.controle_extraits;

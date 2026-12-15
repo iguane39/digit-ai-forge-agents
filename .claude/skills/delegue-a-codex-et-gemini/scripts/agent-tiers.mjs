@@ -336,10 +336,19 @@ const t0 = Date.now();
 const marge = Number(process.env.AGENT_TIERS_MARGE_S ?? 30);
 const r = spawnSync(exe, argv, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: (delai + marge) * 1000, maxBuffer: 64 * 1024 * 1024 });
 const duree_s = Math.round((Date.now() - t0) / 1000);
-let reponse = "", statut = r.status === 0 ? "ok" : "echec", arret = "";
+let reponse = "", statut = r.status === 0 ? "ok" : "echec", arret = "", protocole = "";
 if (agent === "codex") reponse = existsSync(derniere) ? readFileSync(derniere, "utf8") : "";
 else {
-  try { const j = JSON.parse(r.stdout); reponse = j.response || ""; if (j.status !== "SUCCESS") { statut = `echec (${j.status})`; arret = String(j.status); } } catch { reponse = r.stdout || ""; }
+  // T23 : l'enveloppe JSON d'Antigravity se valide avant tout. Une sortie illisible, ou un `response` qui n'est pas un texte, est une erreur
+  // de protocole : le geste ne passe plus pour réussi sur une sortie qu'on n'a pas su lire (voir plus bas pour le verdict de chaque geste).
+  const e = lireEnveloppeAntigravity(r.stdout);
+  reponse = e.reponse;
+  if (e.objet) {
+    if (e.status !== "SUCCESS") { statut = `echec (${e.status})`; arret = String(e.status); }
+    else if (typeof e.response !== "string") protocole = "le champ `response` de l'enveloppe d'Antigravity n'est pas un texte";
+  } else protocole = e.motif;
+  if (protocole && statut === "ok" && !r.error) statut = "erreur de protocole";
+  else if (r.error) protocole = "";   // un délai ou un lancement raté : la sortie est partielle, ce n'est pas un défaut de protocole
 }
 if (r.error && r.error.code === "ETIMEDOUT") statut = "delai depasse";
 // Le délai est atteint quand le lanceur a coupé l'agent, ou quand l'agent l'a dit lui-même
@@ -351,10 +360,9 @@ rmSync(tmp, { recursive: true, force: true });
 
 let json = null;
 if (reste.includes("--json")) {
-  const m = reponse.match(/```(?:json)?\s*([\s\S]*?)```/);
-  const brut = (m ? m[1] : reponse).trim();
-  const a = brut.indexOf("{"), b = brut.lastIndexOf("}");
-  try { json = JSON.parse(brut.slice(a, b + 1)); } catch { statut = statut === "ok" ? "json illisible" : statut; }
+  // T2 : la réponse entière d'abord ; un bloc de code ou les accolades extrêmes seulement en repli (voir analyserJson).
+  json = analyserJson(reponse);
+  if (json === null) statut = statut === "ok" ? "json illisible" : statut;
 }
 // TF-2915 (ledger seq 1278 du lot Produit-79) : quand l'agent tente un outil que son mode sans interaction refuse, il l'écrit
 // (`a tool required the "command" permission that headless mode cannot prompt for`), sur la sortie d'erreur ou dans sa réponse.
@@ -371,6 +379,10 @@ if (outilRefuse && statut.startsWith("permission refusée")) {
   corps.outil_refuse = outilRefuse;
   corps.motif = `l'agent a tenté l'outil « ${outilRefuse} », que son mode sans interaction refuse sans pouvoir le demander : ce n'est pas un JSON illisible mais une permission non accordée au geste ${geste}. ${geste === "relire" ? "Le geste relire n'accorde aucune commande ; la consigne les interdit en tête, relance-le tel quel ou, si l'échec revient, fais la relecture par Claude. " : ""}Aucun contournement de permissions n'est employé.`;
 } else if (outilRefuse && statut === "ok") corps.refus_permission_tente = outilRefuse;
+// T23 : une erreur de protocole d'Antigravity (sortie illisible, `response` non textuel) se dit à part de tout autre échec.
+const erreurProtocole = statut === "erreur de protocole" ? protocole : "";
+if (protocole) corps.erreur_protocole = protocole;
+if (erreurProtocole) corps.motif = `${erreurProtocole} : l'enveloppe est la seule preuve que le geste s'est terminé, rien de ce qu'elle porte ne se tient pour acquis.${geste === "relire" ? " Une relecture sans enveloppe valide n'est jamais un PASS : refais-la une fois, ou fais-la par Claude." : " Les fichiers écrits, s'il y en a, se jugent un par un avant tout usage."}`;
 // RP-232 : le geste transcrire juge le fichier rendu avant tout verdict. Un agent qui dit ne pas entendre l'audio rend FAIL avec son motif ;
 // un fichier lisible mais imparfait (horodatages en désordre, couverture trop courte de --duree) ou un délai atteint avec un fichier lisible
 // rendent PARTIEL : Claude juge le transcript avant usage, il ne refait pas un geste de 15 minutes.
@@ -378,19 +390,48 @@ if (geste === "transcrire") {
   const t = controlerTranscript(join(dossier, nomTranscript), opt("--duree") !== null ? Number(opt("--duree")) : null);
   corps.controle = t.resume;
   if (t.refus) fin("FAIL", { ...corps, motif: t.refus }, 1);
-  if (statut === "ok" || (delaiAtteint && t.tours > 0)) {
-    const defauts = [...t.defauts, ...(statut === "ok" ? [] : [`délai atteint (${statut}) avec un transcript lisible : l'agent n'a pas rendu sa réponse finale, la fin de l'audio peut manquer`])];
+  if (statut === "ok" || ((delaiAtteint || erreurProtocole) && t.tours > 0)) {
+    const cause = erreurProtocole ? `enveloppe d'Antigravity illisible (${erreurProtocole}) avec un transcript lisible : le geste ne s'est pas terminé proprement, la fin de l'audio peut manquer`
+      : `délai atteint (${statut}) avec un transcript lisible : l'agent n'a pas rendu sa réponse finale, la fin de l'audio peut manquer`;
+    const defauts = [...t.defauts, ...(statut === "ok" ? [] : [cause])];
     if (defauts.length) fin("PARTIEL", { ...corps, motif: `${defauts.join(" ; ")}. Claude juge le transcript avant usage.` }, 4);
     fin("PASS", corps, 0);
   }
   fin("FAIL", corps, 1);
 }
-if (statut === "ok" && json !== null && erreurDeLAgent(json)) {
+// T3 : le geste image juge le fichier demandé. Il doit exister, avoir été écrit pendant le geste, porter la signature PNG et un en-tête IHDR lisible ;
+// les dimensions lues dans l'en-tête sont rendues dans `controle`. Un agent qui sort en 0 sans l'avoir écrit rend FAIL, plus jamais PASS.
+if (geste === "image") {
+  const debutGeste = typeof t0 === "number" ? t0 : Date.now() - (duree_s + 1) * 1000;
+  const img = controlerImage(join(dossier, opt("--nom")), opt("--nom"), debutGeste);
+  corps.controle = img.resume;
+  if (statut === "ok") {
+    if (img.defauts.length) fin("FAIL", { ...corps, motif: `image non livrée : ${img.defauts.join(" ; ")}. Le geste n'a pas produit le fichier demandé : ne le compte pas comme livré.` }, 1);
+    fin("PASS", corps, 0);
+  }
+  if ((delaiAtteint || erreurProtocole) && !img.defauts.length) {
+    fin("PARTIEL", { ...corps, motif: `${erreurProtocole ? `enveloppe d'Antigravity illisible (${erreurProtocole})` : `délai atteint (${statut})`} mais l'image ${opt("--nom")} est écrite et valide (${img.resume.largeur}x${img.resume.hauteur}) : Claude la juge avant usage.` }, 4);
+  }
+  if (img.defauts.length && !corps.motif) corps.motif = `image non livrée : ${img.defauts.join(" ; ")}`;
+  fin("FAIL", corps, 1);
+}
+// T4 et T1 : les extraits d'une relecture se comparent d'abord (l'aveu d'erreur et la preuve de lecture s'y adossent).
+let extraits = null, preuveLecture = null;
+if (statut === "ok" && json !== null && geste === "relire") {
+  const table = correspondance ? correspondance.table : [];
+  extraits = verifierExtraits(json, dossier, table);
+  preuveLecture = preuveDeLecture(json, extraits, dossier, table);
+}
+// L'aveu d'erreur ne se juge que sur une relecture ; pour concevoir, l'ancienne règle (toutes les autres valeurs vides) reste seule.
+const aveuErreur = statut === "ok" && json !== null ? erreurDeLAgent(json, extraits ? extraits.verifies > 0 || constatSubstantiel(json) : undefined) : "";
+if (aveuErreur) {
   // TF-3053 (RP-229, récidive de TF-3047) : un agent qui n'a pas pu lire le dit parfois dans le JSON même, par une clé `erreur`, les autres
   // valeurs nulles ou vides (`{defauts: [], verdict: null, erreur: "sans exécuter de commande"}`). Ce JSON n'est pas vide au sens de TF-3047
   // (la phrase d'erreur est une valeur) et a été classé PASS en 32 s ; la relance avec les commandes de lecture permises a rendu 3 défauts
   // graves et 18 majeurs. L'aveu de l'agent est un échec du geste, dit avec ses mots, et non une relecture sans défaut.
-  fin("FAIL", { ...corps, motif: `${NOMS[agent]} déclare une erreur dans son JSON, sans aucune autre valeur renseignée : « ${erreurDeLAgent(json)} ». Ce n'est pas une relecture sans défaut : rien n'a été lu. Relance le geste une fois après avoir vérifié la consigne d'outil et que le dossier contient le fichier à relire, ou fais la relecture par Claude.` }, 1);
+  // T1 : des métadonnées (`relecteur`, `agent`, `modele`, `date`, `version`, `statut`, `avis_global`) ne sont pas un constat : l'erreur reste
+  // un aveu tant que la relecture ne porte ni défaut, ni proposition, ni note supérieure à 0, ni extrait vérifié.
+  fin("FAIL", { ...corps, motif: `${NOMS[agent]} déclare une erreur dans son JSON, sans aucun constat substantiel à côté (ni défaut, ni proposition, ni note supérieure à 0, ni extrait vérifié) : « ${aveuErreur} ». Ce n'est pas une relecture sans défaut : rien n'a été lu. Relance le geste une fois après avoir vérifié la consigne d'outil et que le dossier contient le fichier à relire, ou fais la relecture par Claude.` }, 1);
 }
 if (statut === "ok" && json !== null && jsonSansValeur(json)) {
   // TF-3047 : un JSON au schéma dont aucune valeur n'est renseignée est la trace d'une relecture qui n'a rien lu, pas une relecture sans défaut :
@@ -398,31 +439,65 @@ if (statut === "ok" && json !== null && jsonSansValeur(json)) {
   // dans la sortie, Claude décide de relancer une fois ou de faire la relecture seul.
   fin("PARTIEL", { ...corps, motif: `le JSON rendu est vide : aucune note, aucune citation, aucune preuve (valeurs nulles, à zéro ou vides). ${NOMS[agent]} n'a probablement lu aucun fichier. Ce n'est pas une relecture sans défaut : Claude ne compte pas ce JSON, refait la relecture seul, ou relance le geste une fois après avoir vérifié que le dossier contient le fichier à relire.` }, 4);
 }
+if (preuveLecture && !preuveLecture.ok) {
+  // T1 (troisième variante de TF-3047 et TF-3053) : un champ de forme renseigné (`relecteur`, une note à 0, une liste vide) suffisait à passer. Une relecture
+  // ne rend PASS que si elle prouve avoir lu : au moins un extrait retrouvé dans le dossier, ou une liste `fichiers_lus` dont un fichier existe dans le dossier.
+  fin("PARTIEL", { ...corps, controle_extraits: extraits, preuve_lecture: preuveLecture, motif: `le JSON rendu ne prouve aucune lecture : aucun extrait vérifié dans le dossier, et aucune liste \`fichiers_lus\` dont un fichier existe dans le dossier${preuveLecture.fichiers_lus_declares ? ` (${preuveLecture.fichiers_lus_declares} fichier(s) déclaré(s), aucun trouvé)` : ""}. ${NOMS[agent]} n'a peut-être rien lu : Claude ne compte pas ce JSON comme une note, refait la relecture seul, ou relance le geste une fois en exigeant \`fichiers_lus\` et des extraits avec fichier et ligne.` }, 4);
+}
 if (statut === "ok") {
   // TF-2916 (ledger seq 438 du lot Produit-82) : 3 maquettes dont les emplacements `/*__CHARTE_CSS__*/`, `/*__MOTEUR_JS__*/` et
   // `/*__THEME_JS__*/` étaient restés vides ont rendu PASS, parce que leurs fichiers existaient et n'étaient pas vides ; la page
   // plantait au chargement. Avant PASS, le geste concevoir cherche les emplacements de gabarit non remplis et, si un navigateur
   // de banc existe, charge chaque page HTML et relève ses erreurs JavaScript. Un défaut rend PARTIEL (code 4) avec son motif ;
   // sans navigateur de banc, le chargement est dit « non vérifié », jamais déclaré sans erreur.
+  // T3 : un livrable déclaré qui manque ou qui est vide n'est plus retiré de la liste pour laisser passer le reste, même quand l'agent sort en 0 :
+  // FAIL quand aucun livrable n'est exploitable, PARTIEL quand d'autres le sont. Sans --livrables, aucun fichier écrit pendant le geste rend FAIL.
   if (geste === "concevoir") {
     const declaresOk = (opt("--livrables") || "").split(",").map((f) => f.trim()).filter(Boolean);
     const existe = (f) => { const p = join(dossier, f); return existsSync(p) && statSync(p).isFile() && statSync(p).size > 0; };
     const aControler = declaresOk.length ? declaresOk.filter(existe) : fichiers_ecrits;
+    const manquants = declaresOk.filter((f) => !existe(f));
+    if (!aControler.length) {
+      fin("FAIL", { ...corps, ...(declaresOk.length ? { livrables_manquants: manquants } : {}),
+        motif: declaresOk.length ? `aucun livrable déclaré n'est exploitable : ${manquants.join(", ")} absent(s) ou vide(s), alors que l'agent est sorti en 0. Ce n'est pas un geste réussi : relance-le une fois, ou fais la conception par Claude.`
+          : `aucun fichier n'a été écrit dans le dossier pendant le geste, alors que l'agent est sorti en 0. Ce n'est pas un geste réussi : relance-le une fois, ou fais la conception par Claude.` }, 1);
+    }
     const controle = controlerLivrables(dossier, aControler);
     corps.controle = controle.resume;
-    if (controle.defauts.length) {
-      fin("PARTIEL", { ...corps, livrables: aControler, livrables_suspects: controle.suspects, emplacements_non_remplis: controle.emplacements, erreurs_chargement: controle.erreurs,
-        motif: `${controle.defauts.join(" ; ")}. Les livrables sont écrits mais pas rendus comme complets : Claude les juge un par un avant tout usage, il ne les livre pas tels quels.` }, 4);
+    const defauts = [...(manquants.length ? [`livrable(s) déclaré(s) absent(s) ou vide(s) : ${manquants.join(", ")}`] : []), ...controle.defauts];
+    if (defauts.length) {
+      fin("PARTIEL", { ...corps, livrables: aControler, ...(manquants.length ? { livrables_manquants: manquants } : {}), livrables_suspects: controle.suspects, emplacements_non_remplis: controle.emplacements, erreurs_chargement: controle.erreurs,
+        motif: `${defauts.join(" ; ")}. Les livrables sont écrits mais pas rendus comme complets : Claude les juge un par un avant tout usage, il ne les livre pas tels quels.` }, 4);
+    }
+    // T18 (côté lanceur) : les oracles de design se jouent côté pilote sur chaque page HTML livrée ; un verdict FAIL rend PARTIEL, un oracle non joué
+    // laisse PASS et le dit dans `controle`. AGENT_TIERS_ORACLES_DESIGN=0 coupe l'appel. La fonction vient du lot v2 : absente, rien n'est appelé.
+    if (process.env.AGENT_TIERS_ORACLES_DESIGN !== "0" && typeof jouerOraclesDesign === "function") {
+      const pages = aControler.filter((x) => /\.html?$/i.test(x));
+      if (pages.length) {
+        let o;
+        try { o = jouerOraclesDesign(dossier, pages); } catch (e) { o = { joue: false, motif: `les oracles de design ont planté (${String(e && e.message || e).slice(0, 160)})`, resultats: [] }; }
+        const resultats = Array.isArray(o && o.resultats) ? o.resultats : [];
+        const refus = resultats.filter((x) => x && x.verdict === "FAIL");
+        corps.controle = { ...corps.controle, oracles_design: o && o.joue ? `joués sur ${resultats.length} page(s) : ${refus.length ? `${refus.length} en FAIL` : "aucun FAIL"}` : `non joués : ${(o && o.motif) || "motif non dit"}` };
+        if (refus.length) {
+          fin("PARTIEL", { ...corps, livrables: aControler, oracles_design: o,
+            motif: `les oracles de design rendent FAIL sur ${refus.map((x) => x.page).join(", ")}${refus.some((x) => x.bloquants !== undefined) ? ` (bloquants : ${refus.map((x) => `${x.page} ${Array.isArray(x.bloquants) ? x.bloquants.length : x.bloquants}`).join(", ")})` : ""}. Les livrables sont écrits mais refusés par les oracles du socle : Claude les juge un par un avant tout usage, il ne les livre pas tels quels.` }, 4);
+        }
+        if (o && o.joue) corps.oracles_design = o;
+      }
     }
   }
   // TF-3098 (RT-156 du lot Produit-82 20261206g) : `relire --json` a rendu PASS alors que Gemini citait, pour vues.py:3902, un extrait absent du
   // fichier, recomposé. Le recompte de Claude ne porte que sur les graves et les constats d'un seul modèle : un extrait recomposé sur un défaut vu
   // par deux modèles passerait. Chaque champ extrait est donc comparé au fichier du dossier jetable, à la ligne citée à 2 lignes près ; les
-  // introuvables se listent, le verdict ne change pas (une citation fausse n'annule pas la relecture, elle retire son constat du compte).
+  // introuvables se listent. T4 : au-delà de 20 % d'extraits introuvables ou non vérifiables, ou à 3 introuvables ou plus, le verdict est PARTIEL.
   if (geste === "relire" && json !== null) {
-    const v = verifierExtraits(json, dossier, correspondance ? correspondance.table : []);
+    const v = extraits;
     corps.controle_extraits = v;
+    if (preuveLecture) corps.preuve_lecture = preuveLecture;
     if (v.introuvables.length) corps.avertissement = `${v.introuvables.length} extrait(s) cité(s) par ${NOMS[agent]} ne se retrouve(nt) pas dans le fichier, à la ligne citée (à ${TOLERANCE_LIGNES} lignes près) : ${v.introuvables.map((x) => x.chemin).join(", ")}. Claude ne retient aucun constat sur une citation fausse, même vu par deux modèles : il recompte chacun à la source, ou l'écarte.`;
+    const raisons = jugerSeuilsExtraits(v);
+    if (raisons.length) fin("PARTIEL", { ...corps, motif: `contrôle des extraits : ${raisons.join(" ; ")}. Claude ne retient aucun constat sur un extrait introuvable ou non vérifiable, et recompte chacun des autres à la source avant de compter cette relecture.` }, 4);
   }
   fin("PASS", corps, 0);
 }
@@ -435,6 +510,13 @@ if (geste === "concevoir") {
   if (declares.length) corps.livrables_manquants = declares.filter((f) => !present(f));
   const livrables = declares.length ? declares.filter(present) : fichiers_ecrits;
   const complets = declares.length ? !corps.livrables_manquants.length : fichiers_ecrits.length > 0;
+  // T23 : une enveloppe d'Antigravity illisible garde PARTIEL les livrables qui survivent à leur contrôle (présents, non vides, sans emplacement
+  // de gabarit), et rend FAIL quand aucun ne survit : le geste n'a pas prouvé qu'il s'était terminé, mais ses fichiers peuvent servir.
+  if (erreurProtocole && livrables.length) {
+    const vides = controlerLivrables(dossier, livrables, false);
+    fin("PARTIEL", { ...corps, livrables, livrables_declares: declares.length > 0, ...(vides.suspects.length ? { livrables_suspects: vides.suspects, emplacements_non_remplis: vides.emplacements } : {}),
+      motif: `${erreurProtocole} : l'enveloppe d'Antigravity est illisible, mais ${livrables.length} livrable(s) écrit(s) survivent (${livrables.join(", ")}${corps.livrables_manquants && corps.livrables_manquants.length ? `, manquant(s) : ${corps.livrables_manquants.join(", ")}` : ""}). Claude les juge un par un avant tout usage, il ne refait pas le geste.${vides.defauts.length ? ` ${vides.defauts.join(" ; ")}.` : ""}` }, 4);
+  }
   if (delaiAtteint && complets) {
     delete corps.livrables_manquants;
     // TF-2916 : les emplacements de gabarit non remplis se disent aussi ici (le chargement n'est pas joué : l'agent n'a pas fini).
@@ -450,32 +532,53 @@ fin("FAIL", corps, 1);
  * manque, est illisible, ne porte aucun tour ou que l'agent dit ne pas entendre l'audio ; `defauts` (PARTIEL) pour un horodatage
  * illisible ou en recul de plus de 5 s, ou un dernier horodatage sous 85 % ou au-delà de 105 % de la durée annoncée. Non jugé : la
  * fidélité au son, et la justesse de chaque horodatage pris un à un.
+ * T11 (interface 8 de la campagne trio-1.13) : un horodatage s'écrit `M:SS`, `MM:SS` ou `H:MM:SS`, avec une fraction `.mmm` ou `,mmm` ignorée,
+ * ou une plage `a-b` / `a–b` dont seul le début compte ; toute autre forme est illisible (« 05:10.500 » n'est plus lu 5 h 18). Un tour est valide
+ * quand `texte` et `locuteur` sont des chaînes non vides après rognage : les tours invalides sont comptés (PARTIEL), et aucun tour valide rend FAIL.
  */
 function controlerTranscript(fichier, duree) {
   const vide = { defauts: [], tours: 0, resume: { tours: 0 } };
   if (!existsSync(fichier)) return { ...vide, refus: `aucun transcript écrit (${fichier})` };
   let j;
-  try { j = JSON.parse(readFileSync(fichier, "utf8").replace(/^﻿/, "")); } catch { return { ...vide, refus: "transcript illisible : le fichier n'est pas un JSON" }; }
+  try { j = JSON.parse(sansBom(readFileSync(fichier, "utf8"))); } catch { return { ...vide, refus: "transcript illisible : le fichier n'est pas un JSON" }; }
   const tours = Array.isArray(j && j.tours) ? j.tours : [];
   if (!tours.length) return { ...vide, refus: j && j.erreur ? `l'agent dit ne pas entendre l'audio : ${String(j.erreur).slice(0, 300)}` : "transcript sans aucun tour de parole" };
-  const sec = (t) => { const m = /^(\d+):(\d{2})(?::(\d{2}))?$/.exec(String(t || "").trim()); return !m ? null : m[3] !== undefined ? (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) : (+m[1]) * 60 + (+m[2]); };
+  const un = (p) => {
+    const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?(?:[.,]\d+)?$/.exec(p.trim());
+    if (!m) return null;
+    if (m[3] !== undefined) return +m[2] > 59 || +m[3] > 59 ? null : (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]);
+    return +m[2] > 59 ? null : (+m[1]) * 60 + (+m[2]);
+  };
+  const sec = (t) => {
+    if (typeof t !== "string") return null;
+    const parties = t.trim().split(/\s*[-–]\s*/);
+    if (parties.length > 2 || parties.some((p) => p === "")) return null;
+    const debut = un(parties[0]);
+    return debut !== null && parties.length === 2 && un(parties[1]) === null ? null : debut;
+  };
+  const plein = (x) => typeof x === "string" && x.trim() !== "";
+  const valide = (x) => x !== null && typeof x === "object" && plein(x.texte) && plein(x.locuteur);
+  const valides = tours.filter(valide);
+  const invalides = tours.length - valides.length;
+  if (!valides.length) return { ...vide, refus: `transcript sans aucun tour valide : ${invalides} tour(s) sans texte ou sans locuteur` };
   const defauts = [];
   let precedent = 0, dernier = 0, illisibles = 0, reculs = 0, mots = 0;
-  for (const x of tours) {
-    mots += String((x && x.texte) || "").split(/\s+/).filter(Boolean).length;
-    const s = sec(x && x.t);
+  for (const x of valides) {
+    mots += x.texte.split(/\s+/).filter(Boolean).length;
+    const s = sec(x.t);
     if (s === null) { illisibles++; continue; }
     if (s < precedent - 5) reculs++;
     precedent = s; dernier = Math.max(dernier, s);
   }
-  if (illisibles) defauts.push(`${illisibles} horodatage(s) illisible(s) (format MM:SS attendu)`);
+  if (invalides) defauts.push(`${invalides} tour(s) invalide(s) écarté(s) (texte ou locuteur vide) sur ${tours.length}`);
+  if (illisibles) defauts.push(`${illisibles} horodatage(s) illisible(s) (formes admises : M:SS, MM:SS, H:MM:SS, fraction facultative, plage a-b)`);
   if (reculs) defauts.push(`${reculs} horodatage(s) en recul de plus de 5 s`);
   // Recette réelle du 05/12/2026 : 18 min 45 s d'audio, texte fidèle (88,1 % des mots de l'API) mais dernier horodatage à 21:57 ; des
   // horodatages au-delà de la durée sont faux, et un compte rendu qui renvoie à un repère audio s'y tromperait.
   if (duree && dernier > 1.05 * duree) defauts.push(`horodatages au-delà de l'audio : dernier à ${Math.floor(dernier / 60)}:${String(dernier % 60).padStart(2, "0")} pour ${Math.round(duree)} s d'audio (plus de 105 %), repères temporels à recaler`);
   if (duree && dernier < 0.85 * duree) defauts.push(`transcript tronqué : dernier horodatage à ${Math.floor(dernier / 60)}:${String(dernier % 60).padStart(2, "0")} pour ${Math.round(duree)} s d'audio (moins de 85 %)`);
-  const locuteurs = [...new Set(tours.map((x) => String((x && x.locuteur) || "")).filter(Boolean))];
-  return { defauts, tours: tours.length, resume: { tours: tours.length, mots, dernier: `${Math.floor(dernier / 60)}:${String(dernier % 60).padStart(2, "0")}`, locuteurs, ...(duree ? { couverture: `${Math.round((100 * dernier) / duree)} %` } : {}) } };
+  const locuteurs = [...new Set(valides.map((x) => x.locuteur.trim()))];
+  return { defauts, tours: valides.length, resume: { tours: valides.length, ...(invalides ? { tours_invalides: invalides } : {}), mots, dernier: `${Math.floor(dernier / 60)}:${String(dernier % 60).padStart(2, "0")}`, locuteurs, ...(duree ? { couverture: `${Math.round((100 * dernier) / duree)} %` } : {}) } };
 }
 
 /** TF-3047 : vrai quand aucune valeur du JSON n'est renseignée (null, 0, false, chaîne ou liste vides, à toute profondeur). */
@@ -487,13 +590,121 @@ function jsonSansValeur(v) {
   return false;
 }
 
-/** TF-3053 : la phrase d'erreur d'un JSON dont la clé `erreur` (ou `error`) est renseignée et dont toutes les autres valeurs sont vides ; '' sinon. */
-function erreurDeLAgent(v) {
+/**
+ * TF-3053 : la phrase d'erreur d'un JSON dont la clé `erreur` (ou `error`) est renseignée et dont toutes les autres valeurs sont vides ; '' sinon.
+ * T1 : `substantiel` (booléen), donné pour une relecture, remplace « toutes les autres valeurs sont vides » par « aucun constat substantiel » :
+ * des métadonnées (relecteur, modèle, date…) ne sauvent plus un JSON qui avoue une erreur.
+ */
+function erreurDeLAgent(v, substantiel) {
   if (v === null || typeof v !== "object" || Array.isArray(v)) return "";
   const cle = ["erreur", "error"].find((k) => typeof v[k] === "string" && v[k].trim() !== "");
   if (!cle) return "";
   const { [cle]: phrase, ...reste } = v;
-  return jsonSansValeur(reste) ? phrase.trim().slice(0, 300) : "";
+  const sansConstat = typeof substantiel === "boolean" ? !substantiel : jsonSansValeur(reste);
+  return sansConstat ? phrase.trim().slice(0, 300) : "";
+}
+
+/**
+ * T1 : vrai quand le JSON d'une relecture porte un constat : une liste ou un champ de défauts, propositions, constats, problèmes… non vide, ou une
+ * note (clé ou parent « note », « score ») supérieure à 0. Les métadonnées (`relecteur`, `agent`, `modele`, `date`, `version`, `statut`, `avis_global`,
+ * `erreur`) ne comptent jamais, et `fichiers_lus` non plus : c'est la preuve de lecture, pas un constat. L'extrait vérifié se compte à part (le
+ * caller l'ajoute). Aucune constante de module : le geste `verifier-extraits` appelle ces fonctions avant que le reste du fichier soit évalué.
+ */
+function constatSubstantiel(v, cle = "", noteParent = false) {
+  const meta = /^(relecteur|agent|modele|modèle|date|version|statut|status|avis_global|schema|schéma|titre|auteur|erreur|error|fichiers_lus)$/i;
+  const constat = /(d[eé]faut|propos|constat|finding|probl[eè]m|issue|anomalie|remarque|risque)/i;
+  const note = noteParent || /note|score/i.test(cle);
+  if (v === null || v === undefined || typeof v === "boolean") return false;
+  if (typeof v === "number") return v > 0 && note;
+  if (typeof v === "string") return constat.test(cle) && v.trim() !== "";
+  if (Array.isArray(v)) return constat.test(cle) ? v.some((x) => !jsonSansValeur(x)) : v.some((x) => constatSubstantiel(x, cle, note));
+  return Object.entries(v).some(([k, x]) => !meta.test(k) && (constat.test(k) ? !jsonSansValeur(x) : constatSubstantiel(x, k, note)));
+}
+
+/** T2 : lit le JSON d'une réponse. Essais dans l'ordre : la réponse entière ; un bloc de code dont la clôture est seule sur sa ligne (un « ``` » dans une
+ *  chaîne JSON ne coupe plus rien) ; les accolades extrêmes de la réponse ; puis l'ancienne extraction d'un bloc, accolades extrêmes de ce bloc. Rend un
+ *  objet ou une liste, ou null. */
+function analyserJson(texte) {
+  const lire = (s) => { try { const j = JSON.parse(s); return j !== null && typeof j === "object" ? j : null; } catch { return null; } };
+  const brut = sansBom(String(texte || "")).trim();
+  const entre = (s) => { const a = s.indexOf("{"), b = s.lastIndexOf("}"); return a >= 0 && b > a ? s.slice(a, b + 1) : null; };
+  let j = lire(brut);
+  if (j) return j;
+  for (const m of brut.matchAll(/(?:^|\n)```[A-Za-z]*[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*(?=\r?\n|$)/g)) { j = lire(m[1].trim()) || (entre(m[1]) && lire(entre(m[1]))); if (j) return j; }
+  const e = entre(brut);
+  if (e && (j = lire(e))) return j;
+  const m = brut.match(/```(?:json)?\s*([\s\S]*?)```/);
+  const e2 = m ? entre(m[1]) : null;
+  return e2 ? lire(e2) : null;
+}
+
+/** T23 : l'enveloppe JSON qu'Antigravity écrit sur sa sortie standard. Rend { objet, status, response, reponse, motif } ; `objet` faux quand la sortie n'est pas un objet JSON. */
+function lireEnveloppeAntigravity(stdout) {
+  const brut = String(stdout || "");
+  let j;
+  try { j = JSON.parse(brut); } catch { return { objet: false, reponse: brut, motif: brut.trim() ? "la sortie d'Antigravity n'est pas un JSON lisible" : "la sortie d'Antigravity est vide" }; }
+  if (j === null || typeof j !== "object" || Array.isArray(j)) return { objet: false, reponse: brut, motif: "la sortie d'Antigravity n'est pas un objet JSON" };
+  return { objet: true, status: j.status, response: j.response, reponse: typeof j.response === "string" ? j.response : "" };
+}
+
+/**
+ * T1 : la preuve qu'une relecture a lu : au moins un extrait vérifié dans le dossier, ou une liste `fichiers_lus` (à toute profondeur) dont un fichier au
+ * moins existe dans le dossier (même résolution que les extraits : chemin exact, nom d'emprunt de --correspondance, nom de base unique).
+ * Rend { ok, extraits_verifies, fichiers_lus_declares, fichiers_lus_retrouves }.
+ */
+function preuveDeLecture(json, extraits, dossier, correspondance) {
+  const resoudre = creerResolveurChemins(dossier, correspondance);
+  const noms = [];
+  const marche = (v) => {
+    if (Array.isArray(v)) return v.forEach(marche);
+    if (v === null || typeof v !== "object") return;
+    for (const [k, x] of Object.entries(v)) {
+      if (k === "fichiers_lus" && Array.isArray(x)) {
+        for (const e of x) { const n = typeof e === "string" ? e : e && typeof e === "object" ? CLES_FICHIER.map((c) => e[c]).find((y) => typeof y === "string") : null; if (typeof n === "string" && n.trim()) noms.push(n.trim()); }
+      } else marche(x);
+    }
+  };
+  marche(json);
+  const retrouves = noms.filter((n) => resoudre(n)).length;
+  return { ok: extraits.verifies > 0 || retrouves > 0, extraits_verifies: extraits.verifies, fichiers_lus_declares: noms.length, fichiers_lus_retrouves: retrouves };
+}
+
+/**
+ * T4 (interface 6) : les raisons de rendre PARTIEL un contrôle d'extraits : plus de 20 % des extraits contrôlés introuvables ou non vérifiables, ou 3
+ * introuvables ou plus. Rend la liste des raisons (vide : aucun seuil franchi). Les seuils sont des littéraux de la fonction, jamais des constantes de module.
+ */
+function jugerSeuilsExtraits(v) {
+  const raisons = [];
+  const mauvais = v.introuvables.length + v.non_verifiables.length;
+  if (v.total && mauvais / v.total > 0.2) raisons.push(`${mauvais} extrait(s) sur ${v.total} (${Math.round((100 * mauvais) / v.total)} %) introuvable(s) ou non vérifiable(s), au-delà de 20 %`);
+  if (v.introuvables.length >= 3) raisons.push(`${v.introuvables.length} extraits introuvables dans le fichier à la ligne citée (3 ou plus)`);
+  return raisons;
+}
+
+/**
+ * T3 : juge le fichier d'un geste image. Présent, non vide, écrit pendant le geste (nom absent du dossier avant, ou modifié depuis `debut`), signature
+ * PNG, en-tête IHDR lisible. Rend { defauts, resume } ; `resume` porte la taille et, quand l'en-tête est lisible, `largeur` et `hauteur`.
+ */
+function controlerImage(chemin, nom, debut) {
+  const resume = { fichier: nom };
+  if (!existsSync(chemin) || !statSync(chemin).isFile()) return { defauts: [`le fichier ${nom} n'existe pas dans le dossier`], resume: { ...resume, present: false } };
+  const st = statSync(chemin);
+  Object.assign(resume, { present: true, taille_octets: st.size });
+  const defauts = [];
+  if (st.size === 0) defauts.push(`${nom} est vide`);
+  if (st.mtimeMs < debut) defauts.push(`${nom} existait déjà et n'a pas été écrit pendant le geste`);
+  const tete = readFileSync(chemin).subarray(0, 24);
+  const signature = tete.length >= 8 && tete.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (st.size > 0 && !signature) defauts.push(`${nom} ne porte pas la signature PNG (ce n'est pas une image PNG)`);
+  else if (signature) {
+    if (tete.length < 24 || tete.readUInt32BE(8) !== 13 || tete.subarray(12, 16).toString("latin1") !== "IHDR") defauts.push(`${nom} : en-tête IHDR absent ou illisible`);
+    else {
+      const largeur = tete.readUInt32BE(16), hauteur = tete.readUInt32BE(20);
+      Object.assign(resume, { largeur, hauteur });
+      if (!largeur || !hauteur) defauts.push(`${nom} : dimensions nulles dans l'en-tête (${largeur}x${hauteur})`);
+    }
+  }
+  return { defauts, resume: { ...resume, ...(defauts.length ? { defauts } : {}) } };
 }
 
 /**
@@ -550,18 +761,26 @@ function controlerNoms(dossier, consigneTexte) {
   } finally { try { rmSync(repo, { recursive: true, force: true }); } catch { /* zone temporaire */ } }
 }
 
+/**
+ * Charge une page par le banc. T5 : seul un prérequis absent (code 3, `disponible: false`, interpréteur introuvable) rend `verifie: false` et arrête le
+ * contrôle des pages ; un plantage du banc sans JSON, ou un délai de 60 s dépassé, est une ERREUR DE CHARGEMENT de CETTE page (`verifie: true`), jamais un
+ * « non vérifié » suivi de PASS.
+ */
 function chargerPage(fichierAbs) {
   const viaNode = /\.(c|m)?js$/i.test(BANC);
+  if (!existsSync(BANC)) return { verifie: false, motif: `navigateur de banc indisponible (script de banc absent : ${BANC})` };   // prérequis absent, pas un plantage du banc
   const r = spawnSync(viaNode ? process.execPath : (process.env.AGENT_TIERS_PYTHON || "python"), [BANC, fichierAbs], { encoding: "utf8", timeout: 60000, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PYTHONUTF8: "1" } });
+  if (r.error && r.error.code === "ETIMEDOUT") return { verifie: true, erreurs: ["chargement : le banc n'a rien rendu en 60 s (page qui boucle ou qui ne finit pas de charger)"] };
   if (r.error) return { verifie: false, motif: `navigateur de banc indisponible (${r.error.code || r.error.message})` };
   let j = null; try { j = JSON.parse((r.stdout || "").trim().split("\n").pop()); } catch { /* sortie non JSON : jugée par le code */ }
   if (r.status === 3 || (j && j.disponible === false)) return { verifie: false, motif: `navigateur de banc indisponible (${(j && j.motif) || "prérequis absent"})` };
-  if (j && (r.status === 0 || r.status === 1)) return { verifie: true, erreurs: Array.isArray(j.erreurs) ? j.erreurs : [] };
-  return { verifie: false, motif: `le banc de chargement a échoué (code ${r.status}) : ${(r.stderr || "").trim().slice(-160)}` };
+  if (j && (r.status === 0 || r.status === 1)) return { verifie: true, erreurs: Array.isArray(j.erreurs) ? j.erreurs : [], ...(j.isolation ? { isolation: j.isolation } : {}) };
+  return { verifie: true, erreurs: [`chargement : le banc a planté sans rendre de verdict (code ${r.status})${(r.stderr || "").trim() ? ` : ${(r.stderr || "").trim().split("\n").pop().slice(-160)}` : ""}`] };
 }
 /** Les livrables d'un concevoir jugés avant PASS : emplacements non remplis, puis chargement sans erreur JavaScript (si `charger`). */
 function controlerLivrables(dossier, livrables, charger = true) {
   const emplacements = {}, erreurs = {};
+  let isolationBanc = null;
   for (const f of livrables.filter((x) => /\.(html?|css|m?js|svg)$/i.test(x))) {
     let t; try { t = readFileSync(join(dossier, f), "utf8"); } catch { continue; }
     const vus = new Set();
@@ -576,15 +795,23 @@ function controlerLivrables(dossier, livrables, charger = true) {
   else if (!pages.length) chargement = "sans objet : aucun livrable HTML";
   else {
     const verifies = [], motifs = [];
+    let isolation = null;
     for (const f of pages) {
       const c = chargerPage(join(dossier, f));
-      if (!c.verifie) { motifs.push(c.motif); break; }
+      if (!c.verifie) { motifs.push(c.motif); break; }   // prérequis absent : les pages suivantes ne se chargeraient pas davantage
       verifies.push(f);
-      if (c.erreurs.length) { erreurs[f] = c.erreurs; defauts.push(`erreur(s) JavaScript au chargement de ${f} : ${c.erreurs.slice(0, 3).join(" | ")}${c.erreurs.length > 3 ? ` (+${c.erreurs.length - 3})` : ""}`); }
+      if (c.isolation) isolation = c.isolation;
+      if (c.erreurs.length) {
+        erreurs[f] = c.erreurs;
+        const echec = c.erreurs.every((e) => /^chargement :/.test(e));
+        defauts.push(`${echec ? "échec de chargement" : "erreur(s) JavaScript au chargement"} de ${f} : ${c.erreurs.slice(0, 3).join(" | ")}${c.erreurs.length > 3 ? ` (+${c.erreurs.length - 3})` : ""}`);
+      }
     }
-    chargement = motifs.length ? `non vérifié : ${motifs[0]}` : (Object.keys(erreurs).length ? `erreur JavaScript dans ${Object.keys(erreurs).join(", ")}` : `sans erreur JavaScript (${verifies.join(", ")})`);
+    const erronees = Object.keys(erreurs);
+    chargement = motifs.length ? `non vérifié : ${motifs[0]}${erronees.length ? ` ; avant cela, erreur dans ${erronees.join(", ")}` : ""}` : (erronees.length ? `erreur de chargement ou JavaScript dans ${erronees.join(", ")}` : `sans erreur JavaScript (${verifies.join(", ")})`);
+    if (isolation) isolationBanc = isolation;
   }
-  return { suspects, emplacements, erreurs, defauts, resume: { emplacements: suspects.length ? `non remplis dans ${suspects.join(", ")}` : "aucun emplacement non rempli", chargement } };
+  return { suspects, emplacements, erreurs, defauts, resume: { emplacements: suspects.length ? `non remplis dans ${suspects.join(", ")}` : "aucun emplacement non rempli", chargement, ...(isolationBanc ? { isolation: isolationBanc } : {}) } };
 }
 
 /**
@@ -728,43 +955,37 @@ function lireCorrespondance(texte) {
   return paires;
 }
 
-/** TF-3098 : où le relecteur place son extrait : { fichier, de, a } (lignes 1-based), { fichier, erreur } ou null. Cherche une localisation `f.ext:12` dans un champ, puis fichier + ligne. */
+/**
+ * TF-3098 : où le relecteur place son extrait : { fichier, de, a } (lignes 1-based), { fichier, erreur } ou null.
+ * T4 : le fichier et la ligne explicites (clés `fichier` et `ligne`) se testent AVANT la recherche générique d'une localisation `f.ext:12` dans un
+ * champ quelconque : un champ de prose qui contient « note v2.1:3 » ne passe plus devant le fichier et la ligne que le relecteur a donnés.
+ */
 function localiser(n, cleExtrait) {
+  const f = CLES_FICHIER.map((k) => n[k]).find((v) => typeof v === "string" && v.trim());
+  const lg = CLES_LIGNE.map((k) => n[k]).find((v) => v !== undefined && v !== null && v !== "");
+  let erreur = null;
+  if (f) {
+    if (lg === undefined) erreur = "fichier cité sans numéro de ligne";
+    else {
+      const m = /^L?(\d+)\s*(?:[-–]\s*L?(\d+))?$/.exec(String(lg).trim());
+      if (m && Number(m[1]) >= 1) return { fichier: f.trim(), de: Number(m[1]), a: Number(m[2] || m[1]) };
+      erreur = "numéro de ligne illisible";
+    }
+  }
   for (const [k, v] of Object.entries(n)) {
     if (k === cleExtrait || typeof v !== "string") continue;
     const m = LOC_CHAINE.exec(v.trim());
     if (m) return { fichier: m[1], de: Number(m[2]), a: Number(m[3] || m[2]) };
   }
-  const f = CLES_FICHIER.map((k) => n[k]).find((v) => typeof v === "string" && v.trim());
-  if (!f) return null;
-  const lg = CLES_LIGNE.map((k) => n[k]).find((v) => v !== undefined && v !== null && v !== "");
-  if (lg === undefined) return { fichier: f.trim(), erreur: "fichier cité sans numéro de ligne" };
-  const m = /^L?(\d+)\s*(?:[-–]\s*L?(\d+))?$/.exec(String(lg).trim());
-  if (!m || Number(m[1]) < 1) return { fichier: f.trim(), erreur: "numéro de ligne illisible" };
-  return { fichier: f.trim(), de: Number(m[1]), a: Number(m[2] || m[1]) };
+  return f ? { fichier: f.trim(), erreur } : null;
 }
 
-/**
- * TF-3098 : compare chaque extrait cité par le relecteur (`extrait`, `citation`, `quote`… à toute profondeur du JSON) au fichier du dossier jetable,
- * à la ligne citée, à TOLERANCE_LIGNES lignes près. L'extrait se compare espaces repliés ; « … » et « ... » séparent des fragments qui doivent se
- * suivre dans l'ordre ; un extrait qui ne tient pas en entier mais dont un passage entre « » tient est accepté. Rend { total, verifies, introuvables,
- * non_verifiables } : `introuvables` = fichier lu, extrait absent de la fenêtre ; `non_verifiables` = pas de localisation, fichier absent ou ambigu,
- * fichier trop gros, extrait trop court (rien n'est conclu). `correspondance` : [[nom d'emprunt, chemin lisible]] de --correspondance.
- * Non jugé : le sens de la citation, et un extrait vrai posé sur une ligne fausse au-delà de la tolérance (rendu introuvable, à raison).
- */
-function verifierExtraits(json, dossier, correspondance) {
+/** Résout un chemin cité par le relecteur vers un fichier du dossier : chemin exact, préfixe du dossier retiré, nom d'emprunt de --correspondance, puis nom de base unique ; null sinon. */
+function creerResolveurChemins(dossier, correspondance) {
   const fichiers = lister(dossier).filter((f) => f !== FICHIER_CORRESPONDANCE);
   const alias = new Map((correspondance || []).map(([a, l]) => [l, a]));
   const prefixe = cheminNorm(dossier).replace(/\/+$/, "") + "/";
-  const lignesDe = new Map();
-  const lire = (f) => {
-    if (!lignesDe.has(f)) {
-      const p = join(dossier, f);
-      lignesDe.set(f, statSync(p).size > TAILLE_MAX_NOMS ? null : sansBom(readFileSync(p, "utf8")).split(/\r?\n/));
-    }
-    return lignesDe.get(f);
-  };
-  const resoudre = (cite) => {
+  return (cite) => {
     let c = cheminNorm(cite);
     if (c.toLowerCase().startsWith(prefixe.toLowerCase())) c = c.slice(prefixe.length);
     if (fichiers.includes(c)) return c;
@@ -773,6 +994,28 @@ function verifierExtraits(json, dossier, correspondance) {
     const memes = fichiers.filter((x) => x.split("/").pop() === base);
     return memes.length === 1 ? memes[0] : null;
   };
+}
+
+/**
+ * TF-3098 : compare chaque extrait cité par le relecteur (`extrait`, `citation`, `quote`… à toute profondeur du JSON) au fichier du dossier jetable,
+ * à la ligne citée, à TOLERANCE_LIGNES lignes près. L'extrait se compare espaces repliés ; « … » et « ... » séparent des fragments qui doivent se
+ * suivre dans l'ordre ; un extrait qui ne tient pas en entier mais dont un passage entre « » tient est accepté. Rend { total, verifies, introuvables,
+ * non_verifiables } : `introuvables` = fichier lu, extrait absent de la fenêtre ; `non_verifiables` = pas de localisation, fichier absent ou ambigu,
+ * fichier trop gros, extrait trop court (rien n'est conclu). `correspondance` : [[nom d'emprunt, chemin lisible]] de --correspondance.
+ * T4 : l'extrait ENTIER se compare d'abord ; un passage entre « » ne valide un extrait que s'il fait au moins 20 caractères (une citation inventée
+ * autour de « node » ne passe plus) ; le fichier et la ligne explicites se testent avant la recherche générique (voir `localiser`).
+ * Non jugé : le sens de la citation, et un extrait vrai posé sur une ligne fausse au-delà de la tolérance (rendu introuvable, à raison).
+ */
+function verifierExtraits(json, dossier, correspondance) {
+  const lignesDe = new Map();
+  const lire = (f) => {
+    if (!lignesDe.has(f)) {
+      const p = join(dossier, f);
+      lignesDe.set(f, statSync(p).size > TAILLE_MAX_NOMS ? null : sansBom(readFileSync(p, "utf8")).split(/\r?\n/));
+    }
+    return lignesDe.get(f);
+  };
+  const resoudre = creerResolveurChemins(dossier, correspondance);
   const replier = (s) => s.replace(/\s+/g, " ").trim();
   const sansGuillemets = (s) => s.replace(/^[«»"'`“”‘’\s]+|[«»"'`“”‘’\s]+$/g, "");
   const fragmentsDe = (s) => s.split(/…|\.{3}/).map((x) => replier(sansGuillemets(x))).filter((x) => x.length >= 4);
@@ -789,7 +1032,8 @@ function verifierExtraits(json, dossier, correspondance) {
     if (!f) return nonVerifiable("fichier absent du dossier, ou plusieurs fichiers de même nom (sous un nom d'emprunt, il peut exister sous un autre nom)", loc.fichier);
     const lignes = lire(f);
     if (!lignes) return nonVerifiable(`fichier de plus de ${TAILLE_MAX_NOMS / 1024 / 1024} Mo, non comparé`, loc.fichier);
-    const candidats = [extrait, ...[...extrait.matchAll(/«([^»]+)»/g)].map((m) => m[1])].map(fragmentsDe).filter((fr) => fr.length);
+    const passages = [...extrait.matchAll(/«([^»]+)»/g)].map((m) => m[1]).filter((p) => replier(p).length >= 20);
+    const candidats = [extrait, ...passages].map(fragmentsDe).filter((fr) => fr.length);
     if (!candidats.length) return nonVerifiable("extrait trop court pour se comparer (moins de 4 caractères)", loc.fichier);
     const de = Math.max(1, Math.min(loc.de, loc.a) - TOLERANCE_LIGNES), a = Math.min(lignes.length, Math.max(loc.de, loc.a) + TOLERANCE_LIGNES);
     const fenetre = replier(lignes.slice(de - 1, Math.max(de - 1, a)).join(" "));
@@ -815,4 +1059,35 @@ function lister(d, pre = "") {
     else out.push(rel);
   }
   return out;
+}
+
+/**
+ * T8 (corps ici, aiguillage par le lot v2) : `verifier-extraits --json <fichier> --dossier <d> [--correspondance <table>] [--sortie <f>]` vérifie les
+ * citations d'une réponse écrite sans lancer aucun agent ni passer la porte des noms : c'est le contrôle de `relire --json` (T4), appliqué à la réponse
+ * de Claude. Rend { verdict: PASS|PARTIEL, controle_extraits } (code 0 ou 4) ; FAIL (code 1) quand la réponse ne contient aucun JSON lisible ; refus
+ * (code 2) sur un argument manquant. Déclaration de fonction, donc hissée : l'appel peut précéder sa place dans le fichier, et rien ici ne lit une
+ * constante de module déclarée plus bas.
+ */
+function gesteVerifierExtraits() {
+  const f = opt("--json"), d = opt("--dossier");
+  if (!f || f.startsWith("--")) refus("verifier-extraits : --json <fichier> attendu (le fichier qui porte la réponse à vérifier)");
+  if (!existsSync(f) || !statSync(f).isFile()) refus(`verifier-extraits : fichier absent : ${f}`);
+  if (!d || d.startsWith("--")) refus("verifier-extraits : --dossier attendu (le dossier où les extraits se cherchent)");
+  const dossierCible = resolve(d);
+  if (!existsSync(dossierCible) || !statSync(dossierCible).isDirectory()) refus(`verifier-extraits : dossier absent : ${dossierCible}`);
+  let table = [];
+  if (reste.includes("--correspondance")) {
+    const t = opt("--correspondance");
+    if (!t || t.startsWith("--") || !existsSync(t)) refus("verifier-extraits : --correspondance attendu : le fichier de la table « nom d'emprunt => chemin lisible »");
+    table = lireCorrespondance(readFileSync(t, "utf8"));
+  }
+  const json = analyserJson(readFileSync(f, "utf8"));
+  if (json === null) fin("FAIL", { dossier: dossierCible, motif: "la réponse ne contient aucun JSON lisible : aucun extrait à vérifier" }, 1);
+  const v = verifierExtraits(json, dossierCible, table);
+  const raisons = jugerSeuilsExtraits(v);
+  const corps = { dossier: dossierCible, controle_extraits: v };
+  if (v.introuvables.length) corps.avertissement = `${v.introuvables.length} extrait(s) ne se retrouve(nt) pas dans le fichier, à la ligne citée (à ${TOLERANCE_LIGNES} lignes près) : ${v.introuvables.map((x) => x.chemin).join(", ")}. Aucun constat ne se retient sur une citation fausse.`;
+  if (!v.total) corps.note = "aucun extrait cité dans cette réponse : rien n'a été vérifié";
+  if (raisons.length) fin("PARTIEL", { ...corps, motif: `contrôle des extraits : ${raisons.join(" ; ")}. Aucun constat ne se retient sur un extrait introuvable ou non vérifiable ; chacun des autres se recompte à la source.` }, 4);
+  fin("PASS", corps, 0);
 }
