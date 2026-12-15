@@ -373,6 +373,75 @@ check("T27 ROUGE→VERT : la garde des contextes d'assembler.py rend l'empreinte
   ok(j.tranches_divergentes[0].empreinte === empreinte(CONTEXTE_AUTRE).slice(0, 12) && j.contexte_empreinte === empreinte(CONTEXTE_A).slice(0, 12), JSON.stringify(j));
 });
 
+// ---------------------------------------------------------------------------------------------------------------------------------
+// T30 : mesurer-fidelite.mjs sur des textes fictifs, chiffres recomptés à la main.
+// ---------------------------------------------------------------------------------------------------------------------------------
+const REFERENCE = {
+  cas: "atelier-fictif-t30",
+  tours: [
+    { t: "00:05", locuteur: "Alice", texte: "Bonjour tout le monde, on commence." },
+    { t: "00:20", locuteur: "Bob", texte: "Je présente la feuille de route." },
+    { t: "00:40", locuteur: "Alice", texte: "Merci Bob, nous validons le plan." },
+    { t: "01:00", locuteur: "Bob", texte: "À mercredi." },
+    { t: "01:10", locuteur: "Bob", texte: "Oui, avec plaisir." }],
+  silences: [{ debut: "01:20", fin: "02:00" }],
+  frontieres: ["01:00"],
+};   // 6 + 6 + 6 + 2 + 3 = 23 mots
+const mesurer = (hypothese, reference = REFERENCE, ...plus) => {
+  const f = join(T, `h-${Math.random().toString(36).slice(2)}${typeof hypothese === "string" ? ".md" : ".json"}`);
+  const g = join(T, `r-${Math.random().toString(36).slice(2)}.json`);
+  writeFileSync(f, typeof hypothese === "string" ? hypothese : JSON.stringify(hypothese)); writeFileSync(g, JSON.stringify(reference));
+  const r = spawnSync(process.execPath, [MESUREUR, "--hypothese", f, "--reference", g, ...plus], { encoding: "utf8" });
+  let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé par le code */ }
+  return { code: r.status, j, stdout: r.stdout, stderr: r.stderr };
+};
+check("T30 VERT : un transcript identique à la référence mesure 0 erreur de mot, aucun tour omis ni inventé, aucune erreur de locuteur, aucun écart de repère", () => {
+  const r = mesurer({ tours: REFERENCE.tours });
+  ok(r.code === 0 && r.j.verdict === "MESURE", `exit ${r.code}, ${r.stdout || r.stderr}`);
+  ok(r.j.mots.wer === 0 && r.j.mots.reference === 23 && r.j.tours.alignes === 5 && r.j.tours.omis === 0 && r.j.tours.inventes === 0, JSON.stringify(r.j));
+  ok(r.j.locuteurs.erreurs === 0 && r.j.reperes.ecart_max_s === 0 && r.j.silences.tours_du_transcript_dans_un_silence === 0, JSON.stringify(r.j));
+});
+check("T30 ROUGE : 1 substitution, 3 omissions et 5 insertions donnent 9 erreurs sur 23 mots (0,3913), 1 tour omis, 1 inventé dans un silence, 1 erreur de locuteur sur 4 tours alignés, un repère à 8 s", () => {
+  const hypothese = { tours: [
+    { t: "00:05", locuteur: "Locuteur 1", texte: "Bonjour tout monde on commence" },
+    { t: "00:28", locuteur: "Locuteur 2", texte: "Je présente la feuille de routes" },
+    { t: "00:40", locuteur: "Locuteur 2", texte: "Merci Bob nous validons le plan" },
+    { t: "01:10", locuteur: "Locuteur 2", texte: "Oui avec plaisir mais" },
+    { t: "01:30", locuteur: "Locuteur 1", texte: "Merci d'avoir regardé" }] };
+  const r = mesurer(hypothese);
+  ok(r.code === 0, `exit ${r.code}, ${r.stdout || r.stderr}`);
+  const m = r.j.mots;
+  ok(m.reference === 23 && m.substitutions === 1 && m.omissions === 3 && m.insertions === 5 && m.wer === 0.3913, JSON.stringify(m));
+  ok(r.j.tours.alignes === 4 && r.j.tours.omis === 1 && r.j.tours.inventes === 1 && r.j.tours.omis_numeros.join() === "4", JSON.stringify(r.j.tours));
+  ok(r.j.locuteurs.evalues === 4 && r.j.locuteurs.erreurs === 1 && r.j.locuteurs.taux === 0.25 && r.j.locuteurs.correspondance["Locuteur 2"] === "Bob", JSON.stringify(r.j.locuteurs));
+  ok(r.j.reperes.alignes === 4 && r.j.reperes.ecart_moyen_s === 2 && r.j.reperes.ecart_median_s === 0 && r.j.reperes.ecart_max_s === 8 && r.j.reperes.au_dela_de_5_s === 1, JSON.stringify(r.j.reperes));
+  ok(r.j.silences.tours_du_transcript_dans_un_silence === 1, JSON.stringify(r.j.silences));
+  ok(r.j.frontieres.tours_reference_proches === 2 && r.j.frontieres.omis === 1, JSON.stringify(r.j.frontieres));
+  const md = [
+    "**[00:00:05] Locuteur 1** — Bonjour tout monde on commence", "", "**[00:00:28] Locuteur 2** — Je présente la feuille de routes", "",
+    "**[00:00:40] Locuteur 2** — Merci Bob nous validons le plan", "", "**[00:01:10] Locuteur 2** — Oui avec plaisir mais", "", "**[00:01:30] Locuteur 1** — Merci d'avoir regardé", ""].join("\n");
+  const rm = mesurer(md);
+  ok(rm.code === 0 && rm.j.mots.wer === 0.3913 && rm.j.tours.alignes === 4 && rm.j.reperes.ecart_max_s === 8, `Markdown assemblé : ${rm.stdout || rm.stderr}`);
+});
+check("T30 ROUGE : une option inconnue, une référence absente ou sans tours, un JSON sans tours et une fenêtre hors bornes sont refusés en code 2", () => {
+  const f = join(T, "h-usage.json"); writeFileSync(f, JSON.stringify({ tours: REFERENCE.tours }));
+  const g = join(T, "r-usage.json"); writeFileSync(g, JSON.stringify(REFERENCE));
+  const joue = (...a) => spawnSync(process.execPath, [MESUREUR, ...a], { encoding: "utf8" });
+  ok(joue("--hypothese", f, "--reference", g, "--seuil", "1").status === 2, "option inconnue acceptée");
+  ok(joue("--hypothese", f).status === 2, "référence absente acceptée");
+  ok(joue("--hypothese", f, "--reference", join(T, "nexiste-pas.json")).status === 2, "référence introuvable acceptée");
+  const vide = join(T, "r-vide.json"); writeFileSync(vide, JSON.stringify({ tours: [] }));
+  ok(joue("--hypothese", f, "--reference", vide).status === 2, "référence sans tours acceptée");
+  const sans = join(T, "h-sans-tours.json"); writeFileSync(sans, JSON.stringify({ autre: 1 }));
+  ok(joue("--hypothese", sans, "--reference", g).status === 2, "hypothèse sans tours acceptée");
+  ok(joue("--hypothese", f, "--reference", g, "--fenetre-frontiere-s", "500").status === 2, "fenêtre hors bornes acceptée");
+});
+check("T30 VERT : le README du corpus décrit le format (audio, référence, silences, frontières de tranche) et dit que le corpus n'est pas constitué", () => {
+  const readme = lire(dirname(SCRIPTS), "references", "corpus-transcription", "README.md");
+  ok(/audio\.mp3/.test(readme) && /reference\.json/.test(readme) && /silences/.test(readme) && /frontieres/.test(readme), "le format du corpus manque au README");
+  ok(/Il ne contient aucun corpus/.test(readme) && /annotation faite à l'écoute/.test(readme) && /autorisé|autorisation/.test(readme), "le README doit dire que le corpus n'est pas constitué et pourquoi");
+});
+
 rmSync(T, { recursive: true, force: true });
 console.log(`a : ${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);
