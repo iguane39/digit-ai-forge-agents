@@ -13,7 +13,7 @@ description: >
   juger un livrable par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un
   produit (→ integre-openai-gemini).
 metadata:
-  version: "1.12.0"
+  version: "1.13.0"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir, dessiner et transcrire
@@ -151,5 +151,5 @@ exception : la transcription, après un FAIL mesuré du geste `transcrire` et l'
   Aucun quota n'est garanti.
 - Codex : `workspace-write` dans son dossier, jamais `.git`, `%TEMP%` retiré de ses droits.
 - Antigravity : les commandes pour `concevoir` seul, ni pour `image` ni pour `transcrire` ; le confinement de l'écriture par
-  `--sandbox` : mesure du banc à reporter (`banc-bac-a-sable.mjs`).
+  `--sandbox` : non prouvé (`banc-bac-a-sable.mjs`, 2 essais du 15/12 : ni témoin hors du dossier, ni tentative dite).
 - Jamais `--dangerously-*`, `danger-full-access` ni contournement de permission ; les recettes le vérifient, sans appel réel.

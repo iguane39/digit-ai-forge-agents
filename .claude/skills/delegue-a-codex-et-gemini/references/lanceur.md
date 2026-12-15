@@ -144,15 +144,38 @@ leur motif. Non lus : les oracles joués hors de la passe de fichier, `oracle-a1
 
 ## La chaîne audio (lot a)
 
-`transcrire-reunion.mjs` découpe, transcrit et assemble une réunion (TF-3184, détail dans `historique.md`). La campagne
-trio-1.13 y ajoute, d'après sa spécification commune (le détail des valeurs est dans l'en-tête du script) :
+`transcrire-reunion.mjs` découpe, transcrit et assemble une réunion (TF-3184, détail dans `historique.md`). Usage complet :
+`--audio --travail --transcript --contexte|--fichier-contexte --titre --date [--debut HH:MM] [--participants "A ; B"] [--source]
+[--tranche-s 1125] [--refaire | --refaire-tranches 2,5] [--parallele 1-3] [--chevauchement-s 0-15] [--delai] [--modele] [--effort]
+[--sortie]`, et `--aide`. Une option inconnue, sans valeur ou un mot isolé refuse en code 2, sans rien découper (T20).
 
-- `--parallele <n>` (T24) : plusieurs tranches en parallèle borné ; le quota de Gemini n'étant pas lisible, la valeur se mesure
-  avant de dépasser 2. À la reprise, les tranches intactes se réutilisent sans redécouper.
-- `--chevauchement-s <s>` (T24) : un chevauchement entre tranches voisines, pour la parole coupée aux frontières, et la
-  provenance de chaque tranche gardée avec son transcript.
-- Une relance de tranche écrit dans son propre fichier, promu après validation : un échec ne détruit plus le transcript acquis
-  (T7). `reunion.json` s'écrit après la garde des contextes.
-- Les sorties ne recopient plus titre, participants ni contexte : une empreinte et les numéros de tranche (T27).
-- `mesurer-fidelite.mjs` (T30) mesure omissions, erreurs de mots et de locuteur contre un corpus annoté
-  (`corpus-transcription/`) ; la fidélité reste non jugée par le lanceur.
+- `--parallele <n>` (T24, défaut 1, au plus 3) : tranches en parallèle borné, ordre conservé. Le gain sur le quota réel n'est pas
+  mesuré : le défaut reste 1 tant qu'un essai sur 2 tranches ne l'a pas établi.
+- À la reprise, `decouper.py` réutilise les tranches intactes (empreinte par tranche dans l'index) au lieu de tout réécrire.
+- `provenance.json` par tranche : empreintes de la tranche et du contexte, modèle demandé, version du contrat. Un autre modèle, un
+  autre contrat ou une tranche altérée refont la tranche ; un contexte différent arrête tout, garde TF-3184 (code 1, tranches
+  nommées, remède `--refaire-tranches`). Un dossier antérieur, sans provenance mais au même `contexte.txt`, se reprend sans relance.
+- `--chevauchement-s <s>` (défaut 0, au plus 15, au plus la moitié d'une tranche) : l'assemblage retire les tours de la zone recouverte.
+- Chaque essai écrit `essai-K.transcript.json` et une ligne d'`essais.jsonl` ; il n'est promu qu'après PASS ou PARTIEL. Une relance
+  en FAIL garde l'acquis (`transcript-fail.json`, PARTIEL, `acquis_conserve`). `reunion.json` passe par `reunion.candidate.json`,
+  promu après la garde (T7).
+- L'assemblage ne lit que les tours valides de l'interface 8 (texte et locuteur non vides, repère `M:SS`, `MM:SS` ou `H:MM:SS`,
+  fraction de 3 chiffres ignorée, plage dont seul le début compte) et ne recale jamais une tranche sur un repère illisible ou
+  supérieur à 3 fois sa durée ; `tours_ecartes` et `reperes_ecartes` sont comptés, PARTIEL s'il y en a (T11).
+- Les sorties ne recopient plus titre, participants ni contexte : `contexte_empreinte` (12 caractères) et numéros de tranche
+  (T27). Les prénoms entendus (`controle.locuteurs`) y restent.
+- `mesurer-fidelite.mjs` (T30) mesure erreurs de mots, omissions, insertions, erreurs de locuteur et écarts de repère contre une
+  référence annotée ; `corpus-transcription/README.md` décrit le format. Le corpus n'est pas constitué : il demande des
+  enregistrements autorisés et une annotation à l'écoute.
+
+## Variables de réglage et de recette
+
+| Variable | Effet |
+|---|---|
+| `AGENT_TIERS_ORACLES_DESIGN=0` | coupe les oracles de design que le lanceur joue après `concevoir` (recettes) |
+| `AGENT_TIERS_JOURNAL=0` | coupe le journal des gestes |
+| `AGENT_TIERS_CODEX_JS`, `AGENT_TIERS_AGY_JS` | remplacent le chemin de Codex et d'Antigravity (faux agents des recettes) |
+| `AGENT_TIERS_BANC`, `AGENT_TIERS_PYTHON` | remplacent le navigateur de banc et l'interpréteur Python |
+| `AGENT_TIERS_RENDER_PAGE`, `AGENT_TIERS_ORACLES_BORNE_S` | remplacent `render_page.py` et la borne de 120 s par page des oracles de design |
+| `AGENT_TIERS_SONDE_S`, `AGENT_TIERS_MARGE_S` | bornent la sonde d'`etat --verifier` (60 s) et la marge au-delà du délai (30 s) |
+| `TRIO_LANCEUR_JS` | remplace `agent-tiers.mjs` dans `trio.mjs` (recette) |

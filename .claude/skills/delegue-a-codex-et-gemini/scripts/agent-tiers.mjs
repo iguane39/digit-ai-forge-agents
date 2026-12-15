@@ -86,7 +86,8 @@
  *   fichiers, fichiers_modifies, fichiers_renommes, remplacements, consigne_pseudonymisee}.
  *   relire --json (TF-3098, Produit-82 20261206g) : chaque champ extrait (`extrait`, `citation`, `quote`…) est comparé au fichier, à la ligne citée
  *   à 2 lignes près ; la sortie porte `controle_extraits` {verifies, introuvables, non_verifiables} et, si un extrait est introuvable, un
- *   `avertissement`. Le verdict ne change pas : une citation fausse n'annule pas la relecture, mais Claude ne retient aucun constat sur elle.
+ *   `avertissement`. Depuis la 1.13.0 (T4), le verdict devient PARTIEL au-delà de 20 % d'extraits introuvables ou non vérifiables, ou dès 3
+ *   introuvables ; en deçà, il ne change pas, et Claude ne retient aucun constat posé sur une citation fausse.
  *   --a-blanc rend la commande construite sans rien lancer ni rien écrire dans le dossier (voie des recettes).
  *   --livrables <a,b> (concevoir) : les fichiers que le brief demande, relatifs au dossier ; sans cette
  *   option, les fichiers écrits pendant le geste tiennent lieu de livrables.

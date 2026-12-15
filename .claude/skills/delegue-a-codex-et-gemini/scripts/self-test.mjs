@@ -972,6 +972,17 @@ check("TF-3184 VERT : SKILL.md documente la chaîne (lanceur, contexte obligatoi
   ok(/contexte[^.]*obligatoire/i.test(skill) && /contextes? divergent/i.test(skill), "le contexte obligatoire ou la garde des contextes manquent au SKILL.md");
 });
 
+// Campagne trio-1.13 (revue 20261215a) : chaque lot porte ses cas neufs dans sa recette autonome ; le self-test les joue toutes et
+// compte une recette en échec comme un échec. Chacune finit par une ligne « <lot> : N PASS, M FAIL ».
+for (const recette of ["recette-verdicts.mjs", "recette-lancement.mjs", "recette-chaine-audio.mjs", "recette-trio.mjs"]) {
+  check(`campagne trio-1.13 : ${recette} passe en entier`, () => {
+    const r = spawnSync(process.execPath, [join(dirname(SCRIPT), recette)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024, timeout: 900000 });
+    const fin = String(r.stdout || "").trim().split("\n").pop();
+    ok(r.status === 0 && / 0 FAIL$/.test(fin), `exit ${r.status} : ${fin}${r.error ? ` (${r.error.code})` : ""}`);
+    console.log(`    ${fin}`);
+  });
+}
+
 rmSync(T, { recursive: true, force: true });
 console.log(`agent-tiers : ${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);
