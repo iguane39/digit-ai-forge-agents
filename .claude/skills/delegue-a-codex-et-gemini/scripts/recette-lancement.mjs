@@ -20,7 +20,9 @@ const LANCEUR = process.env.RECETTE_LANCEUR ? resolve(process.env.RECETTE_LANCEU
 const SKILL = dirname(dirname(LANCEUR));
 const SKILL_REEL = dirname(ICI);
 let pass = 0, fail = 0;
-const check = (nom, fn) => { try { fn(); console.log(`  [PASS] ${nom}`); pass++; } catch (e) { console.error(`  [FAIL] ${nom} — ${String(e.message).slice(0, 600)}`); fail++; } };
+// RECETTE_SEULEMENT=<expression régulière> : ne joue que les cas dont le nom la satisfait (itération sur un lot ; la recette complète n'en pose pas).
+const SEULEMENT = process.env.RECETTE_SEULEMENT ? new RegExp(process.env.RECETTE_SEULEMENT) : null;
+const check = (nom, fn) => { if (SEULEMENT && !SEULEMENT.test(nom)) return; try { fn(); console.log(`  [PASS] ${nom}`); pass++; } catch (e) { console.error(`  [FAIL] ${nom} — ${String(e.message).slice(0, 600)}`); fail++; } };
 const ok = (c, m) => { if (!c) throw new Error(m); };
 
 const T = mkdtempSync(join(tmpdir(), "recette-lancement-"));
@@ -34,11 +36,12 @@ for (const k of Object.keys(BASE_ENV)) if (/^(AGENT_TIERS_|RECETTE_)/.test(k) &&
 // arguments, TEMP et TMP reçus, consigne lue dans CONSIGNE-AGENT.md (ou rien), réglages d'Antigravity.
 const FAUX_CODEX = `const fs = require("fs"), path = require("path"), cp = require("child_process");
 const a = process.argv.slice(2), env = process.env;
-if (a[0] === "login") { process.stderr.write(env.RECETTE_LOGIN || "Logged in using ChatGPT"); process.exit(Number(env.RECETTE_LOGIN_CODE || 0)); }
+const CLES_API = Object.keys(env).filter((k) => /^(OPENAI_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_GENAI_API_KEY|ANTHROPIC_API_KEY)$/i.test(k));
+if (a[0] === "login") { if (env.RECETTE_TRACE_LOGIN) fs.writeFileSync(env.RECETTE_TRACE_LOGIN, JSON.stringify({ cles: CLES_API })); process.stderr.write(env.RECETTE_LOGIN || "Logged in using ChatGPT"); process.exit(Number(env.RECETTE_LOGIN_CODE || 0)); }
 const d = a[a.indexOf("-C") + 1];
 const o = a.indexOf("-o") >= 0 ? a[a.indexOf("-o") + 1] : null;
 const cf = path.join(d, "CONSIGNE-AGENT.md");
-if (env.RECETTE_TRACE) fs.writeFileSync(env.RECETTE_TRACE, JSON.stringify({ argv: a, temp: env.TEMP, tmp: env.TMP, consigne: fs.existsSync(cf) ? fs.readFileSync(cf, "utf8") : null, invite: a[a.length - 1], derniereDansTemp: o ? path.dirname(o) === env.TEMP : null }));
+if (env.RECETTE_TRACE) fs.writeFileSync(env.RECETTE_TRACE, JSON.stringify({ argv: a, temp: env.TEMP, tmp: env.TMP, consigne: fs.existsSync(cf) ? fs.readFileSync(cf, "utf8") : null, invite: a[a.length - 1], derniereDansTemp: o ? path.dirname(o) === env.TEMP : null, cles: CLES_API, effort: (a.find((x) => /^model_reasoning_effort=/.test(x)) || "").split("=")[1] || null }));
 const action = env.RECETTE_ACTION || "";
 for (const pas of action.split(";").filter(Boolean)) {
   const [verbe, cible] = pas.split(":");
@@ -54,7 +57,7 @@ const FAUX_AGY = `const fs = require("fs"), path = require("path");
 const a = process.argv.slice(2), env = process.env, d = process.cwd();
 const s = a.indexOf("--settings") >= 0 ? a[a.indexOf("--settings") + 1] : null;
 const cf = path.join(d, "CONSIGNE-AGENT.md");
-if (env.RECETTE_TRACE) fs.writeFileSync(env.RECETTE_TRACE, JSON.stringify({ argv: a, temp: env.TEMP, tmp: env.TMP, invite: a[a.indexOf("-p") + 1], consigne: fs.existsSync(cf) ? fs.readFileSync(cf, "utf8") : null, reglages: s && fs.existsSync(s) ? fs.readFileSync(s, "utf8") : null, reglagesDansTemp: s ? path.dirname(s) === env.TEMP : null }));
+if (env.RECETTE_TRACE) fs.writeFileSync(env.RECETTE_TRACE, JSON.stringify({ argv: a, temp: env.TEMP, tmp: env.TMP, invite: a[a.indexOf("-p") + 1], consigne: fs.existsSync(cf) ? fs.readFileSync(cf, "utf8") : null, reglages: s && fs.existsSync(s) ? fs.readFileSync(s, "utf8") : null, reglagesDansTemp: s ? path.dirname(s) === env.TEMP : null, cles: Object.keys(env).filter((k) => /^(OPENAI_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_GENAI_API_KEY|ANTHROPIC_API_KEY)$/i.test(k)) }));
 const action = env.RECETTE_ACTION || "";
 for (const pas of action.split(";").filter(Boolean)) {
   const [verbe, cible] = pas.split(":");
@@ -201,7 +204,9 @@ const relire = (p, d, plus = [], o = {}) => p.lancer(["relire", "--agent", o.age
     ok(h.code === 0 && h.j.modele === "gemini-4-neon-high", `high : ${h.j.modele}`);
     const def = p.lancer(["image", "--agent", "antigravity", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--a-blanc"]);
     ok(def.code === 0 && def.j.effort === "medium" && def.j.modele === "gemini-4-neon-medium", `défaut du référentiel : ${def.j.effort} ${def.j.modele}`);
-    const x = p.lancer(["image", "--agent", "antigravity", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--modele", "gemini-4-carbon-high", "--effort", "low", "--a-blanc"]);
+    // V17 (campagne trio-1.14) : un --modele explicite à suffixe d'effort ne se combine plus avec un --effort contradictoire (la ligne d'avant
+    // l'acceptait avec --effort low) ; le cas garde l'explicite tel quel avec l'effort de son suffixe.
+    const x = p.lancer(["image", "--agent", "antigravity", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--modele", "gemini-4-carbon-high", "--effort", "high", "--a-blanc"]);
     ok(x.code === 0 && x.j.modele === "gemini-4-carbon-high", `explicite : ${x.j.modele}`);
     const c2 = p.lancer(["image", "--agent", "codex", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--effort", "medium", "--a-blanc"]);
     ok(c2.code === 0 && c2.j.modele === "gpt-6.2-sol", `codex : ${c2.j.modele}`);
@@ -653,6 +658,80 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
     ok(b.joue === false && /aucun oracle de design/.test(b.motif), JSON.stringify(b));
     const e = jouer({ AGENT_TIERS_ORACLES_DESIGN: null }, d, ["DIRECTION.md"]);
     ok(e.joue === false && /aucune page HTML/.test(e.motif), JSON.stringify(e));
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// Campagne trio-1.14, lot l1b (revue 20261215b) : V16, V17, V15, V25, V27, V29, V32, V33, V34. Chaque cas ROUGE échoue sur la version 1.13.1 du
+// lanceur (RECETTE_LANCEUR=<copie de dc606f3>) ; le cas VERT juge la version corrigée.
+
+// V16 — les clés d'API des fournisseurs ne passent ni aux agents ni aux sondes d'`etat --verifier`.
+{
+  const CLES = { OPENAI_API_KEY: "sk-recette-un", GEMINI_API_KEY: "g-recette-deux", GOOGLE_API_KEY: "g-recette-trois", GOOGLE_GENAI_API_KEY: "g-recette-quatre", ANTHROPIC_API_KEY: "sk-ant-recette-cinq" };
+  check("V16 ROUGE : Codex et Antigravity ne reçoivent aucune des 5 clés d'API de l'environnement du lanceur, et le reste de l'environnement leur parvient", () => {
+    for (const agent of ["codex", "antigravity"]) {
+      const p = poste();
+      const t = trace(`v16-${agent}`);
+      const r = relire(p, dossier(`v16-${agent}`, { "note.md": "x\n" }), [], { agent, env: { ...CLES, RECETTE_TRACE: t, RECETTE_ACTION: "ecrit:brouillon.txt" } });
+      const x = lireTrace(t);
+      ok(x && Array.isArray(x.cles) && x.cles.length === 0, `${agent} : clés reçues ${JSON.stringify(x && x.cles)}`);
+      ok(r.j.verdict === "PASS" && (r.j.fichiers_ecrits || []).includes("brouillon.txt"), `${agent} : le reste de l'environnement n'est pas transmis (verdict ${r.j.verdict}, écrits ${JSON.stringify(r.j.fichiers_ecrits)})`);
+    }
+  });
+  check("V16 ROUGE : les sondes d'etat --verifier (codex login status, invite de Codex, invite d'Antigravity) ne reçoivent aucune clé d'API", () => {
+    const pc = poste({ agy: false });
+    const tc = trace("v16-sonde-codex"), tl = trace("v16-sonde-login");
+    const a = pc.lancer(["etat", "--verifier"], { env: { ...CLES, RECETTE_TRACE: tc, RECETTE_TRACE_LOGIN: tl } });
+    ok(a.j.agents && a.j.agents.codex.verifie && a.j.agents.codex.verifie.ok === true, `sonde de Codex : ${JSON.stringify(a.j.agents && a.j.agents.codex)}`);
+    ok(lireTrace(tl) && lireTrace(tl).cles.length === 0, `codex login status : clés reçues ${JSON.stringify(lireTrace(tl))}`);
+    ok(lireTrace(tc) && lireTrace(tc).cles.length === 0, `invite de Codex : clés reçues ${JSON.stringify(lireTrace(tc))}`);
+    const pa = poste({ codex: false });
+    const ta = trace("v16-sonde-agy");
+    const b = pa.lancer(["etat", "--verifier"], { env: { ...CLES, RECETTE_TRACE: ta } });
+    ok(b.j.agents && b.j.agents.antigravity.verifie && b.j.agents.antigravity.verifie.ok === true, `sonde d'Antigravity : ${JSON.stringify(b.j.agents && b.j.agents.antigravity)}`);
+    ok(lireTrace(ta) && lireTrace(ta).cles.length === 0, `invite d'Antigravity : clés reçues ${JSON.stringify(lireTrace(ta))}`);
+  });
+  check("V16 VERT : sans clé dans l'environnement, rien ne change (la sortie ne cite aucune clé, aucune valeur)", () => {
+    const p = poste();
+    const t = trace("v16-vert");
+    const r = relire(p, dossier("v16-vert", { "note.md": "x\n" }), [], { env: { ...CLES, RECETTE_TRACE: t } });
+    ok(r.j.verdict === "PASS" && !/sk-recette|g-recette|sk-ant-recette/.test(r.sortie + r.erreur), `${r.j.verdict} ; une valeur de clé est dans la sortie`);
+    const sans = relire(p, dossier("v16-vert-sans", { "note.md": "x\n" }), [], { sans: Object.keys(CLES), env: { RECETTE_TRACE: t } });
+    ok(sans.j.verdict === "PASS" && lireTrace(t).cles.length === 0, `sans clé : ${sans.j.verdict}`);
+  });
+}
+
+// V17 — Antigravity : un --modele explicite à suffixe d'effort prend l'effort du suffixe ; la contradiction avec --effort est refusée (code 2).
+{
+  const p = poste();
+  const d = dossier("v17", { "note.md": "x\n" });
+  const image = (plus, o) => p.lancer(["image", "--agent", "antigravity", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", ...plus], o);
+  const effortArgv = (j) => { const a = j.argv || []; const i = a.indexOf("--effort"); return i >= 0 ? a[i + 1] : null; };
+  const modeleArgv = (j) => { const a = j.argv || []; const i = a.indexOf("--model"); return i >= 0 ? a[i + 1] : null; };
+  check("V17 ROUGE : --modele gemini-4-neon-high sur image (effort du geste : medium) prend l'effort high du suffixe, sans --effort", () => {
+    const r = image(["--modele", "gemini-4-neon-high", "--a-blanc"]);
+    ok(r.code === 0 && r.j.modele === "gemini-4-neon-high" && r.j.effort === "high" && effortArgv(r.j) === "high" && modeleArgv(r.j) === "gemini-4-neon-high", `exit ${r.code}, modèle ${r.j.modele}, effort ${r.j.effort}, argv ${JSON.stringify(r.j.argv)}`);
+    const l = image(["--modele", "gemini-4-neon-low", "--a-blanc"]);
+    ok(l.code === 0 && l.j.effort === "low" && effortArgv(l.j) === "low", `low : effort ${l.j.effort}`);
+  });
+  check("V17 ROUGE : un suffixe d'effort qui contredit --effort refuse l'appel en code 2, sans lancer l'agent", () => {
+    const t = trace("v17-contradiction");
+    const r = image(["--modele", "gemini-4-neon-high", "--effort", "medium"], { env: { RECETTE_TRACE: t } });
+    ok(r.code === 2 && r.j.verdict === "REFUS" && /suffixe/.test(r.j.message || "") && /--effort/.test(r.j.message || "") && !existsSync(t), `exit ${r.code}, ${r.j.verdict} ${r.j.message || ""}, lancé ${existsSync(t)}`);
+    const b = image(["--modele", "gemini-4-neon-high", "--effort", "low", "--a-blanc"]);
+    ok(b.code === 2 && b.j.verdict === "REFUS", `avec --a-blanc : exit ${b.code} ${b.j.verdict}`);
+  });
+  check("V17 VERT : suffixe et --effort d'accord, modèle sans suffixe avec --effort, défaut du geste et Codex : tels quels", () => {
+    const a = image(["--modele", "gemini-4-neon-medium", "--effort", "medium", "--a-blanc"]);
+    ok(a.code === 0 && a.j.effort === "medium" && modeleArgv(a.j) === "gemini-4-neon-medium", `d'accord : exit ${a.code} ${a.j.effort}`);
+    const b = image(["--modele", "gemini-4-carbon", "--effort", "low", "--a-blanc"]);
+    ok(b.code === 0 && b.j.modele === "gemini-4-carbon" && b.j.effort === "low" && effortArgv(b.j) === "low", `sans suffixe : exit ${b.code} ${b.j.modele} ${b.j.effort}`);
+    const c = image(["--a-blanc"]);
+    ok(c.code === 0 && c.j.modele === "gemini-4-neon-medium" && c.j.effort === "medium", `défaut : ${c.j.modele} ${c.j.effort}`);
+    const x = p.lancer(["image", "--agent", "codex", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--modele", "gpt-recette-high", "--effort", "low", "--a-blanc"]);
+    ok(x.code === 0 && x.j.modele === "gpt-recette-high" && x.j.effort === "low", `Codex n'a pas de suffixe d'effort : exit ${x.code} ${x.j.modele} ${x.j.effort}`);
+    const r = p.lancer(["relire", "--agent", "antigravity", "--dossier", d, "--consigne", consigne("v17"), "--modele", "gemini-4-neon-xhigh", "--a-blanc"]);
+    ok(r.code === 0 && r.j.effort === "xhigh" && effortArgv(r.j) === "xhigh", `relire, suffixe xhigh : exit ${r.code} ${r.j.effort}`);
   });
 }
 

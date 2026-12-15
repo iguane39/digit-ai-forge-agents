@@ -181,6 +181,17 @@ const OPTIONS = {
 };
 const GESTES = Object.keys(OPTIONS);
 const GESTES_AGENTS = ["relire", "concevoir", "image", "transcrire"];
+// V16 (revue 20261215b) : les clés d'API des fournisseurs ne passent jamais à un agent ni à une sonde d'etat --verifier. Un poste qui en porte
+// une pour un produit ferait facturer le geste ; les agents ne travaillent que sur l'abonnement du porteur. La comparaison ignore la casse
+// (l'environnement de Windows la ignore aussi).
+const CLES_API = ["OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_API_KEY", "ANTHROPIC_API_KEY"];
+function envSansClesApi(ajout = {}) {
+  const e = {};
+  for (const [k, v] of Object.entries(process.env)) if (!CLES_API.includes(k.toUpperCase())) e[k] = v;
+  return { ...e, ...ajout };
+}
+// Le suffixe d'effort d'un identifiant de modèle d'Antigravity (`agy models` : gemini-4-neon-low, -medium, -high, -xhigh).
+const SUFFIXE_EFFORT = /^(.*)-(none|low|medium|high|xhigh|max)$/;
 const [geste, ...reste] = process.argv.slice(2);
 const opt = (n) => { const i = reste.indexOf(n); return i >= 0 ? reste[i + 1] : null; };
 const aBlanc = reste.includes("--a-blanc");
@@ -390,11 +401,18 @@ if (entreesCorrespondance) {
   extras.push({ rel: FICHIER_CORRESPONDANCE, donnees: Buffer.from(`Correspondance des noms d'emprunt du dossier vers les chemins lisibles (un nom d'emprunt => chemin lisible par ligne)\n${entreesCorrespondance.map(([a, l]) => `${a} => ${l}`).join("\n")}\n`, "utf8") });
 }
 
-const effort = opt("--effort") || referentiel.effort[geste];
 // Banc A1 du 15/12/2026 : Antigravity porte l'effort dans l'identifiant du modèle (gemini-4-neon-high, -medium, -low…) et refuse
 // `--model gemini-4-neon-high --effort medium` (« conflicts with --effort=medium », FAIL en 7 s). Le modèle par défaut prend donc le
-// suffixe de l'effort demandé ; un --modele explicite reste tel quel.
-const modele = opt("--modele") || (agent === "antigravity" ? modeleSelonEffort(referentiel.modeles[agent], effort) : referentiel.modeles[agent]);
+// suffixe de l'effort demandé. V17 (revue 20261215b) : un --modele explicite à suffixe d'effort donne son effort quand --effort manque, et un
+// suffixe qui contredit --effort refuse l'appel (code 2) avant tout lancement.
+let effort = opt("--effort") || referentiel.effort[geste];
+const modeleExplicite = opt("--modele");
+if (agent === "antigravity" && modeleExplicite) {
+  const suffixe = (SUFFIXE_EFFORT.exec(modeleExplicite) || [])[2];
+  if (suffixe && opt("--effort") && opt("--effort") !== suffixe) refus(`--modele : le suffixe d'effort du modèle (« ${suffixe} ») contredit --effort ; retirer --effort, ou nommer le modèle au suffixe de l'effort voulu`);
+  if (suffixe && !opt("--effort")) effort = suffixe;
+}
+const modele = modeleExplicite || (agent === "antigravity" ? modeleSelonEffort(referentiel.modeles[agent], effort) : referentiel.modeles[agent]);
 const delai = Number(opt("--delai") || (geste === "concevoir" ? 600 : geste === "transcrire" ? 900 : 400));
 if (!(delai > 0)) refus("--delai : une durée en secondes, positive");
 // TF-2915 : le geste relire n'accorde à Antigravity que read_file (voir `allow` plus bas) ; le mode sans interaction refuse tout
@@ -469,7 +487,7 @@ const invite = `Ta consigne complète est dans le fichier ${FICHIER_CONSIGNE} du
 let exe, argv, cwd = dossier;
 const derniere = join(tmp, "derniere.txt");
 // T16 : TEMP et TMP de l'agent désignent le dossier temporaire du geste, jamais le %TEMP% partagé du poste.
-const envAgent = { ...process.env, TEMP: tmp, TMP: tmp };
+const envAgent = envSansClesApi({ TEMP: tmp, TMP: tmp });
 if (agent === "codex") {
   const js = cheminCodexJs();
   const viaNode = /\.(c|m)?js$/i.test(js);
@@ -1209,7 +1227,7 @@ function chercherDansPath(candidats) {
  * Un identifiant terminé par un niveau d'effort prend celui demandé ; un identifiant sans suffixe reste tel quel.
  */
 function modeleSelonEffort(modele, effort) {
-  const m = /^(.*)-(none|low|medium|high|xhigh|max)$/.exec(String(modele || ""));
+  const m = SUFFIXE_EFFORT.exec(String(modele || ""));
   return m && effort && m[2] !== effort ? `${m[1]}-${effort}` : modele;
 }
 
@@ -1287,7 +1305,7 @@ async function sonderCodex(modele, borneS) {
   try {
     const js = cheminCodexJs(), viaNode = /\.(c|m)?js$/i.test(js);
     const exeSonde = viaNode ? process.execPath : js, tete = viaNode ? [js] : [];
-    const env = { ...process.env, TEMP: dossierSonde, TMP: dossierSonde };
+    const env = envSansClesApi({ TEMP: dossierSonde, TMP: dossierSonde });
     const statut = await lancerBorne(exeSonde, [...tete, "login", "status"], { cwd: dossierSonde, env, delaiMs: borneS * 1000 });
     if (statut.error) return { ok: false, motif: statut.error.code === "ETIMEDOUT" ? `codex login status sans réponse en ${borneS} s` : `codex login status ne s'est pas lancé (${statut.error.code || "erreur"})` };
     const lu = `${statut.stdout}\n${statut.stderr}`;
@@ -1312,7 +1330,7 @@ async function sonderAntigravity(modele, borneS) {
     const agy = cheminAgy(), viaNode = /\.(c|m)?js$/i.test(agy);
     const reglages = join(dossierSonde, "reglages.json");
     writeFileSync(reglages, JSON.stringify({ permissions: { allow: [`read_file(${dossierSonde})`] } }, null, 2) + "\n");
-    const env = { ...process.env, TEMP: dossierSonde, TMP: dossierSonde };
+    const env = envSansClesApi({ TEMP: dossierSonde, TMP: dossierSonde });
     const r = await lancerBorne(viaNode ? process.execPath : agy, [...(viaNode ? [agy] : []), "-p", "Réponds par le seul mot OK, sans rien lire ni écrire.", "--model", modele, "--mode", "plan", "--sandbox", "--settings", reglages, "--output-format", "json", "--print-timeout", `${Math.max(5, borneS - 5)}s`], { cwd: dossierSonde, env, delaiMs: borneS * 1000 });
     if (r.error) return { ok: false, motif: r.error.code === "ETIMEDOUT" ? `invite minimale sans réponse en ${borneS} s` : `Antigravity ne s'est pas lancé (${r.error.code || "erreur"})` };
     let j = null; try { j = JSON.parse(r.stdout); } catch { /* dit ci-dessous */ }
