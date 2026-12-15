@@ -6014,7 +6014,10 @@ def run_tabs_hash():
     ouvrait toujours le premier. Le banc injecte le composant RÉEL (`assets/tabs.js`) dans `tabs-hash-onglet-vise.html`,
     charge la page avec un hash, et lit l'onglet sélectionné, le panneau visible et le hash qui reste.
     Rouges (avant : le premier onglet) : `#panel-b`, `#tab-c` (l'id d'un onglet), `#detail-c` (un élément du panneau c).
-    Verts (avant et après) : sans hash, hash inconnu, et un changement de hash après le chargement."""
+    Verts (avant et après) : sans hash, hash inconnu, et un changement de hash après le chargement.
+    TF-3233 (RA-247, 15/12/2026) : au changement de hash aussi, l'adresse reste celle reçue — rouges en 1.67.0, le lien
+    `#detail-c` du panneau a (adresse finale `#panel-c`) et le hash `#tab-b` (adresse finale `#panel-b`) ; verts, le clic
+    et la flèche sur un onglet, qui écrivent l'adresse de son panneau."""
     try:
         import importlib
         importlib.import_module("playwright.sync_api")
@@ -6070,6 +6073,37 @@ def run_tabs_hash():
                 e = etat(pg)
                 cas("onglets · un changement de hash après le chargement ouvre l'onglet visé (vert, inchangé)",
                     e["choisi"] == "tab-b" and e["visibles"] == ["panel-b"], "tab-b, seul panel-b visible", e)
+                pg.close()
+                # TF-3233 (lot digit-ai-marketing 20261215b, RA-247) — l'ancre reçue d'un lien se garde au changement de
+                # hash. Rouge en 1.67.0 : l'écouteur hashchange appelait ouvrirDepuisHash() sans garderHash, et l'adresse
+                # devenait celle du panneau (#panel-c). Le clic et le clavier sur un onglet écrivent toujours l'adresse.
+                pg = charger("")
+                pg.click("#lien-detail-c")
+                pg.wait_for_timeout(150)
+                e = etat(pg)
+                cas("onglets · le lien vers une fiche d'un autre panneau ouvre son onglet et garde l'ancre "
+                    "(rouge en 1.67.0 : #panel-c)",
+                    e["choisi"] == "tab-c" and e["visibles"] == ["panel-c"] and e["hash"] == "#detail-c",
+                    "tab-c, seul panel-c visible, hash #detail-c", e)
+                pg.evaluate("() => { location.hash = '#tab-b'; }")
+                pg.wait_for_timeout(150)
+                e = etat(pg)
+                cas("onglets · un hash changé vers l'id d'un onglet l'ouvre et reste tel quel (rouge en 1.67.0 : #panel-b)",
+                    e["choisi"] == "tab-b" and e["visibles"] == ["panel-b"] and e["hash"] == "#tab-b",
+                    "tab-b, seul panel-b visible, hash #tab-b", e)
+                pg.click("#tab-a")
+                pg.wait_for_timeout(100)
+                e = etat(pg)
+                cas("onglets · un clic sur un onglet écrit l'adresse de son panneau (vert, inchangé)",
+                    e["choisi"] == "tab-a" and e["visibles"] == ["panel-a"] and e["hash"] == "#panel-a",
+                    "tab-a, seul panel-a visible, hash #panel-a", e)
+                pg.focus("#tab-a")
+                pg.keyboard.press("ArrowRight")
+                pg.wait_for_timeout(100)
+                e = etat(pg)
+                cas("onglets · la flèche droite sur un onglet écrit l'adresse du panneau suivant (vert, inchangé)",
+                    e["choisi"] == "tab-b" and e["visibles"] == ["panel-b"] and e["hash"] == "#panel-b",
+                    "tab-b, seul panel-b visible, hash #panel-b", e)
                 pg.close()
             finally:
                 b.close()

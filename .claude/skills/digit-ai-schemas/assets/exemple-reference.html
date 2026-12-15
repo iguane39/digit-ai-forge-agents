@@ -4658,7 +4658,7 @@ cosign verify acrdigitaidsi.azurecr.io/{appcode}:vX.Y.Z-rc \
 <!-- COMPOSANT-EMBARQUE:DEBUT tabs.js — copie du socle digit-ai-page-html/assets/tabs.js,
      posée par digit-ai-page-html/scripts/embarquer-composants.mjs. NE PAS ÉDITER ICI : la SOURCE fait foi.
      La copie se régénère (--ecrire) et sa dérive est refusée (--constat, oracle-parite-assets). -->
-<script data-composant="tabs.js" data-empreinte="sha256:332d2379d1e4241b1b8a67e5c2241cd747a3a5625ac512174cf58eb5b772746b">
+<script data-composant="tabs.js" data-empreinte="sha256:a04405d6f3b2066a4a359e7c7e69badf2150663f88ef2fe2bb915d9fed636182">
 /* Digit-AI — Onglets accessibles (TF-0425, lot Produit-05 20260820a, 21/08).
    Contrat de marquage :
      <div class="tabs" data-tabs>
@@ -4671,7 +4671,8 @@ cosign verify acrdigitaidsi.azurecr.io/{appcode}:vX.Y.Z-rc \
      </div>
    Comportement : fleches gauche/droite (cycle), Home/End, clic ; #hash qui vise un onglet, un panneau OU
    un element a l'interieur d'un panneau ouvre l'onglet, au CHARGEMENT comme au changement de hash
-   (liens de sommaire inter-onglets, adresse partagee ; TF-3119) ; a
+   (liens de sommaire inter-onglets, adresse partagee ; TF-3119) et l'adresse reste celle recue ; seuls
+   le clic et le clavier sur un onglet l'ecrivent (TF-3233) ; a
    l'impression, TOUS les panneaux sont visibles (regle @media print du livrable — L16 la juge).
    Viewer-only : sans JS (export WeasyPrint), la regle print affiche tout. */
 (function (root) {
@@ -4714,7 +4715,9 @@ cosign verify acrdigitaidsi.azurecr.io/{appcode}:vX.Y.Z-rc \
 
     /* Un #hash ouvre le bon onglet : cible = l'onglet lui-meme, un panneau, ou un element dans un panneau.
        Au CHARGEMENT (garderHash), l'adresse reste telle que le lecteur l'a recue : TF-3119 — l'onglet initial
-       reecrivait le hash (replaceState) AVANT sa lecture, et l'onglet vise n'etait jamais ouvert. */
+       reecrivait le hash (replaceState) AVANT sa lecture, et l'onglet vise n'etait jamais ouvert.
+       Au CHANGEMENT de hash aussi (TF-3233, RA-247) : un lien vers une fiche d'un panneau ouvrait l'onglet, puis
+       l'adresse devenait celle du panneau (#p3 au lieu de #p3-g12). L'ancre recue d'un lien se garde. */
     function ouvrirDepuisHash(garderHash) {
       var h = location.hash ? location.hash.slice(1) : '';
       if (!h) return false;
@@ -4732,7 +4735,7 @@ cosign verify acrdigitaidsi.azurecr.io/{appcode}:vX.Y.Z-rc \
       if (panneau && cible !== panneau && cible.scrollIntoView) cible.scrollIntoView();
       return true;
     }
-    window.addEventListener('hashchange', function () { ouvrirDepuisHash(); });
+    window.addEventListener('hashchange', function () { ouvrirDepuisHash(true); });
 
     var initial = onglets.filter(function (t) { return t.getAttribute('aria-selected') === 'true'; })[0] || onglets[0];
     if (!ouvrirDepuisHash(true)) activer(initial, false);

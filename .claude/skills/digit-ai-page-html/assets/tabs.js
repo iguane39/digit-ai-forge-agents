@@ -10,7 +10,8 @@
      </div>
    Comportement : fleches gauche/droite (cycle), Home/End, clic ; #hash qui vise un onglet, un panneau OU
    un element a l'interieur d'un panneau ouvre l'onglet, au CHARGEMENT comme au changement de hash
-   (liens de sommaire inter-onglets, adresse partagee ; TF-3119) ; a
+   (liens de sommaire inter-onglets, adresse partagee ; TF-3119) et l'adresse reste celle recue ; seuls
+   le clic et le clavier sur un onglet l'ecrivent (TF-3233) ; a
    l'impression, TOUS les panneaux sont visibles (regle @media print du livrable — L16 la juge).
    Viewer-only : sans JS (export WeasyPrint), la regle print affiche tout. */
 (function (root) {
@@ -53,7 +54,9 @@
 
     /* Un #hash ouvre le bon onglet : cible = l'onglet lui-meme, un panneau, ou un element dans un panneau.
        Au CHARGEMENT (garderHash), l'adresse reste telle que le lecteur l'a recue : TF-3119 — l'onglet initial
-       reecrivait le hash (replaceState) AVANT sa lecture, et l'onglet vise n'etait jamais ouvert. */
+       reecrivait le hash (replaceState) AVANT sa lecture, et l'onglet vise n'etait jamais ouvert.
+       Au CHANGEMENT de hash aussi (TF-3233, RA-247) : un lien vers une fiche d'un panneau ouvrait l'onglet, puis
+       l'adresse devenait celle du panneau (#p3 au lieu de #p3-g12). L'ancre recue d'un lien se garde. */
     function ouvrirDepuisHash(garderHash) {
       var h = location.hash ? location.hash.slice(1) : '';
       if (!h) return false;
@@ -71,7 +74,7 @@
       if (panneau && cible !== panneau && cible.scrollIntoView) cible.scrollIntoView();
       return true;
     }
-    window.addEventListener('hashchange', function () { ouvrirDepuisHash(); });
+    window.addEventListener('hashchange', function () { ouvrirDepuisHash(true); });
 
     var initial = onglets.filter(function (t) { return t.getAttribute('aria-selected') === 'true'; })[0] || onglets[0];
     if (!ouvrirDepuisHash(true)) activer(initial, false);

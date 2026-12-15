@@ -22,6 +22,8 @@ body{margin:0;font-family:var(--sans);font-size:15px;color:var(--ink);background
       s'ouvrait toujours) ;
     · sans hash, ou avec un hash inconnu : le premier onglet s'ouvre (vert, inchange) ;
     · un changement de hash apres le chargement ouvre l'onglet vise (vert, inchange).
+  TF-3233 (lot digit-ai-marketing 20261215b, RA-247, 15/12/2026) — le lien `#detail-c` du panneau a ouvre l'onglet c et
+  l'adresse reste `#detail-c` (avant : l'ecouteur hashchange la reecrivait en `#panel-c`) ; un clic sur un onglet l'ecrit.
 -->
 <body><main class="wrap"><h1>Rapport en trois vues</h1>
 <div class="tabs" data-tabs>
@@ -30,7 +32,7 @@ body{margin:0;font-family:var(--sans);font-size:15px;color:var(--ink);background
     <button role="tab" id="tab-b" aria-controls="panel-b" aria-selected="false" tabindex="-1">Details</button>
     <button role="tab" id="tab-c" aria-controls="panel-c" aria-selected="false" tabindex="-1">Annexes</button>
   </div>
-  <section role="tabpanel" id="panel-a" aria-labelledby="tab-a"><p>Synthese du rapport.</p></section>
+  <section role="tabpanel" id="panel-a" aria-labelledby="tab-a"><p>Synthese du rapport. Voir <a id="lien-detail-c" href="#detail-c">l'annexe 3</a>.</p></section>
   <section role="tabpanel" id="panel-b" aria-labelledby="tab-b" hidden><p>Details du rapport.</p></section>
   <section role="tabpanel" id="panel-c" aria-labelledby="tab-c" hidden><p>Annexes du rapport.</p><p id="detail-c">Annexe 3, detail vise.</p></section>
 </div></main></body></html>
