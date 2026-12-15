@@ -575,8 +575,8 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
 // T14 — journal des gestes, sans chemin, sans contenu, sans nom.
 {
   const journal = (p) => { const f = join(p.env.FORGE_UTILISATEUR_DIR, "agents-tiers-journal.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []; };
-  const CLES = ["ts", "geste", "agent", "modele", "effort", "duree_s", "verdict", "statut", "extraits", "fichiers_ecrits", "version_skill"];
-  check("T14 VERT : un geste ajoute une ligne aux 11 clés de l'interface, sans chemin ni nom de fichier ni contenu", () => {
+  const CLES = ["ts", "geste", "agent", "modele", "effort", "duree_s", "verdict", "statut", "extraits", "fichiers_ecrits", "version_skill", "delai_s", "taille_entree_ko", "nb_fichiers", "essai", "demande"];
+  check("T14 VERT : un geste ajoute une ligne aux 16 clés de l'interface (les 11 de T14 et les 5 de V25), sans chemin ni nom de fichier ni contenu", () => {
     const p = poste();
     const d = dossier(`t14-${NOM_FICTIF.length}`, { "secret-dossier.md": "contenu secret\n" });
     const r = relire(p, d, ["--json"], { env: { RECETTE_RENDU: '{"defauts":[{"fichier":"secret-dossier.md","ligne":1,"extrait":"contenu secret"}]}', RECETTE_ACTION: "ecrit:brouillon.txt" } });
@@ -802,6 +802,49 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
     ok(!x.tempListe.some((n) => /sauvegarde|pseudonymise|a-poser/.test(n)), `le TEMP de l'agent porte ${x.tempListe}`);
     ok(readFileSync(join(d, "note.md"), "utf8") === "Le client Client-Test.\n", "la copie pseudonymisée n'est pas posée");
     ok(!existsSync(x.temp), `le dossier temporaire de l'agent subsiste : ${x.temp}`);
+  });
+}
+
+// V25 — le journal ne compte que les gestes d'agent, et chaque ligne porte le délai accordé, la taille et le nombre des fichiers d'entrée, l'essai et la demande.
+{
+  const journal = (p) => { const f = join(p.env.FORGE_UTILISATEUR_DIR, "agents-tiers-journal.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []; };
+  check("V25 ROUGE : le geste local verifier-extraits (agent nul) n'écrit aucune ligne au journal ; relire, concevoir, image et transcrire en écrivent une chacun", () => {
+    const p = poste();
+    const d = dossier("v25-gestes", { "vues.py": "def total(valeurs):\n    return sum(valeurs)\n", "extrait.mp3": "ID3" });
+    const f = join(T, "extraits-v25.json"); writeFileSync(f, JSON.stringify({ defauts: [{ fichier: "vues.py", ligne: 2, extrait: "return sum(valeurs)" }] }));
+    const v = p.lancer(["verifier-extraits", "--json", f, "--dossier", d]);
+    ok(["PASS", "PARTIEL", "FAIL"].includes(v.j.verdict), `verifier-extraits : ${v.j.verdict} ${v.j.message || ""}`);
+    ok(journal(p).length === 0, `verifier-extraits a écrit ${journal(p).length} ligne(s) au journal`);
+    relire(p, d);
+    p.lancer(["concevoir", "--agent", "codex", "--dossier", d, "--consigne", consigne("v25-c"), "--delai", "40"]);
+    p.lancer(["image", "--agent", "codex", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--delai", "40"]);
+    p.lancer(["transcrire", "--agent", "antigravity", "--dossier", d, "--audio", "extrait.mp3", "--delai", "40"]);
+    ok(journal(p).map((l) => l.geste).join() === "relire,concevoir,image,transcrire", `gestes journalisés : ${journal(p).map((l) => l.geste).join()}`);
+  });
+  check("V25 ROUGE : la ligne porte delai_s (le délai accordé), taille_entree_ko et nb_fichiers (le dossier au lancement, sans la consigne du lanceur ni ce que l'agent écrit)", () => {
+    const p = poste();
+    const d = dossier("v25-entree", { "a.md": "a".repeat(1500), "sous/b.md": "bb\n" });
+    const r = relire(p, d, [], { delai: "40", env: { RECETTE_ACTION: "ecrit:brouillon.txt" } });
+    const l = journal(p);
+    ok(r.j.verdict === "PASS" && l.length === 1, `verdict ${r.j.verdict}, ${l.length} ligne(s)`);
+    ok(l[0].delai_s === 40 && l[0].taille_entree_ko === 2 && l[0].nb_fichiers === 2, `delai_s ${l[0].delai_s}, taille_entree_ko ${l[0].taille_entree_ko}, nb_fichiers ${l[0].nb_fichiers}`);
+    ok(l[0].essai === 1 && l[0].demande === null, `essai ${l[0].essai}, demande ${l[0].demande}`);
+  });
+  check("V25 VERT : AGENT_TIERS_ESSAI et AGENT_TIERS_DEMANDE se lisent ; une valeur invalide retombe à 1 et null ; un refus avant lancement laisse délai et entrée à null", () => {
+    const p = poste();
+    const d = dossier("v25-env", { "note.md": "x\n" });
+    relire(p, d, [], { env: { AGENT_TIERS_ESSAI: "3", AGENT_TIERS_DEMANDE: "a1b2c3d4e5f6" } });
+    relire(p, d, [], { env: { AGENT_TIERS_ESSAI: "0", AGENT_TIERS_DEMANDE: "C:\\chemin\\secret" } });
+    relire(p, d, [], { env: { AGENT_TIERS_ESSAI: "2.5", AGENT_TIERS_DEMANDE: "" } });
+    relire(p, d, [], { env: { AGENT_TIERS_ESSAI: "abc" } });
+    const l = journal(p);
+    ok(l.length === 4, `${l.length} ligne(s)`);
+    ok(l[0].essai === 3 && l[0].demande === "a1b2c3d4e5f6", `lues : ${l[0].essai} ${l[0].demande}`);
+    ok(l.slice(1).every((x) => x.essai === 1 && x.demande === null), `invalides : ${JSON.stringify(l.slice(1).map((x) => [x.essai, x.demande]))}`);
+    const q = poste();
+    q.lancer(["relire", "--agent", "codex", "--dossier", join(T, "v25-introuvable"), "--consigne", consigne("v25-refus")]);
+    const refus = journal(q);
+    ok(refus.length === 1 && refus[0].verdict === "REFUS" && refus[0].delai_s === null && refus[0].taille_entree_ko === null && refus[0].nb_fichiers === null, JSON.stringify(refus));
   });
 }
 

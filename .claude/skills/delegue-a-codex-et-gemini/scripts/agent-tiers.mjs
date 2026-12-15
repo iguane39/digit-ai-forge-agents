@@ -60,8 +60,8 @@
  *   T22 : avant le lancement d'une relecture, l'empreinte (SHA-256) de chaque fichier du dossier est relevée ; au verdict, un fichier d'entrée
  *   modifié ou supprimé rend FAIL (code 1, motif et listes `fichiers_entree_modifies`, `fichiers_entree_supprimes`), un fichier neuf ajoute un
  *   `avertissement` sans changer le verdict.
- *   T14 : chaque geste, sauf `etat` et --a-blanc, ajoute une ligne à `agents-tiers-journal.jsonl` du même dossier que la marque : {ts, geste,
- *   agent, modele, effort, duree_s, verdict, statut, extraits, fichiers_ecrits (un nombre), version_skill} ; aucun chemin, aucun contenu,
+ *   T14 : chaque geste d'agent (relire, concevoir, image, transcrire ; ni `etat` ni verifier-extraits, V25) hors --a-blanc ajoute une ligne à `agents-tiers-journal.jsonl` du même dossier que la marque : {ts, geste,
+ *   agent, modele, effort, duree_s, verdict, statut, extraits, fichiers_ecrits (un nombre), version_skill, delai_s, taille_entree_ko, nb_fichiers, essai, demande (V25, interface 5 de la campagne trio-1.14)} ; aucun chemin, aucun contenu,
  *   aucun nom. AGENT_TIERS_JOURNAL=0 le coupe ; une écriture qui échoue ne change pas le verdict.
  *   T18 : `jouerOraclesDesign(dossier, pages)`, en fin de fichier, joue render_page.py et run-oracles-design.mjs côté pilote sur les pages
  *   d'un `concevoir` (120 s au plus par page ; AGENT_TIERS_ORACLES_DESIGN=0 la coupe).
@@ -201,6 +201,8 @@ let controleNoms = null;      // TF-2989 : le verdict de la porte des noms, port
 let instantane = null;        // T22 : les empreintes des fichiers d'entrée d'une relecture, relevées juste avant le lancement
 let erreurDuLancement = "";   // T9 : l'erreur du lancement (code et message), recopiée dans `erreur`
 let tmpGeste = null;          // le dossier temporaire du geste (TEMP et TMP de l'agent), retiré par fin() sur toute sortie
+let delaiAccorde = null;      // V25 : le délai accordé à l'agent, posé au lancement, lu par le journal
+let entreeMesuree = null;     // V25 : { ko, n } du dossier jetable au lancement, lu par le journal
 let zoneGeste = null;         // V15 : la zone de travail du lanceur (copie pseudonymisée, copies à poser, sauvegarde des originaux), distincte de tmpGeste, retirée par fin()
 function fin(verdict, corps, code) {
   let v = verdict, c = code;
@@ -226,7 +228,7 @@ function fin(verdict, corps, code) {
   const f = opt("--sortie");
   if (f && !f.startsWith("--") && !aBlanc) writeFileSync(f, s);
   // T14 et T15 : le journal des gestes et le dernier succès, hors de tout dépôt ; ni l'un ni l'autre ne change le verdict.
-  if (!aBlanc && geste !== "etat" && GESTES.includes(geste)) journaliser(sortie);
+  if (!aBlanc && GESTES_AGENTS.includes(geste)) journaliser(sortie);
   if (!aBlanc && v === "PASS" && GESTES_AGENTS.includes(geste) && AGENTS.includes(sortie.agent)) noterSucces(sortie.agent);
   // V15 : ni l'un ni l'autre des deux dossiers temporaires ne peut empêcher la sortie JSON (un verrou après l'arrêt de l'agent, sous Windows).
   for (const d of [tmpGeste, zoneGeste]) { if (d) { try { rmSync(d, { recursive: true, force: true }); } catch { /* zone temporaire */ } } }
@@ -527,6 +529,7 @@ if (aBlanc) fin("A_BLANC", { agent, modele, effort, dossier, exe, argv, consigne
 if (geste === "relire") instantane = releverInstantane(dossier);
 
 // Lancement.
+delaiAccorde = delai; entreeMesuree = mesurerEntree(dossier);   // V25 : pour la ligne du journal
 const avant = new Set(lister(dossier));
 const t0 = Date.now();
 // La marge laissée à l'agent au-delà de son propre délai : 30 s ; AGENT_TIERS_MARGE_S la ramène dans les recettes.
@@ -1512,9 +1515,19 @@ function versionSkill() {
     return m ? m[1] : null;
   } catch { return null; }
 }
+/** V25 : le nombre et la taille (en Ko, arrondie au-dessus) des fichiers d'entrée du dossier jetable, la consigne du lanceur exclue. */
+function mesurerEntree(d) {
+  let octets = 0, n = 0;
+  for (const rel of lister(d)) {
+    if (rel === FICHIER_CONSIGNE) continue;
+    try { octets += statSync(join(d, ...rel.split("/"))).size; n++; } catch { /* fichier illisible : non compté */ }
+  }
+  return { ko: Math.ceil(octets / 1024), n };
+}
 /**
- * T14 (revue 20261215a) : une ligne par geste dans `agents-tiers-journal.jsonl`, à côté de la marque du poste, hors de tout dépôt : de quoi
- * mesurer l'apport de chaque agent par geste. Aucun chemin, aucun contenu, aucun nom : des identifiants, des comptes et des verdicts.
+ * T14 (revue 20261215a) : une ligne par geste d'agent (relire, concevoir, image, transcrire ; V25 : ni `etat` ni le geste local verifier-extraits,
+ * à agent nul) dans `agents-tiers-journal.jsonl`, à côté de la marque du poste, hors de tout dépôt : de quoi mesurer l'apport de chaque agent
+ * par geste. Aucun chemin, aucun contenu, aucun nom : des identifiants, des comptes et des verdicts.
  */
 function journaliser(sortie) {
   if (process.env.AGENT_TIERS_JOURNAL === "0") return;
@@ -1531,6 +1544,15 @@ function journaliser(sortie) {
       extraits: ce ? { total: nombre(ce.total), verifies: nombre(ce.verifies), introuvables: nombre(ce.introuvables), non_verifiables: nombre(ce.non_verifiables) } : null,
       fichiers_ecrits: Array.isArray(sortie.fichiers_ecrits) ? sortie.fichiers_ecrits.length : 0,
       version_skill: versionSkill(),
+      // V25 (revue 20261215b, interface 5 de la campagne trio-1.14) : de quoi lire le coût d'un geste et relier ses essais. Le délai accordé
+      // (celui de la sortie quand elle le porte, sinon celui du lancement), la taille et le nombre des fichiers d'entrée du dossier jetable
+      // au lancement (null quand le geste a été refusé avant), le numéro d'essai (AGENT_TIERS_ESSAI, 1 par défaut) et l'identifiant de la demande
+      // (AGENT_TIERS_DEMANDE, que trio.mjs pose ; null sinon, ou si la valeur n'a pas la forme d'un identifiant : jamais un chemin ni un nom).
+      delai_s: Number.isFinite(sortie.delai_s) ? sortie.delai_s : delaiAccorde,
+      taille_entree_ko: entreeMesuree ? entreeMesuree.ko : null,
+      nb_fichiers: entreeMesuree ? entreeMesuree.n : null,
+      essai: Number.isInteger(Number(process.env.AGENT_TIERS_ESSAI)) && Number(process.env.AGENT_TIERS_ESSAI) >= 1 ? Number(process.env.AGENT_TIERS_ESSAI) : 1,
+      demande: /^[A-Za-z0-9_-]{1,64}$/.test(process.env.AGENT_TIERS_DEMANDE || "") ? process.env.AGENT_TIERS_DEMANDE : null,
     };
     mkdirSync(dossierUtilisateur(), { recursive: true });
     appendFileSync(join(dossierUtilisateur(), "agents-tiers-journal.jsonl"), JSON.stringify(ligne) + "\n");
