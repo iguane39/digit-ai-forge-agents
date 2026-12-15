@@ -72,7 +72,7 @@ let rang = 0;
 const poste = ({ codex = true, agy = true, env = {} } = {}) => {
   const H = join(T, `poste-${++rang}`);
   mkdirSync(H, { recursive: true });
-  const e = { ...BASE_ENV, USERPROFILE: H, HOME: H, APPDATA: join(H, "Roaming"), LOCALAPPDATA: join(H, "Local"), CODEX_HOME: join(H, ".codex"), FORGE_UTILISATEUR_DIR: join(H, ".digit-ai"), AGENT_TIERS_MARGE_S: "2", ...env };
+  const e = { ...BASE_ENV, USERPROFILE: H, HOME: H, APPDATA: join(H, "Roaming"), LOCALAPPDATA: join(H, "Local"), CODEX_HOME: join(H, ".codex"), FORGE_UTILISATEUR_DIR: join(H, ".digit-ai"), AGENT_TIERS_MARGE_S: "2", AGENT_TIERS_ORACLES_DESIGN: "0", ...env };
   const npm = join(e.APPDATA, "npm", "node_modules", "@openai", "codex", "bin");
   if (codex) {
     mkdirSync(npm, { recursive: true }); writeFileSync(join(npm, "codex.js"), FAUX_CODEX);

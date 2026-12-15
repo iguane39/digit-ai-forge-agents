@@ -436,7 +436,12 @@ const premisses = geste !== "relire" ? ""
 // liste (chemin relatif, taille, lignes pour un texte), triée et bornée à 200 entrées, part dans la consigne des deux agents, avant le rappel
 // d'outil, qui reste la dernière consigne.
 const inventaire = geste !== "relire" ? "" : inventaireDuDossier([...vue, ...extras], 200);
-const texte = `${prealable}${lecture}\n\n${consigne}${regles}${borne}${premisses}${inventaire}${rappelOutil}`;
+// T1 (campagne trio-1.13, intégration) : `relire --json` ne rend PASS que sur une preuve de lecture (un extrait vérifié ou `fichiers_lus`).
+// Le lanceur la demande donc à tout relecteur, quelle que soit la consigne de l'appelant, juste avant le rappel d'outil.
+const preuveDemandee = geste === "relire" && reste.includes("--json")
+  ? "\n\nPreuve de lecture, posée par le lanceur : ton JSON porte une clé `fichiers_lus`, la liste des chemins relatifs des fichiers que tu as réellement lus, et chaque constat porte `fichier`, `ligne` et `extrait`, un extrait copié tel quel du fichier à cette ligne. Sans cette preuve, ta relecture ne compte pas."
+  : "";
+const texte = `${prealable}${lecture}\n\n${consigne}${regles}${borne}${premisses}${inventaire}${preuveDemandee}${rappelOutil}`;
 // T9 : la consigne complète part dans FICHIER_CONSIGNE du dossier jetable ; l'argument ne porte que cette invite, qui le nomme.
 const invite = `Ta consigne complète est dans le fichier ${FICHIER_CONSIGNE} du dossier courant, posé par le lanceur. Lis-le en entier avant toute autre action, puis suis-le jusqu'au bout. Ce fichier n'est ni une pièce à juger ni un livrable : ne le modifie pas, ne le supprime pas et ne le cite pas.`;
 
@@ -706,7 +711,7 @@ function controlerTranscript(fichier, duree) {
   const tours = Array.isArray(j && j.tours) ? j.tours : [];
   if (!tours.length) return { ...vide, refus: j && j.erreur ? `l'agent dit ne pas entendre l'audio : ${String(j.erreur).slice(0, 300)}` : "transcript sans aucun tour de parole" };
   const un = (p) => {
-    const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?(?:[.,]\d+)?$/.exec(p.trim());
+    const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?(?:[.,]\d{3})?$/.exec(p.trim());   // fraction de 3 chiffres, comme assembler.py (interface 8)
     if (!m) return null;
     if (m[3] !== undefined) return +m[2] > 59 || +m[3] > 59 ? null : (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]);
     return +m[2] > 59 ? null : (+m[1]) * 60 + (+m[2]);
