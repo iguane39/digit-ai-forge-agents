@@ -176,6 +176,42 @@ try {
           ? bon(`rendre : ${attendu} du socle trouvé, attribut conservé, corps posé`) : mal(`rendre : ${attendu} rendu sans la balise d origine ou sans corps`);
       } catch (e) { mal(`rendre : socle avec ${attendu} — ${e.message}`); }
     }
+
+    // ── TF-3237 : un <main> cité dans un commentaire de feuille ou un script du gabarit ne tronque plus la page ──
+    // Mesuré au pilot sur la même recherche par motif : 18 824 octets au lieu de 28 813, sans un mot. Rouge au départ :
+    // le motif prenait le <main> du commentaire et la page perdait son en-tête et la fin de sa feuille. Vert après : la
+    // balise se cherche hors des commentaires, des feuilles et des scripts. Puis le garde-fou : la coquille que l'ancien
+    // motif produisait se dit tronquée, et un gabarit qui a perdu son <body> fait refuser la page.
+    const { coquilleTronquee } = await import(pathToFileURL(RENDRE).href);
+    const citeEnCommentaire = '/* le corps de la page vit dans <main data-budget-mots> (commentaire du gabarit, TF-3237) */';
+    const socleCite = socleAvec('socle-main-cite', '<main data-budget-mots>');
+    const fGabarit = path.join(socleCite, 'assets', 'boilerplate.html');
+    const gabaritCite = fs.readFileSync(fGabarit, 'utf8').replace('<style>\n', `<style>\n    ${citeEnCommentaire}\n`)
+      .replace('<script>\n', "<script>\n/* une chaîne de script qui cite '<main>' ne vaut pas balise */\n");
+    fs.writeFileSync(fGabarit, gabaritCite);
+    try {
+      const html = await pageHtml(plan, audit, { socle: socleCite });
+      const manques = coquilleTronquee(html);
+      html.includes(citeEnCommentaire) && html.includes('<header class="doc"') && html.includes('id="theme-toggle"')
+        && html.includes('<section id="decisions"') && !manques.length
+        ? bon('rendre : un <main> cité dans un commentaire de feuille et dans un script du gabarit ne tronque plus la page (en-tête, bascule de thème, huit chapitres, coquille entière)')
+        : mal(`rendre : <main> cité en commentaire — page tronquée (${html.length} octets ; en-tête ${html.includes('<header class="doc"')} ; manques ${manques.join(', ')})`);
+    } catch (e) { mal(`rendre : <main> cité en commentaire — ${e.message}`); }
+    const ancienMotif = gabaritCite.replace(/<!--[\s\S]*?-->/g, '').replace(/<main\b[^>]*>[\s\S]*?<\/main>/, '<main>\n</main>');
+    const manquesAncien = coquilleTronquee(ancienMotif);
+    manquesAncien.length && manquesAncien.some((m) => m.startsWith('</head>'))
+      ? bon(`garde-fou : la coquille que l ancien motif produisait est dite tronquée (${manquesAncien.join(', ')})`)
+      : mal(`garde-fou : la coquille de l ancien motif passe pour entière (${manquesAncien.join(', ') || 'aucun manque'})`);
+    const socleSansBody = socleAvec('socle-sans-body', '<main data-budget-mots>');
+    const fSansBody = path.join(socleSansBody, 'assets', 'boilerplate.html');
+    fs.writeFileSync(fSansBody, fs.readFileSync(fSansBody, 'utf8').replace('<body>', ''));
+    try {
+      await pageHtml(plan, audit, { socle: socleSansBody });
+      mal('rendre : un gabarit sans <body> a rendu une page, attendu un refus « coquille tronquée »');
+    } catch (e) {
+      /coquille tronquée/.test(e.message) && /<body>/.test(e.message)
+        ? bon('rendre refuse une coquille tronquée et le dit : un gabarit sans <body> ne rend aucune page') : mal(`rendre : refus sans le mot « coquille tronquée » — ${e.message}`);
+    }
   }
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

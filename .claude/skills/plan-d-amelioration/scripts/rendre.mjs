@@ -271,9 +271,40 @@ const STYLE = `  <style>
     .vide{color:var(--muted)}
     @media (max-width:900px){.trajectoire{grid-template-columns:1fr}dl.champs{grid-template-columns:1fr}}
     main code{overflow-wrap:anywhere}
-    @media print{tr[data-detail][hidden]{display:table-row}.td-btn{display:none}tr[data-tf-hidden],tr[data-rech-cache]{display:table-row !important}.find-bar{display:none}nav.barre{display:none}}
+    @media print{tr[data-detail][hidden]{display:table-row !important}.td-btn{display:none}tr[data-tf-hidden],tr[data-rech-cache]{display:table-row !important}.find-bar{display:none}nav.barre{display:none}}
   </style>
 `;
+
+// TF-3237 (15/12/2026) — LE <main> DU GABARIT SE CHERCHE HORS DES COMMENTAIRES, DES FEUILLES ET DES SCRIPTS.
+// Le fait, mesuré au pilot sur la même recherche par motif : un commentaire CSS du gabarit qui citait la balise main
+// entre chevrons a été pris pour l'emplacement du corps, et la page dérivée a perdu sans un mot la fin de sa feuille,
+// son en-tête et son début de corps (18 824 octets au lieu de 28 813). Les commentaires HTML sont retirés plus bas ;
+// ceux d'une feuille ou d'un script ne l'étaient pas. Les blocs <style> et <script> se lisent désormais comme opaques,
+// et la page assemblée se vérifie : une coquille qui a perdu son <head>, son <body> ou son <main> est refusée.
+const RE_STRUCTURE = /<!--[\s\S]*?-->|<(style|script)\b[^>]*>[\s\S]*?<\/\1\s*>|<(\/?)(main|head|body|html)\b([^>]*)>/gi;
+
+/** Les balises html, head, body et main du document, hors commentaires, feuilles et scripts : [{ nom, index, fin, attributs }],
+ *  `nom` préfixé de « / » pour une fermeture. */
+export function balisesDeStructure(h) {
+  const out = [];
+  for (const m of h.matchAll(RE_STRUCTURE)) {
+    if (!m[3]) continue;               // commentaire, feuille ou script : opaque
+    out.push({ nom: (m[2] ? '/' : '') + m[3].toLowerCase(), index: m.index, fin: m.index + m[0].length, attributs: m[4] || '' });
+  }
+  return out;
+}
+
+/** Ce qui manque à une coquille entière : chaque balise de structure une fois, dans l'ordre head, body, main. Liste vide = entière. */
+export function coquilleTronquee(h) {
+  const s = balisesDeStructure(h);
+  const noms = ['head', '/head', 'body', 'main', '/main', '/body', '/html'];
+  const manques = noms.filter((n) => s.filter((b) => b.nom === n).length !== 1).map((n) => `<${n}> (${s.filter((b) => b.nom === n).length} fois)`);
+  if (!manques.length) {
+    const pos = noms.map((n) => s.find((b) => b.nom === n).index);
+    if (pos.some((p, i) => i && p < pos[i - 1])) manques.push(`ordre ${noms.map((n) => `<${n}>`).join(' < ')}`);
+  }
+  return manques;
+}
 
 /** La page entière, dérivée du gabarit du socle. Lève une erreur si le socle a changé de forme. */
 export async function pageHtml(plan, audit, { domaines = lireDomaines(), socle = SOCLE } = {}) {
@@ -298,8 +329,12 @@ export async function pageHtml(plan, audit, { domaines = lireDomaines(), socle =
     </div>\n`;
   // Le socle peut porter des attributs sur <main> (data-budget-mots depuis digit-ai-page-html 1.64.0,
   // règle L40, TF-3160) : ils se gardent, la page dérivée hérite de la déclaration du gabarit.
-  const attributsMain = (h.match(/<main\b([^>]*)>/) || ['', ''])[1];
-  remplir(/<main\b[^>]*>[\s\S]*?<\/main>/, `<main${attributsMain}>\n${sommaire(chapitres)}${barre}${corps}\n    </main>`, 'corps');
+  // TF-3237 : le <main> et sa fermeture se cherchent hors des commentaires, des feuilles et des scripts.
+  const structure = balisesDeStructure(h);
+  const ouvertures = structure.filter((b) => b.nom === 'main');
+  const fermeture = ouvertures.length === 1 ? structure.find((b) => b.nom === '/main' && b.index > ouvertures[0].index) : null;
+  if (!fermeture) throw new Error(`gabarit du socle : emplacement « corps » introuvable — ${ouvertures.length} balise(s) <main> hors des commentaires, des feuilles et des scripts, une seule attendue avec sa fermeture ; le socle a changé de forme`);
+  h = `${h.slice(0, ouvertures[0].index)}<main${ouvertures[0].attributs}>\n${sommaire(chapitres)}${barre}${corps}\n    </main>${h.slice(fermeture.fin)}`;
   remplir(/<footer class="doc">[\s\S]*?<\/footer>/, `<footer class="doc">\n      Digit-AI — Plan d’amélioration · ${esc(plan.produit)} — ${esc(indice)} · vue générée par le skill plan-d-amelioration\n    </footer>`, 'pied de page');
   h = h.replaceAll('{L}', 'P');
   const reste = h.match(/\{[A-ZÉ][^{}<>\n]{0,60}\}/);
@@ -315,7 +350,10 @@ export async function pageHtml(plan, audit, { domaines = lireDomaines(), socle =
   </script>
 `;
   const fin = pose.lastIndexOf('</body>');
-  return `${pose.slice(0, fin)}${init}${pose.slice(fin)}`.replace('</head>', `${STYLE}</head>`);
+  const page = `${pose.slice(0, fin)}${init}${pose.slice(fin)}`.replace('</head>', `${STYLE}</head>`);
+  const manques = coquilleTronquee(page);
+  if (manques.length) throw new Error(`coquille tronquée : la page assemblée depuis le gabarit du socle a perdu ou doublé ${manques.join(', ')} — page refusée, rien n'est écrit (TF-3237)`);
+  return page;
 }
 
 /** La vue Markdown : même contenu, sans composant. */

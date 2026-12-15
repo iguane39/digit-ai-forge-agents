@@ -2,7 +2,7 @@
 name: plan-d-amelioration
 description: Joint, juge et rend le plan d'amélioration qui suit un audit applicatif. Une amélioration est un écart à une AMBITION du produit, une remédiation un écart à une NORME du référentiel d'audit. Les améliorations vivent dans un fichier de données (fiche à dix champs, treize domaines, chiffres à statut) ; le skill les JOINT aux actions de remédiation de forge-audit (zéro doublon avec un contrôle évalué, renvois résolus, table de jonction), les JUGE par un oracle du contrat de sortie (PA1-PA14) et les REND en page HTML autoportante au socle digit-ai-page-html, huit chapitres, et en Markdown. Use when / déclencher dès qu'il faut produire, vérifier ou remettre un plan d'amélioration, des axes d'amélioration ou une trajectoire d'évolution après un audit. Ne pas déclencher pour mener l'audit (→ forge-audit), corriger des anomalies (→ audite-et-corrige-l-appli), challenger un plan fini (→ contre-expertise) ni rédiger une propale (→ digit-ai-propale).
 metadata:
-  version: "1.0.2"
+  version: "1.1.0"
 ---
 
 # plan-d-amelioration — joindre, juger, rendre un plan d'amélioration post-audit
@@ -91,3 +91,14 @@ surligne sans masquer, et ses deux tables de 8 lignes ou plus gardaient toutes l
 `scripts/rendre.mjs` pose en plus `visibilite-lignes.js` et `table-search.js`, et branche le même champ
 sur chaque table filtrable (`DigitAITableSearch.init`) : la saisie surligne le plan et masque les lignes des
 tables. La règle d'impression réaffiche aussi les lignes que la recherche masque.
+
+**1.1.0 (15/12/2026, TF-3237).** `scripts/rendre.mjs` cherchait la balise `<main>` du gabarit du socle par
+motif dans tout le fichier : un `<main>` écrit dans un commentaire de feuille de style était pris pour
+l'emplacement du corps, et la page perdait sans un mot son en-tête, la fin de sa feuille et sa bascule de
+thème (mesuré au pilot sur la même recherche : 18 824 octets au lieu de 28 813). La balise se cherche
+désormais hors des commentaires, des feuilles et des scripts, une seule avec sa fermeture ; la page
+assemblée se vérifie, et une coquille qui a perdu son `<head>`, son `<body>` ou son `<main>` est refusée
+(« coquille tronquée », rien n'est écrit). Recette : un gabarit qui cite `<main>` dans un commentaire de
+feuille et dans un script rend une page entière (rouge en 1.0.2 : 126 011 octets sans en-tête), la coquille
+de l'ancien motif est dite tronquée, un gabarit sans `<body>` est refusé. La règle d'impression des fiches
+dépliables porte aussi `!important` : sans lui, elle perd contre la garde `[hidden]` du socle (TF-3236).
