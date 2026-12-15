@@ -222,7 +222,7 @@ export function verifierExtraitsClaude(fichierJson, dossier, correspondance = nu
 const cellule = (s) => String(s ?? "").replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim();
 
 /** Le tableau d'arbitrage, en Markdown : seules les étiquettes y paraissent. */
-export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation }) {
+export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation, sourcesEcartees = [] }) {
   const lignes = [];
   const lettres = (g) => g.sources.map((s) => etiquette[s]).sort().join(", ");
   const extraits = (g) => g.membres.map((m) => `${etiquette[m.source]} ${m.etat_extrait}`).sort().join(" ; ");
@@ -232,6 +232,7 @@ export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation
   lignes.push("# Arbitrage à l'aveugle du Trio", "",
     `Sources : ${Object.values(etiquette).sort().join(", ")}, tirées au hasard. La correspondance se lit après l'arbitrage, champ \`revelation\` de ${revelation}.`, "",
     `Matrice : vu par 3 : ${mat.vu_par_3} ; vu par 2 : ${mat.vu_par_2} ; vu par 1 : ${mat.vu_par_1}.`, "",
+    ...(sourcesEcartees.length ? [`Source(s) écartée(s), hors des groupes et de la matrice : ${sourcesEcartees.map((x) => `${x.etiquette} (verdict ${x.verdict} du lanceur)`).join(", ")}.`, ""] : []),
     `Contrôle des extraits de la réponse de Claude : ${ctlClaude.joue ? `${ctlClaude.verdict} (${ctlClaude.controle_extraits.verifies ?? 0} vérifié(s), ${(ctlClaude.controle_extraits.introuvables || []).length} introuvable(s), ${(ctlClaude.controle_extraits.non_verifiables || []).length} non vérifiable(s))` : `non joué : ${ctlClaude.motif}`}.`, "",
     "Règles : un constat vu par une seule source se recompte à la source avant d'être retenu. Aucun constat posé sur un extrait introuvable n'est retenu. Un défaut grave écarté remonte au porteur, avec sa preuve. La colonne Preuve cite le fichier et la ligne relus, ou la mesure rejouée.", "",
     "## Défauts graves, majeurs et non classés", "", entete, ...principaux.map(ligne), "");
@@ -278,25 +279,36 @@ function principal() {
     if (ctl.joue) entrees[s].controle = ctl.controle_extraits;
   }
 
-  const parSource = sources.map((s) => ({ source: s, constats: extraireConstats(entrees[s].json).map((c) => ({ ...c, etat_extrait: etatExtrait(c, entrees[s].controle) })) }));
+  // V13 : une source dont le verdict du lanceur est FAIL ou REFUS n'entre ni dans les groupes ni dans la matrice : son JSON (un aveu d'erreur,
+  // une réponse refusée) ne ferait que faire passer un constat de « vu par 1 » à « vu par 2 ». La sortie la nomme par son étiquette.
+  const ecartees = sources.filter((s) => ["FAIL", "REFUS"].includes(entrees[s].verdict));
+  const retenues = sources.filter((s) => !ecartees.includes(s));
+  const parSource = retenues.map((s) => ({ source: s, constats: extraireConstats(entrees[s].json).map((c) => ({ ...c, etat_extrait: etatExtrait(c, entrees[s].controle) })) }));
   const groupes = regrouper(parSource);
-  const mat = matrice(groupes, sources);
+  const mat = matrice(groupes, retenues);
   const sortie = resolve(opt("--sortie") || join(tmpdir(), `confronter-${new Date().toISOString().replace(/[:.]/g, "-")}.json`));
   const aveugle = (g, i) => ({ n: i + 1, gravite: g.gravite, titre: g.titre, lieu: g.lieu, sources: g.sources.map((s) => etiquette[s]).sort(), vu_par: g.sources.length,
     extraits: Object.fromEntries(g.membres.map((m) => [etiquette[m.source], m.etat_extrait])) });
   const matAveugle = { ...mat, par_source: Object.fromEntries(Object.entries(mat.par_source).map(([s, v]) => [etiquette[s], v]).sort()) };
   const motifs = [];
+  // V13 (interface 8) : PARTIEL au PREMIER extrait faux de Claude, lu dans `introuvables` et `non_verifiables`, et non dans le seul verdict du
+  // lanceur, qui ne passe en PARTIEL qu'au-delà de 20 % ou de 3 introuvables.
+  const introuvablesClaude = ctlClaude.joue ? (ctlClaude.controle_extraits.introuvables || []).length : 0;
+  const nonVerifiablesClaude = ctlClaude.joue ? (ctlClaude.controle_extraits.non_verifiables || []).length : 0;
   if (!ctlClaude.joue) motifs.push(`contrôle des extraits de Claude non joué : ${ctlClaude.motif}`);
-  else if (ctlClaude.verdict !== "PASS") motifs.push("la réponse de Claude cite des extraits introuvables ou non vérifiables : Claude les corrige avant l'arbitrage");
-  const sansJson = sources.filter((s) => entrees[s].json === null || entrees[s].json === undefined).map((s) => etiquette[s]);
+  else if (ctlClaude.verdict !== "PASS" || introuvablesClaude || nonVerifiablesClaude)
+    motifs.push(`la réponse de Claude cite des extraits introuvables ou non vérifiables (${introuvablesClaude} introuvable(s), ${nonVerifiablesClaude} non vérifiable(s)) : Claude les corrige avant l'arbitrage`);
+  const sansJson = retenues.filter((s) => entrees[s].json === null || entrees[s].json === undefined).map((s) => etiquette[s]);
   if (sansJson.length) motifs.push(`source(s) ${sansJson.join(", ")} sans JSON de constats`);
+  const sourcesEcartees = ecartees.map((s) => ({ etiquette: etiquette[s], verdict: entrees[s].verdict })).sort((a, b) => a.etiquette.localeCompare(b.etiquette));
+  if (sourcesEcartees.length) motifs.push(`source(s) ${sourcesEcartees.map((x) => `${x.etiquette} (verdict ${x.verdict} du lanceur)`).join(", ")} écartée(s) : hors des groupes et de la matrice`);
   const corps = {
     verdict: motifs.length ? "PARTIEL" : "PASS", ...(motifs.length ? { motif: motifs.join(" ; ") } : {}),
-    sources: Object.values(etiquette).sort(), constats: groupes.map(aveugle), matrice: matAveugle,
+    sources: Object.values(etiquette).sort(), sources_ecartees: sourcesEcartees.map((x) => x.etiquette), constats: groupes.map(aveugle), matrice: matAveugle,
     controle_extraits_claude: ctlClaude.joue ? { joue: true, verdict: ctlClaude.verdict, verifies: ctlClaude.controle_extraits.verifies ?? 0, introuvables: (ctlClaude.controle_extraits.introuvables || []).length, non_verifiables: (ctlClaude.controle_extraits.non_verifiables || []).length } : ctlClaude,
     tableau: opt("--md") ? resolve(opt("--md")) : null,
   };
-  if (opt("--md")) writeFileSync(opt("--md"), tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation: sortie }) + "\n");
+  if (opt("--md")) writeFileSync(opt("--md"), tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation: sortie, sourcesEcartees }) + "\n");
   writeFileSync(sortie, JSON.stringify({ ...corps, revelation: Object.fromEntries(Object.entries(etiquette).map(([s, l]) => [l, s]).sort()) }, null, 1) + "\n");
   process.stdout.write(JSON.stringify({ ...corps, revelation: { fichier: sortie, consigne: "la correspondance des étiquettes se lit après l'arbitrage, jamais avant" } }, null, 1) + "\n");
   process.exit(motifs.length ? 4 : 0);

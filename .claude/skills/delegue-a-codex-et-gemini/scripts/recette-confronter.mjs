@@ -138,6 +138,39 @@ check("V14 ROUGE→VERT : --correspondance est acceptée (fichier absent refusé
   ok(absent.code === 2 && absent.j.verdict === "REFUS", `table absente : exit ${absent.code}`);
 });
 
+const lotV13 = join(T, "v13"); mkdirSync(lotV13);
+const CL13 = ecrire(lotV13, "claude.json", { propositions: [{ titre: "Le lanceur accepte un JSON vide", gravite: "grave", fichier: "doc.md", ligne: 10, extrait: "ligne dix du document" }] });
+const sortieLanceur = (verdict, titre) => ({ verdict, geste: "relire", json: { propositions: [{ titre, gravite: "grave", fichier: "doc.md", ligne: 11, extrait: "ligne dix du document" }] } });
+const CX13 = ecrire(lotV13, "codex.json", sortieLanceur("PASS", "Le lanceur accepte un JSON vide (Codex)"));
+const confronter13 = (ctl, g = { verdict: "PASS" }) => {
+  const sortie = join(lotV13, `sortie-${++n}.json`);
+  const ag = ecrire(lotV13, `agy-${n}.json`, sortieLanceur(g.verdict, "Garde du JSON vide contournée"));
+  const r = lancer(CONFRONTER, ["--claude", CL13, "--codex", CX13, "--antigravity", ag, "--dossier", E, "--sortie", sortie, "--md", join(lotV13, `tableau-${n}.md`)], { FAUX_CTL: JSON.stringify(ctl) });
+  return { ...r, sortie, rev: existsSync(sortie) ? JSON.parse(readFileSync(sortie, "utf8")).revelation : null, md: join(lotV13, `tableau-${n}.md`) };
+};
+check("V13 ROUGE→VERT : un seul extrait introuvable, ou non vérifiable, dans la réponse de Claude rend PARTIEL (code 4) même quand le lanceur rend PASS ; aucun extrait faux rend PASS", () => {
+  const net = confronter13({});
+  ok(net.code === 0 && net.j.verdict === "PASS", `aucun extrait faux : exit ${net.code} ${net.j.motif || ""}`);
+  const intro = confronter13({ "claude.json": { verdict: "PASS", introuvables: [{ chemin: "propositions[0]", fichier: "doc.md", ligne: 10 }] } });
+  ok(intro.code === 4 && intro.j.verdict === "PARTIEL" && /introuvable/.test(intro.j.motif || ""), `un introuvable, verdict PASS du lanceur : exit ${intro.code} ${intro.j.verdict}`);
+  const nonv = confronter13({ "claude.json": { verdict: "PASS", non_verifiables: [{ chemin: "propositions[0]", motif: "extrait trop court" }] } });
+  ok(nonv.code === 4 && nonv.j.verdict === "PARTIEL" && /non vérifiable/.test(nonv.j.motif || ""), `un non vérifiable, verdict PASS du lanceur : exit ${nonv.code} ${nonv.j.verdict}`);
+  ok(/1 introuvable/.test(intro.j.motif) && /1 non vérifiable/.test(nonv.j.motif), `le motif ne compte pas les extraits : ${intro.j.motif} / ${nonv.j.motif}`);
+});
+check("V13 ROUGE→VERT : une source dont le verdict du lanceur est FAIL ou REFUS n'entre ni dans les groupes ni dans la matrice, et la sortie la nomme par son étiquette", () => {
+  const net = confronter13({});
+  ok(net.j.matrice.vu_par_3 === 1 && net.j.constats[0].vu_par === 3, `contrôle : ${JSON.stringify(net.j.matrice)}`);
+  for (const verdict of ["FAIL", "REFUS"]) {
+    const r = confronter13({}, { verdict });
+    const lettre = Object.keys(r.rev).find((l) => r.rev[l] === "antigravity");
+    ok(r.j.constats.length === 1 && r.j.constats[0].vu_par === 2 && !r.j.constats[0].sources.includes(lettre), `${verdict} : la source écartée est dans les groupes : ${JSON.stringify(r.j.constats)}`);
+    ok(r.j.matrice.vu_par_3 === 0 && r.j.matrice.vu_par_2 === 1 && r.j.matrice.vu_par_1 === 0, `${verdict} : la matrice compte la source écartée : ${JSON.stringify(r.j.matrice)}`);
+    ok(Array.isArray(r.j.sources_ecartees) && r.j.sources_ecartees.join() === lettre, `${verdict} : source écartée non nommée par son étiquette : ${JSON.stringify(r.j.sources_ecartees)}`);
+    ok(new RegExp(`${lettre}.*${verdict}`).test(r.j.motif || "") && r.j.verdict === "PARTIEL" && r.code === 4, `${verdict} : le motif ne la nomme pas : ${r.code} ${r.j.motif}`);
+    ok(/écartée/.test(readFileSync(r.md, "utf8")), `${verdict} : le tableau ne dit pas la source écartée`);
+  }
+});
+
 rmSync(T, { recursive: true, force: true });
 console.log(`confronter-l2b : ${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);
