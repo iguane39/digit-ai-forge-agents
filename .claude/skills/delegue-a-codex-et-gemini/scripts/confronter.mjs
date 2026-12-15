@@ -51,11 +51,14 @@ const ORDRE_GRAVITE = { grave: 0, majeur: 1, "non classé": 2, mineur: 3 };
 
 const premiereChaine = (n, cles) => { for (const k of cles) if (typeof n[k] === "string" && n[k].trim()) return n[k].trim(); return ""; };
 
-/** La gravité d'un constat ramenée à grave, majeur, mineur ou « non classé ». */
+/**
+ * La gravité d'un constat ramenée à grave, majeur, mineur ou « non classé ». V31 : « medium », « moyen », « moyenne » et « modéré » ne sont
+ * plus rangés en majeur : un relecteur qui dit « moyen » n'a pas dit « majeur », et l'arbitrage lit le constat à la source.
+ */
 export function normaliserGravite(g) {
   const s = String(g || "").toLowerCase();
   if (/mineur|minor|faible|low|cosm/.test(s)) return "mineur";
-  if (/majeur|major|high|élev|elev|important|moyen|medium/.test(s)) return "majeur";
+  if (/majeur|major|high|élev|elev|important/.test(s)) return "majeur";
   if (/grave|critique|critical|bloquant|blocker|s[ée]v[èe]re/.test(s)) return "grave";
   return "non classé";
 }
