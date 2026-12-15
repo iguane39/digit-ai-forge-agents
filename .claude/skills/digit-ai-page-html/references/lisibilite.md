@@ -504,6 +504,19 @@ section, d'au moins 40 caractères.
 **Contrôle mécanique.** `L7` — toute section cible du sommaire sans chapeau d'ouverture
 d'au moins 40 caractères.
 
+**Le sommaire peut viser un titre (TF-3231, RA-245, 15/12/2026).** Un sommaire visait les titres h2
+(`#t-bref`) : L7 cherchait le chapeau sous le titre, où il ne peut pas vivre, et rendait 4 échecs alors que chaque
+section portait son `.ch-apprend`. Quand la cible est un titre h1 à h6, le chapitre est la section qu'il ouvre :
+l'ancêtre `section` ou `article` le plus proche dont ce titre est le premier titre. Un titre posé à plat, ou un
+sous-titre sans section propre, reste son propre chapitre : il n'emprunte pas le chapeau de la section de son parent.
+Le message de L7 dit où il a cherché (la section qu'ouvre le titre, le titre lui-même, ou l'élément visé) et, pour un
+titre qui n'ouvre aucune section, nomme les deux remèdes : l'id du sommaire sur la section, ou une `section` dont ce
+titre est le premier. L10 et L30 (chapitre) lisent le même chapitre. Mesure sur le parc versionné du pilot et des
+13 forges (1 043 pages) : aucun verdict, aucun compte d'échecs ni d'avertissements ne change ; seul le texte des
+échecs L7 s'allonge du lieu cherché, sur 18 pages. Fixtures : `l7-sommaire-vise-les-titres.html` (verte, 4 échecs
+L7 en 1.67.0), `l7-titre-vise-section-sans-chapeau.html` et `l7-titre-vise-sans-section.html` (rouges) ; banc
+`run_l7_cible_titre` (remède joué, trois jouets).
+
 **Un chapeau est une phrase ÉCRITE, jamais générée (TF-0423, lot Produit-05 20260820a).** Douze
 chapeaux identiques au mot près, posés par un script qui optimisait l'oracle, ont passé L7 sur
 un livrable refusé par le client. Trois formes mécaniques de ce défaut échouent désormais :
@@ -2160,6 +2173,6 @@ texte coupé, largeur bridée, tooltip vide, barème absent, colonne calculée s
 valeur opaque, table non filtrable, surlignage à padding, collision de nom de classe,
 ancre morte, entrée de sommaire muette, chapitre sans chapeau, lien muet, détail vide,
 table sans mode d'emploi, littéral `null`, promesse de commentaire non tenue — plus une fixture verte qui les passe toutes.
-Une règle sans fixture rouge n'est pas un contrôle. **161 cas de lisibilité, 86 rouges** (comptés le 15/12/2026 dans les tables `CAS` et `CAS_AVERT` de `self_test.py`, que le banc compare à ce chiffre : un cas ajouté sans mettre le compte à jour rend le self-test rouge), auxquels s'ajoutent
+Une règle sans fixture rouge n'est pas un contrôle. **164 cas de lisibilité, 88 rouges** (comptés le 15/12/2026 dans les tables `CAS` et `CAS_AVERT` de `self_test.py`, que le banc compare à ce chiffre : un cas ajouté sans mettre le compte à jour rend le self-test rouge), auxquels s'ajoutent
 neuf fixtures mesurées au rendu (quatre `l2r-*`, cinq `l2g-*`), rejouées par `self_test.py` quand
 playwright est disponible.

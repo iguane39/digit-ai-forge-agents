@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L7 — sommaire qui vise les titres</title>
+<style>
+:root{--ink:#0F172A;--mark:#FEF08A;--head:"Roboto",system-ui,sans-serif;
+ --sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+mark.find{background:var(--mark);color:inherit;padding:0;margin:0;display:inline}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}}
+
+nav.toc{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 24px;margin:18px 0;padding:14px 16px;border:1px solid var(--line,#E2E8F0);border-radius:8px}
+.toc-t{font-weight:600}
+.toc-d{color:var(--faint,#64748B)}
+.ch-apprend{margin:.2em 0 1em;color:var(--faint,#64748B)}
+</style></head>
+<!--
+  Fixture VERTE de L7 — le sommaire vise les TITRES des chapitres, pas leurs sections
+  (TF-3231, lot digit-ai-marketing 20261215a, RA-245, 15/12/2026).
+
+  Le fait : un sommaire visait les titres h2 (#t-bref) ; L7 cherchait le chapeau SOUS le titre, ou il ne peut pas
+  vivre, et rendait 4 echecs « sans chapeau » alors que chaque section portait son .ch-apprend sous son titre. L'id
+  pose sur la section les levait.
+
+  Quand la cible est un titre, le chapitre est la section qu'il ouvre (l'ancetre section ou article dont il est le
+  premier titre). Rouge en 1.67.0 : 4 echecs L7. Attendu : aucun echec.
+  Jumelles rouges : l7-titre-vise-section-sans-chapeau.html (une section sans chapeau) et l7-titre-vise-sans-section.html
+  (des titres a plat, qui n'ouvrent aucune section).
+-->
+<body><main class="wrap">
+<h1>L7 — sommaire qui vise les titres</h1>
+<nav class="toc" aria-label="Sommaire"><ol>
+<li><a href="#t-bref"><span class="toc-t">1 En bref</span><span class="toc-d">les trois propositions retenues</span></a></li>
+<li><a href="#t-forme"><span class="toc-t">2 Forme</span><span class="toc-d">la mise en page et ses composants</span></a></li>
+<li><a href="#t-fond"><span class="toc-t">3 Fond</span><span class="toc-d">les contenus repris ou retires</span></a></li>
+<li><a href="#t-suite"><span class="toc-t">4 Suite</span><span class="toc-d">les gestes qui restent a faire</span></a></li>
+</ol></nav>
+<section><h2 id="t-bref">En bref</h2>
+<p class="ch-apprend">Vous repartez d ici en sachant quelles propositions sont retenues et pour quel lecteur.</p><p>Texte.</p></section>
+<section><h2 id="t-forme">Forme</h2>
+<p class="ch-apprend">Vous repartez d ici en sachant quels composants portent la page et ce qui change a l ecran.</p><p>Texte.</p></section>
+<section><h2 id="t-fond">Fond</h2>
+<p class="ch-apprend">Vous repartez d ici en sachant quels contenus restent, lesquels partent, et pourquoi.</p><p>Texte.</p></section>
+<section><h2 id="t-suite">Suite</h2>
+<p class="ch-apprend">Vous repartez d ici en sachant qui fait le geste suivant et pour quelle date.</p><p>Texte.</p></section>
+</main></body></html>

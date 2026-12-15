@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L7 — titres vises a plat, sans section</title>
+<style>
+:root{--ink:#0F172A;--mark:#FEF08A;--head:"Roboto",system-ui,sans-serif;
+ --sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+mark.find{background:var(--mark);color:inherit;padding:0;margin:0;display:inline}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}}
+
+nav.toc{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 24px;margin:18px 0;padding:14px 16px;border:1px solid var(--line,#E2E8F0);border-radius:8px}
+.toc-t{font-weight:600}
+.toc-d{color:var(--faint,#64748B)}
+.ch-apprend{margin:.2em 0 1em;color:var(--faint,#64748B)}
+</style></head>
+<!--
+  Fixture ROUGE de L7 (TF-3231, RA-245) — le sommaire vise des titres h2 posés A PLAT dans main : aucun titre n'ouvre
+  une section. Le chapitre reste le titre vise, qui ne contient pas son chapeau : 4 echecs L7, en 1.67.0 comme apres,
+  et le message dit desormais ou il a cherche (sous le titre lui-meme) et comment en sortir (l'id sur la section du
+  chapitre, ou une section dont ce titre est le premier).
+-->
+<body><main class="wrap">
+<h1>L7 — titres vises a plat, sans section</h1>
+<nav class="toc" aria-label="Sommaire"><ol>
+<li><a href="#t-bref"><span class="toc-t">1 En bref</span><span class="toc-d">les trois propositions retenues</span></a></li>
+<li><a href="#t-forme"><span class="toc-t">2 Forme</span><span class="toc-d">la mise en page et ses composants</span></a></li>
+<li><a href="#t-fond"><span class="toc-t">3 Fond</span><span class="toc-d">les contenus repris ou retires</span></a></li>
+<li><a href="#t-suite"><span class="toc-t">4 Suite</span><span class="toc-d">les gestes qui restent a faire</span></a></li>
+</ol></nav>
+<h2 id="t-bref">En bref</h2>
+<p class="ch-apprend">Vous repartez d ici en sachant quelles propositions sont retenues et pour quel lecteur.</p><p>Texte.</p>
+<h2 id="t-forme">Forme</h2>
+<p class="ch-apprend">Vous repartez d ici en sachant quels composants portent la page et ce qui change a l ecran.</p><p>Texte.</p>
+<h2 id="t-fond">Fond</h2>
+<p class="ch-apprend">Vous repartez d ici en sachant quels contenus restent, lesquels partent, et pourquoi.</p><p>Texte.</p>
+<h2 id="t-suite">Suite</h2>
+<p class="ch-apprend">Vous repartez d ici en sachant qui fait le geste suivant et pour quelle date.</p><p>Texte.</p>
+</main></body></html>

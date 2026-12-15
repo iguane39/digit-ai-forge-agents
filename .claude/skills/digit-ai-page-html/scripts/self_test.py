@@ -332,6 +332,12 @@ CAS = {
     # la correction juge autrement et n'eteint rien.
     "l7-sommaire-deux-niveaux.html": set(),
     "l7-sommaire-deux-niveaux-chapeau-repete.html": {"L7"},
+    # TF-3231 (lot digit-ai-marketing 20261215a, RA-245) — le sommaire vise les TITRES h2 : le chapitre est la section
+    # que chaque titre ouvre. La verte rendait 4 L7 en 1.67.0 ; la premiere rouge garde une section sans chapeau, la
+    # seconde pose les titres a plat (aucune section). Messages et jouets : run_l7_cible_titre.
+    "l7-sommaire-vise-les-titres.html": set(),
+    "l7-titre-vise-section-sans-chapeau.html": {"L7"},
+    "l7-titre-vise-sans-section.html": {"L7"},
     "l10-exemple-double.html": {"L10"},
     "l3-note-encadre.html": set(),
     "l3-note-chiffree.html": {"L3"},
@@ -2629,6 +2635,70 @@ def run_avertissements_15_10():
                 "verdict": "OK" if len(rouge) == nb and nb >= 6 else "ECHEC",
                 "attendu": f"{nb} jeton(s) nommés absents", "obtenu": str(len(rouge)),
                 "regle": "TF-1744 remède dans le gabarit", "detail": ""})
+    return out
+
+
+def run_l7_cible_titre():
+    """TF-3231 (lot digit-ai-marketing 20261215a, RA-245, 15/12/2026) — L7 quand le sommaire vise un TITRE.
+
+    Le fait : un sommaire visait les titres h2 (`#t-bref`) ; L7 cherchait le chapeau sous le titre et rendait 4 échecs
+    alors que chaque section portait son `.ch-apprend`. Le chapitre est désormais la section qu'ouvre le titre visé
+    (ancêtre `section` ou `article` dont il est le premier titre), et le message de L7 dit où il a cherché.
+    Cas : la verte (4 échecs en 1.67.0, 0 après), la rouge à une section sans chapeau (1 échec, lieu dit), la rouge à
+    titres à plat (4 échecs, lieu dit et remède nommé), le remède du message joué sur elle (0 échec), et trois jouets :
+    un sous-titre h3 sans section propre n'emprunte pas le chapeau de la section de son parent, un `article` et un
+    titre sous `header` se résolvent comme une section.
+    """
+    out = []
+
+    def l7(html):
+        fails, _ = check(html, regles="L")
+        return [f for f in fails if f.startswith("L7 ")]
+
+    def cas(nom, ok, attendu, obtenu, vus):
+        out.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": attendu, "obtenu": obtenu,
+                    "regle": "TF-3231 L7 cible titre", "detail": "" if ok else " | ".join(vus)[:300]})
+
+    verte = (FIXTURES / "l7-sommaire-vise-les-titres.html").read_text(encoding="utf-8")
+    vus = l7(verte)
+    cas("l7-sommaire-vise-les-titres.html · le chapeau se lit dans la section qu'ouvre le titre visé", not vus,
+        "0 échec L7 (4 en 1.67.0)", f"{len(vus)} échec(s) L7", vus)
+    vus = l7((FIXTURES / "l7-titre-vise-section-sans-chapeau.html").read_text(encoding="utf-8"))
+    ok = (len(vus) == 1 and "#t-fond" in vus[0]
+          and "cherché dans la section qu'ouvre le titre #t-fond visé par le sommaire" in vus[0])
+    cas("l7-titre-vise-section-sans-chapeau.html · un seul échec, #t-fond, et le lieu cherché est dit", ok,
+        "1 échec L7 sur #t-fond, « cherché dans la section qu'ouvre le titre »", f"{len(vus)} échec(s) L7", vus)
+    a_plat = (FIXTURES / "l7-titre-vise-sans-section.html").read_text(encoding="utf-8")
+    vus = l7(a_plat)
+    ok = (len(vus) == 4 and all("cherché sous le titre #" in v and "qui n'ouvre aucune section" in v
+                                and "poser l'id du sommaire sur la section" in v for v in vus))
+    cas("l7-titre-vise-sans-section.html · 4 échecs, le lieu cherché et le remède dits", ok,
+        "4 échecs L7, « cherché sous le titre … qui n'ouvre aucune section »", f"{len(vus)} échec(s) L7", vus)
+    # Le remède que le message prescrit, joué (TF-1013) : chaque titre et ce qui le suit dans une section.
+    remede = re.sub(r'(<h2 id="t-[^"]+">.*?<p>Texte\.</p>)', r"<section>\1</section>", a_plat, flags=re.S)
+    vus = l7(remede)
+    cas("remède joué · les titres à plat enveloppés chacun d'une section", remede.count("<section>") == 4 and not vus,
+        "4 sections, 0 échec L7", f"{remede.count('<section>')} section(s), {len(vus)} échec(s) L7", vus)
+    # Jouets : la garde « premier titre de la section », article et header.
+    tete = ('<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>jouet L7</title></head><body><main>'
+            '<nav class="toc" aria-label="Sommaire"><ol>')
+    chapeau = '<p class="ch-apprend">Vous repartez d ici en sachant {0} sans relire le reste du document.</p>'
+    jouet = (tete + '<li><a href="#a">A<span class="toc-d">le chapitre parent</span></a></li>'
+             '<li><a href="#a1">A1<span class="toc-d">le sous-chapitre visé</span></a></li></ol></nav>'
+             '<section><h2 id="a">A</h2>' + chapeau.format("ce que porte le parent") +
+             '<h3 id="a1">A1</h3>' + chapeau.format("ce que porte le sous-chapitre") + '</section></main></body></html>')
+    vus = l7(jouet)
+    ok = len(vus) == 1 and vus[0].startswith("L7 chapitre #a1 ") and "cherché sous le titre #a1 lui-même" in vus[0]
+    cas("jouet · un h3 visé sans section propre n'emprunte pas la section de son parent", ok,
+        "1 échec L7 sur #a1, cherché sous le titre lui-même", f"{len(vus)} échec(s) L7", vus)
+    jouet = (tete + '<li><a href="#b">B<span class="toc-d">un article visé</span></a></li>'
+             '<li><a href="#c">C<span class="toc-d">un titre sous header</span></a></li></ol></nav>'
+             '<article><h2 id="b">B</h2>' + chapeau.format("ce que porte l article") + '</article>'
+             '<section><header><h2 id="c">C</h2></header>' + chapeau.format("ce que porte la section C") +
+             '</section></main></body></html>')
+    vus = l7(jouet)
+    cas("jouet · un titre d'article et un titre sous header se résolvent vers leur article ou leur section", not vus,
+        "0 échec L7", f"{len(vus)} échec(s) L7", vus)
     return out
 
 
@@ -9820,7 +9890,7 @@ def main():
            + run_echeance_forme_ancienne() + run_mesure_prete() + run_badge_defavorable()
            + run_avertissements_13_10() + run_avertissements_14_10()
            + run_accolade_dans_une_valeur() + run_compte_regles_en_prose()
-           + run_classe_source_machine() + run_avertissements_15_10()
+           + run_classe_source_machine() + run_avertissements_15_10() + run_l7_cible_titre()
            + run_lot_v6_page() + run_lot_v7_onglets()
            + run_sections_lisibilite_publiees()
            + run_l39_graphique_maison() + run_dates_jjmm()

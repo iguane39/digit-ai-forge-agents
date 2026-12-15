@@ -3886,12 +3886,41 @@ def check_lisibilite(html: str, a: Arbre):
                                  "un élément .toc-d d'au moins 12 caractères est attendu.")
 
     # --- L7 / L10 : chapitres --------------------------------------------
+    # TF-3231 (lot digit-ai-marketing 20261215a, RA-245) — LA CIBLE DU SOMMAIRE PEUT ÊTRE UN TITRE. Un sommaire
+    # visait les titres h2 (`#t-bref`) : L7 cherchait le chapeau SOUS le titre, où il ne peut pas vivre, et rendait
+    # 4 échecs « sans chapeau » alors que chaque section portait un `.ch-apprend` de plus de 40 caractères sous son
+    # titre ; l'id posé sur la section les a levés. Quand la cible est un titre h1-h6, le chapitre est la section
+    # qu'il ouvre : l'ancêtre `section` ou `article` le plus proche dont ce titre est le premier titre. Sans une
+    # telle section (titres à plat), le chapitre reste le titre visé, et le message de L7 dit où il a cherché.
+    # La résolution est faite une fois, ici : L7, L10 et L30 (chapitre) lisent le même chapitre.
+    def _chapitre_vise(cible):
+        if not re.match(r"^h[1-6]$", cible.tag):
+            return cible
+        section = next((x for x in cible.ancetres() if x.tag in ("section", "article")), None)
+        if section is None:
+            return cible
+        premier = next((d for d in section.descendants() if re.match(r"^h[1-6]$", d.tag)), None)
+        return section if premier is cible else cible
+
     cibles = []
+    vise_par_le_sommaire = {}
     if toc is not None:
         for lien in [n for n in toc.descendants() if n.tag == "a"]:
             href = (lien.att("href") or "")
             if href.startswith("#") and href[1:] in ids:
-                cibles.append((href[1:], ids[href[1:]]))
+                cibles.append((href[1:], _chapitre_vise(ids[href[1:]])))
+                vise_par_le_sommaire[href[1:]] = ids[href[1:]]
+
+    def _lieu_du_chapitre(ident, sec):
+        """TF-3231 : où L7 a cherché, dit dans son message."""
+        vise = vise_par_le_sommaire.get(ident, sec)
+        if vise is not sec:
+            return f"cherché dans la section qu'ouvre le titre #{ident} visé par le sommaire ({sec.chemin()})"
+        if re.match(r"^h[1-6]$", sec.tag):
+            return (f"cherché sous le titre #{ident} lui-même ({sec.chemin()}), qui n'ouvre aucune section : un "
+                    "titre ne contient pas son chapeau — poser l'id du sommaire sur la section du chapitre, ou "
+                    "envelopper le chapitre dans une <section> dont ce titre est le premier")
+        return f"cherché dans l'élément visé par le sommaire ({sec.chemin()})"
 
     # TF-0423 (lot Produit-05 20260820a) : L7 et L10 se satisfaisaient d'une conformité MÉCANIQUE —
     # 12 chapeaux identiques au mot près posés par un script d'optimisation d'oracle, un
@@ -3940,7 +3969,7 @@ def check_lisibilite(html: str, a: Arbre):
         if not chapeaux or max(len(e.texte_propre()) for e in chapeaux) < 40:
             fails.append(f"L7 chapitre #{ident} sans chapeau d'ouverture — un élément "
                          ".ch-apprend d'au moins 40 caractères (« ce que ce chapitre "
-                         "vous apprend ») est attendu.")
+                         f"vous apprend ») est attendu ; {_lieu_du_chapitre(ident, sec)}.")
         for e in chapeaux:
             txt = " ".join(e.texte_propre().split())
             cle = txt.lower().rstrip(" .…")
