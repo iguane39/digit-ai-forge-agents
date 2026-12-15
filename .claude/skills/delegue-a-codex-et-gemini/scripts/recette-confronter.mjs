@@ -171,6 +171,116 @@ check("V13 ROUGE→VERT : une source dont le verdict du lanceur est FAIL ou REFU
   }
 });
 
+const lotV9 = join(T, "v9"); mkdirSync(lotV9);
+const CL9 = ecrire(lotV9, "claude.json", { relecteur: "claude", agent: "claude", modele: "claude-opus-5", propositions: [
+  { titre: "Le lanceur accepte un JSON vide", gravite: "grave", fichier: "doc.md", ligne: 10, extrait: "ligne dix du document", preuve: "Claude a rejoué la commande : exit 0", correction: "Refuser un JSON vide" },
+  { titre: "Un défaut que seule une source voit", gravite: "majeur", fichier: "seul.md", ligne: 5, extrait: "ligne cinq de seul", preuve: "mesuré", correction: "À corriger" }] });
+const CX9 = ecrire(lotV9, "codex.json", { verdict: "PASS", geste: "relire", agent: "codex", modele: "gpt-5", json: { relecteur: "codex", propositions: [
+  { titre: "JSON vide accepté, constat de Codex", gravite: "grave", fichier: "scripts/doc.md", ligne: 12, extrait: "ligne dix du document", preuve: "codex a lu doc.md", correction: "Ajouter une garde" }] },
+  controle_extraits: { total: 1, verifies: 1, introuvables: [], non_verifiables: [] } });
+const CG9 = ecrire(lotV9, "agy.json", { relecteur: "gemini", defauts: [
+  { titre: "Garde du JSON vide contournée, vu par gemini", severite: "critique", fichier: "dir-codex/doc.md", ligne: 11, extrait: "ligne dix du document", preuve: "antigravity a rejoué", proposition: "Garde stricte" }] });
+const confronter9 = (plus = []) => {
+  const sortie = join(lotV9, `sortie-${++n}.json`), md = join(lotV9, `tableau-${n}.md`), details = join(lotV9, `details-${n}.md`);
+  const r = lancer(CONFRONTER, ["--claude", CL9, "--codex", CX9, "--antigravity", CG9, "--dossier", E, "--sortie", sortie, "--md", md, "--details", details, ...plus]);
+  return { ...r, sortie, md, details };
+};
+check("V9 ROUGE→VERT : la sortie standard et le tableau ne portent aucun compte par étiquette ; le fichier --sortie les garde à côté de la révélation", () => {
+  const r = confronter9();
+  ok(r.code === 0, `exit ${r.code} ${r.j.message || r.j.motif || ""}`);
+  ok(!("par_source" in r.j.matrice) && !/"seul"|par_source|comptes_par_etiquette/.test(r.brut), `la sortie standard porte un compte par étiquette : ${JSON.stringify(r.j.matrice)}`);
+  ok(r.j.matrice.vu_par_3 === 1 && r.j.matrice.vu_par_1 === 1, `la matrice vu par 1, 2, 3 manque : ${JSON.stringify(r.j.matrice)}`);
+  ok(!/par_source|comptes_par_etiquette|constats par|"seul"|\bseul : /.test(readFileSync(r.md, "utf8")), "le tableau porte un compte par étiquette");
+  const f = JSON.parse(readFileSync(r.sortie, "utf8"));
+  ok(!("par_source" in f.matrice) && f.revelation && f.comptes_par_etiquette, `le fichier --sortie ne porte pas les comptes : ${Object.keys(f)}`);
+  const attendu = { claude: { constats: 2, seul: 1 }, codex: { constats: 1, seul: 0 }, antigravity: { constats: 1, seul: 0 } };
+  for (const [lettre, source] of Object.entries(f.revelation)) ok(JSON.stringify(f.comptes_par_etiquette[lettre]) === JSON.stringify(attendu[source]), `compte de ${lettre} : ${JSON.stringify(f.comptes_par_etiquette[lettre])}`);
+});
+check("V9 ROUGE→VERT : le détail anonyme donne, pour chaque groupe et sous chaque étiquette, titre, lieu, extrait, preuve et proposition, sans clé ni valeur qui nomme un modèle", () => {
+  const r = confronter9();
+  ok(existsSync(r.details), "le fichier de détail n'existe pas");
+  const d = readFileSync(r.details, "utf8");
+  ok(!MODELE.test(d), `le détail nomme un modèle : ${(d.match(new RegExp(`.{0,30}${MODELE.source}.{0,30}`, "i")) || [""])[0]}`);
+  ok(!/relecteur|\bagent\b|\bmodele\b|\bmodèle\b/i.test(d), "le détail porte une clé relecteur, agent ou modele");
+  const groupe = d.split(/^## Constat /m).slice(1);
+  ok(groupe.length === 2, `2 groupes attendus, ${groupe.length} lus`);
+  const lettres = (g) => [...g.matchAll(/^### ([ABC])$/gm)].map((m) => m[1]).join("");
+  ok(lettres(groupe[0]) === "ABC" && lettres(groupe[1]).length === 1, `étiquettes sous le groupe : ${lettres(groupe[0])} / ${lettres(groupe[1])}`);
+  for (const g of groupe) for (const champ of ["Titre", "Lieu", "Extrait", "Preuve", "Proposition"]) ok(g.includes(`- ${champ} : `), `le champ ${champ} manque`);
+  ok(/- Preuve : \S/.test(groupe[0]) && /- Proposition : Garde stricte|- Proposition : Ajouter une garde|- Proposition : Refuser un JSON vide/.test(groupe[0]), "la preuve ou la proposition d'une source n'est pas rendue");
+  ok(/ligne dix du document/.test(groupe[0]) && /doc\.md:1[012]/.test(groupe[0]), "extrait ou lieu absent");
+  ok(readFileSync(r.md, "utf8").includes(r.details) || /détail anonyme/i.test(readFileSync(r.md, "utf8")), "le tableau ne renvoie pas au détail");
+  ok(r.j.details === r.details, `la sortie ne nomme pas le fichier de détail : ${r.j.details}`);
+});
+
+const lotV10 = join(T, "v10"); mkdirSync(lotV10);
+const variante = (nom, source, plus = {}) => {
+  const d = join(lotV10, `src-${nom}`);
+  ecrire(d, "index.html", `<!doctype html><html><head><meta charset="utf-8"><title>Maquette ${source}</title><link rel="stylesheet" href="${source}.css"><!-- conçu par ${source} --></head><body><h1 class="${source}-titre">Tableau de bord</h1><img src="img/${source}-logo.png" alt=""></body></html>`);
+  ecrire(d, `${source}.css`, `.${source}-titre { color: #123456; } /* ${source.toUpperCase()} */`);
+  ecrire(d, `notes-${source}.md`, `Notes de ${source}\n`);
+  ecrire(d, "img/placeholder.txt", "x");
+  writeFileSync(join(d, "img", `${source}-logo.png`), Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.from(plus.octets || "logo")]));
+  ecrire(d, ".env", "CLE_FICTIVE=valeur-de-recette\n"); ecrire(d, ".git/config", "[core]\n"); ecrire(d, "sous/.env.local", "CLE_FICTIVE=valeur-de-recette\n");
+  return d;
+};
+const lancerVariantes = (sortie, dossiers, env = {}, plus = []) => lancer(CONFRONTER, ["--variantes", ...Object.entries(dossiers).flatMap(([s, d]) => [`--${s}`, d]), "--sortie", sortie, ...plus], env);
+check("V10 ROUGE→VERT : --variantes tire A, B, C, copie sous <sortie>/A, B, C sans fichier ni texte qui nomme un modèle, ni .env ni .git, y joint les captures à 375 et 1280 px, et écrit la révélation à part", () => {
+  const dossiers = { claude: variante("c", "claude"), codex: variante("x", "codex"), antigravity: variante("g", "gemini") };
+  const sortie = join(lotV10, "sortie-1");
+  const r = lancerVariantes(sortie, dossiers);
+  ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${r.j.message || r.j.motif || r.err.slice(0, 200)}`);
+  ok(readdirSync(sortie).sort().join("") === "ABC", `dossiers sous la sortie : ${readdirSync(sortie)}`);
+  const tout = arbre(sortie);
+  ok(!tout.some((f) => MODELE.test(f)), `un nom de fichier nomme un modèle : ${tout.filter((f) => MODELE.test(f))}`);
+  ok(!tout.some((f) => /(^|\/)\.env|(^|\/)\.git\//.test(f)), `.env ou .git copiés : ${tout.filter((f) => /\.env|\.git/.test(f))}`);
+  for (const f of tout.filter((x) => /\.(html|css|md|txt)$/.test(x))) ok(!MODELE.test(readFileSync(join(sortie, f), "utf8")), `${f} nomme un modèle dans son texte`);
+  for (const L of "ABC") {
+    const html = readFileSync(join(sortie, L, "index.html"), "utf8");
+    const css = /href="([^"]+)"/.exec(html)[1], img = /src="([^"]+)"/.exec(html)[1];
+    ok(existsSync(join(sortie, L, css)) && existsSync(join(sortie, L, img)), `${L} : les références de la page ne se résolvent plus (${css}, ${img})`);
+    const caps = arbre(join(sortie, L, "captures"));
+    ok(caps.some((c) => /-w375\.png$/.test(c)) && caps.some((c) => /-w1280\.png$/.test(c)), `${L} : captures à 375 et 1280 px absentes : ${caps}`);
+    ok(!caps.some((c) => MODELE.test(c)), `${L} : une capture nomme un modèle`);
+  }
+  ok(r.j.captures && r.j.captures.joue === true, `les captures ne sont pas dites jouées : ${JSON.stringify(r.j.captures)}`);
+  const rev = r.j.revelation.fichier;
+  ok(existsSync(rev) && !rev.startsWith(sortie + "\\") && !rev.startsWith(sortie + "/"), `la révélation n'est pas dans un fichier à part : ${rev}`);
+  const revel = JSON.parse(readFileSync(rev, "utf8")).revelation;
+  ok(Object.keys(revel).sort().join("") === "ABC" && Object.values(revel).sort().join() === "antigravity,claude,codex", JSON.stringify(revel));
+  for (const L of "ABC") ok(readFileSync(join(sortie, L, "index.html"), "utf8").includes("Maquette anon") && !MODELE.test(readFileSync(join(sortie, L, "index.html"), "utf8")), `${L} : le titre n'est pas anonymisé`);
+  const visible = JSON.stringify({ ...r.j, revelation: undefined, dossier: undefined });
+  ok(!MODELE.test(visible), `la sortie standard nomme un modèle : ${(visible.match(new RegExp(`.{0,40}${MODELE.source}.{0,20}`, "i")) || [""])[0]}`);
+});
+check("V10 : le tirage des lettres varie d'un lancement à l'autre", () => {
+  const dossiers = { claude: variante("c2", "claude"), codex: variante("x2", "codex"), antigravity: variante("g2", "gemini") };
+  const tirages = new Set();
+  for (let i = 0; i < 10 && tirages.size < 2; i++) {
+    const r = lancerVariantes(join(lotV10, `tirage-${i}`), dossiers);
+    ok(r.code === 0, `exit ${r.code}`);
+    tirages.add(JSON.stringify(JSON.parse(readFileSync(r.j.revelation.fichier, "utf8")).revelation));
+  }
+  ok(tirages.size >= 2, "10 tirages ont donné la même correspondance : les lettres ne sont pas tirées au hasard");
+});
+check("V10 ROUGE→VERT : sans render_page, ou si le rendu rend SKIP, la sortie le dit et les copies se font ; un octet de modèle dans un binaire se signale sans se retirer", () => {
+  const dossiers = { claude: variante("c3", "claude", { octets: "Made with Gemini" }), codex: variante("x3", "codex") };
+  const sans = lancerVariantes(join(lotV10, "sans-rendu"), dossiers, { AGENT_TIERS_RENDER_PAGE: join(T, "absent", "render_page.py") });
+  ok(sans.code === 0 && sans.j.captures.joue === false && /render_page\.py/.test(sans.j.captures.motif) && !/absent[\\/]/.test(sans.j.captures.motif), `rendu absent : exit ${sans.code} ${JSON.stringify(sans.j.captures)}`);
+  ok(readdirSync(join(lotV10, "sans-rendu")).sort().join("") === "AB", "les copies ne se font pas sans rendu");
+  const skip = lancerVariantes(join(lotV10, "skip-rendu"), dossiers, { FAUX_RENDU_SKIP: "1" });
+  ok(skip.code === 0 && skip.j.captures.joue === false && /2/.test(skip.j.captures.motif), `rendu SKIP : ${JSON.stringify(skip.j.captures)}`);
+  ok(Array.isArray(sans.j.binaires_a_verifier) && sans.j.binaires_a_verifier.length === 1 && /\.png$/.test(sans.j.binaires_a_verifier[0]) && !MODELE.test(sans.j.binaires_a_verifier[0]), `binaire à vérifier : ${JSON.stringify(sans.j.binaires_a_verifier)}`);
+});
+check("V10 ROUGE : moins de 2 dossiers, dossier absent, sortie déjà peuplée, option du mode tableau : refus en code 2", () => {
+  const d = { claude: variante("c4", "claude"), codex: variante("x4", "codex") };
+  ok(lancerVariantes(join(lotV10, "r1"), { claude: d.claude }).code === 2, "un seul dossier accepté");
+  ok(lancerVariantes(join(lotV10, "r2"), { claude: d.claude, codex: join(lotV10, "absent") }).code === 2, "dossier absent accepté");
+  mkdirSync(join(lotV10, "r3")); writeFileSync(join(lotV10, "r3", "reste.txt"), "x");
+  ok(lancerVariantes(join(lotV10, "r3"), d).code === 2, "sortie déjà peuplée acceptée");
+  ok(lancer(CONFRONTER, ["--variantes", "--claude", d.claude, "--codex", d.codex]).code === 2, "--sortie absent accepté");
+  ok(lancerVariantes(join(lotV10, "r4"), d, {}, ["--dossier", E]).code === 2, "--dossier accepté avec --variantes");
+});
+
 rmSync(T, { recursive: true, force: true });
 console.log(`confronter-l2b : ${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);
