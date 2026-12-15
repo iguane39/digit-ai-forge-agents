@@ -80,7 +80,7 @@
  *   le dossier et la consigne passent la porte des noms. « _ » borde un nom comme une espace (`client_Acme_v2`), au remplacement comme au
  *   contrôle des RÉSIDUS (un nom réel encore lisible : un emprunt qui le contient, un binaire qui le porte) ; il contrôle aussi les DOUBLONS de
  *   remplacement (« Acme managés » devenu « services managés managés » quand l'emprunt est « services managés ») et les collisions de noms, sans
- *   égard à la casse. Transactionnel (T12) : la copie pseudonymisée s'écrit et se relit dans le dossier temporaire du geste, et ne remplace le
+ *   égard à la casse. Transactionnel (T12) : la copie pseudonymisée s'écrit et se relit dans la zone temporaire du lanceur (V15, distincte du TEMP de l'agent), et ne remplace le
  *   dossier qu'après la porte, juste avant le lancement ; un refus ou un incident laisse le dossier dans son état d'origine, et --a-blanc ne
  *   modifie rien. Un refus donne les comptes et les emplacements (rang du fichier, ligne), jamais un nom. Sortie `pseudonymisation` {entrees,
  *   fichiers, fichiers_modifies, fichiers_renommes, remplacements, consigne_pseudonymisee}.
@@ -200,7 +200,8 @@ const nomTranscript = opt("--nom") || "transcript.json";   // geste transcrire :
 let controleNoms = null;      // TF-2989 : le verdict de la porte des noms, porté par toute sortie qui suit le contrôle
 let instantane = null;        // T22 : les empreintes des fichiers d'entrée d'une relecture, relevées juste avant le lancement
 let erreurDuLancement = "";   // T9 : l'erreur du lancement (code et message), recopiée dans `erreur`
-let tmpGeste = null;          // le dossier temporaire du geste, retiré par fin() sur toute sortie
+let tmpGeste = null;          // le dossier temporaire du geste (TEMP et TMP de l'agent), retiré par fin() sur toute sortie
+let zoneGeste = null;         // V15 : la zone de travail du lanceur (copie pseudonymisée, copies à poser, sauvegarde des originaux), distincte de tmpGeste, retirée par fin()
 function fin(verdict, corps, code) {
   let v = verdict, c = code;
   const ajout = {};
@@ -227,7 +228,8 @@ function fin(verdict, corps, code) {
   // T14 et T15 : le journal des gestes et le dernier succès, hors de tout dépôt ; ni l'un ni l'autre ne change le verdict.
   if (!aBlanc && geste !== "etat" && GESTES.includes(geste)) journaliser(sortie);
   if (!aBlanc && v === "PASS" && GESTES_AGENTS.includes(geste) && AGENTS.includes(sortie.agent)) noterSucces(sortie.agent);
-  if (tmpGeste) { try { rmSync(tmpGeste, { recursive: true, force: true }); } catch { /* zone temporaire */ } }
+  // V15 : ni l'un ni l'autre des deux dossiers temporaires ne peut empêcher la sortie JSON (un verrou après l'arrêt de l'agent, sous Windows).
+  for (const d of [tmpGeste, zoneGeste]) { if (d) { try { rmSync(d, { recursive: true, force: true }); } catch { /* zone temporaire */ } } }
   process.stdout.write(s);
   process.exit(c);
 }
@@ -373,17 +375,20 @@ if (reste.includes("--correspondance")) {
   entreesCorrespondance = lireCorrespondance(readFileSync(f, "utf8"));
 }
 
-// Le dossier temporaire du geste : copie pseudonymisée, réglages, dernière réponse, TEMP et TMP de l'agent (T16) ; fin() le retire sur
-// toute sortie.
+// Le dossier temporaire du geste : réglages, dernière réponse, TEMP et TMP de l'agent (T16) ; fin() le retire sur toute sortie.
+// V15 (revue 20261215b) : la copie pseudonymisée, les copies à poser et la sauvegarde des originaux (aux noms réels) vivent dans une AUTRE zone,
+// celle du lanceur, que l'agent ne reçoit jamais en TEMP ni en TMP ; fin() la retire aussi.
 const tmp = mkdtempSync(join(tmpdir(), "agent-tiers-"));
 tmpGeste = tmp;
+const zone = mkdtempSync(join(tmpdir(), "agent-tiers-zone-"));
+zoneGeste = zone;
 // La vue : les fichiers tels que l'agent les verra, { rel, chemin }. Les fichiers réservés que le lanceur va (ré)écrire n'en font pas partie.
 const reserve = (rel) => rel === FICHIER_CONSIGNE || (entreesCorrespondance !== null && rel === FICHIER_CORRESPONDANCE);
-// TF-3135 et T12 : --pseudonymes prépare la copie pseudonymisée dans le dossier temporaire (écrite et relue), sans toucher au dossier ; la
+// TF-3135 et T12 : --pseudonymes prépare la copie pseudonymisée dans la zone temporaire du lanceur (écrite et relue), sans toucher au dossier ; la
 // consigne de l'appelant est pseudonymisée en mémoire. Un résidu, un doublon ou une collision refuse (code 2), le dossier tel quel.
 let pseudonymisation = null, plan = null, vue;
 if (tablePseudonymes) {
-  plan = pseudonymiserDossier(dossier, tablePseudonymes, consigne, tmp);
+  plan = pseudonymiserDossier(dossier, tablePseudonymes, consigne, zone);
   if (plan.message) refus(plan.message);
   pseudonymisation = plan.resume;
   consigne = plan.consigne;
@@ -515,7 +520,7 @@ if (aBlanc) fin("A_BLANC", { agent, modele, effort, dossier, exe, argv, consigne
 // fois, après la porte et juste avant le lancement ; un incident remet le dossier dans son état d'origine et refuse le geste.
 {
   const ecritures = [...(plan ? plan.ecritures : []), ...extras, { rel: FICHIER_CONSIGNE, donnees: Buffer.from(texte, "utf8") }];
-  const pose = appliquerEcritures(dossier, ecritures, plan ? plan.retraits : [], tmp);
+  const pose = appliquerEcritures(dossier, ecritures, plan ? plan.retraits : [], zone);
   if (pose.message) refus(pose.message);
 }
 // T22 : les empreintes des fichiers d'entrée d'une relecture, relevées juste avant le lancement (la consigne du lanceur exclue).
@@ -549,7 +554,8 @@ if (r.error && r.error.code === "ETIMEDOUT") statut = "delai depasse";
 // rend alors n'est pas mesurée ici, d'où la lecture du statut, de la sortie d'erreur et de la fin de sortie).
 const delaiAtteint = statut !== "ok" && (statut === "delai depasse" || /time.?out/i.test(arret) || /print_timeout/i.test(`${(r.stderr || "").slice(-2000)}${(r.stdout || "").slice(-2000)}`));
 const fichiers_ecrits = lister(dossier).filter((f) => !avant.has(f));
-rmSync(tmp, { recursive: true, force: true });
+// V15 : le dossier temporaire de l'agent n'est plus retiré ici sans garde (un verrou Windows après l'arrêt de l'agent faisait planter le lanceur
+// sans JSON et perdait la réponse) : fin() le retire, sous garde, après avoir écrit la sortie.
 
 let json = null;
 if (reste.includes("--json")) {
@@ -1136,7 +1142,7 @@ function pseudonymiserDossier(dossier, table, consigne, tmp) {
   if (residus || doublons || collisions) {
     return { message: `pseudonymisation refusée, le dossier n'a pas été modifié : ${residus} résidu(s) d'un nom réel, ${doublons} doublon(s) de remplacement, ${collisions} collision(s) de noms de fichiers${emplacements.length ? ` (${emplacements.join(" ; ")})` : ""}. Corrige la table des pseudonymes, jamais le dossier à la main.` };
   }
-  // La copie validée : chaque fichier qui change s'écrit dans le dossier temporaire du geste, puis se relit octet pour octet.
+  // La copie validée : chaque fichier qui change s'écrit dans la zone temporaire du lanceur, puis se relit octet pour octet.
   const copie = join(tmp, "pseudonymise");
   let modifies = 0, renommes = 0;
   const vue = [], ecritures = [], retraits = [];
@@ -1415,9 +1421,10 @@ function inventaireDuDossier(vueInventaire, max = 200) {
 /**
  * T12 et T9 : pose dans le dossier jetable, en une fois, ce que le lanceur y écrit. Une écriture `{ rel, source }` (copie déjà écrite et relue
  * dans le dossier temporaire) ou `{ rel, donnees }` (écrite et relue ici d'abord) remplace sa cible ; un retrait (`rel` d'un fichier renommé)
- * quitte le dossier. Les originaux touchés partent d'abord dans une sauvegarde du dossier temporaire ; un incident remet tout en place
- * (fichiers posés retirés, dossiers créés retirés, originaux rendus) et rend { message }. Sinon {} ; les dossiers vidés par un renommage et la
- * sauvegarde (qui porte les originaux, noms réels compris) sont effacés avant le lancement.
+ * quitte le dossier. Les originaux touchés partent d'abord dans une sauvegarde de la zone du lanceur (V15 : `tmpPose`, distincte du TEMP de
+ * l'agent) ; un incident remet tout en place (fichiers posés retirés, dossiers créés retirés, originaux rendus) et rend { message }. Sinon {} ;
+ * les dossiers vidés par un renommage et la sauvegarde (qui porte les originaux, noms réels compris) sont effacés avant le lancement, et une
+ * sauvegarde qui subsiste rend { message } : le lancement est refusé.
  */
 function appliquerEcritures(d, ecritures, retraits, tmpPose) {
   const sous = (base, rel) => join(base, ...rel.split("/"));
@@ -1457,7 +1464,13 @@ function appliquerEcritures(d, ecritures, retraits, tmpPose) {
     return { message: `incident d'écriture dans le dossier jetable (${e.code || e.message}) : rien n'est parti et le dossier a été remis dans son état d'origine. Vérifier qu'aucun fichier n'y est ouvert ou verrouillé, puis relancer.` };
   }
   for (const rel of retraits) for (let x = dirname(rel); x && x !== "."; x = dirname(x)) { try { rmdirSync(sous(d, x)); } catch { break; } }
-  try { rmSync(sauvegarde, { recursive: true, force: true }); rmSync(pose, { recursive: true, force: true }); rmSync(join(tmpPose, "pseudonymise"), { recursive: true, force: true }); } catch { /* zone temporaire */ }
+  // V15 : la sauvegarde porte les originaux aux noms réels ; son effacement ne s'avale plus. Une sauvegarde qui subsiste refuse le lancement
+  // (rien n'est parti à l'agent) ; fin() retente de l'effacer à la sortie du lanceur.
+  let subsiste = "";
+  try { rmSync(sauvegarde, { recursive: true, force: true }); } catch (e) { subsiste = e.code || e.message || "erreur"; }
+  if (!subsiste && existsSync(sauvegarde)) subsiste = "toujours présente après l'effacement";
+  try { rmSync(pose, { recursive: true, force: true }); rmSync(join(tmpPose, "pseudonymise"), { recursive: true, force: true }); } catch { /* zone temporaire */ }
+  if (subsiste) return { message: `la sauvegarde des originaux de la pseudonymisation n'a pas pu être effacée (${subsiste}) : le lancement est refusé, rien n'est parti à l'agent. Le dossier jetable porte déjà la copie pseudonymisée ; les originaux restent dans la zone temporaire du lanceur, hors du dossier de l'agent, que le lanceur retente d'effacer à sa sortie. Relancer depuis une copie neuve de l'entrée.` };
   return {};
 }
 

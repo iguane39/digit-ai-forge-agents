@@ -9,7 +9,7 @@
  * preuve du rouge sur la version de départ.
  * Sortie : une ligne par cas, puis « lancement : N PASS, M FAIL » ; exit 1 s'il y a un FAIL.
  */
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync, renameSync, copyFileSync, unlinkSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -41,29 +41,38 @@ if (a[0] === "login") { if (env.RECETTE_TRACE_LOGIN) fs.writeFileSync(env.RECETT
 const d = a[a.indexOf("-C") + 1];
 const o = a.indexOf("-o") >= 0 ? a[a.indexOf("-o") + 1] : null;
 const cf = path.join(d, "CONSIGNE-AGENT.md");
-if (env.RECETTE_TRACE) fs.writeFileSync(env.RECETTE_TRACE, JSON.stringify({ argv: a, temp: env.TEMP, tmp: env.TMP, consigne: fs.existsSync(cf) ? fs.readFileSync(cf, "utf8") : null, invite: a[a.length - 1], derniereDansTemp: o ? path.dirname(o) === env.TEMP : null, cles: CLES_API, effort: (a.find((x) => /^model_reasoning_effort=/.test(x)) || "").split("=")[1] || null }));
+if (env.RECETTE_TRACE) fs.writeFileSync(env.RECETTE_TRACE, JSON.stringify({ argv: a, temp: env.TEMP, tmp: env.TMP, consigne: fs.existsSync(cf) ? fs.readFileSync(cf, "utf8") : null, invite: a[a.length - 1], derniereDansTemp: o ? path.dirname(o) === env.TEMP : null, tempListe: fs.readdirSync(env.TEMP), cles: CLES_API, effort: (a.find((x) => /^model_reasoning_effort=/.test(x)) || "").split("=")[1] || null }));
 const action = env.RECETTE_ACTION || "";
 for (const pas of action.split(";").filter(Boolean)) {
   const [verbe, cible] = pas.split(":");
   if (verbe === "ecrit") fs.writeFileSync(path.join(d, cible), "ajout du faux agent");
   if (verbe === "modifie") fs.appendFileSync(path.join(d, cible), "modifié par le faux agent");
   if (verbe === "supprime") fs.rmSync(path.join(d, cible), { force: true });
+  if (verbe === "temoin") fs.writeFileSync(path.join(d, cible), "TEMOIN");
 }
 if (o) fs.writeFileSync(o, env.RECETTE_RENDU || "OK, relecture rendue");
-if (action.includes("petit-enfant")) { const g = cp.spawn(process.execPath, [env.RECETTE_PETIT_ENFANT], { stdio: env.RECETTE_STDIO === "herite" ? "inherit" : "ignore", detached: true, windowsHide: true }); fs.writeFileSync(env.RECETTE_PID, String(g.pid)); }
+if (action.includes("petit-enfant-temp")) {
+  // V15 : un processus lancé DANS le dossier TEMP de l'agent, qui y reste après l'arrêt de l'agent (son répertoire courant empêche d'effacer le dossier sous Windows). L'agent
+  // n'en sort qu'une fois le processus installé (fichier « pret »), sans quoi l'effacement du lanceur passerait avant que le verrou existe.
+  const pret = env.RECETTE_PID + ".pret";
+  const g = cp.spawn(process.execPath, ["-e", "require('fs').writeFileSync(process.argv[1], '1'); setInterval(() => {}, 1000)", pret], { stdio: "ignore", detached: true, windowsHide: true, cwd: env.TEMP });
+  fs.writeFileSync(env.RECETTE_PID, String(g.pid)); g.unref();
+  for (let i = 0; i < 100 && !fs.existsSync(pret); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+} else if (action.includes("petit-enfant")) { const g = cp.spawn(process.execPath, [env.RECETTE_PETIT_ENFANT], { stdio: env.RECETTE_STDIO === "herite" ? "inherit" : "ignore", detached: true, windowsHide: true }); fs.writeFileSync(env.RECETTE_PID, String(g.pid)); }
 if (action.includes("bloque")) setInterval(() => {}, 1000);
 `;
 const FAUX_AGY = `const fs = require("fs"), path = require("path");
 const a = process.argv.slice(2), env = process.env, d = process.cwd();
 const s = a.indexOf("--settings") >= 0 ? a[a.indexOf("--settings") + 1] : null;
 const cf = path.join(d, "CONSIGNE-AGENT.md");
-if (env.RECETTE_TRACE) fs.writeFileSync(env.RECETTE_TRACE, JSON.stringify({ argv: a, temp: env.TEMP, tmp: env.TMP, invite: a[a.indexOf("-p") + 1], consigne: fs.existsSync(cf) ? fs.readFileSync(cf, "utf8") : null, reglages: s && fs.existsSync(s) ? fs.readFileSync(s, "utf8") : null, reglagesDansTemp: s ? path.dirname(s) === env.TEMP : null, cles: Object.keys(env).filter((k) => /^(OPENAI_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_GENAI_API_KEY|ANTHROPIC_API_KEY)$/i.test(k)) }));
+if (env.RECETTE_TRACE) fs.writeFileSync(env.RECETTE_TRACE, JSON.stringify({ argv: a, temp: env.TEMP, tmp: env.TMP, invite: a[a.indexOf("-p") + 1], consigne: fs.existsSync(cf) ? fs.readFileSync(cf, "utf8") : null, reglages: s && fs.existsSync(s) ? fs.readFileSync(s, "utf8") : null, reglagesDansTemp: s ? path.dirname(s) === env.TEMP : null, tempListe: fs.readdirSync(env.TEMP), cles: Object.keys(env).filter((k) => /^(OPENAI_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_GENAI_API_KEY|ANTHROPIC_API_KEY)$/i.test(k)) }));
 const action = env.RECETTE_ACTION || "";
 for (const pas of action.split(";").filter(Boolean)) {
   const [verbe, cible] = pas.split(":");
   if (verbe === "ecrit") fs.writeFileSync(path.join(d, cible), "ajout du faux agent");
   if (verbe === "modifie") fs.appendFileSync(path.join(d, cible), "modifié par le faux agent");
   if (verbe === "supprime") fs.rmSync(path.join(d, cible), { force: true });
+  if (verbe === "temoin") fs.writeFileSync(path.join(d, cible), "TEMOIN");
 }
 if (action.includes("bloque")) setInterval(() => {}, 1000);
 else { process.stdout.write(JSON.stringify({ status: env.RECETTE_STATUT || "SUCCESS", response: env.RECETTE_REPONSE || "OK, relecture rendue" })); process.exit(0); }
@@ -732,6 +741,67 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
     ok(x.code === 0 && x.j.modele === "gpt-recette-high" && x.j.effort === "low", `Codex n'a pas de suffixe d'effort : exit ${x.code} ${x.j.modele} ${x.j.effort}`);
     const r = p.lancer(["relire", "--agent", "antigravity", "--dossier", d, "--consigne", consigne("v17"), "--modele", "gemini-4-neon-xhigh", "--a-blanc"]);
     ok(r.code === 0 && r.j.effort === "xhigh" && effortArgv(r.j) === "xhigh", `relire, suffixe xhigh : exit ${r.code} ${r.j.effort}`);
+  });
+}
+
+// V15 — la sauvegarde des originaux et la copie pseudonymisée vivent dans une zone du lanceur distincte du TEMP de l'agent ; une sauvegarde qui
+// subsiste refuse le lancement ; le nettoyage du dossier temporaire de l'agent ne fait plus planter le lanceur sans JSON.
+{
+  const sourceLanceur = readFileSync(LANCEUR, "utf8");
+  const extraireFonction = (nom) => {
+    const i = sourceLanceur.indexOf(`function ${nom}(`);
+    if (i < 0) return null;
+    let profondeur = 0;
+    for (let k = sourceLanceur.indexOf("{", i); k < sourceLanceur.length; k++) {
+      if (sourceLanceur[k] === "{") profondeur++;
+      else if (sourceLanceur[k] === "}" && --profondeur === 0) return sourceLanceur.slice(i, k + 1);
+    }
+    return null;
+  };
+  const appliquer = extraireFonction("appliquerEcritures");
+  // appliquerEcritures telle qu'elle est dans le lanceur, avec un rmSync qui échoue sur la sauvegarde (un verrou, sous Windows) quand `verrou` est vrai.
+  const jouerAppliquer = (verrou, dossierCible, ecritures, zone) => {
+    const rmSyncGarde = (p, o) => { if (verrou && /[\\/]sauvegarde$/.test(String(p))) throw Object.assign(new Error("EBUSY: resource busy or locked, rmdir"), { code: "EBUSY" }); return rmSync(p, o); };
+    const f = new Function("existsSync", "mkdirSync", "writeFileSync", "readFileSync", "renameSync", "copyFileSync", "unlinkSync", "rmSync", "rmdirSync", "join", "dirname", `${appliquer}\nreturn appliquerEcritures;`)(existsSync, mkdirSync, writeFileSync, readFileSync, renameSync, copyFileSync, unlinkSync, rmSyncGarde, rmdirSync, join, dirname);
+    return f(dossierCible, ecritures, [], zone);
+  };
+  check("V15 ROUGE : une sauvegarde des originaux qui subsiste (verrou à l'effacement) refuse le lancement, au lieu d'être avalée en silence", () => {
+    ok(appliquer, "appliquerEcritures absente du lanceur");
+    const d = dossier("v15-sauvegarde", { "note.md": "contenu d'origine\n" });
+    const zone = join(T, "zone-v15-verrou"); mkdirSync(zone, { recursive: true });
+    const r = jouerAppliquer(true, d, [{ rel: "note.md", donnees: Buffer.from("copie pseudonymisée\n") }], zone);
+    ok(r && typeof r.message === "string" && /sauvegarde des originaux/.test(r.message) && /EBUSY/.test(r.message) && /refusé/.test(r.message), `résultat : ${JSON.stringify(r)}`);
+    ok(existsSync(join(zone, "sauvegarde", "note.md")), "les originaux ne sont plus nulle part : ni dans le dossier, ni dans la sauvegarde");
+  });
+  check("V15 VERT : sans verrou, la sauvegarde est effacée avant le lancement, la copie est posée et la fonction rend {}", () => {
+    ok(appliquer, "appliquerEcritures absente du lanceur");
+    const d = dossier("v15-sans-verrou", { "note.md": "contenu d'origine\n" });
+    const zone = join(T, "zone-v15-libre"); mkdirSync(zone, { recursive: true });
+    const r = jouerAppliquer(false, d, [{ rel: "note.md", donnees: Buffer.from("copie pseudonymisée\n") }], zone);
+    ok(r && !r.message && readFileSync(join(d, "note.md"), "utf8") === "copie pseudonymisée\n" && !existsSync(join(zone, "sauvegarde")), `résultat : ${JSON.stringify(r)}, sauvegarde ${existsSync(join(zone, "sauvegarde"))}`);
+  });
+  check("V15 ROUGE : un processus de l'agent qui tient son dossier temporaire après l'arrêt (verrou Windows) ne fait plus planter le lanceur sans JSON : PASS, JSON complet", () => {
+    const p = poste();
+    const pid = join(T, "v15-verrou.pid"), t = trace("v15-verrou");
+    const r = relire(p, dossier("v15-verrou", { "note.md": "x\n" }), [], { env: { RECETTE_ACTION: "petit-enfant-temp", RECETTE_PETIT_ENFANT: PETIT_ENFANT, RECETTE_PID: pid, RECETTE_TRACE: t, RECETTE_STDIO: "ignore" } });
+    const n = existsSync(pid) ? Number(readFileSync(pid, "utf8")) : 0;
+    if (n > 0 && vivant(n)) { try { process.kill(n); } catch { /* déjà arrêté */ } }
+    const x = lireTrace(t);
+    if (x && x.temp) { for (let i = 0; i < 20 && existsSync(x.temp); i++) { try { rmSync(x.temp, { recursive: true, force: true }); } catch { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250); } } }
+    ok(n > 0, "le faux agent n'a pas lancé son processus de verrou");
+    ok(r.j.verdict === "PASS" && r.code === 0 && r.j.agent === "codex", `exit ${r.code}, verdict ${r.j.verdict}, statut ${r.j.statut}, code agent ${r.j.code}, motif ${r.j.motif}, erreur ${String(r.j.erreur).slice(-300)} ; stderr ${String(r.erreur).slice(-300)}`);
+  });
+  check("V15 VERT : avec --pseudonymes, le TEMP de l'agent ne porte ni sauvegarde, ni copie pseudonymisée, ni copie à poser, et le dossier temporaire de l'agent est retiré à la sortie", () => {
+    const p = poste();
+    const d = dossier("v15-pseudo", { "note.md": `Le client ${NOM_FICTIF}.\n` });
+    const f = join(T, "pseudo-v15.txt"); writeFileSync(f, `${NOM_FICTIF} => Client-Test\n`);
+    const t = trace("v15-pseudo");
+    const r = relire(p, d, ["--pseudonymes", f], { env: { RECETTE_TRACE: t } });
+    const x = lireTrace(t);
+    ok(r.j.verdict === "PASS" && x && Array.isArray(x.tempListe), `verdict ${r.j.verdict}, trace ${JSON.stringify(x && x.tempListe)}`);
+    ok(!x.tempListe.some((n) => /sauvegarde|pseudonymise|a-poser/.test(n)), `le TEMP de l'agent porte ${x.tempListe}`);
+    ok(readFileSync(join(d, "note.md"), "utf8") === "Le client Client-Test.\n", "la copie pseudonymisée n'est pas posée");
+    ok(!existsSync(x.temp), `le dossier temporaire de l'agent subsiste : ${x.temp}`);
   });
 }
 
