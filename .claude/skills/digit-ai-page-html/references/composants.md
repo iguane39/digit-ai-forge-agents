@@ -171,6 +171,7 @@ de colonnes se LIT dans le marquage, et le palier se déclenche seul.
    qu'elle corrige. */
 @media screen and (max-width: 1020px) {
   .table-wrap:has(th:nth-child(5)) thead { display: none; }
+  .table-wrap:has(th:nth-child(5)) colgroup { display: none; }
   .table-wrap:has(th:nth-child(5)) tr,
   .table-wrap:has(th:nth-child(5)) td { display: block; width: 100%; box-sizing: border-box; }
   .table-wrap:has(th:nth-child(5)) tbody td { overflow-wrap: anywhere; }
@@ -178,6 +179,7 @@ de colonnes se LIT dans le marquage, et le palier se déclenche seul.
 }
 @media screen and (max-width: 1400px) {
   .table-wrap:has(th:nth-child(7)) thead { display: none; }
+  .table-wrap:has(th:nth-child(7)) colgroup { display: none; }
   .table-wrap:has(th:nth-child(7)) tr,
   .table-wrap:has(th:nth-child(7)) td { display: block; width: 100%; box-sizing: border-box; }
   .table-wrap:has(th:nth-child(7)) tbody td { overflow-wrap: anywhere; }
@@ -185,6 +187,7 @@ de colonnes se LIT dans le marquage, et le palier se déclenche seul.
 }
 @media screen and (max-width: 1700px) {
   .table-wrap:has(th:nth-child(9)) thead { display: none; }
+  .table-wrap:has(th:nth-child(9)) colgroup { display: none; }
   .table-wrap:has(th:nth-child(9)) tr,
   .table-wrap:has(th:nth-child(9)) td { display: block; width: 100%; box-sizing: border-box; }
   .table-wrap:has(th:nth-child(9)) tbody td { overflow-wrap: anywhere; }
@@ -220,6 +223,7 @@ tbody td { padding: 12px; border-bottom: 1px solid var(--line); }
      livrable reel : quinze tableaux touches, jamais vus par aucun oracle. */
   tr, td { display: block; width: 100%; box-sizing: border-box; }
   thead { display: none; }
+  colgroup { display: none; }   /* TF-3232 : les largeurs du colgroup ne dimensionnent plus les cartes */
   tbody tr { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 12px; margin: 12px 0; }
   tbody td { border: none; padding: 4px 0; display: flex; justify-content: space-between; gap: 12px; }
   tbody td::before { content: attr(data-label); font-weight: 700; color: var(--muted); font-size: .78rem; }
@@ -270,6 +274,12 @@ largeurs sur les `<th>`, contournement à refaire à chaque fois. L'oracle les e
 table { table-layout: fixed; }
 td.serre, th.serre { white-space: nowrap; }   /* colonnes de ≤ 12 caractères */
 ```
+
+**Sous le seuil de repli, le `colgroup` se tait (TF-3232, RA-246, 15/12/2026).** Ses largeurs sont voulues pour
+l'écran large ; laissées actives, elles dimensionnaient encore la colonne où vivent les cartes. Mesuré à 390 px : carte
+de 202 px dans un tableau de 327 px, tableau haut de 3 428 px au lieu de 2 089 ; chez le produit, une page passée de
+45 621 à 57 152 px, au-delà du seuil de capture. La règle de repli du boilerplate porte donc
+`table.repli-cartes colgroup { display: none; }` à côté du `thead` masqué, et chaque palier ci-dessus fait de même.
 
 **Ce que l'heuristique ne remplace pas** : la mesure. Les pourcentages se dérivent du contenu
 RÉEL du tableau, pas d'un gabarit — et le résultat se juge par `render_page.py` aux largeurs

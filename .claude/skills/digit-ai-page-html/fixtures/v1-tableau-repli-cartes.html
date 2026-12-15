@@ -58,7 +58,7 @@
 <!-- COMPOSANT-EMBARQUE:DEBUT boilerplate.css — copie du socle digit-ai-page-html/assets/boilerplate.css,
      posée par digit-ai-page-html/scripts/embarquer-composants.mjs. NE PAS ÉDITER ICI : la SOURCE fait foi.
      La copie se régénère (--ecrire) et sa dérive est refusée (--constat, oracle-parite-assets). -->
-<style data-composant="boilerplate.css" data-empreinte="sha256:1d1c51ecf7ac3a0974b3ecee7e6f624578f9d7dcb27551e4c7d99516f07ae871">
+<style data-composant="boilerplate.css" data-empreinte="sha256:14dcab3c5ee67334a0417369db29bb63acb0c4c1441c9cbe36a0115ac0ccfaaf">
     :root {
       /* SC4 de forge-design (TF-2384) : chaque thème déclare son color-scheme en CSS, la balise meta seule ne suffit pas. */
       color-scheme: light;
@@ -272,6 +272,10 @@
          repliable reste consultable au doigt. */
       .table-hote { overflow-x: auto; }
       table.repli-cartes thead { display: none; }
+      /* TF-3232 (RA-246, 15/12/2026) : un `colgroup` a largeurs en pourcentage, voulu pour l'ecran large, dimensionnait
+         encore la colonne ou vivent les cartes — mesure a 390 px : carte de 202 px dans un tableau de 327, tableau
+         haut de 3 428 px au lieu de 2 089. Le repli neutralise tout ce qui dimensionne les colonnes. */
+      table.repli-cartes colgroup { display: none; }
       table.repli-cartes tr { display: block; border: 1px solid var(--line); border-radius: 8px; margin: 0 0 12px; padding: 8px 12px; break-inside: avoid; }
       table.repli-cartes td { display: grid; grid-template-columns: minmax(9ch, 38%) 1fr; gap: 8px; border: 0; padding: 4px 0; }
       table.repli-cartes td::before { content: attr(data-label); font-weight: 700; color: var(--muted); }

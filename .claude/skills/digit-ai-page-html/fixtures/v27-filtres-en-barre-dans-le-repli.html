@@ -11,6 +11,7 @@ th,td{padding:8px 12px;border-bottom:1px solid var(--line);text-align:left}
 /* Le repli en cartes du socle (boilerplate), sous 900 px. */
 @media screen and (max-width:900px){
  table.repli-cartes thead{display:none}
+ table.repli-cartes colgroup{display:none}
  table.repli-cartes tr{display:block;border:1px solid var(--line);border-radius:8px;margin:0 0 12px;padding:8px 12px}
  table.repli-cartes td{display:grid;grid-template-columns:minmax(9ch,38%) 1fr;gap:8px;border:0;padding:4px 0}
  table.repli-cartes td::before{content:attr(data-label);font-weight:700;color:var(--muted)}

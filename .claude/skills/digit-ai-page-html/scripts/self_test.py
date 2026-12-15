@@ -1490,6 +1490,47 @@ def run_repli_cartes():
         out.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": attendu,
                     "obtenu": n, "regle": "v1_overflow (390 px)",
                     "detail": "" if ok else f"{n} constat(s) v1_overflow à 390 px"})
+
+    # TF-3232 (lot digit-ai-marketing 20261215a, RA-246) — sous 900 px, le repli neutralise le colgroup. La fixture
+    # `v1-repli-cartes-colgroup.html` est `v1-tableau-repli-cartes.html` à un colgroup près (4 % à 30 %), feuille du
+    # gabarit POSÉE : à 390 px, render_page mesure la MÊME hauteur de page pour les deux. Sens rouge : la même page sans
+    # la ligne `table.repli-cartes colgroup { display: none; }` (feuille de la 1.67.0), plus haute de 1 339 px mesurés.
+    def hauteur_390(chemin):
+        r = subprocess.run([sys.executable, "-X", "utf8", rendu, str(chemin), "--widths", "390", "--output", "json",
+                            "--out", captures], capture_output=True, text=True, encoding="utf-8")
+        try:
+            bp = _json.loads(r.stdout)["breakpoints"]["390"]
+            return int(bp["capture"]["hauteur_css"]), len(bp["issues"]["v1_overflow"])
+        except Exception:
+            return None, None
+
+    regle_colgroup = "      table.repli-cartes colgroup { display: none; }\n"
+    avec_colgroup = FIXTURES / "v1-repli-cartes-colgroup.html"
+    reference = FIXTURES / "v1-tableau-repli-cartes.html"
+    if not avec_colgroup.exists():
+        out.append({"fixture": avec_colgroup.name, "verdict": "ABSENTE", "attendu": "présente", "obtenu": "absente",
+                    "regle": "TF-3232 colgroup sous le repli", "detail": "fixture manquante"})
+    else:
+        h_ref, _ = hauteur_390(reference)
+        h_col, n_col = hauteur_390(avec_colgroup)
+        ok = h_ref is not None and h_col is not None and abs(h_col - h_ref) <= 2 and n_col == 0
+        out.append({"fixture": avec_colgroup.name, "verdict": "OK" if ok else "ECHEC",
+                    "attendu": f"hauteur de {reference.name} à 2 px près, 0 v1_overflow",
+                    "obtenu": f"{h_col} px contre {h_ref} px, {n_col} v1_overflow", "regle": "TF-3232 colgroup sous le repli",
+                    "detail": "" if ok else "le colgroup dimensionne encore les cartes à 390 px"})
+        texte = avec_colgroup.read_text(encoding="utf-8")
+        sans_regle = texte.replace(regle_colgroup, "")
+        rouge = Path(captures) / "v1-repli-cartes-colgroup-sans-regle.html"
+        rouge.write_text(sans_regle, encoding="utf-8")
+        h_rouge, _ = hauteur_390(rouge)
+        ok = (texte.count(regle_colgroup) == 1 and h_rouge is not None and h_ref is not None
+              and h_rouge > h_ref + 100)
+        out.append({"fixture": "sens rouge · v1-repli-cartes-colgroup sans la règle (feuille 1.67.0)",
+                    "verdict": "OK" if ok else "ECHEC",
+                    "attendu": f"plus haute que {reference.name} de plus de 100 px",
+                    "obtenu": f"{h_rouge} px contre {h_ref} px (règle trouvée {texte.count(regle_colgroup)} fois)",
+                    "regle": "TF-3232 colgroup sous le repli",
+                    "detail": "" if ok else "sans la règle, le colgroup devrait étirer la page : la mesure ne mord pas"})
     shutil.rmtree(captures, ignore_errors=True)
     return out
 

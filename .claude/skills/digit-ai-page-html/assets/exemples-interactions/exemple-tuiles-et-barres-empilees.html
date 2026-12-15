@@ -245,6 +245,8 @@
          repliable reste consultable au doigt. */
       .table-hote { overflow-x: auto; }
       table.repli-cartes thead { display: none; }
+      /* TF-3232 : le repli neutralise aussi le colgroup (largeurs voulues pour l'ecran large). */
+      table.repli-cartes colgroup { display: none; }
       table.repli-cartes tr { display: block; border: 1px solid var(--line); border-radius: 8px; margin: 0 0 12px; padding: 8px 12px; break-inside: avoid; }
       table.repli-cartes td { display: grid; grid-template-columns: minmax(9ch, 38%) 1fr; gap: 8px; border: 0; padding: 4px 0; }
       table.repli-cartes td::before { content: attr(data-label); font-weight: 700; color: var(--muted); }
