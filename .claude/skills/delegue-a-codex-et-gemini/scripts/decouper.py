@@ -22,6 +22,8 @@ Reprise : un index.json du même audio (empreinte sha256), de la même --tranche
           vrai) : une tranche dont le fichier porte déjà l'empreinte attendue est RÉUTILISÉE sans être réécrite (`reutilisees`),
           les autres sont réécrites (`reecrites`). Un index d'un autre audio, d'une autre durée de tranche ou d'un autre
           chevauchement est un refus (code 2), jamais un écrasement.
+Une seule tranche (V24, revue du Trio 1.13.1) : quand la durée totale tient dans --tranche-s, l'enregistrement n'est pas coupé, même avec un
+          chevauchement : le chevauchement ne recouvre que de vraies coupures.
 Sortie : l'index en JSON sur la sortie standard, plus `reprise`, `reutilisees` et `reecrites`.
 Exit : 0 découpé · 1 aucune trame MPEG audio lisible · 2 usage (argument, fichier absent, dossier déjà découpé autrement).
 """
@@ -121,7 +123,8 @@ def debuts_de_tranches(trames, tranche_s, chevauchement_s=0.0):
     chevauchement, chaque tranche après la première s'allonge de lui vers l'arrière : la part propre de chacune est donc de
     tranche_s - chevauchement_s au plus, pour que la tranche recouverte reste sous tranche_s."""
     total = sum(d for _, _, d in trames)
-    n = max(1, math.ceil(total / (tranche_s - chevauchement_s) - 1e-9))
+    # V24 : une durée qui tient dans tranche_s est UNE tranche, avec ou sans chevauchement (il n'y a aucune coupure à recouvrir).
+    n = 1 if total <= tranche_s + 1e-9 else max(1, math.ceil(total / (tranche_s - chevauchement_s) - 1e-9))
     cible, debuts, cumul = total / n, [0], 0.0
     for rang, (_, _, d) in enumerate(trames):
         if len(debuts) < n and rang > debuts[-1] and cumul >= cible * len(debuts) - 1e-9:

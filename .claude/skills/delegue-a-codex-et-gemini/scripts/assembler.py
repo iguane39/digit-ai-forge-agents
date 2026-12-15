@@ -23,9 +23,16 @@ tranche dont le dernier repère dépasse sa durée est recalée linéairement (d
 d'audio, le 05/12/2026), mais jamais sur un repère illisible ou supérieur à 3 fois la durée de la tranche : celui-là est écarté et
 compté (`reperes_ecartes`), le tour qui le porte garde la place du tour précédent. Une tranche sans transcript lisible, ou sans tour
 valide, est dite « non transcrite » à sa place.
-Chevauchement (T24) : quand decouper.py a recouvert la fin d'une tranche par le début de la suivante (`recouvrement_s` de l'index),
-chaque tour de la zone recouverte n'est gardé que dans une des deux tranches : celle dont il est le plus loin de la coupe (la
-moitié de la zone est l'arête) ; les autres sont retirés et comptés (`tours_chevauchement`).
+Chevauchement (T24, V24) : quand decouper.py a recouvert la fin d'une tranche par le début de la suivante (`recouvrement_s` de l'index),
+un tour de la zone recouverte n'est retiré que si la tranche voisine porte un tour ÉQUIVALENT : un repère absolu à 5 s au plus et un texte
+proche (rapport de ressemblance d'au moins 0,8 après réduction aux mots, sans accent, casse ni ponctuation). Un couple de tours équivalents
+est gardé UNE fois, celui qui est le plus loin de la coupe de sa propre tranche (à égalité, celui de la première tranche) ; l'autre est retiré
+et compté (`tours_chevauchement`). Une tranche voisine manquante ne retire rien, un tour sans équivalent est toujours gardé, et un tour à
+repère illisible n'est jamais retiré comme chevauchement (il ne sert pas non plus d'équivalent). Avant V24, la moitié de la zone était une
+arête : un tour de chaque côté était retiré même sans voisine (2 versions d'une réplique à 94 s et 96 s autour d'une coupure à 95 s étaient
+toutes deux retirées).
+Dossier d'une tranche (V28) : `tNN`, ou `tNN.acquis` quand une coupure de la bascule d'un nouvel essai a laissé `tNN` absent (voir
+transcrire-reunion.mjs) : l'ancien essai, entier.
 Non jugé : la fidélité du texte au son (voir mesurer-fidelite.mjs).
 Sortie : JSON {verdict PASS|PARTIEL|FAIL|REFUS, transcript, tours, mots, tranches, recalees, manquantes, tours_ecartes, reperes_ecartes,
         tours_chevauchement, contexte_empreinte, tranches_divergentes, motif}.
@@ -35,11 +42,13 @@ Exit : 0 transcript écrit, toutes les tranches transcrites, aucun tour ni repè
 """
 import argparse
 import datetime
+import difflib
 import hashlib
 import json
 import pathlib
 import re
 import sys
+import unicodedata
 
 
 def sortir(verdict, corps, code):
@@ -57,6 +66,12 @@ def lire_json(f):
 def normaliser(texte):
     return texte.replace("\r\n", "\n").strip()
 
+
+# V24 : deux tours de deux tranches voisines sont équivalents (le même propos entendu deux fois) quand leurs repères absolus sont à 5 s au plus
+# l'un de l'autre et que leurs textes se ressemblent à 0,8 au moins. Le seuil des repères couvre la dérive de deux transcriptions du même son ;
+# le seuil du texte est celui d'un propos redit à une ponctuation ou un mot près. Dans le doute, un tour est gardé : un doublon se voit, un tour perdu non.
+REPERE_PROCHE_S = 5.0
+TEXTE_PROCHE = 0.8
 
 # Interface 8 (campagne trio-1.13, T11) : `M:SS`, `MM:SS` (minutes sur 1 ou 2 chiffres, secondes 00-59) ou `H:MM:SS`, fraction
 # facultative `.mmm` ou `,mmm` ignorée. Une plage sépare ses deux repères par un tiret ou un demi-cadratin (visible, écrit en clair).
@@ -92,6 +107,16 @@ def tour_valide(t):
             and isinstance(t.get("locuteur"), str) and " ".join(t["locuteur"].split()) != "")
 
 
+def dossier_de_tranche(travail, nom):
+    """V28 : le dossier actif d'une tranche. C'est `tNN`. La bascule d'un nouvel essai met l'ancien de côté (`tNN.acquis`) puis renomme le
+    nouveau en `tNN` : une coupure entre les deux renommages laisse `tNN` absent et l'ancien essai entier dans `tNN.acquis`, que l'on lit
+    alors (jamais un mélange de l'ancien et du nouveau)."""
+    d = travail / nom
+    if not d.exists() and (travail / f"{nom}.acquis").is_dir():
+        return travail / f"{nom}.acquis"
+    return d
+
+
 def lire_tours(dossier):
     """(tours valides, nombre de tours écartés) d'une tranche ; (liste vide, 0) quand le transcript est absent ou illisible."""
     j = lire_json(dossier / "transcript.json")
@@ -117,10 +142,11 @@ def verifier_contextes(travail, reunion, index, ignorer):
     attendu = normaliser(str(reunion.get("contexte") or ""))
     verifiees, divergentes = 0, []
     for t in index["tranches"]:
-        if t["tranche"] in ignorer or not tours_de(travail / t["dossier"]):
+        d = dossier_de_tranche(travail, t["dossier"])
+        if t["tranche"] in ignorer or not tours_de(d):
             continue   # tranche à refaire, ou non transcrite : rien d'elle n'entre au transcript
         verifiees += 1
-        f = travail / t["dossier"] / "contexte.txt"
+        f = d / "contexte.txt"
         if not f.is_file():
             divergentes.append({"tranche": t["tranche"], "dossier": t["dossier"], "cause": "contexte absent"})
             continue
@@ -131,7 +157,7 @@ def verifier_contextes(travail, reunion, index, ignorer):
             continue
         # T24 : la provenance du transcript dit aussi sous quel contexte il a été produit ; si elle en dit un autre que celui de la
         # réunion, la garde refuse de même (le contexte.txt seul ne suffit pas à le prouver).
-        prov = lire_json(travail / t["dossier"] / "provenance.json")
+        prov = lire_json(d / "provenance.json")
         vu = prov.get("contexte_empreinte") if isinstance(prov, dict) else None
         if isinstance(vu, str) and vu != hashlib.sha256(attendu.encode("utf-8")).hexdigest():
             divergentes.append({"tranche": t["tranche"], "dossier": t["dossier"], "cause": "contexte différent (provenance)", "empreinte": vu[:12]})
@@ -153,57 +179,102 @@ def q(texte):
     return json.dumps(str(texte), ensure_ascii=False)
 
 
+def forme(texte):
+    """V24 : le texte d'un tour réduit à ses mots, pour le comparer : sans casse, sans accent, sans ponctuation."""
+    sans_accent = "".join(c for c in unicodedata.normalize("NFD", texte.lower()) if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[\W_]+", " ", sans_accent).split())
+
+
+def equivalents(a, b):
+    """V24 : deux tours (de deux tranches voisines) sont équivalents quand leurs repères absolus sont à REPERE_PROCHE_S au plus l'un de l'autre
+    et que leurs textes ont un rapport de ressemblance d'au moins TEXTE_PROCHE. Rend ce rapport (1.0 pour deux textes identiques), ou None."""
+    if abs(a["instant"] - b["instant"]) > REPERE_PROCHE_S or not a["forme"] or not b["forme"]:
+        return None
+    rapport = 1.0 if a["forme"] == b["forme"] else difflib.SequenceMatcher(None, a["forme"], b["forme"], autojunk=False).ratio()
+    return rapport if rapport >= TEXTE_PROCHE else None
+
+
+def retirer_chevauchement(lues):
+    """V24 : marque `retire` les tours de la zone recouverte que la tranche voisine porte aussi. Pour chaque couple de tranches voisines dont la
+    seconde recouvre la première (`recouvrement_s` > 0), les tours à repère lisible de la zone (de `debut` de la seconde à `fin` de la première,
+    à REPERE_PROCHE_S près) sont appariés un à un, les plus proches d'abord, quand ils sont équivalents ; de chaque couple, un tour est gardé :
+    celui qui est le plus loin de la coupe de sa tranche (la fin de la première, le début de la seconde), à égalité celui de la première
+    tranche. Une tranche voisine sans tour, un tour sans équivalent et un tour à repère illisible ne retirent rien."""
+    for i in range(len(lues) - 1):
+        a, b = lues[i], lues[i + 1]
+        if b["recouvrement"] <= 0 or not a["tours"] or not b["tours"]:
+            continue
+        zone_a = [x for x in a["tours"] if x["lisible"] and not x["retire"] and x["instant"] >= b["off"] - REPERE_PROCHE_S]
+        zone_b = [y for y in b["tours"] if y["lisible"] and not y["retire"] and y["instant"] < a["fin"] + REPERE_PROCHE_S]
+        couples = sorted(((abs(x["instant"] - y["instant"]), -r, ia, ib) for ia, x in enumerate(zone_a) for ib, y in enumerate(zone_b)
+                          for r in [equivalents(x, y)] if r is not None))
+        pris_a, pris_b = set(), set()
+        for _, _, ia, ib in couples:
+            if ia in pris_a or ib in pris_b:
+                continue
+            pris_a.add(ia)
+            pris_b.add(ib)
+            x, y = zone_a[ia], zone_b[ib]
+            # Un seul des deux reste : celui dont la marge est la plus grande, c'est-à-dire le plus loin de la coupe de sa propre tranche.
+            (y if a["fin"] - x["instant"] >= y["instant"] - b["off"] else x)["retire"] = True
+
+
 def ecrire(travail, reunion, index, sortie):
     debut = reunion.get("debut")
     t0 = datetime.datetime.strptime(f"{reunion['date']} {debut}", "%Y-%m-%d %H:%M:%S") if debut else None
     corps, nb, mots, recalees, manquantes = [], 0, 0, [], []
     tours_ecartes, reperes_ecartes, tours_chevauchement, detail_ecartes = 0, 0, 0, []
     tranches = index["tranches"]
-    for i, t in enumerate(tranches):
+    # 1. Les tours de chaque tranche, chacun avec son instant absolu (le repère de la tranche, recalé, décalé du début de la tranche).
+    lues = []
+    for t in tranches:
         k, off, du = t["tranche"], float(t["debut_s"]), float(t["duree_s"])
-        # Le chevauchement : la moitié de la zone recouverte est l'arête. Un tour y est gardé par la tranche dont il est le plus
-        # loin de la coupe : la précédente avant l'arête, la suivante à partir d'elle.
-        rec = float(t.get("recouvrement_s") or 0)
-        bas = off + rec / 2 if rec > 0 else float("-inf")
-        suivante = tranches[i + 1] if i + 1 < len(tranches) else None
-        haut = float(suivante["debut_s"]) + float(suivante.get("recouvrement_s") or 0) / 2 if suivante and float(suivante.get("recouvrement_s") or 0) > 0 else float("inf")
+        tours, invalides = lire_tours(dossier_de_tranche(travail, t["dossier"]))
+        e = {"k": k, "off": off, "du": du, "fin": off + du, "recouvrement": float(t.get("recouvrement_s") or 0), "invalides": invalides, "ecartes_ici": 0, "facteur": 1.0, "tours": []}
+        if tours:
+            # Un repère n'entre dans le recalage que s'il est lisible (interface 8) et au plus 3 fois la durée de la tranche.
+            lus = [secondes(x.get("t")) for x in tours]
+            retenus = [s for s in lus if s is not None and s <= 3 * du]
+            e["ecartes_ici"] = len(lus) - len(retenus)
+            dernier = max(retenus, default=0)
+            e["facteur"] = du / dernier if dernier > du else 1.0
+            precedent = 0
+            for x, s in zip(tours, lus):
+                lisible = s is not None and s <= 3 * du
+                s = s if lisible else precedent
+                precedent = s
+                texte = " ".join(x["texte"].split())
+                e["tours"].append({"locuteur": " ".join(x["locuteur"].split()), "texte": texte, "instant": off + s * e["facteur"], "lisible": lisible, "forme": forme(texte), "retire": False})
+        lues.append(e)
+    # 2. Le chevauchement : seuls les tours que la tranche voisine porte aussi sont retirés (V24).
+    retirer_chevauchement(lues)
+    # 3. Le transcript, tranche par tranche.
+    for e in lues:
+        k, off, du = e["k"], e["off"], e["du"]
         heure = ""
         if t0:
             heure = f" (heure : {(t0 + datetime.timedelta(seconds=off)):%H:%M} à {(t0 + datetime.timedelta(seconds=off + du)):%H:%M})"
         corps.append(f"\n## Tranche {k} — {hms(off)} à {hms(off + du)}{heure}\n")
-        tours, invalides = lire_tours(travail / t["dossier"])
-        if not tours:
+        if not e["tours"]:
             manquantes.append(k)
-            if invalides:
-                tours_ecartes += invalides
-                detail_ecartes.append({"tranche": k, "tours": invalides, "reperes": 0})
+            if e["invalides"]:
+                tours_ecartes += e["invalides"]
+                detail_ecartes.append({"tranche": k, "tours": e["invalides"], "reperes": 0})
             corps.append("\n_Tranche non transcrite._\n")
             continue
-        # Un repère n'entre dans le recalage que s'il est lisible (interface 8) et au plus 3 fois la durée de la tranche.
-        lus = [secondes(x.get("t")) for x in tours]
-        retenus = [s for s in lus if s is not None and s <= 3 * du]
-        ecartes_ici = len(lus) - len(retenus)
-        dernier = max(retenus, default=0)
-        facteur = du / dernier if dernier > du else 1.0
-        if facteur != 1.0:
-            recalees.append({"tranche": k, "facteur": round(facteur, 3)})
-        if invalides or ecartes_ici:
-            tours_ecartes += invalides
-            reperes_ecartes += ecartes_ici
-            detail_ecartes.append({"tranche": k, "tours": invalides, "reperes": ecartes_ici})
-        precedent = 0
-        for x, s in zip(tours, lus):
-            texte = " ".join(x["texte"].split())
-            s = precedent if s is None or s > 3 * du else s
-            precedent = s
-            locuteur = " ".join(x["locuteur"].split())
-            instant = off + s * facteur
-            if not bas <= instant < haut:
+        if e["facteur"] != 1.0:
+            recalees.append({"tranche": k, "facteur": round(e["facteur"], 3)})
+        if e["invalides"] or e["ecartes_ici"]:
+            tours_ecartes += e["invalides"]
+            reperes_ecartes += e["ecartes_ici"]
+            detail_ecartes.append({"tranche": k, "tours": e["invalides"], "reperes": e["ecartes_ici"]})
+        for x in e["tours"]:
+            if x["retire"]:
                 tours_chevauchement += 1
                 continue
-            corps.append(f"\n**[{hms(instant)}] {locuteur}** — {texte}\n")   # une ligne vide par tour : un paragraphe chacun
+            corps.append(f"\n**[{hms(x['instant'])}] {x['locuteur']}** — {x['texte']}\n")   # une ligne vide par tour : un paragraphe chacun
             nb += 1
-            mots += len(texte.split())
+            mots += len(x["texte"].split())
     participants = [str(p) for p in reunion.get("participants") or []]
     n = len(index["tranches"])
     plus_longue = max((float(t["duree_s"]) for t in index["tranches"]), default=0)
