@@ -76,7 +76,8 @@ reconnue) garde une voie permissive, mais **un compound sans le moindre point d'
 vérifiable ne retient plus aucun élément** — il en retenait *tous*.
 
 Le fait payé : L16 refuse une page à onglets tant que la feuille ne porte pas la règle qu'il
-nomme lui-même, `[role="tabpanel"][hidden] { display: block }` sous `@media print`. La règle a
+nomme lui-même, `[role="tabpanel"][hidden] { display: block }` sous `@media print` (forme d'alors ; depuis
+TF-3236, elle porte `!important`, voir L16). La règle a
 été posée **mot pour mot**, et le contrôle suivant a rendu **six échecs bloquants L1** sur de la
 prose intacte : le compound ne portait ni balise ni classe ni identifiant, la voie permissive
 renvoyait vrai pour tout élément, et chaque `<a>`, `<strong>` et `<code>` devenait un bloc. Le
@@ -800,6 +801,18 @@ s'imprime en entier. Composant : `assets/tabs.js` (composants.md §9, TF-0425).
 existant ; tout panneau porte `aria-labelledby` vers son onglet ; des panneaux `hidden` sans
 règle `@media print` qui les réaffiche échouent.
 
+**La règle d'impression porte `!important` (TF-3236, 15/12/2026).** L23 exige la garde `[hidden] { display: none
+!important; }` sur toute page qui emploie `hidden`, et jusqu'à la 1.68.0 le message de L16 prescrivait
+`[role="tabpanel"][hidden] { display: block }` : une déclaration normale ne bat jamais une déclaration `!important`.
+Mesuré dans Chromium sous `media print`, le panneau masqué reste `display: none` et la page imprimée ne porte que
+l'onglet ouvert ; le défaut ne se voyait qu'au rendu d'impression. L16 échoue désormais quand la garde est posée et
+qu'aucune règle d'impression qui nomme `tabpanel` ne porte `!important`, et son message prescrit
+`[role="tabpanel"][hidden] { display: block !important; }`. **Limite dite** : entre deux déclarations `!important`,
+la plus spécifique l'emporte, puis la dernière écrite ; le contrôle ne compare ni l'une ni l'autre. La règle prescrite,
+de spécificité (0,2,0), bat toujours la garde (0,1,0). Fixtures : `l16-impression-sans-important.html` (rouge, la
+prescription de la 1.68.0 mot pour mot) et `l16-impression-important.html` (verte), qui ne diffèrent que par
+`!important` ; le banc `run_impression_depliee` les imprime dans Chromium.
+
 **Revue de lecture.** `render_page.py --sections "[role=tabpanel]"` : une capture par onglet,
 lue comme un lecteur qui n'en verrait qu'un.
 
@@ -811,7 +824,10 @@ bouton, se déplie à l'impression, et suit sa ligne mère au filtrage. Composan
 
 **Contrôle mécanique.** `L17` — toute ligne `tr[data-detail]` a un `id`, un `<button
 aria-controls>` qui la vise, une cellule dont le `colspan` couvre toutes les colonnes, et une
-règle `@media print` qui la déplie.
+règle `@media print` qui la déplie. Depuis TF-3236 (15/12/2026), comme pour L16 : sous la garde de L23, cette règle
+porte `!important` (`tr[data-detail][hidden] { display: table-row !important; }`, la forme que la 1.68.0 a posée au
+gabarit), sinon L17 échoue. Fixtures : `l17-impression-sans-important.html` (rouge) et `l17-depliant-conforme.html`
+(verte, qui portait jusqu'ici la règle perdante).
 
 **Revue de lecture.** Que le détail dise plus que la ligne — sinon c'est un dépliant qui cache
 trop peu (L9).
@@ -2190,6 +2206,6 @@ texte coupé, largeur bridée, tooltip vide, barème absent, colonne calculée s
 valeur opaque, table non filtrable, surlignage à padding, collision de nom de classe,
 ancre morte, entrée de sommaire muette, chapitre sans chapeau, lien muet, détail vide,
 table sans mode d'emploi, littéral `null`, promesse de commentaire non tenue — plus une fixture verte qui les passe toutes.
-Une règle sans fixture rouge n'est pas un contrôle. **164 cas de lisibilité, 88 rouges** (comptés le 15/12/2026 dans les tables `CAS` et `CAS_AVERT` de `self_test.py`, que le banc compare à ce chiffre : un cas ajouté sans mettre le compte à jour rend le self-test rouge), auxquels s'ajoutent
+Une règle sans fixture rouge n'est pas un contrôle. **167 cas de lisibilité, 90 rouges** (comptés le 15/12/2026 dans les tables `CAS` et `CAS_AVERT` de `self_test.py`, que le banc compare à ce chiffre : un cas ajouté sans mettre le compte à jour rend le self-test rouge), auxquels s'ajoutent
 neuf fixtures mesurées au rendu (quatre `l2r-*`, cinq `l2g-*`), rejouées par `self_test.py` quand
 playwright est disponible.

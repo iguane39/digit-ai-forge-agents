@@ -12,7 +12,10 @@
    un element a l'interieur d'un panneau ouvre l'onglet, au CHARGEMENT comme au changement de hash
    (liens de sommaire inter-onglets, adresse partagee ; TF-3119) et l'adresse reste celle recue ; seuls
    le clic et le clavier sur un onglet l'ecrivent (TF-3233) ; a
-   l'impression, TOUS les panneaux sont visibles (regle @media print du livrable — L16 la juge).
+   l'impression, TOUS les panneaux sont visibles (regle @media print du livrable — L16 la juge) :
+     @media print { [role="tabpanel"][hidden] { display: block !important; } }
+   !important n'est pas decoratif (TF-3236) : sans lui, la garde [hidden] { display: none !important; } de L23
+   l'emporte, et aucun panneau masque ne s'imprime (mesure dans Chromium sous media print).
    Viewer-only : sans JS (export WeasyPrint), la regle print affiche tout. */
 (function (root) {
   'use strict';

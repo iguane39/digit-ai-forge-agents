@@ -349,12 +349,30 @@ l'impression de **tous** les panneaux. Contrat de marquage :
 [role="tab"][aria-selected="true"] { color: var(--blue); border-bottom-color: var(--blue); }
 [role="tab"]:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 [role="tabpanel"] { padding-top: 16px; }
-@media print { [role="tablist"] { display: none; } [role="tabpanel"][hidden] { display: block; } }
+@media print { [role="tablist"] { display: none; } [role="tabpanel"][hidden] { display: block !important; } }
 ```
+**`!important` n'est pas décoratif (TF-3236, 15/12/2026).** La garde `[hidden] { display: none !important; }` du
+boilerplate (L23) l'emporte sur toute déclaration normale, quelle que soit sa spécificité : mesuré sous `media print`
+dans Chromium, la règle sans `!important` que ce paragraphe prescrivait jusqu'à la 1.68.0 laisse chaque panneau masqué
+en `display: none`, et la page imprimée ne porte que l'onglet ouvert. C'est le défaut que la 1.68.0 a réparé pour les
+lignes dépliables (§ 10, TF-3228).
+
 Initialisation : `DigitAITabs.initAll()`. Règle **L16** de `check_html` : tout `role=tab` vise un
 `tabpanel` résolu, tout panneau est étiqueté par son onglet, les panneaux masqués sont
-réaffichés sous `@media print`. Revue de lecture : `render_page.py --sections "[role=tabpanel]"`
-capture chaque panneau.
+réaffichés sous `@media print`, et la règle qui les réaffiche porte `!important` quand la garde de L23 est posée.
+Revue de lecture : `render_page.py --sections "[role=tabpanel]"` capture chaque panneau.
+
+**Tout ce que le socle imprime déplié se réaffiche par une règle `!important` (TF-3236).** Un élément masqué par
+l'attribut `hidden` est tenu par la garde de L23 ; la règle d'impression qui le rend lisible doit la battre :
+
+| Composant | Règle d'impression | Où elle vit |
+|---|---|---|
+| Onglets (§ 9, L16) | `[role="tabpanel"][hidden] { display: block !important; }` | la page |
+| Ligne dépliable (§ 10, L17) | `tr[data-detail][hidden] { display: table-row !important; }` | la page (boilerplate) |
+| Tableau arborescent (L31) | `tr[data-arbre-cache][hidden] { display: table-row !important; }` | `table-arbre.css` |
+| Lecteur de scènes (§ 17) | `.sp-scene[hidden] { display: block !important; }` | `scene-player.css` |
+| Filtres de colonne | `tr[data-tf-hidden] { display: table-row !important; }` | la page (`composant-filtres-tableau.md`) |
+| Recherche de tableau, cartes KPI | `tr[hidden], tr[data-rech-cache] { display: table-row !important; }` | la page (`composant-recherche-tableau.md`) |
 
 ## 10 — Ligne de tableau dépliable 🔴 (dès qu'une liste a des détails ; détail à la demande sans quitter le tableau)
 

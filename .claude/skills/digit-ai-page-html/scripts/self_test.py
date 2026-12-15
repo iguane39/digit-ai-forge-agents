@@ -355,6 +355,12 @@ CAS = {
     "l16-onglets-conformes.html": set(),
     "l17-depliant-sans-bouton.html": {"L17"},
     "l17-depliant-conforme.html": set(),
+    # TF-3236 (15/12/2026) — la regle d impression que L16 et L17 prescrivaient, sans !important, perd contre la
+    # garde [hidden] de L23 : le panneau masque ne s imprime pas (mesure dans Chromium, run_impression_depliee).
+    # Les rouges portent la prescription de la 1.68.0 mot pour mot ; les vertes ne different que par !important.
+    "l16-impression-sans-important.html": {"L16"},
+    "l16-impression-important.html": set(),
+    "l17-impression-sans-important.html": {"L17"},
     # TF-0719 (31/08) — LE BADGE QUI AFFIRME UN RANG QUE RIEN NE VERIFIE. Un `span.badge.acte`,
     # titre « Decision prise le 22 aout 2026 par la direction... », a ete pose sur une decision
     # QUI N A JAMAIS ETE PRISE, sur CINQ emplacements d un livrable client — et il est passe :
@@ -2816,6 +2822,117 @@ def run_l38_bloquant():
                 b.close()
     except Exception as erreur:  # noqa: BLE001 — navigateur indisponible : dit, jamais un vert
         cas("exemple du gabarit dans Chromium — NON JOUÉ (navigateur)", True, "non joué",
+            f"{type(erreur).__name__} : {str(erreur)[:100]}")
+    finally:
+        shutil.rmtree(atelier, ignore_errors=True)
+    return out
+
+
+def run_impression_depliee():
+    """TF-3236 (15/12/2026) — ce que le socle imprime déplié se réaffiche par une règle `!important`.
+
+    La garde `[hidden] { display: none !important; }` de L23 bat toute déclaration normale : la règle d'impression que
+    les messages de L16 et L17 prescrivaient jusqu'à la 1.68.0 laissait le panneau d'onglet et la ligne de détail
+    masqués sur le papier. Cas : (1) les rouges échouent L16 et L17, et la règle que leur message prescrit, LUE dans le
+    message et jouée sur une copie de la rouge, la fait passer (TF-1013) ; (2) dans Chromium sous media print, la rouge
+    garde son élément en `display: none`, la verte et la copie corrigée l'impriment ; (3) le tableau arborescent sous la
+    garde, sans règle du livrable : `table-arbre.css` imprime les lignes repliées, et la même page privée de la ligne
+    neuve du composant (l'état de la 1.68.0, sens rouge) les garde masquées.
+    """
+    out = []
+    import tempfile
+
+    def cas(nom, ok, attendu, obtenu, detail=""):
+        out.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": attendu, "obtenu": str(obtenu)[:200],
+                    "regle": "TF-3236 impression dépliée", "detail": "" if ok else str(detail)[:300]})
+
+    # (rouge, verte, code, règle perdante écrite dans la rouge, sélecteur de l'élément masqué, display imprimé attendu)
+    paires = (("l16-impression-sans-important.html", "l16-impression-important.html", "L16",
+               '[role="tabpanel"][hidden] { display: block }', "#pan-b", "block"),
+              ("l17-impression-sans-important.html", "l17-depliant-conforme.html", "L17",
+               "tr[data-detail][hidden] { display: table-row }", "#det-1", "table-row"))
+    atelier = Path(tempfile.mkdtemp(prefix="self-test-impression-"))
+    pages = []          # (étiquette, chemin, sélecteur, display attendu)
+    try:
+        for rouge, verte, code, perdante, selecteur, attendu in paires:
+            texte = (FIXTURES / rouge).read_text(encoding="utf-8")
+            fails, _ = check(texte, regles="L")
+            vus = [f for f in fails if f.startswith(f"{code} règle d'impression")]
+            prescrite = re.search(r"Écrire `([^`]+)` sous @media print", vus[0] if vus else "")
+            cas(f"{rouge} · {code} refuse la règle d'impression sans !important, et prescrit la règle qui la bat",
+                len(vus) == 1 and prescrite is not None and "!important" in prescrite.group(1) and perdante in texte,
+                f"1 échec {code}, règle prescrite avec !important", f"{len(vus)} échec(s), prescrite "
+                f"{prescrite.group(1) if prescrite else 'absente'}", " | ".join(fails))
+            fails_v, _ = check((FIXTURES / verte).read_text(encoding="utf-8"), regles="L")
+            cas(f"{verte} · la règle !important passe {code}", not [f for f in fails_v if f.startswith(code)],
+                f"0 échec {code}", f"{len(fails_v)} échec(s)", " | ".join(fails_v))
+            pages += [(f"{rouge} (rouge)", FIXTURES / rouge, selecteur, "none"),
+                      (f"{verte} (verte)", FIXTURES / verte, selecteur, attendu)]
+            if prescrite is not None:
+                corrigee = atelier / f"remede-{rouge}"
+                corrigee.write_text(texte.replace(perdante, prescrite.group(1).rstrip(";").rstrip()), encoding="utf-8")
+                f2, _ = check(corrigee.read_text(encoding="utf-8"), regles="L")
+                restes = [f for f in f2 if f.startswith((code, "L23 "))]
+                cas(f"remède de {code} joué · la règle lue dans le message, posée sur la rouge, passe {code} et L23",
+                    not restes, f"0 échec {code}/L23", f"{len(restes)} échec(s)", " | ".join(restes))
+                pages.append((f"remède de {code} joué", corrigee, selecteur, attendu))
+        # Le tableau arborescent sous la garde, sans règle d'impression du livrable : le composant seul imprime l'arbre.
+        source = (FIXTURES / "tf-table-arbre.html").read_text(encoding="utf-8")
+        regle_composant = "tr[data-arbre-cache][hidden] { display: table-row !important; }"
+        sous_garde = source.replace("<style>\n", "<style>\n[hidden]{display:none !important}\n", 1) \
+                           .replace(" tr[hidden]{display:table-row}", "", 1)
+        arbre_vert = atelier / "arbre-sous-garde.html"
+        arbre_vert.write_text(sous_garde, encoding="utf-8")
+        arbre_rouge = atelier / "arbre-sous-garde-1.68.0.html"
+        arbre_rouge.write_text(sous_garde.replace(regle_composant, ""), encoding="utf-8")
+        cas("tf-table-arbre · la copie sous garde porte la garde, la règle du composant, et plus celle du livrable",
+            sous_garde.count(regle_composant) == 1 and "[hidden]{display:none !important}" in sous_garde
+            and "tr[hidden]{display:table-row}" not in sous_garde, "copie préparée", "voir détail",
+            "remplacements introuvables dans tf-table-arbre.html")
+    except Exception as erreur:  # noqa: BLE001 — un banc qui lève est un échec compté, pas un arrêt
+        shutil.rmtree(atelier, ignore_errors=True)
+        cas("préparation du banc d'impression", False, "jouée", type(erreur).__name__, str(erreur))
+        return out
+    try:
+        import importlib
+        importlib.import_module("playwright.sync_api")
+    except ImportError:
+        shutil.rmtree(atelier, ignore_errors=True)
+        cas("impression dans Chromium — NON JOUÉE (playwright absent)", True, "non jouée", "non jouée")
+        return out
+    from playwright.sync_api import sync_playwright
+    lignes = ("() => [...document.querySelectorAll('#t1 tbody tr')].filter(t => getComputedStyle(t).display !== 'none')"
+              ".length")
+    try:
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            try:
+                pg = b.new_page()
+                for etiquette, chemin, selecteur, attendu in pages:
+                    pg.emulate_media(media="screen")
+                    pg.goto(chemin.resolve().as_uri())
+                    ecran = pg.evaluate(f"() => getComputedStyle(document.querySelector('{selecteur}')).display")
+                    pg.emulate_media(media="print")
+                    imprime = pg.evaluate(f"() => getComputedStyle(document.querySelector('{selecteur}')).display")
+                    cas(f"{etiquette} · à l'écran masqué, imprimé {attendu}", ecran == "none" and imprime == attendu,
+                        f"écran none, impression {attendu}", f"écran {ecran}, impression {imprime}")
+                for etiquette, chemin, attendu in (("tf-table-arbre sous la garde · table-arbre.css imprime l'arbre déplié",
+                                                    arbre_vert, (3, 48)),
+                                                   ("tf-table-arbre sous la garde, sans la règle du composant (1.68.0, "
+                                                    "sens rouge) · l'arbre s'imprime replié", arbre_rouge, (3, 3))):
+                    pg.emulate_media(media="screen")
+                    pg.goto(chemin.resolve().as_uri())
+                    pg.wait_for_load_state("load")
+                    ecran = pg.evaluate(lignes)
+                    pg.emulate_media(media="print")
+                    imprime = pg.evaluate(lignes)
+                    cas(etiquette, (ecran, imprime) == attendu, f"lignes vues : écran {attendu[0]}, impression {attendu[1]}",
+                        f"écran {ecran}, impression {imprime}")
+                pg.close()
+            finally:
+                b.close()
+    except Exception as erreur:  # noqa: BLE001 — navigateur indisponible : dit, jamais un vert
+        cas("impression dans Chromium — NON JOUÉE (navigateur)", True, "non jouée",
             f"{type(erreur).__name__} : {str(erreur)[:100]}")
     finally:
         shutil.rmtree(atelier, ignore_errors=True)
@@ -10011,6 +10128,7 @@ def main():
            + run_avertissements_13_10() + run_avertissements_14_10()
            + run_accolade_dans_une_valeur() + run_compte_regles_en_prose()
            + run_classe_source_machine() + run_avertissements_15_10() + run_l7_cible_titre() + run_l38_bloquant()
+           + run_impression_depliee()
            + run_lot_v6_page() + run_lot_v7_onglets()
            + run_sections_lisibilite_publiees()
            + run_l39_graphique_maison() + run_dates_jjmm()

@@ -1668,7 +1668,7 @@ tr[data-tf-empty] td {
 <!-- COMPOSANT-EMBARQUE:DEBUT tabs.js — copie du socle digit-ai-page-html/assets/tabs.js,
      posée par digit-ai-page-html/scripts/embarquer-composants.mjs. NE PAS ÉDITER ICI : la SOURCE fait foi.
      La copie se régénère (--ecrire) et sa dérive est refusée (--constat, oracle-parite-assets). -->
-<script data-composant="tabs.js" data-empreinte="sha256:a04405d6f3b2066a4a359e7c7e69badf2150663f88ef2fe2bb915d9fed636182">
+<script data-composant="tabs.js" data-empreinte="sha256:c34f0ebbfa5c78a5818680cb7d6002ef69dd0133b935360401e01d118a800e69">
 /* Digit-AI — Onglets accessibles (TF-0425, lot Produit-05 20260820a, 21/08).
    Contrat de marquage :
      <div class="tabs" data-tabs>
@@ -1683,7 +1683,10 @@ tr[data-tf-empty] td {
    un element a l'interieur d'un panneau ouvre l'onglet, au CHARGEMENT comme au changement de hash
    (liens de sommaire inter-onglets, adresse partagee ; TF-3119) et l'adresse reste celle recue ; seuls
    le clic et le clavier sur un onglet l'ecrivent (TF-3233) ; a
-   l'impression, TOUS les panneaux sont visibles (regle @media print du livrable — L16 la juge).
+   l'impression, TOUS les panneaux sont visibles (regle @media print du livrable — L16 la juge) :
+     @media print { [role="tabpanel"][hidden] { display: block !important; } }
+   !important n'est pas decoratif (TF-3236) : sans lui, la garde [hidden] { display: none !important; } de L23
+   l'emporte, et aucun panneau masque ne s'imprime (mesure dans Chromium sous media print).
    Viewer-only : sans JS (export WeasyPrint), la regle print affiche tout. */
 (function (root) {
   'use strict';

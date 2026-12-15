@@ -15,7 +15,7 @@ th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line)}
 </style><!-- COMPOSANT-EMBARQUE:DEBUT table-arbre.css — copie du socle digit-ai-page-html/assets/table-arbre.css,
      posée par digit-ai-page-html/scripts/embarquer-composants.mjs. NE PAS ÉDITER ICI : la SOURCE fait foi.
      La copie se régénère (--ecrire) et sa dérive est refusée (--constat, oracle-parite-assets). -->
-<style data-composant="table-arbre.css" data-empreinte="sha256:988dd2b2b2ffe3f344882523c74172d3772b5c68d57595fe6204187ed9158cc5">
+<style data-composant="table-arbre.css" data-empreinte="sha256:b86d433aaf7ba90a9433bfffccd676d2fe62f9b06c8f998aff44478a2d39df32">
 /* Digit-AI — TABLEAU ARBORESCENT, feuille du composant (TF-0952, 08/09/2026).
 
    Elle ne fait que TROIS choses, et chacune repond a un constat mesure sur le livrable qui a
@@ -106,10 +106,15 @@ tr[data-niveau="3"] > td:first-child { background-position: 60px 0; }
 .arbre-compte { font-variant-numeric: tabular-nums; }
 
 /* AU PRINT, L'ARBRE EST DEPLIE et ses commandes disparaissent : un document imprime ne se
-   deplie pas, et un bouton sur papier est un defaut. La reaffichage de `tr[hidden]` reste la
-   regle du livrable, comme pour les filtres. */
+   deplie pas, et un bouton sur papier est un defaut. La reaffichage des autres `tr[hidden]`
+   (filtres, recherche) reste la regle du livrable.
+   TF-3236 (15/12/2026) : la ligne repliee par l'arbre se reaffiche ICI, et en `!important`. La
+   laisser a la regle du livrable la livrait a la garde `[hidden] { display: none !important; }`
+   de L23, qui bat toute declaration normale : mesure dans Chromium sous media print, l'arbre
+   replie a l'ecran s'imprimait replie. */
 @media print {
   .arbre-commandes, .arbre-chevron { display: none; }
+  tr[data-arbre-cache][hidden] { display: table-row !important; }
 }
 </style>
 <!-- COMPOSANT-EMBARQUE:FIN table-arbre.css -->

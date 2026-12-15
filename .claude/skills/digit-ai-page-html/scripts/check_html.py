@@ -146,6 +146,33 @@ GLYPHES_SURS = set("–—‘’“”•…‹›«»·×→←↑↓↔✓✔�
 # L16 / L17 : réaffichage à l'impression (composants tabs.js et table-detail.js).
 RE_PRINT_TABPANEL = re.compile(r"@media\s+print[^{]*\{[\s\S]*?tabpanel", re.I)
 RE_PRINT_DETAIL = re.compile(r"@media\s+print[^{]*\{[\s\S]*?data-detail", re.I)
+# TF-3236 (15/12/2026) — DEUX RÈGLES DU SOCLE SE CONTREDISAIENT, ET SEULE L'IMPRESSION LE MONTRAIT. L23 exige la garde
+# `[hidden] { display: none !important; }` sur toute page qui emploie `hidden` ; L16 et L17 prescrivaient de réafficher
+# les panneaux d'onglets et les lignes de détail sous `@media print` par une déclaration NORMALE. Une déclaration
+# normale ne bat jamais une déclaration `!important`, quelle que soit sa spécificité : mesuré dans Chromium sous media
+# print, le panneau masqué reste `display: none`, et la page imprimée perd tous ses onglets sauf le premier. Les lignes
+# dépliables ont été réparées en 1.68.0 (TF-3228) ; les messages de L16 et L17 prescrivaient encore la forme perdante.
+# Le contrôle lit les règles d'impression qui nomment le composant et exige `!important` quand la garde est posée.
+def reaffichages_imprimes(styles, motif: str) -> list:
+    """Les règles sous `@media print` dont le sélecteur nomme `motif` et qui posent un `display` autre que `none` :
+    [(sélecteur, valeur)], la valeur telle qu'écrite (minuscules), `!important` compris."""
+    out = []
+    for sel, decl, ctx in regles_css(styles, avec_contexte=True):
+        if "print" not in ctx or motif not in sel:
+            continue
+        val = (decl.get("display") or "").strip()
+        if val and val.split()[0] != "none":
+            out.append((sel, val))
+    return out
+
+
+def garde_hidden_posee(css) -> bool:
+    """La garde de L23, `[hidden] { display: none !important; }`, dans les règles (sélecteur, déclarations)."""
+    for sel, d in css:
+        valeur = (d.get("display") or "") if isinstance(d, dict) else str(d)
+        if "[hidden]" in sel and "none" in valeur and "!important" in valeur:
+            return True
+    return False
 
 # Classes qui désignent une valeur mise en avant.
 # TF-0433 (lot Produit-05 20260820b) : « note » est AMBIGU — note chiffrée ou remarque (« card note »).
@@ -4816,10 +4843,24 @@ def check_lisibilite(html: str, a: Arbre):
         if not lb or lb not in ids or ids[lb].att("role") != "tab":
             fails.append(f"L16 panneau #{p.att('id') or '?'} sans onglet étiqueteur — "
                          "aria-labelledby doit viser son role=\"tab\".")
-    if panels and any("hidden" in p.attrs for p in panels) and not RE_PRINT_TABPANEL.search(html):
+    panneaux_masques = panels and any("hidden" in p.attrs for p in panels)
+    if panneaux_masques and not RE_PRINT_TABPANEL.search(html):
         fails.append("L16 panneaux d'onglets masqués et aucune règle @media print ne les "
                      "réaffiche — à l'impression, TOUS les panneaux se lisent "
-                     "([role=\"tabpanel\"][hidden] { display: block } sous @media print).")
+                     "([role=\"tabpanel\"][hidden] { display: block !important; } sous @media print : sans "
+                     "`!important`, la garde `[hidden]` de L23 l'emporte et le panneau ne s'imprime pas).")
+    # TF-3236 — la règle d'impression existe, mais elle PERD contre la garde de L23 (voir `reaffichages_imprimes`).
+    # Un panneau que le balisage n'écrit pas `hidden` le devient au chargement (tabs.js) : la garde suffit à juger.
+    elif panels and garde_hidden_posee(css):
+        regles_imp = reaffichages_imprimes(a.styles, "tabpanel")
+        if regles_imp and not any("!important" in v for _, v in regles_imp):
+            sel, val = regles_imp[0]
+            fails.append(
+                f"L16 règle d'impression des panneaux sans `!important` : « {sel} {{ display: {val} }} » sous "
+                "@media print perd contre la garde `[hidden] { display: none !important; }` de L23 — une déclaration "
+                "normale ne bat jamais une déclaration `!important`, et aucun panneau masqué ne s'imprime (mesuré "
+                "dans Chromium sous media print, TF-3236). Écrire `[role=\"tabpanel\"][hidden] { display: block "
+                "!important; }` sous @media print.")
 
     # --- L42 : un lien mène d'abord à la cible de son propre onglet (TF-3220, RA-243) -----------
     # Voir `RE_CODE_ONGLET` pour le fait, les définitions et la sévérité. AVERTISSEMENT.
@@ -4871,7 +4912,19 @@ def check_lisibilite(html: str, a: Arbre):
     if details and not RE_PRINT_DETAIL.search(html):
         fails.append("L17 lignes de détail présentes et aucune règle @media print ne les "
                      "déplie — à l'impression, le détail se lit "
-                     "(tr[data-detail][hidden] { display: table-row } sous @media print).")
+                     "(tr[data-detail][hidden] { display: table-row !important; } sous @media print : sans "
+                     "`!important`, la garde `[hidden]` de L23 l'emporte et le détail ne s'imprime pas).")
+    # TF-3236 — même conflit que L16 : la règle d'impression existe et perd contre la garde de L23.
+    elif details and garde_hidden_posee(css):
+        regles_imp = reaffichages_imprimes(a.styles, "data-detail")
+        if regles_imp and not any("!important" in v for _, v in regles_imp):
+            sel, val = regles_imp[0]
+            fails.append(
+                f"L17 règle d'impression des lignes de détail sans `!important` : « {sel} {{ display: {val} }} » "
+                "sous @media print perd contre la garde `[hidden] { display: none !important; }` de L23 — une "
+                "déclaration normale ne bat jamais une déclaration `!important`, et aucun détail fermé ne s'imprime "
+                "(mesuré dans Chromium sous media print, TF-3228, TF-3236). Écrire `tr[data-detail][hidden] { display: "
+                "table-row !important; }` sous @media print.")
 
     # --- L25 : au-delà de trois chapitres, un sommaire (TF-0772, 02/09) ----------------
     #
@@ -6998,6 +7051,12 @@ def non_juge(classe: str = CLASSE_PAR_DEFAUT, origine: str = "", feuilles=None) 
         "de tableau est INFÉRÉ par sa première cellule (code ou libellé d'un seul onglet) ; une ligne qui ne le nomme pas, ou "
         "qui en nomme deux, laisse décider le panneau qui la contient. Un renvoi voulu vers l'autre parcours que le lien ne "
         "nomme pas (ni texte, ni title, ni aria-label) est accusé : la revue de lecture le juge",
+        # TF-3236 (15/12/2026) — ce que L16 et L17 ne comparent pas entre deux déclarations `!important`.
+        "LA RÈGLE D'IMPRESSION QUI RÉAFFICHE un panneau d'onglet ou une ligne de détail doit porter `!important` sous la "
+        "garde de L23 (L16, L17) ; entre deux déclarations `!important`, la plus spécifique l'emporte puis la dernière "
+        "écrite, et le contrôle ne compare ni l'une ni l'autre : une règle `!important` moins spécifique que la garde, ou "
+        "aussi spécifique et écrite avant elle, perd encore. La forme prescrite (`[role=\"tabpanel\"][hidden]`, "
+        "`tr[data-detail][hidden]`) bat toujours la garde",
         "UNE INFOBULLE QUI PARAPHRASE n'est pas jugée. L3 bis voit la redite exacte de la cible et "
         "de son voisinage, la recopie d'une cible de lien ou d'une légende, et, ligne par ligne, "
         "la recopie du texte de SON groupe SVG ou de SA ligne de tableau, préfixe de code retiré "

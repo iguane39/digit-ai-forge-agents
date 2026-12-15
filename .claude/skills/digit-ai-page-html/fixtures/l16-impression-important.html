@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — L16 — impression des onglets avec important</title>
+<!--
+  TF-3236 (15/12/2026) — VERTE. La rouge l16-impression-sans-important.html, et la regle
+  d impression que le message de L16 prescrit desormais, avec !important : elle bat la garde de
+  L23 (deux declarations !important, la plus specifique l emporte), et le second panneau
+  s imprime. Attendu : aucun code L.
+-->
+<style>
+/* garde TF-0733 : l'attribut hidden reste souverain face a tout display explicite */
+[hidden]{display:none !important}
+:root{--ink:#0F172A;--mark:#FEF08A;--head:"Roboto",system-ui,sans-serif;
+ --sans:"DM Sans",system-ui,sans-serif;--w:min(92vw,1680px)}
+body{margin:0;font-family:var(--sans)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+mark.find{background:var(--mark);color:inherit;padding:0;margin:0;display:inline}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff} [role="tabpanel"][hidden] { display: block !important; }}
+
+</style></head>
+<body><main class="wrap">
+<h1>L16 — impression des onglets</h1>
+<div class="tabs" data-tabs><div role="tablist" aria-label="Chapitres"><button type="button" role="tab" id="tab-a" aria-controls="pan-a" aria-selected="true">Synthese</button><button type="button" role="tab" id="tab-b" aria-controls="pan-b" aria-selected="false" tabindex="-1">Constats</button></div><section role="tabpanel" id="pan-a" aria-labelledby="tab-a"><p>Le verdict tient en une phrase.</p></section><section role="tabpanel" id="pan-b" aria-labelledby="tab-b" hidden><p>Trois constats, que le lecteur du papier doit lire.</p></section></div></main></body></html>

@@ -88,8 +88,13 @@ tr[data-niveau="3"] > td:first-child { background-position: 60px 0; }
 .arbre-compte { font-variant-numeric: tabular-nums; }
 
 /* AU PRINT, L'ARBRE EST DEPLIE et ses commandes disparaissent : un document imprime ne se
-   deplie pas, et un bouton sur papier est un defaut. La reaffichage de `tr[hidden]` reste la
-   regle du livrable, comme pour les filtres. */
+   deplie pas, et un bouton sur papier est un defaut. La reaffichage des autres `tr[hidden]`
+   (filtres, recherche) reste la regle du livrable.
+   TF-3236 (15/12/2026) : la ligne repliee par l'arbre se reaffiche ICI, et en `!important`. La
+   laisser a la regle du livrable la livrait a la garde `[hidden] { display: none !important; }`
+   de L23, qui bat toute declaration normale : mesure dans Chromium sous media print, l'arbre
+   replie a l'ecran s'imprimait replie. */
 @media print {
   .arbre-commandes, .arbre-chevron { display: none; }
+  tr[data-arbre-cache][hidden] { display: table-row !important; }
 }

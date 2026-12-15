@@ -17,6 +17,10 @@
   prose ou un lien, une emphase et un jeton de code sont suivis d une ponctuation. Attendu :
   AUCUN code L. Le contournement subi — prefixer le selecteur d une classe — n est ecrit nulle
   part, et n a pas a l etre : c est l oracle qui doit evaluer ce qu il sait lire.
+
+  TF-3236 (15/12/2026) : la regle prescrite porte desormais !important. Sans lui, la garde
+  [hidden]{display:none !important} de L23 l emporte et aucun panneau masque ne s imprime
+  (mesure dans Chromium sous media print). La page rejoue la NOUVELLE prescription, mot pour mot.
 -->
 <style>
 /* garde TF-0733 : l'attribut hidden reste souverain face a tout display explicite */
@@ -28,7 +32,7 @@ body{margin:0;font-family:var(--sans);color:var(--ink)}
 mark.find{background:var(--mark);color:inherit;padding:0;margin:0;display:inline}
 @media (max-width:640px){.wrap{padding:10px}}
 /* LA REGLE PRESCRITE PAR LE MESSAGE DE L16, mot pour mot. */
-@media print{body{background:#fff} [role="tabpanel"][hidden]{display:block}}
+@media print{body{background:#fff} [role="tabpanel"][hidden] { display: block !important; }}
 </style></head>
 <body><main class="wrap">
 <h1>La regle d impression prescrite par L16</h1>
