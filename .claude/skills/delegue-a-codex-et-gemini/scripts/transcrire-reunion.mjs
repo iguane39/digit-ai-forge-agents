@@ -25,18 +25,25 @@
  *   --participants : séparés par des points-virgules, ou par des virgules s'il n'y a aucun point-virgule.
  *   --travail : hors de tout dépôt git (le lanceur refuse un dossier jetable sous un dépôt) ; une tranche par sous-dossier tNN,
  *     plus index.json (découpe), reunion.json (identification) et resultats/tNN.json (sortie du lanceur, tranche par tranche).
- *     Chaque essai de transcription d'une tranche écrit SES fichiers (essai-K.transcript.json, essai-K.contexte.txt, resultats/
- *     tNN.essai-K.json) et une ligne d'essais.jsonl ; il n'est PROMU à la place du transcript actif (transcript.json, contexte.txt,
- *     provenance.json, resultats/tNN.json) qu'après un verdict PASS ou PARTIEL du lanceur (T7). Un essai en FAIL laisse le transcript
- *     acquis intact (le FAIL se dit, le transcript acquis reste assemblé) et garde son fichier sous transcript-fail.json.
+ *     Chaque essai de transcription d'une tranche travaille dans SON dossier, tNN.essai-K, à côté de tNN (V23) : la copie de la tranche
+ *     audio et le contexte de CET appel (contexte.txt), rien d'autre. L'agent n'y voit ni l'ancien contexte, ni le transcript acquis, ni
+ *     essais.jsonl, ni transcript-fail.json. Le contexte passe au lanceur par fichier (--fichier-contexte), jamais en argument. Le lanceur
+ *     écrit son résultat dans resultats/tNN.essai-K.json. Un essai n'est PROMU qu'après un verdict PASS ou PARTIEL du lanceur (T7) : son
+ *     dossier se complète d'abord (contexte.txt, provenance.json, resultat.json, essais.jsonl), puis BASCULE (V28) : tNN est mis de côté
+ *     (tNN.acquis), le dossier de l'essai est renommé en tNN (c'est ce renommage qui bascule), tNN.acquis est supprimé. Une coupure à
+ *     n'importe quelle opération laisse l'ancien essai entier (tNN, ou tNN.acquis que lit l'assemblage) ou le nouveau entier (tNN) ; la reprise
+ *     suivante rend la chaîne à un état net avant toute découpe (bascule menée à son terme, dossiers d'essai abandonnés supprimés).
+ *     Un essai en FAIL laisse le transcript acquis intact (le FAIL se dit, le transcript acquis reste assemblé) et garde son fichier sous
+ *     tNN/transcript-fail.json ; son historique va à tNN/essais.jsonl.
  *     reunion.json s'écrit après la garde des contextes, jamais avant : une reprise sous le contexte d'un autre client n'altère rien.
  * Reprise : un dossier de travail déjà découpé du même audio est repris ; une tranche déjà transcrite (PASS ou PARTIEL) n'est pas
  *   refaite, sauf --refaire (toutes) ou --refaire-tranches (celles nommées), retranscrites sous le contexte de cet appel.
- *   Provenance (T24) : chaque transcript retenu porte sa provenance (empreintes de la tranche et du contexte normalisé, modèle
- *   demandé, version du contrat de la chaîne). Elle est vérifiée avant toute reprise. Un contexte différent de celui de l'appel (dans
- *   provenance.json ou contexte.txt) n'est jamais refait en silence : la garde TF-3184 arrête TOUT (code 1, tranches nommées, rien d'écrit,
- *   remède --refaire-tranches). Les autres écarts (autre --modele, autre version du contrat, autre tranche) font refaire la tranche
- *   concernée, dite dans tranches[].refaite_pour. Une tranche sans provenance.json mais au contexte.txt égal au contexte de l'appel
+ *   Provenance (T24, V23) : chaque transcript retenu porte sa provenance (empreintes de la tranche et du contexte normalisé, modèle
+ *   demandé, effort demandé, modèle effectif lu dans la sortie du lanceur, version du contrat de la chaîne). Elle est vérifiée avant toute
+ *   reprise. Un contexte différent de celui de l'appel (dans provenance.json ou contexte.txt) n'est jamais refait en silence : la garde
+ *   TF-3184 arrête TOUT (code 1, tranches nommées, rien d'écrit, remède --refaire-tranches). Les autres écarts (autre --modele, autre
+ *   --effort, autre modèle effectif, autre version du contrat, autre tranche) font refaire la tranche concernée, dite dans
+ *   tranches[].refaite_pour. Le modèle effectif de cet appel se lit par un lancement À BLANC du lanceur (aucun agent, aucun quota). Une tranche sans provenance.json mais au contexte.txt égal au contexte de l'appel
  *   (dossier antérieur au lot) est reprise sans relance ; sans les deux, elle est refaite.
  *   decouper.py réutilise aussi les tranches dont le fichier est intact (empreinte par tranche dans index.json) au lieu de tout réécrire.
  * Parallèle (T24) : --parallele <N> (défaut 1, au plus 3) lance au plus N transcriptions à la fois, chacune par un lancement
@@ -45,13 +52,19 @@
  * Chevauchement (T24) : --chevauchement-s <s> (défaut 0, au plus 15, et au plus la moitié de --tranche-s) fait commencer chaque
  *   tranche après la première <s> secondes avant la fin de la précédente ; l'assemblage ne garde chaque tour de la zone recouverte
  *   que d'une des deux tranches (assembler.py). Il suit la découpe : changer cette valeur sur un dossier repris est un refus.
- * Sorties (T27) : stdout, --sortie et les messages d'erreur ne recopient ni le titre, ni les participants, ni le contexte : ils
- *   rendent l'empreinte courte du contexte (12 caractères du sha256 du texte normalisé) et les numéros de tranche.
+ * Sorties (T27, V28) : stdout, --sortie et les messages d'erreur ne recopient ni le titre, ni les participants, ni le contexte : ils
+ *   rendent l'empreinte courte du contexte (12 caractères du sha256 du texte normalisé) et les numéros de tranche. Ils ne recopient pas non
+ *   plus le `motif` libre du lanceur (texte d'agent ou de fichier, il peut porter un nom) : chaque tranche non PASS porte `motif_code` (un
+ *   code : delai_atteint, audio_non_entendu, transcript_absent, transcript_illisible, transcript_sans_tour, erreur_protocole,
+ *   permission_refusee, tours_invalides, horodatages_illisibles, horodatages_en_recul, horodatages_hors_audio, transcript_tronque,
+ *   fichier_essai_absent, sortie_lanceur_illisible, agent_en_echec, motif_non_classe ; `motif_codes` quand il y en a plusieurs), ses
+ *   comptes (`controle` : tours, mots, couverture…) et `detail`, le fichier du dossier de travail qui porte le résultat complet du lanceur.
+ *   Un refus du lanceur rend de même `motif_code` (nom_interdit, option_refusee, audio_absent, dossier_sous_depot, refus_du_lanceur).
  * Recette (simulation du geste transcrire) : comme la recette du lanceur, AGENT_TIERS_AGY_JS désigne un script JS qui tient lieu
  *   d'agy.exe, sur un poste factice (USERPROFILE et LOCALAPPDATA vers des dossiers jetables) ; aucun agent réel n'est lancé.
  *   AGENT_TIERS_PYTHON choisit l'interpréteur Python (défaut : python).
  * Sortie : JSON {verdict, reunion {date, debut, contexte_empreinte}, transcript, decoupe, tranches:[{tranche, verdict, duree_s, reprise,
- *   essai, motif}], assemblage}
+ *   essai, motif_code, detail, controle}], assemblage}
  * Exit : 0 PASS (toutes les tranches PASS, transcript écrit), ou ABSENT (Antigravity non configuré : rien n'est transcrit, ce
  *          n'est pas une erreur, Claude n'écoute pas un audio et le dit)
  *        · 1 FAIL (contextes divergents, aucune trame MPEG lisible, aucune tranche transcrite, assemblage impossible)
@@ -63,7 +76,8 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync, statSync, rmSync, renameSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync, mkdtempSync, statSync, rmSync, renameSync, copyFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -78,7 +92,8 @@ const TRANCHE_MAX_S = 1200;
 const CHEVAUCHEMENT_MAX_S = 15;
 const PARALLELE_MAX = 3;
 // Version du contrat de provenance de la chaîne : à changer quand le format d'un transcript retenu ou ce que la provenance vérifie change.
-const CONTRAT = 2;
+// 3 (V23 et V28, campagne trio-1.14) : la provenance dit aussi l'effort demandé et le modèle effectif, et un essai a son dossier propre.
+const CONTRAT = 3;
 
 const args = process.argv.slice(2);
 const present = (n) => args.includes(n);
@@ -110,8 +125,11 @@ Le contexte est obligatoire. Une option inconnue, un argument isolé ou une opti
 --parallele : au plus 3 transcriptions à la fois, ordre des tranches conservé ; défaut 1. Le gain de temps n'est PAS mesuré sur le
   quota réel de l'abonnement : mesurer sur 2 tranches avant d'en lancer plusieurs dizaines.
 --chevauchement-s : recouvre chaque tranche sur la fin de la précédente ; l'assemblage ne garde chaque tour de la zone que d'une tranche.
-Les sorties ne recopient ni titre, ni participants, ni contexte : une empreinte courte du contexte et les numéros de tranche.
-Reprise : un contexte différent de celui de l'appel arrête tout (code 1, --refaire-tranches pour le lever) ; un autre modèle, contrat ou tranche refait la tranche.
+Les sorties ne recopient ni titre, ni participants, ni contexte : une empreinte courte du contexte et les numéros de tranche. Elles ne recopient
+  pas non plus le motif libre du lanceur : un code (tranches[].motif_code), les comptes (controle) et le fichier de détail (tranches[].detail).
+Chaque essai travaille dans son dossier propre (tNN.essai-K : la tranche audio et le contexte de cet appel) et bascule d'un renommage de dossier.
+Reprise : un contexte différent de celui de l'appel arrête tout (code 1, --refaire-tranches pour le lever) ; un autre modèle (demandé ou effectif),
+  un autre effort, un autre contrat ou une autre tranche refait la tranche.
 Exit : 0 PASS ou ABSENT · 1 FAIL · 2 refus d'usage · 3 prérequis absent (Python 3) · 4 PARTIEL.
 `;
 if (present("--aide")) { process.stdout.write(AIDE); process.exit(0); }
@@ -188,6 +206,7 @@ const refaireTout = present("--refaire");
 const refaireListe = (opt("--refaire-tranches") || "").split(",").map((s) => s.trim()).filter(Boolean).map(Number);
 if (present("--refaire-tranches") && (!refaireListe.length || refaireListe.some((n) => !Number.isInteger(n) || n < 1))) refus("--refaire-tranches : des numéros de tranche séparés par des virgules (2,5)");
 const modeleDemande = opt("--modele");   // le modèle demandé à cet appel (null : celui du lanceur) ; fait partie de la provenance
+const effortDemande = opt("--effort");   // V23 : l'effort demandé à cet appel (null : celui du lanceur) ; fait partie de la provenance
 
 // 3. Prérequis : Python 3 pour la découpe et l'assemblage.
 const essai = spawnSync(PYTHON, ["-I", "-c", "import sys; print(sys.version_info[0])"], { encoding: "utf8" });
@@ -199,6 +218,33 @@ const python = (script, a) => {
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* jugé par le code */ }
   return { code: r.status, j: j || {}, stderr: (r.stderr || "").slice(-1500) };
 };
+
+// 3 bis. V28 : avant toute découpe, le dossier de travail revient à un état net. La bascule d'un essai (voir `promouvoir`) met tNN de côté
+//    (tNN.acquis) puis renomme le dossier de l'essai en tNN. Une chaîne coupée entre les deux renommages laisse tNN absent : le dossier de
+//    l'essai, complet (la bascule ne commence qu'une fois l'essai complet), prend alors la place, et l'ancien est supprimé ; une chaîne coupée
+//    après le second renommage laisse tNN.acquis à supprimer. Un dossier d'essai que rien n'a promu (coupure en cours d'essai, essai en FAIL
+//    coupé avant son nettoyage) n'a aucune valeur : il est supprimé, l'essai sera refait.
+const renommer = (de, vers) => {   // Windows refuse parfois un renommage de dossier tant qu'un antivirus ou l'indexeur le tient : quelques reprises
+  for (let n = 0; ; n++) {
+    try { renameSync(de, vers); return; } catch (e) { if (n >= 8 || !["EPERM", "EBUSY", "EACCES"].includes(e.code)) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150); }
+  }
+};
+const basculesReparees = [];
+if (existsSync(travail)) {
+  const noms = readdirSync(travail);
+  for (const nom of noms) {
+    const m = /^(t\d+)\.acquis$/.exec(nom);
+    if (!m) continue;
+    const actif = join(travail, m[1]);
+    if (!existsSync(actif)) {
+      const essais = noms.filter((x) => new RegExp(`^${m[1]}\\.essai-\\d+$`).test(x));
+      if (essais.length === 1) { renommer(join(travail, essais[0]), actif); basculesReparees.push({ dossier: m[1], issue: "menee_a_son_terme" }); }
+      else { renommer(join(travail, nom), actif); basculesReparees.push({ dossier: m[1], issue: "ancien_essai_remis" }); continue; }
+    } else basculesReparees.push({ dossier: m[1], issue: "menee_a_son_terme" });
+    rmSync(join(travail, nom), { recursive: true, force: true });
+  }
+  for (const nom of readdirSync(travail)) if (/^t\d+\.essai-\d+$/.test(nom)) rmSync(join(travail, nom), { recursive: true, force: true });
+}
 
 // 4. Découpe (refaite à l'identique sur un dossier repris du même audio ; refusée sur un dossier découpé autrement).
 mkdirSync(travail, { recursive: true });
@@ -236,10 +282,31 @@ const ecartProvenance = (t) => {
   if (p.contrat !== CONTRAT) return "version du contrat de la chaîne différente";
   if (p.tranche_empreinte !== (t.empreinte || sha256(readFileSync(join(travail, t.dossier, t.fichier))))) return "tranche différente de celle qui a été transcrite";
   if ((p.modele_demande ?? null) !== (modeleDemande ?? null)) return "modèle demandé différent";
+  if ((p.effort_demande ?? null) !== (effortDemande ?? null)) return "effort demandé différent";
+  const attendu = modeleEffectifAttendu();
+  if (attendu && typeof p.modele_effectif === "string" && p.modele_effectif !== attendu) return "modèle effectif différent";
   return null;
 };
+/** V23 : le modèle que le lanceur emploierait pour cet appel : --modele tel quel, sinon celui que le lanceur choisit (référentiel, suffixe d'effort
+ *  d'Antigravity), lu par un lancement À BLANC dans un dossier jetable vide d'un MP3 : aucun agent lancé, aucun quota, aucun contenu client sur la
+ *  ligne. null quand il ne se lit pas : la comparaison est alors sautée, jamais une tranche refaite sur une supposition. */
+let modeleAttendu;
+const modeleEffectifAttendu = () => {
+  if (modeleAttendu !== undefined) return modeleAttendu;
+  if (modeleDemande) return (modeleAttendu = modeleDemande);
+  const vide = mkdtempSync(join(tmpdir(), "reunion-modele-"));
+  try {
+    writeFileSync(join(vide, "x.mp3"), "");
+    const r = spawnSync(process.execPath, [LANCEUR, "transcrire", "--agent", "antigravity", "--dossier", vide, "--audio", "x.mp3", "--a-blanc", ...(effortDemande ? ["--effort", effortDemande] : [])],
+      { encoding: "utf8", windowsHide: true });
+    let j = null; try { j = JSON.parse(r.stdout); } catch { /* sautée plus bas */ }
+    return (modeleAttendu = j && j.verdict === "A_BLANC" && typeof j.modele === "string" && j.modele ? j.modele : null);
+  } finally { rmSync(vide, { recursive: true, force: true }); }
+};
+/** Le résultat du lanceur qui accompagne le transcript actif d'une tranche : resultat.json de son dossier (V28), ou resultats/tNN.json (dossier antérieur). */
+const resultatActif = (t) => lireJson(join(travail, t.dossier, "resultat.json")) ?? lireJson(join(travail, "resultats", `${t.dossier}.json`));
 const plan = index.tranches.map((t) => {
-  const ancien = lireJson(join(travail, "resultats", `${t.dossier}.json`));
+  const ancien = resultatActif(t);
   const aRefaire = refaireTout || refaireListe.includes(t.tranche);
   const acquis = Boolean(ancien && ["PASS", "PARTIEL"].includes(ancien.verdict) && existsSync(join(travail, t.dossier, "transcript.json")));
   const ecart = acquis && !aRefaire && !contexteDiffere(t) ? ecartProvenance(t) : null;
@@ -271,52 +338,108 @@ const heure = () => new Date().toTimeString().slice(0, 8);
 /** Le rang du prochain essai d'une tranche : une ligne d'essais.jsonl par essai déjà joué. */
 const prochainEssai = (dossier) => { const f = join(dossier, "essais.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).length + 1 : 1; };
 
-/** Promeut un essai PASS ou PARTIEL à la place du transcript actif. Le contexte et le transcript d'abord, la provenance en dernier :
- *  une coupure entre les deux laisse une provenance qui ne concorde pas, donc une tranche refaite, jamais un transcript sans témoin. */
-function promouvoir(dossier, t, k, resultatEssai, provenance) {
-  renameSync(join(dossier, `essai-${k}.contexte.txt`), join(dossier, "contexte.txt"));
-  renameSync(join(dossier, `essai-${k}.transcript.json`), join(dossier, "transcript.json"));
-  renameSync(resultatEssai, join(travail, "resultats", `${t.dossier}.json`));
-  rmSync(join(dossier, "transcript-fail.json"), { force: true });   // le fichier d'un échec antérieur n'a plus lieu d'être : le transcript actif est neuf
-  writeFileSync(join(dossier, "provenance.json"), JSON.stringify(provenance, null, 1) + "\n");
+/** V28 : promeut un essai PASS ou PARTIEL à la place du transcript actif, par un RENOMMAGE DE DOSSIER. Le dossier de l'essai est déjà complet
+ *  (transcript, contexte, provenance, résultat, historique) : rien ne s'écrit plus dans tNN. Le premier renommage met l'ancien essai de côté,
+ *  entier ; le second, qui met le nouveau en place, est ce qui bascule ; la suppression de l'ancien n'est que du ménage. Une coupure entre les
+ *  deux renommages est résolue à la lecture (assembler.py lit tNN.acquis quand tNN manque) et à l'ouverture de la chaîne suivante. */
+function promouvoir(actif, dossierEssai) {
+  const acquis = `${actif}.acquis`;
+  rmSync(acquis, { recursive: true, force: true });   // un reste d'une bascule déjà menée à son terme
+  renommer(actif, acquis);
+  renommer(dossierEssai, actif);
+  rmSync(acquis, { recursive: true, force: true });
+}
+
+/** V28 : le code d'un motif libre du lanceur (PARTIEL ou FAIL). Le texte du lanceur peut porter ce que l'agent a écrit : il reste dans le fichier de
+ *  détail, sur disque ; les sorties ne portent que ces codes, que l'appelant sait lire. Un verdict non PASS sans motif reconnu : `motif_non_classe`. */
+function codesMotif(j) {
+  const m = String(j.motif || ""), statut = String(j.statut || ""), codes = [];
+  const a = (c) => { if (!codes.includes(c)) codes.push(c); };
+  if (j.verdict === "PASS") return codes;
+  if (j.delai_atteint === true || statut === "delai depasse" || /délai atteint/.test(m)) a("delai_atteint");
+  if (/l'agent dit ne pas entendre l'audio/.test(m)) a("audio_non_entendu");
+  if (/aucun transcript écrit/.test(m)) a("transcript_absent");
+  if (/transcript illisible/.test(m)) a("transcript_illisible");
+  if (/sans aucun tour (de parole|valide)/.test(m)) a("transcript_sans_tour");
+  if (statut === "erreur de protocole" || /enveloppe d'Antigravity illisible/.test(m)) a("erreur_protocole");
+  if (/^permission refusée/.test(statut) || /permission/.test(m)) a("permission_refusee");
+  if (/tour\(s\) invalide\(s\) écarté\(s\)/.test(m)) a("tours_invalides");
+  if (/horodatage\(s\) illisible\(s\)/.test(m)) a("horodatages_illisibles");
+  if (/horodatage\(s\) en recul/.test(m)) a("horodatages_en_recul");
+  if (/horodatages au-delà de l'audio/.test(m)) a("horodatages_hors_audio");
+  if (/transcript tronqué/.test(m)) a("transcript_tronque");
+  if (/mais le fichier de l'essai/.test(m)) a("fichier_essai_absent");
+  if (/^sortie du lanceur illisible/.test(m)) a("sortie_lanceur_illisible");
+  if (!codes.length && /^echec/.test(statut)) a("agent_en_echec");
+  if (!codes.length) a("motif_non_classe");
+  return codes;
+}
+/** V28 : le code d'un refus du lanceur (son message peut citer un nom, un fichier ou une valeur : il reste dans le fichier de détail). */
+function codeRefus(j) {
+  const m = String(j.message || "");
+  if (/nom interdit/i.test(m)) return "nom_interdit";
+  if (/fichier audio absent/.test(m)) return "audio_absent";
+  if (/sous un dépôt git/.test(m)) return "dossier_sous_depot";
+  if (/option|--delai|--modele|--effort|attend une valeur/.test(m)) return "option_refusee";
+  return "refus_du_lanceur";
 }
 
 async function transcrireTranche({ t, acquis, ancien, refaitePour }) {
-  const dossier = join(travail, t.dossier);
-  const k = prochainEssai(dossier);
+  const actif = join(travail, t.dossier);
+  const k = prochainEssai(actif);
   const resultatEssai = join(travail, "resultats", `${t.dossier}.essai-${k}.json`);
-  writeFileSync(join(dossier, `essai-${k}.contexte.txt`), `${contexte}\n`);
-  const a = ["transcrire", "--agent", "antigravity", "--dossier", dossier, "--audio", t.fichier, "--duree", String(Math.max(1, Math.round(t.duree_s))), "--contexte", contexte,
-    "--nom", `essai-${k}.transcript.json`, "--sortie", resultatEssai];
+  const detail = `resultats/${t.dossier}.essai-${k}.json`;
+  // V23 : le dossier PROPRE de l'essai, à côté de la tranche : sa tranche audio (copie) et le contexte de CET appel, rien d'autre. L'agent n'y voit
+  // ni l'ancien contexte, ni le transcript acquis, ni essais.jsonl, ni transcript-fail.json. Un dossier laissé par un essai coupé est refait.
+  const dossier = join(travail, `${t.dossier}.essai-${k}`);
+  rmSync(dossier, { recursive: true, force: true });
+  mkdirSync(dossier, { recursive: true });
+  copyFileSync(join(actif, t.fichier), join(dossier, t.fichier));
+  const fichierContexte = join(dossier, "contexte.txt");
+  writeFileSync(fichierContexte, `${contexte}\n`);
+  // Le contexte passe par fichier (--fichier-contexte), jamais en argument de ligne de commande, que tout processus du poste peut lire.
+  const a = ["transcrire", "--agent", "antigravity", "--dossier", dossier, "--audio", t.fichier, "--duree", String(Math.max(1, Math.round(t.duree_s))), "--fichier-contexte", fichierContexte,
+    "--sortie", resultatEssai];
   for (const o of ["--delai", "--modele", "--effort"]) if (opt(o)) a.push(o, opt(o));
   process.stderr.write(`tranche ${t.tranche}/${index.tranches.length} : transcription lancée (${Math.round(t.duree_s)} s d'audio, essai ${k}) à ${heure()}\n`);
   const r = await lancer(process.execPath, [LANCEUR, ...a]);
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* jugé plus bas */ }
   if (!j) j = { verdict: "FAIL", motif: `sortie du lanceur illisible (code ${r.status}) : ${(r.stderr || r.stdout || "").slice(-500)}` };
-  const aEcarter = [`essai-${k}.contexte.txt`];
+  if (!existsSync(resultatEssai)) writeFileSync(resultatEssai, JSON.stringify(j, null, 1) + "\n");   // le détail complet, sur disque, pour tout verdict
   if (j.verdict === "ABSENT" || j.verdict === "REFUS") {
-    for (const f of aEcarter) rmSync(join(dossier, f), { force: true });
-    return { stop: j.verdict, j, t };
+    rmSync(dossier, { recursive: true, force: true });
+    return { stop: j.verdict, j, t, detail };
   }
-  const fichierEssai = join(dossier, `essai-${k}.transcript.json`);
+  const fichierEssai = join(dossier, "transcript.json");
   // Un PASS ou PARTIEL du lanceur sans le fichier de l'essai ne se promeut pas : il se dit FAIL, le transcript acquis reste en place.
   if (["PASS", "PARTIEL"].includes(j.verdict) && !existsSync(fichierEssai)) j = { ...j, verdict: "FAIL", motif: `le lanceur dit ${j.verdict} mais le fichier de l'essai ${k} est absent` };
   const retenu = ["PASS", "PARTIEL"].includes(j.verdict);
-  if (retenu && !existsSync(resultatEssai)) writeFileSync(resultatEssai, JSON.stringify(j, null, 1) + "\n");
   const provenance = { contrat: CONTRAT, essai: k, tranche: t.tranche, tranche_empreinte: t.empreinte || sha256(readFileSync(join(dossier, t.fichier))),
-    contexte_empreinte: contexteSha, modele_demande: modeleDemande ?? null, verdict: j.verdict, ts: new Date().toISOString() };
-  appendFileSync(join(dossier, "essais.jsonl"), `${JSON.stringify({ ...provenance, promu: retenu })}\n`);
-  if (retenu) promouvoir(dossier, t, k, resultatEssai, provenance);
-  else {
+    contexte_empreinte: contexteSha, modele_demande: modeleDemande ?? null, effort_demande: effortDemande ?? null,
+    modele_effectif: typeof j.modele === "string" && j.modele ? j.modele : null, verdict: j.verdict, ts: new Date().toISOString() };
+  const ligneEssai = `${JSON.stringify({ ...provenance, promu: retenu })}\n`;
+  if (retenu) {
+    // L'essai se complète DANS son dossier, puis bascule d'un renommage (V28). Le contexte est réécrit tel que cet appel le donne : l'agent
+    // avait le droit d'écrire dans son dossier. L'historique des essais de la tranche suit le dossier actif.
+    const historique = join(actif, "essais.jsonl");
+    writeFileSync(fichierContexte, `${contexte}\n`);
+    writeFileSync(join(dossier, "provenance.json"), JSON.stringify(provenance, null, 1) + "\n");
+    writeFileSync(join(dossier, "resultat.json"), JSON.stringify(j, null, 1) + "\n");
+    writeFileSync(join(dossier, "essais.jsonl"), `${existsSync(historique) ? readFileSync(historique, "utf8") : ""}${ligneEssai}`);
+    promouvoir(actif, dossier);
+  } else {
     // Un FAIL du lanceur écarte le fichier de l'essai : un transcript écrit avant un plantage peut être faux. Le transcript ACQUIS, lui,
     // n'est pas touché (T7) : il reste assemblé, et l'échec de la relance se dit.
-    if (existsSync(fichierEssai)) renameSync(fichierEssai, join(dossier, "transcript-fail.json"));
-    for (const f of aEcarter) rmSync(join(dossier, f), { force: true });
+    appendFileSync(join(actif, "essais.jsonl"), ligneEssai);
+    if (existsSync(fichierEssai)) renameSync(fichierEssai, join(actif, "transcript-fail.json"));
+    rmSync(dossier, { recursive: true, force: true });
   }
   process.stderr.write(`tranche ${t.tranche}/${index.tranches.length} : ${j.verdict}${j.duree_s !== undefined ? ` en ${j.duree_s} s` : ""}\n`);
   const conserve = !retenu && acquis;
+  const codes = codesMotif(j);
   return { t, entree: { tranche: t.tranche, verdict: j.verdict, duree_s: j.duree_s ?? null, reprise: false, essai: k, ...(refaitePour ? { refaite_pour: refaitePour } : {}),
-    ...(conserve ? { acquis_conserve: true, verdict_acquis: ancien.verdict } : {}), ...(j.motif ? { motif: j.motif } : {}), ...(j.controle ? { controle: j.controle } : {}) } };
+    ...(conserve ? { acquis_conserve: true, verdict_acquis: ancien.verdict } : {}),
+    ...(codes.length ? { motif_code: codes[0], ...(codes.length > 1 ? { motif_codes: codes } : {}), detail } : {}), ...(j.controle ? { controle: j.controle } : {}) } };
 }
 
 /** Une file de tâches dont au plus `n` tournent à la fois ; un `stop` (ABSENT, REFUS) arrête les lancements, les tâches en cours finissent. */
@@ -342,8 +465,10 @@ if (absent) {
     message: "Antigravity n'est pas configuré sur ce poste : aucune tranche n'est transcrite. Claude n'écoute pas un audio ; ce n'est pas une erreur de la chaîne. La découpe reste dans le dossier de travail pour une reprise." }, 0);
 }
 if (arrets.length) {
-  const x = arrets[0];
-  fin("REFUS", { reunion: resumeReunion, decoupe, tranche: x.t.tranche, message: `le lanceur refuse la tranche ${x.t.tranche} : ${x.j.message || "(sans message)"}` }, 2);
+  // V28 : le message du lanceur peut citer un nom, un fichier ou une valeur : un code ici, le message dans le fichier de détail.
+  const x = arrets[0], code = codeRefus(x.j);
+  fin("REFUS", { reunion: resumeReunion, decoupe, tranche: x.t.tranche, motif_code: code, detail: x.detail,
+    message: `le lanceur refuse la tranche ${x.t.tranche} (code ${code}) : son message complet est dans ${x.detail}, dans le dossier de travail` }, 2);
 }
 const parTranche = new Map(faites.map((x) => [x.t.tranche, x.entree]));
 const tranches = plan.map((p) => p.reprise
@@ -354,7 +479,7 @@ const enVigueur = (x) => (x.acquis_conserve ? x.verdict_acquis : x.verdict);
 
 // 9. Assemblage : la garde des contextes rejoue sur toutes les tranches transcrites, puis le Markdown s'écrit.
 if (!tranches.some((x) => ["PASS", "PARTIEL"].includes(enVigueur(x)))) {
-  fin("FAIL", { reunion: resumeReunion, decoupe, tranches, transcript_ecrit: false, motif: "aucune tranche transcrite : rien à assembler. Les motifs du lanceur sont dans tranches[].motif." }, 1);
+  fin("FAIL", { reunion: resumeReunion, decoupe, tranches, transcript_ecrit: false, motif: "aucune tranche transcrite : rien à assembler. Les codes de motif sont dans tranches[].motif_code, le résultat complet du lanceur dans tranches[].detail (dossier de travail)." }, 1);
 }
 const asm = python(ASSEMBLER, ["--travail", travail, "--transcript", transcript]);
 if (asm.code === 1) fin("FAIL", { reunion: resumeReunion, decoupe, tranches, motif: asm.j.motif, tranches_divergentes: asm.j.tranches_divergentes, transcript_ecrit: false }, 1);
@@ -369,5 +494,6 @@ if (relancesEchouees.length) motifs.push(`la relance de la tranche ${relancesEch
 if (asm.j.motif && asm.code === 4) motifs.push(asm.j.motif);
 fin(complet ? "PASS" : "PARTIEL", {
   reunion: resumeReunion, transcript, transcript_ecrit: true, decoupe, tranches, assemblage, parallele,
+  ...(basculesReparees.length ? { bascules_reparees: basculesReparees } : {}),
   ...(complet ? {} : { motif: motifs.join(" ") }),
 }, complet ? 0 : 4);

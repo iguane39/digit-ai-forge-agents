@@ -1,0 +1,286 @@
+#!/usr/bin/env node
+/**
+ * recette-confronter.mjs — recette du lot l2b de la campagne trio-1.14 (revue « Challenge du Trio 1.13.1 par le Trio » du 15/12/2026) :
+ * la confrontation à l'aveugle (confronter.mjs) et le vérificateur des règles jugées (verifier-regles-jugees.mjs). Aucun agent réel :
+ * un faux lanceur (TRIO_LANCEUR_JS) tient lieu d'agent-tiers.mjs et un faux render_page (AGENT_TIERS_RENDER_PAGE) tient lieu du rendu.
+ * Chaque proposition porte son cas ROUGE (le défaut reproduit) et son cas VERT.
+ *   V9  la sortie standard et le tableau ne portent aucun compte par étiquette ; un détail anonyme par groupe et par étiquette ;
+ *   V10 le mode --variantes : lettres tirées, copies sans nom de modèle, captures à 375 et 1 280 px, révélation à part ;
+ *   V13 PARTIEL au premier extrait faux de Claude ; une source en FAIL ou REFUS hors des groupes et de la matrice ;
+ *   V14 le même lieu comme le lanceur, les listes qui ne sont pas des constats, --correspondance relayée, une entrée tierce nue contrôlée ;
+ *   V30 une exclusion de règle vise le couple oracle et règle ;
+ *   V31 « medium », « moyen », « moyenne », « modéré » : non classé.
+ * Usage : node recette-confronter.mjs · exit 0 = vert, 1 = au moins un cas rouge.
+ */
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { extraireConstats, memeFichier, normaliserGravite } from "./confronter.mjs";
+
+const ICI = dirname(fileURLToPath(import.meta.url));
+const CONFRONTER = join(ICI, "confronter.mjs"), VRJ = join(ICI, "verifier-regles-jugees.mjs");
+let pass = 0, fail = 0;
+const check = (nom, fn) => { try { fn(); console.log(`  [PASS] ${nom}`); pass++; } catch (e) { console.error(`  [FAIL] ${nom} — ${e.message}`); fail++; } };
+const ok = (c, m) => { if (!c) throw new Error(m); };
+const T = mkdtempSync(join(tmpdir(), "recette-confronter-"));
+let n = 0;
+const MODELE = /claude|codex|gemini|antigravity/i;
+
+// Le faux lanceur : seul le geste verifier-extraits existe. Chaque appel se note (FAUX_JOURNAL) avec --json, --dossier et --correspondance ;
+// le verdict suit FAUX_CTL, un objet { <nom du fichier json>: { introuvables, non_verifiables } } (défaut : tout vérifié).
+const FAUX = join(T, "faux-lanceur.cjs");
+writeFileSync(FAUX, `const fs = require("fs"), path = require("path");
+const [geste, ...a] = process.argv.slice(2);
+const opt = (x) => { const i = a.indexOf(x); return i >= 0 ? a[i + 1] : null; };
+if (process.env.FAUX_JOURNAL) fs.appendFileSync(process.env.FAUX_JOURNAL, JSON.stringify({ geste, json: opt("--json"), dossier: opt("--dossier"), correspondance: opt("--correspondance") }) + "\\n");
+if (geste !== "verifier-extraits") { process.stdout.write(JSON.stringify({ verdict: "REFUS", message: "geste inconnu" })); process.exit(2); }
+const ctl = (process.env.FAUX_CTL ? JSON.parse(process.env.FAUX_CTL) : {})[path.basename(opt("--json"))] || {};
+const introuvables = ctl.introuvables || [], non_verifiables = ctl.non_verifiables || [];
+const verdict = ctl.verdict || "PASS";
+process.stdout.write(JSON.stringify({ verdict, controle_extraits: { total: 2 + introuvables.length + non_verifiables.length, verifies: 2, introuvables, non_verifiables } }));
+process.exit(verdict === "PASS" ? 0 : 4);
+`);
+// Le faux rendu : un PNG par largeur demandée, nommé <page>-w<largeur>.png, dans le dossier --out. Il se joue par node (AGENT_TIERS_PYTHON).
+const FAUX_RENDU = join(T, "faux-render.cjs");
+writeFileSync(FAUX_RENDU, `const fs = require("fs"), path = require("path");
+const a = process.argv.slice(2), opt = (x) => { const i = a.indexOf(x); return i >= 0 ? a[i + 1] : null; };
+if (process.env.FAUX_RENDU_SKIP) process.exit(2);
+const stem = path.basename(a[0]).replace(/\\.html?$/i, "");
+fs.mkdirSync(opt("--out"), { recursive: true });
+for (const w of opt("--widths").split(",")) fs.writeFileSync(path.join(opt("--out"), stem + "-w" + w + ".png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+process.stdout.write(JSON.stringify({ verdict: "PASS" }));
+`);
+const lancer = (script, args, env = {}) => {
+  const r = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", timeout: 120000,
+    env: { ...process.env, TRIO_LANCEUR_JS: FAUX, AGENT_TIERS_PYTHON: process.execPath, AGENT_TIERS_RENDER_PAGE: FAUX_RENDU, ...env } });
+  let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé par le code */ }
+  return { code: r.status, j, brut: r.stdout || "", err: r.stderr || "" };
+};
+const ecrire = (dossier, nom, contenu) => { const f = join(dossier, nom); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, typeof contenu === "string" ? contenu : JSON.stringify(contenu)); return f; };
+const arbre = (d, pre = "") => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? arbre(join(d, e.name), `${pre}${e.name}/`) : [`${pre}${e.name}`]));
+const appels = (j) => (existsSync(j) ? readFileSync(j, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+const E = join(T, "entree"); ecrire(E, "doc.md", "# Document\n\nligne dix du document\n");
+
+check("V31 ROUGE→VERT : « medium », « moyen », « moyenne » et « modéré » ne sont plus rangés en majeur mais en non classé ; majeur, major, high, important restent majeurs", () => {
+  for (const g of ["medium", "Medium", "moyen", "Moyenne", "modéré", "Modérée", "moderate"]) ok(normaliserGravite(g) === "non classé", `« ${g} » est rangé en ${normaliserGravite(g)}`);
+  for (const g of ["majeur", "major", "high", "important", "élevée"]) ok(normaliserGravite(g) === "majeur", `« ${g} » est rangé en ${normaliserGravite(g)}`);
+  ok(normaliserGravite("faible") === "mineur" && normaliserGravite("critique") === "grave" && normaliserGravite("") === "non classé", "grave, mineur ou vide changés");
+});
+
+// Des oracles fictifs : la passe de fichier lance 2 oracles qui émettent tous deux la règle bloquante ZZ9.
+const F30 = join(T, "v30"), D30 = join(F30, "design"), P30 = join(F30, "page");
+mkdirSync(D30, { recursive: true }); mkdirSync(P30, { recursive: true });
+writeFileSync(join(D30, "run-oracles-design.mjs"), "function passeFichier(fichier, { muet = false } = {}) {\n  const out = [];\n  out.push(lancer('oracle-a.mjs', [fichier]));\n  out.push(lancer('oracle-b.mjs', [fichier]));\n  return out;\n}\n");
+writeFileSync(join(D30, "oracle-a.mjs"), "add('bloquant', 'ZZ9', 'règle fictive de recette', file);\n");
+writeFileSync(join(D30, "oracle-b.mjs"), "add('bloquant', 'ZZ9', 'même identifiant, autre oracle', file);\n");
+writeFileSync(join(P30, "render_page.py"), 'FAMILLES = [\n    ("v3_align", "V3 alignement", "avertissement"),\n]\n');
+writeFileSync(join(P30, "check_html.py"), 'import json\nprint(json.dumps({"regles": []}))\n');
+const MOTIF30 = "règle fictive qu'aucune page de concevoir ne déclenche (recette de l'exclusion par couple)";
+const verifier = (exclusions) => {
+  const ex = ecrire(F30, `extrait-${++n}.md`, "1. **Rien.** Aucune règle citée.\n"), xf = ecrire(F30, `exclusions-${n}.json`, exclusions);
+  return lancer(VRJ, ["--extrait", ex, "--exclusions", xf, "--oracles-design", D30, "--page-html", P30]);
+};
+check("V30 ROUGE→VERT : une exclusion de ZZ9 pour l'oracle a ne couvre pas ZZ9 émise aussi par l'oracle b ; les 2 couples la couvrent ; une exclusion sans oracle ne couvre rien", () => {
+  const unSeul = verifier({ oracles: [], regles: [{ regle: "ZZ9", oracle: "oracle-a.mjs", motif: MOTIF30 }] });
+  ok(unSeul.code === 1 && unSeul.j.verdict === "FAIL" && unSeul.j.manquantes.length === 1 && unSeul.j.manquantes[0].regle === "ZZ9" && unSeul.j.manquantes[0].oracle === "oracle-b.mjs",
+    `exclusion de a seule : exit ${unSeul.code} ${JSON.stringify(unSeul.j.manquantes)}`);
+  const autre = verifier({ oracles: [], regles: [{ regle: "ZZ9", oracle: "oracle-c.mjs", motif: MOTIF30 }] });
+  ok(autre.code === 1 && autre.j.manquantes[0].oracle === "oracle-a.mjs, oracle-b.mjs", `exclusion d'un autre oracle : exit ${autre.code} ${JSON.stringify(autre.j.manquantes)}`);
+  ok(autre.j.avertissements.some((x) => /périmée/.test(x) && /ZZ9/.test(x) && /oracle-c\.mjs/.test(x)), `l'exclusion périmée n'est pas signalée : ${JSON.stringify(autre.j.avertissements)}`);
+  const deux = verifier({ oracles: [], regles: [{ regle: "ZZ9", oracle: "oracle-a.mjs", motif: MOTIF30 }, { regle: "ZZ9", oracle: "oracle-b.mjs", motif: MOTIF30 }] });
+  ok(deux.code === 0 && deux.j.verdict === "PASS" && deux.j.exclues === 1, `les 2 couples : exit ${deux.code} ${JSON.stringify(deux.j.manquantes)}`);
+  const sansOracle = verifier({ oracles: [], regles: [{ regle: "ZZ9", motif: MOTIF30 }] });
+  ok(sansOracle.code === 1 && sansOracle.j.avertissements.some((x) => /sans oracle/.test(x)), `exclusion sans oracle : exit ${sansOracle.code} ${JSON.stringify(sansOracle.j.avertissements)}`);
+});
+
+check("V14 ROUGE→VERT : memeFichier ne rapproche par le nom seul que si l'un des 2 chemins n'a pas de dossier", () => {
+  ok(!memeFichier("a/doc.md", "b/doc.md"), "deux dossiers différents, même nom : rapprochés");
+  ok(!memeFichier("scripts/a/index.html", "scripts/b/index.html"), "deux sous-dossiers frères : rapprochés");
+  ok(memeFichier("doc.md", "scripts/doc.md") && memeFichier("scripts/doc.md", "doc.md"), "un chemin sans dossier n'est pas rapproché par son nom");
+  ok(memeFichier("scripts/doc.md", "src/scripts/doc.md") && memeFichier("A\\Doc.md", "a/doc.md"), "un chemin suffixe ou une casse différente n'est pas rapproché");
+});
+check("V14 ROUGE→VERT : localiser lit le couple fichier et ligne avant toute chaîne « fichier:ligne », et ne lit jamais le champ extrait pour se localiser", () => {
+  const [a] = extraireConstats({ propositions: [{ titre: "Le couple explicite prime", fichier: "a.md", ligne: 12, preuve: "voir b.md:99" }] });
+  ok(a.fichier === "a.md" && a.ligne === 12, `le couple explicite est battu par la chaîne : ${a.fichier}:${a.ligne}`);
+  const [b] = extraireConstats({ propositions: [{ titre: "Un extrait qui ressemble à un lieu", extrait: "la version v2.1:3 est citée" }, { titre: "Extrait exact", citation: "note.md:7" }] });
+  ok(b.fichier === null && b.ligne === null, `l'extrait sert de lieu : ${b.fichier}:${b.ligne}`);
+  const c = extraireConstats({ propositions: [{ titre: "Extrait exact", citation: "note.md:7" }] })[0];
+  ok(c.fichier === null, "une citation qui a la forme d'un lieu sert de lieu");
+  const d = extraireConstats({ propositions: [{ titre: "Lieu en chaîne", lieu: "c.md:5-8" }, { titre: "Preuve imbriquée", preuve: { fichier: "d.md", ligne: 4, extrait: "x" } }, { titre: "Fichier sans ligne", fichier: "e.md" }] });
+  ok(d[0].fichier === "c.md" && d[0].ligne === 5 && d[1].fichier === "d.md" && d[1].ligne === 4 && d[2].fichier === "e.md" && d[2].ligne === null, `lieux : ${JSON.stringify(d.map((x) => [x.fichier, x.ligne]))}`);
+});
+check("V14 ROUGE→VERT : extraireConstats ignore fichiers_lus, preuves_lecture, non_verifie, ce_qui_tient, constats_ecartes et sources", () => {
+  const json = { propositions: [{ titre: "Le seul constat", gravite: "grave" }],
+    fichiers_lus: [{ nom: "doc.md" }, { nom: "autre.md" }], preuves_lecture: [{ texte: "lu", fichier: "doc.md", ligne: 1, extrait: "ligne dix" }],
+    non_verifie: [{ description: "pas jugé" }], ce_qui_tient: [{ texte: "tient" }], constats_ecartes: [{ titre: "écarté par le relecteur" }], sources: [{ nom: "S1" }] };
+  const c = extraireConstats(json);
+  ok(c.length === 1 && c[0].titre === "Le seul constat", `constats lus : ${JSON.stringify(c.map((x) => x.titre))}`);
+});
+const lotV14 = join(T, "v14"); mkdirSync(lotV14);
+const CL14 = ecrire(lotV14, "claude.json", { propositions: [{ titre: "Défaut de Claude", gravite: "majeur", fichier: "doc.md", ligne: 10, extrait: "ligne dix du document" }] });
+const CX14 = ecrire(lotV14, "codex.json", { propositions: [{ titre: "Défaut de Codex", gravite: "majeur", fichier: "doc.md", ligne: 11, extrait: "citation introuvable du fichier" }] });
+check("V14 ROUGE→VERT : --correspondance est acceptée (fichier absent refusé) et relayée à verifier-extraits ; une entrée tierce en JSON nu passe aussi par verifier-extraits", () => {
+  const table = ecrire(lotV14, "table.txt", "alias-opaque.md => doc.md\n");
+  const journal = join(lotV14, "journal.jsonl");
+  const r = lancer(CONFRONTER, ["--claude", CL14, "--codex", CX14, "--dossier", E, "--correspondance", table, "--sortie", join(lotV14, "s1.json")],
+    { FAUX_JOURNAL: journal, FAUX_CTL: JSON.stringify({ "codex.json": { verdict: "PARTIEL", introuvables: [{ chemin: "propositions[0]", fichier: "doc.md", ligne: 11 }] } }) });
+  ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${r.j.message || r.j.motif || ""}`);
+  const vers = appels(journal).filter((x) => x.geste === "verifier-extraits");
+  ok(vers.length === 2 && vers[0].json === CL14, `les appels : ${JSON.stringify(vers)}`);
+  ok(vers.every((x) => x.correspondance === table), `--correspondance n'est pas relayée aux 2 appels : ${JSON.stringify(vers.map((x) => x.correspondance))}`);
+  ok(vers[1].json === CX14, `l'entrée tierce nue ne passe pas par verifier-extraits : ${vers[1] && vers[1].json}`);
+  const rev = JSON.parse(readFileSync(join(lotV14, "s1.json"), "utf8")).revelation;
+  const lettre = Object.keys(rev).find((l) => rev[l] === "codex");
+  ok(r.j.constats[0].extraits[lettre] === "introuvable", `l'extrait introuvable du tiers n'est pas marqué : ${JSON.stringify(r.j.constats[0].extraits)}`);
+  const absent = lancer(CONFRONTER, ["--claude", CL14, "--dossier", E, "--correspondance", join(lotV14, "absente.txt")]);
+  ok(absent.code === 2 && absent.j.verdict === "REFUS", `table absente : exit ${absent.code}`);
+});
+
+const lotV13 = join(T, "v13"); mkdirSync(lotV13);
+const CL13 = ecrire(lotV13, "claude.json", { propositions: [{ titre: "Le lanceur accepte un JSON vide", gravite: "grave", fichier: "doc.md", ligne: 10, extrait: "ligne dix du document" }] });
+const sortieLanceur = (verdict, titre) => ({ verdict, geste: "relire", json: { propositions: [{ titre, gravite: "grave", fichier: "doc.md", ligne: 11, extrait: "ligne dix du document" }] } });
+const CX13 = ecrire(lotV13, "codex.json", sortieLanceur("PASS", "Le lanceur accepte un JSON vide (Codex)"));
+const confronter13 = (ctl, g = { verdict: "PASS" }) => {
+  const sortie = join(lotV13, `sortie-${++n}.json`);
+  const ag = ecrire(lotV13, `agy-${n}.json`, sortieLanceur(g.verdict, "Garde du JSON vide contournée"));
+  const r = lancer(CONFRONTER, ["--claude", CL13, "--codex", CX13, "--antigravity", ag, "--dossier", E, "--sortie", sortie, "--md", join(lotV13, `tableau-${n}.md`)], { FAUX_CTL: JSON.stringify(ctl) });
+  return { ...r, sortie, rev: existsSync(sortie) ? JSON.parse(readFileSync(sortie, "utf8")).revelation : null, md: join(lotV13, `tableau-${n}.md`) };
+};
+check("V13 ROUGE→VERT : un seul extrait introuvable, ou non vérifiable, dans la réponse de Claude rend PARTIEL (code 4) même quand le lanceur rend PASS ; aucun extrait faux rend PASS", () => {
+  const net = confronter13({});
+  ok(net.code === 0 && net.j.verdict === "PASS", `aucun extrait faux : exit ${net.code} ${net.j.motif || ""}`);
+  const intro = confronter13({ "claude.json": { verdict: "PASS", introuvables: [{ chemin: "propositions[0]", fichier: "doc.md", ligne: 10 }] } });
+  ok(intro.code === 4 && intro.j.verdict === "PARTIEL" && /introuvable/.test(intro.j.motif || ""), `un introuvable, verdict PASS du lanceur : exit ${intro.code} ${intro.j.verdict}`);
+  const nonv = confronter13({ "claude.json": { verdict: "PASS", non_verifiables: [{ chemin: "propositions[0]", motif: "extrait trop court" }] } });
+  ok(nonv.code === 4 && nonv.j.verdict === "PARTIEL" && /non vérifiable/.test(nonv.j.motif || ""), `un non vérifiable, verdict PASS du lanceur : exit ${nonv.code} ${nonv.j.verdict}`);
+  ok(/1 introuvable/.test(intro.j.motif) && /1 non vérifiable/.test(nonv.j.motif), `le motif ne compte pas les extraits : ${intro.j.motif} / ${nonv.j.motif}`);
+});
+check("V13 ROUGE→VERT : une source dont le verdict du lanceur est FAIL ou REFUS n'entre ni dans les groupes ni dans la matrice, et la sortie la nomme par son étiquette", () => {
+  const net = confronter13({});
+  ok(net.j.matrice.vu_par_3 === 1 && net.j.constats[0].vu_par === 3, `contrôle : ${JSON.stringify(net.j.matrice)}`);
+  for (const verdict of ["FAIL", "REFUS"]) {
+    const r = confronter13({}, { verdict });
+    const lettre = Object.keys(r.rev).find((l) => r.rev[l] === "antigravity");
+    ok(r.j.constats.length === 1 && r.j.constats[0].vu_par === 2 && !r.j.constats[0].sources.includes(lettre), `${verdict} : la source écartée est dans les groupes : ${JSON.stringify(r.j.constats)}`);
+    ok(r.j.matrice.vu_par_3 === 0 && r.j.matrice.vu_par_2 === 1 && r.j.matrice.vu_par_1 === 0, `${verdict} : la matrice compte la source écartée : ${JSON.stringify(r.j.matrice)}`);
+    ok(Array.isArray(r.j.sources_ecartees) && r.j.sources_ecartees.join() === lettre, `${verdict} : source écartée non nommée par son étiquette : ${JSON.stringify(r.j.sources_ecartees)}`);
+    ok(new RegExp(`${lettre}.*${verdict}`).test(r.j.motif || "") && r.j.verdict === "PARTIEL" && r.code === 4, `${verdict} : le motif ne la nomme pas : ${r.code} ${r.j.motif}`);
+    ok(/écartée/.test(readFileSync(r.md, "utf8")), `${verdict} : le tableau ne dit pas la source écartée`);
+  }
+});
+
+const lotV9 = join(T, "v9"); mkdirSync(lotV9);
+const CL9 = ecrire(lotV9, "claude.json", { relecteur: "claude", agent: "claude", modele: "claude-opus-5", propositions: [
+  { titre: "Le lanceur accepte un JSON vide", gravite: "grave", fichier: "doc.md", ligne: 10, extrait: "ligne dix du document", preuve: "Claude a rejoué la commande : exit 0", correction: "Refuser un JSON vide" },
+  { titre: "Un défaut que seule une source voit", gravite: "majeur", fichier: "seul.md", ligne: 5, extrait: "ligne cinq de seul", preuve: "mesuré", correction: "À corriger" }] });
+const CX9 = ecrire(lotV9, "codex.json", { verdict: "PASS", geste: "relire", agent: "codex", modele: "gpt-5", json: { relecteur: "codex", propositions: [
+  { titre: "JSON vide accepté, constat de Codex", gravite: "grave", fichier: "scripts/doc.md", ligne: 12, extrait: "ligne dix du document", preuve: "codex a lu doc.md", correction: "Ajouter une garde" }] },
+  controle_extraits: { total: 1, verifies: 1, introuvables: [], non_verifiables: [] } });
+const CG9 = ecrire(lotV9, "agy.json", { relecteur: "gemini", defauts: [
+  { titre: "Garde du JSON vide contournée, vu par gemini", severite: "critique", fichier: "dir-codex/doc.md", ligne: 11, extrait: "ligne dix du document", preuve: "antigravity a rejoué", proposition: "Garde stricte" }] });
+const confronter9 = (plus = []) => {
+  const sortie = join(lotV9, `sortie-${++n}.json`), md = join(lotV9, `tableau-${n}.md`), details = join(lotV9, `details-${n}.md`);
+  const r = lancer(CONFRONTER, ["--claude", CL9, "--codex", CX9, "--antigravity", CG9, "--dossier", E, "--sortie", sortie, "--md", md, "--details", details, ...plus]);
+  return { ...r, sortie, md, details };
+};
+check("V9 ROUGE→VERT : la sortie standard et le tableau ne portent aucun compte par étiquette ; le fichier --sortie les garde à côté de la révélation", () => {
+  const r = confronter9();
+  ok(r.code === 0, `exit ${r.code} ${r.j.message || r.j.motif || ""}`);
+  ok(!("par_source" in r.j.matrice) && !/"seul"|par_source|comptes_par_etiquette/.test(r.brut), `la sortie standard porte un compte par étiquette : ${JSON.stringify(r.j.matrice)}`);
+  ok(r.j.matrice.vu_par_3 === 1 && r.j.matrice.vu_par_1 === 1, `la matrice vu par 1, 2, 3 manque : ${JSON.stringify(r.j.matrice)}`);
+  ok(!/par_source|comptes_par_etiquette|constats par|"seul"|\bseul : /.test(readFileSync(r.md, "utf8")), "le tableau porte un compte par étiquette");
+  const f = JSON.parse(readFileSync(r.sortie, "utf8"));
+  ok(!("par_source" in f.matrice) && f.revelation && f.comptes_par_etiquette, `le fichier --sortie ne porte pas les comptes : ${Object.keys(f)}`);
+  const attendu = { claude: { constats: 2, seul: 1 }, codex: { constats: 1, seul: 0 }, antigravity: { constats: 1, seul: 0 } };
+  for (const [lettre, source] of Object.entries(f.revelation)) ok(JSON.stringify(f.comptes_par_etiquette[lettre]) === JSON.stringify(attendu[source]), `compte de ${lettre} : ${JSON.stringify(f.comptes_par_etiquette[lettre])}`);
+});
+check("V9 ROUGE→VERT : le détail anonyme donne, pour chaque groupe et sous chaque étiquette, titre, lieu, extrait, preuve et proposition, sans clé ni valeur qui nomme un modèle", () => {
+  const r = confronter9();
+  ok(existsSync(r.details), "le fichier de détail n'existe pas");
+  const d = readFileSync(r.details, "utf8");
+  ok(!MODELE.test(d), `le détail nomme un modèle : ${(d.match(new RegExp(`.{0,30}${MODELE.source}.{0,30}`, "i")) || [""])[0]}`);
+  ok(!/relecteur|\bagent\b|\bmodele\b|\bmodèle\b/i.test(d), "le détail porte une clé relecteur, agent ou modele");
+  const groupe = d.split(/^## Constat /m).slice(1);
+  ok(groupe.length === 2, `2 groupes attendus, ${groupe.length} lus`);
+  const lettres = (g) => [...g.matchAll(/^### ([ABC])$/gm)].map((m) => m[1]).join("");
+  ok(lettres(groupe[0]) === "ABC" && lettres(groupe[1]).length === 1, `étiquettes sous le groupe : ${lettres(groupe[0])} / ${lettres(groupe[1])}`);
+  for (const g of groupe) for (const champ of ["Titre", "Lieu", "Extrait", "Preuve", "Proposition"]) ok(g.includes(`- ${champ} : `), `le champ ${champ} manque`);
+  ok(/- Preuve : \S/.test(groupe[0]) && /- Proposition : Garde stricte|- Proposition : Ajouter une garde|- Proposition : Refuser un JSON vide/.test(groupe[0]), "la preuve ou la proposition d'une source n'est pas rendue");
+  ok(/ligne dix du document/.test(groupe[0]) && /doc\.md:1[012]/.test(groupe[0]), "extrait ou lieu absent");
+  ok(readFileSync(r.md, "utf8").includes(r.details) || /détail anonyme/i.test(readFileSync(r.md, "utf8")), "le tableau ne renvoie pas au détail");
+  ok(r.j.details === r.details, `la sortie ne nomme pas le fichier de détail : ${r.j.details}`);
+});
+
+const lotV10 = join(T, "v10"); mkdirSync(lotV10);
+const variante = (nom, source, plus = {}) => {
+  const d = join(lotV10, `src-${nom}`);
+  ecrire(d, "index.html", `<!doctype html><html><head><meta charset="utf-8"><title>Maquette ${source}</title><link rel="stylesheet" href="${source}.css"><!-- conçu par ${source} --></head><body><h1 class="${source}-titre">Tableau de bord</h1><img src="img/${source}-logo.png" alt=""></body></html>`);
+  ecrire(d, `${source}.css`, `.${source}-titre { color: #123456; } /* ${source.toUpperCase()} */`);
+  ecrire(d, `notes-${source}.md`, `Notes de ${source}\n`);
+  ecrire(d, "img/placeholder.txt", "x");
+  writeFileSync(join(d, "img", `${source}-logo.png`), Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.from(plus.octets || "logo")]));
+  ecrire(d, ".env", "CLE_FICTIVE=valeur-de-recette\n"); ecrire(d, ".git/config", "[core]\n"); ecrire(d, "sous/.env.local", "CLE_FICTIVE=valeur-de-recette\n");
+  return d;
+};
+const lancerVariantes = (sortie, dossiers, env = {}, plus = []) => lancer(CONFRONTER, ["--variantes", ...Object.entries(dossiers).flatMap(([s, d]) => [`--${s}`, d]), "--sortie", sortie, ...plus], env);
+check("V10 ROUGE→VERT : --variantes tire A, B, C, copie sous <sortie>/A, B, C sans fichier ni texte qui nomme un modèle, ni .env ni .git, y joint les captures à 375 et 1280 px, et écrit la révélation à part", () => {
+  const dossiers = { claude: variante("c", "claude"), codex: variante("x", "codex"), antigravity: variante("g", "gemini") };
+  const sortie = join(lotV10, "sortie-1");
+  const r = lancerVariantes(sortie, dossiers);
+  ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${r.j.message || r.j.motif || r.err.slice(0, 200)}`);
+  ok(readdirSync(sortie).sort().join("") === "ABC", `dossiers sous la sortie : ${readdirSync(sortie)}`);
+  const tout = arbre(sortie);
+  ok(!tout.some((f) => MODELE.test(f)), `un nom de fichier nomme un modèle : ${tout.filter((f) => MODELE.test(f))}`);
+  ok(!tout.some((f) => /(^|\/)\.env|(^|\/)\.git\//.test(f)), `.env ou .git copiés : ${tout.filter((f) => /\.env|\.git/.test(f))}`);
+  for (const f of tout.filter((x) => /\.(html|css|md|txt)$/.test(x))) ok(!MODELE.test(readFileSync(join(sortie, f), "utf8")), `${f} nomme un modèle dans son texte`);
+  for (const L of "ABC") {
+    const html = readFileSync(join(sortie, L, "index.html"), "utf8");
+    const css = /href="([^"]+)"/.exec(html)[1], img = /src="([^"]+)"/.exec(html)[1];
+    ok(existsSync(join(sortie, L, css)) && existsSync(join(sortie, L, img)), `${L} : les références de la page ne se résolvent plus (${css}, ${img})`);
+    const caps = arbre(join(sortie, L, "captures"));
+    ok(caps.some((c) => /-w375\.png$/.test(c)) && caps.some((c) => /-w1280\.png$/.test(c)), `${L} : captures à 375 et 1280 px absentes : ${caps}`);
+    ok(!caps.some((c) => MODELE.test(c)), `${L} : une capture nomme un modèle`);
+  }
+  ok(r.j.captures && r.j.captures.joue === true, `les captures ne sont pas dites jouées : ${JSON.stringify(r.j.captures)}`);
+  const rev = r.j.revelation.fichier;
+  ok(existsSync(rev) && !rev.startsWith(sortie + "\\") && !rev.startsWith(sortie + "/"), `la révélation n'est pas dans un fichier à part : ${rev}`);
+  const revel = JSON.parse(readFileSync(rev, "utf8")).revelation;
+  ok(Object.keys(revel).sort().join("") === "ABC" && Object.values(revel).sort().join() === "antigravity,claude,codex", JSON.stringify(revel));
+  for (const L of "ABC") ok(readFileSync(join(sortie, L, "index.html"), "utf8").includes("Maquette anon") && !MODELE.test(readFileSync(join(sortie, L, "index.html"), "utf8")), `${L} : le titre n'est pas anonymisé`);
+  const visible = JSON.stringify({ ...r.j, revelation: undefined, dossier: undefined });
+  ok(!MODELE.test(visible), `la sortie standard nomme un modèle : ${(visible.match(new RegExp(`.{0,40}${MODELE.source}.{0,20}`, "i")) || [""])[0]}`);
+});
+check("V10 : le tirage des lettres varie d'un lancement à l'autre", () => {
+  const dossiers = { claude: variante("c2", "claude"), codex: variante("x2", "codex"), antigravity: variante("g2", "gemini") };
+  const tirages = new Set();
+  for (let i = 0; i < 10 && tirages.size < 2; i++) {
+    const r = lancerVariantes(join(lotV10, `tirage-${i}`), dossiers);
+    ok(r.code === 0, `exit ${r.code}`);
+    tirages.add(JSON.stringify(JSON.parse(readFileSync(r.j.revelation.fichier, "utf8")).revelation));
+  }
+  ok(tirages.size >= 2, "10 tirages ont donné la même correspondance : les lettres ne sont pas tirées au hasard");
+});
+check("V10 ROUGE→VERT : sans render_page, ou si le rendu rend SKIP, la sortie le dit et les copies se font ; un octet de modèle dans un binaire se signale sans se retirer", () => {
+  const dossiers = { claude: variante("c3", "claude", { octets: "Made with Gemini" }), codex: variante("x3", "codex") };
+  const sans = lancerVariantes(join(lotV10, "sans-rendu"), dossiers, { AGENT_TIERS_RENDER_PAGE: join(T, "absent", "render_page.py") });
+  ok(sans.code === 0 && sans.j.captures.joue === false && /render_page\.py/.test(sans.j.captures.motif) && !/absent[\\/]/.test(sans.j.captures.motif), `rendu absent : exit ${sans.code} ${JSON.stringify(sans.j.captures)}`);
+  ok(readdirSync(join(lotV10, "sans-rendu")).sort().join("") === "AB", "les copies ne se font pas sans rendu");
+  const skip = lancerVariantes(join(lotV10, "skip-rendu"), dossiers, { FAUX_RENDU_SKIP: "1" });
+  ok(skip.code === 0 && skip.j.captures.joue === false && /2/.test(skip.j.captures.motif), `rendu SKIP : ${JSON.stringify(skip.j.captures)}`);
+  ok(Array.isArray(sans.j.binaires_a_verifier) && sans.j.binaires_a_verifier.length === 1 && /\.png$/.test(sans.j.binaires_a_verifier[0]) && !MODELE.test(sans.j.binaires_a_verifier[0]), `binaire à vérifier : ${JSON.stringify(sans.j.binaires_a_verifier)}`);
+});
+check("V10 ROUGE : moins de 2 dossiers, dossier absent, sortie déjà peuplée, option du mode tableau : refus en code 2", () => {
+  const d = { claude: variante("c4", "claude"), codex: variante("x4", "codex") };
+  ok(lancerVariantes(join(lotV10, "r1"), { claude: d.claude }).code === 2, "un seul dossier accepté");
+  ok(lancerVariantes(join(lotV10, "r2"), { claude: d.claude, codex: join(lotV10, "absent") }).code === 2, "dossier absent accepté");
+  mkdirSync(join(lotV10, "r3")); writeFileSync(join(lotV10, "r3", "reste.txt"), "x");
+  ok(lancerVariantes(join(lotV10, "r3"), d).code === 2, "sortie déjà peuplée acceptée");
+  ok(lancer(CONFRONTER, ["--variantes", "--claude", d.claude, "--codex", d.codex]).code === 2, "--sortie absent accepté");
+  ok(lancerVariantes(join(lotV10, "r4"), d, {}, ["--dossier", E]).code === 2, "--dossier accepté avec --variantes");
+});
+
+rmSync(T, { recursive: true, force: true });
+console.log(`confronter-l2b : ${pass} PASS, ${fail} FAIL`);
+process.exit(fail ? 1 : 0);

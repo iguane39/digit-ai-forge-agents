@@ -339,15 +339,15 @@ ${corps}
 const relireFaux = (nom, js, geste = "relire", ...plus) => {
   const p = poste(`agy-${nom}`, { agy: true, env: { AGENT_TIERS_AGY_JS: js, AGENT_TIERS_MARGE_S: "5" } });
   const d = join(T, `dossier-agy-${nom}`); mkdirSync(d);
-  writeFileSync(join(d, "note.md"), "Note à relire.\n");   // T1 : un JSON de relecture ne rend PASS que s'il prouve sa lecture ; le fichier que les faux agents déclarent lire
+  writeFileSync(join(d, "note.md"), "Note à relire en entier.\n");   // T1 puis V4 (trio-1.14) : un JSON de relecture ne rend PASS que s'il prouve sa lecture par un contenu ; la ligne que les faux agents citent (15 caractères au moins, V6)
   const r = p(geste, "--agent", "antigravity", "--dossier", d, "--consigne", C, "--delai", "40", ...plus);
   return { ...r, d, consigne: existsSync(join(d, "consigne-recue.txt")) ? readFileSync(join(d, "consigne-recue.txt"), "utf8") : "" };
 };
 const FAUX_AGY_REFUS_STDERR = fauxAgy("refus-stderr", `process.stderr.write(${JSON.stringify(`Error: ${REFUS_PERMISSION}\n`)}); process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "Je n'ai pas pu terminer la relecture." })); process.exit(0);`);
 const FAUX_AGY_REFUS_ECHEC = fauxAgy("refus-echec", `process.stdout.write(JSON.stringify({ status: "ERROR", response: 'Error: ${REFUS_PERMISSION}' })); process.exit(1);`);
-const FAUX_AGY_JSON = fauxAgy("json", `process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "\`\`\`json\\n{\\"score\\": 8, \\"fichiers_lus\\": [\\"note.md\\"]}\\n\`\`\`" })); process.exit(0);`);
+const FAUX_AGY_JSON = fauxAgy("json", `process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "\`\`\`json\\n{\\"score\\": 8, \\"fichiers_lus\\": [\\"note.md\\"], \\"preuves_lecture\\": [{\\"fichier\\": \\"note.md\\", \\"ligne\\": 1, \\"extrait\\": \\"Note à relire en entier.\\"}]}\\n\`\`\`" })); process.exit(0);`);
 const FAUX_AGY_PROSE = fauxAgy("prose", `process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "Voici ma relecture en prose, sans JSON." })); process.exit(0);`);
-const FAUX_AGY_REPRIS = fauxAgy("repris", `process.stderr.write(${JSON.stringify(`Warning: ${REFUS_PERMISSION}\n`)}); process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "\`\`\`json\\n{\\"score\\": 7, \\"fichiers_lus\\": [\\"note.md\\"]}\\n\`\`\`" })); process.exit(0);`);
+const FAUX_AGY_REPRIS = fauxAgy("repris", `process.stderr.write(${JSON.stringify(`Warning: ${REFUS_PERMISSION}\n`)}); process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "\`\`\`json\\n{\\"score\\": 7, \\"fichiers_lus\\": [\\"note.md\\"], \\"preuves_lecture\\": [{\\"fichier\\": \\"note.md\\", \\"ligne\\": 1, \\"extrait\\": \\"Note à relire en entier.\\"}]}\\n\`\`\`" })); process.exit(0);`);
 check("TF-2915 ROUGE→VERT : une commande refusée en mode sans interaction (erreur sur stderr) rend un motif lisible, plus « json illisible »", () => {
   const r = relireFaux("refus-stderr", FAUX_AGY_REFUS_STDERR, "relire", "--json");
   ok(r.j.verdict === "FAIL" && r.code === 1, `verdict ${r.j.verdict}, exit ${r.code}`);
@@ -492,7 +492,10 @@ const JSON_VIDE = '```json\n{"note_globale": null, "notes": {"clarte": null, "ri
 // déclarent donc les fichiers que les cas qui les emploient posent dans leur dossier (note.md, f0001.py, racine.md) : un seul suffit, les autres sont ignorés.
 // Leur défaut porte une `description` et non une `citation` : une citation sans fichier ni ligne est « non vérifiable » et, au-delà de 20 % (T4), rend PARTIEL.
 const JSON_PLEIN = '```json\n{"note_globale": 7, "defauts": [{"description": "ligne 12 : « N\'exécute aucune commande »", "gravite": "majeur"}], "fichiers_lus": ["note.md", "f0001.py", "racine.md"]}\n```';
-const JSON_NOTE_SANS_DEFAUT = '```json\n{"note_globale": null, "defauts": [], "preuves": ["ligne 3 relue : rien à signaler"], "fichiers_lus": ["note.md"]}\n```';
+// V4 (campagne trio-1.14) : un nom de fichiers_lus ne prouve plus la lecture. Un cas qui attend PASS rend donc le JSON plein avec, sur son défaut, un extrait
+// retrouvé dans SON dossier (15 caractères au moins, V6) ; JSON_PLEIN reste tel quel pour les cas qui ne jugent pas le verdict.
+const pleinPour = (fichier, ligne, extrait) => "```json\n" + JSON.stringify({ note_globale: 7, defauts: [{ description: "ligne 12 : « N'exécute aucune commande »", gravite: "majeur", fichier, ligne, extrait }], fichiers_lus: ["note.md", "f0001.py", "racine.md"] }) + "\n```";
+const JSON_NOTE_SANS_DEFAUT = '```json\n{"note_globale": null, "defauts": [], "preuves": ["ligne 3 relue : rien à signaler"], "fichiers_lus": ["note.md"], "preuves_lecture": [{"fichier": "note.md", "ligne": 1, "extrait": "Note à relire en entier."}]}\n```';
 const CONSIGNE_SANS_COMMANDE = "N'exécute aucune commande, de quelque sorte que ce soit. Relis le fichier note.md et rends un JSON.";
 check("TF-3047 ROUGE→VERT : une consigne d'appelant qui interdit les commandes ne vaut pas pour Codex, le lanceur ajoute la consigne inverse APRÈS la sienne", () => {
   const r = geste("codex-sans-commande", "codex", JSON_PLEIN, { consigne: CONSIGNE_SANS_COMMANDE, args: ["--json"] });
@@ -527,7 +530,7 @@ check("TF-3047 ROUGE→VERT : le même JSON vide rend PARTIEL chez Antigravity",
 // {defauts: [], verdict: null, erreur: "sans exécuter de commande"}, classé PASS ; relancé avec les commandes de lecture : 3 graves, 18 majeurs.
 // La phrase d'erreur est une valeur, donc le JSON n'était pas « vide » au sens de TF-3047. Un JSON qui avoue une erreur et ne porte rien d'autre rend FAIL.
 const JSON_ERREUR_SEULE = '```json\n{"defauts": [], "verdict": null, "erreur": "sans exécuter de commande"}\n```';
-const JSON_ERREUR_ET_DEFAUT = '```json\n{"defauts": [{"description": "ligne 4 : « N\'exécute aucune commande »", "gravite": "majeur"}], "verdict": null, "erreur": "relecture partielle, le fichier annexe était illisible", "fichiers_lus": ["note.md"]}\n```';
+const JSON_ERREUR_ET_DEFAUT = '```json\n{"defauts": [{"description": "ligne 4 : « N\'exécute aucune commande »", "gravite": "majeur", "fichier": "note.md", "ligne": 1, "extrait": "Note à relire en entier."}], "verdict": null, "erreur": "relecture partielle, le fichier annexe était illisible", "fichiers_lus": ["note.md"]}\n```';
 check("TF-3053 ROUGE→VERT : un JSON qui porte une clé erreur et un verdict nul, sans autre valeur, rend FAIL (code 1), jamais PASS — Codex et Antigravity", () => {
   for (const [nom, agent] of [["codex-json-erreur", "codex"], ["agy-json-erreur", "antigravity"]]) {
     const r = geste(nom, agent, JSON_ERREUR_SEULE, { args: ["--json"] });
@@ -537,14 +540,14 @@ check("TF-3053 ROUGE→VERT : un JSON qui porte une clé erreur et un verdict nu
   }
 });
 check("TF-3053 VERT : une clé erreur à côté d'un défaut renseigné reste PASS (la lecture a eu lieu) ; sans --json aucun contrôle", () => {
-  const a = geste("codex-json-erreur-et-defaut", "codex", JSON_ERREUR_ET_DEFAUT, { args: ["--json"], fichiers: { "note.md": "Note à relire.\n" } });
+  const a = geste("codex-json-erreur-et-defaut", "codex", JSON_ERREUR_ET_DEFAUT, { args: ["--json"], fichiers: { "note.md": "Note à relire en entier.\n" } });
   ok(a.j.verdict === "PASS" && a.code === 0, `un défaut renseigné prouve la lecture : verdict ${a.j.verdict}, exit ${a.code}`);
   const b = geste("codex-erreur-sans-json", "codex", JSON_ERREUR_SEULE);
   ok(b.j.verdict === "PASS" && b.j.json === null, `sans --json : ${b.j.verdict}`);
 });
 check("TF-3047 VERT : un JSON qui porte une note, ou une seule preuve, reste PASS (code 0) ; sans --json aucun contrôle de JSON", () => {
-  ok(geste("codex-json-plein", "codex", JSON_PLEIN, { args: ["--json"], fichiers: { "note.md": "Note à relire.\n" } }).j.verdict === "PASS", "JSON plein refusé");
-  const b = geste("codex-json-une-preuve", "codex", JSON_NOTE_SANS_DEFAUT, { args: ["--json"], fichiers: { "note.md": "Note à relire.\n" } });
+  ok(geste("codex-json-plein", "codex", pleinPour("note.md", 1, "Note à relire en entier."), { args: ["--json"], fichiers: { "note.md": "Note à relire en entier.\n" } }).j.verdict === "PASS", "JSON plein refusé");
+  const b = geste("codex-json-une-preuve", "codex", JSON_NOTE_SANS_DEFAUT, { args: ["--json"], fichiers: { "note.md": "Note à relire en entier.\n" } });
   ok(b.j.verdict === "PASS" && b.code === 0, `une preuve non vide suffit : verdict ${b.j.verdict}, exit ${b.code}`);
   const c = geste("codex-sans-json", "codex", "Relecture en prose : rien à signaler.");
   ok(c.j.verdict === "PASS" && c.j.json === null, `sans --json : ${c.j.verdict}`);
@@ -579,12 +582,12 @@ check("TF-2989 ROUGE→VERT : un nom de PRODUIT de la table des produits refuse 
   ok(r.code === 2 && !r.lance && /nom interdit/.test(r.j.message || "") && !/Quark/.test(JSON.stringify(r.j)), `exit ${r.code}, message ${r.j.message}`);
 });
 check("TF-2989 VERT : un dossier propre part, et la sortie dit ce que la porte a contrôlé (controle_noms)", () => {
-  const r = geste("noms-propre", "codex", JSON_PLEIN, { fichiers: { "note.md": "Une note sans aucun nom de la table." }, args: ["--json"] });
+  const r = geste("noms-propre", "codex", pleinPour("note.md", 1, "Une note sans aucun nom de la table."), { fichiers: { "note.md": "Une note sans aucun nom de la table." }, args: ["--json"] });
   ok(r.j.verdict === "PASS" && r.code === 0 && r.lance, `verdict ${r.j.verdict}, exit ${r.code}`);
   ok(r.j.controle_noms && r.j.controle_noms.verdict === "PASS" && r.j.controle_noms.fichiers === 1 && r.j.controle_noms.produits === "jouée", JSON.stringify(r.j.controle_noms));
 });
 check("TF-2989 VERT : sans table des noms sur le poste, l'envoi part et le dit (« non vérifié »), jamais un faux « sans nom »", () => {
-  const r = geste("noms-sans-table", "codex", JSON_PLEIN, { fichiers: { "note.md": `un nom ${NOM_FICTIF}` }, args: ["--json"],
+  const r = geste("noms-sans-table", "codex", pleinPour("note.md", 1, `un nom ${NOM_FICTIF}`), { fichiers: { "note.md": `un nom ${NOM_FICTIF}` }, args: ["--json"],
     env: { FORGE_NOMS_INTERDITS: join(T, "table-introuvable.json"), FORGE_PRODUITS_PSEUDO: join(T, "table-introuvable.json"), FORGE_ROOT: join(T, "racine-sans-canal") } });
   ok(r.j.verdict === "PASS" && r.lance, `verdict ${r.j.verdict} ${r.j.message || ""}`);
   ok(r.j.controle_noms && r.j.controle_noms.verdict === "NON_VERIFIE" && /table/.test(r.j.controle_noms.motif || ""), JSON.stringify(r.j.controle_noms));
@@ -668,7 +671,7 @@ check("TF-3097 VERT : concevoir et image n'ajoutent pas la consigne des noms d'e
   ok(c.lance && !/nom d'emprunt/.test(c.consigne), `présente hors relire : ${c.consigne.slice(-300)}`);
 });
 check("TF-3097 ROUGE→VERT : --correspondance dépose la table dans le dossier, la consigne la nomme, la sortie compte les entrées et les noms d'emprunt absents du dossier", () => {
-  const r = geste("corr", "codex", JSON_PLEIN, { fichiers: { "f0001.py": "x = 1\n", "f0002.py": "y = 2\n" }, args: ["--json", "--correspondance", TABLE_CHEMINS] });
+  const r = geste("corr", "codex", pleinPour("app/vues.py", 1, "x = 1  # valeur de départ"), { fichiers: { "f0001.py": "x = 1  # valeur de départ\n", "f0002.py": "y = 2\n" }, args: ["--json", "--correspondance", TABLE_CHEMINS] });
   ok(r.lance && r.j.verdict === "PASS" && r.code === 0, `verdict ${r.j.verdict}, exit ${r.code} ${r.j.message || ""}`);
   const t = existsSync(join(r.d, "CORRESPONDANCE-CHEMINS.txt")) ? readFileSync(join(r.d, "CORRESPONDANCE-CHEMINS.txt"), "utf8") : "";
   ok(/f0001\.py => app\/vues\.py/.test(t) && /f0002\.py => app\/modeles\.py/.test(t), `table déposée : ${t}`);
@@ -695,7 +698,7 @@ check("TF-3097 ROUGE : --correspondance refusée hors relire, table absente, lig
 });
 check("TF-3097 VERT : la table peut être un objet JSON {nom d'emprunt: chemin lisible}", () => {
   const f = join(T, "table-chemins.json"); writeFileSync(f, JSON.stringify({ "f0001.py": "app/vues.py" }));
-  const r = geste("corr-json", "codex", JSON_PLEIN, { fichiers: { "f0001.py": "x = 1\n" }, args: ["--json", "--correspondance", f] });
+  const r = geste("corr-json", "codex", pleinPour("f0001.py", 1, "x = 1  # valeur de départ"), { fichiers: { "f0001.py": "x = 1  # valeur de départ\n" }, args: ["--json", "--correspondance", f] });
   ok(r.j.verdict === "PASS" && r.j.correspondance && r.j.correspondance.entrees === 1, `verdict ${r.j.verdict} ${JSON.stringify(r.j.correspondance)} ${r.j.message || ""}`);
 });
 
@@ -730,10 +733,10 @@ check("TF-3098 VERT : des extraits tous exacts ne donnent aucun avertissement ; 
   ok(vert.j.verdict === "PASS" && vert.j.controle_extraits.verifies === 2 && vert.j.controle_extraits.introuvables.length === 0 && !/extrait/.test(vert.j.avertissement || "") && (!vert.j.avertissement || /consigne-recue\.txt/.test(vert.j.avertissement)), JSON.stringify(vert.j.controle_extraits));
   const prose = geste("extraits-prose", "codex", "Relecture en prose.", { fichiers: { "vues.py": VUES_PY } });
   ok(prose.j.verdict === "PASS" && prose.j.controle_extraits === undefined, `sans --json : ${JSON.stringify(prose.j.controle_extraits)}`);
-  // T1 : un JSON sans extrait compte zéro, mais ne rend PASS que s'il prouve sa lecture (`fichiers_lus`) ; sans preuve, PARTIEL.
+  // T1 : un JSON sans extrait compte zéro. V4 (trio-1.14) met à jour l'attendu : `fichiers_lus` seul ne prouve plus la lecture, PARTIEL comme sans preuve.
   // T22 (lot v2) : le fichier neuf écrit par le faux agent (consigne-recue.txt) ajoute un avertissement, admis ici.
   const sans = geste("extraits-sans", "codex", enJson({ note_globale: 7, fichiers_lus: ["vues.py"] }), { fichiers: { "vues.py": VUES_PY }, args: ["--json"] });
-  ok(sans.j.verdict === "PASS" && sans.j.controle_extraits.verifies === 0 && !/extrait/.test(sans.j.avertissement || "") && (!sans.j.avertissement || /consigne-recue\.txt/.test(sans.j.avertissement)), JSON.stringify(sans.j.controle_extraits));
+  ok(sans.j.verdict === "PARTIEL" && sans.j.controle_extraits.verifies === 0 && !/extrait/.test(sans.j.avertissement || "") && (!sans.j.avertissement || /consigne-recue\.txt/.test(sans.j.avertissement)), JSON.stringify(sans.j.controle_extraits));
   const sansPreuve = geste("extraits-sans-preuve", "codex", enJson({ note_globale: 7 }), { fichiers: { "vues.py": VUES_PY }, args: ["--json"] });
   ok(sansPreuve.j.verdict === "PARTIEL" && sansPreuve.j.controle_extraits.total === 0, `${sansPreuve.j.verdict} ${JSON.stringify(sansPreuve.j.controle_extraits)}`);
 });
@@ -755,14 +758,14 @@ check("TF-3098 ROUGE→VERT : un fichier cité sous son chemin lisible se retrou
 // résidus (un emprunt qui contient le nom réel, un binaire qui le porte) et les doublons de remplacement (l'emprunt « services managés » posé sur
 // « <nom> managés » rend « services managés managés ») : l'un ou l'autre refuse, sans rien écrire, et sans répéter le nom. Avant la correction,
 // l'option était ignorée : la porte des noms refusait le dossier tel quel (les cas verts échouaient), et aucun résidu ni doublon n'était contrôlé.
-const pseudo = (nom, fichiers, table, { agent = "codex", args = [] } = {}) => {
+const pseudo = (nom, fichiers, table, { agent = "codex", args = [], rendu = JSON_PLEIN } = {}) => {
   const f = join(T, `table-${nom}.txt`); writeFileSync(f, table);
-  return geste(nom, agent, JSON_PLEIN, { fichiers, args: ["--json", "--pseudonymes", f, ...args] });
+  return geste(nom, agent, rendu, { fichiers, args: ["--json", "--pseudonymes", f, ...args] });
 };
 const lu = (d, f) => (existsSync(join(d, f)) ? readFileSync(join(d, f), "utf8") : null);
 check("TF-3135 ROUGE→VERT : --pseudonymes remplace le nom dans les contenus et dans les noms de fichiers, la porte des noms laisse passer, l'agent est lancé, les comptes sont rendus sans le nom", () => {
   const note = `# Note\n\nLe client ${NOM_FICTIF} a demandé une refonte. ${NOM_FICTIF.toLowerCase()} rappelle.\n`;
-  const r = pseudo("pseudo-ok", { "note.md": note, [`${NOM_FICTIF}-vue.py`]: "x = 1\n", "propre.md": "rien", "logo.bin": Buffer.from([0, 1, 2, 3]) }, `# nom réel => nom d'emprunt\n${NOM_FICTIF} => Client-Test\n`);
+  const r = pseudo("pseudo-ok", { "note.md": note, [`${NOM_FICTIF}-vue.py`]: "x = 1\n", "propre.md": "rien", "logo.bin": Buffer.from([0, 1, 2, 3]) }, `# nom réel => nom d'emprunt\n${NOM_FICTIF} => Client-Test\n`, { rendu: pleinPour("note.md", 3, "a demandé une refonte.") });
   ok(r.code === 0 && r.j.verdict === "PASS" && r.lance, `exit ${r.code}, verdict ${r.j.verdict}, lancé ${r.lance} : ${r.j.message || ""}`);
   const n = lu(r.d, "note.md");
   ok(n === note.replace(NOM_FICTIF, "Client-Test").replace(NOM_FICTIF.toLowerCase(), "Client-Test"), `contenu : ${n}`);
@@ -773,7 +776,7 @@ check("TF-3135 ROUGE→VERT : --pseudonymes remplace le nom dans les contenus et
   ok(sansLeNom(r), `le nom est répété dans la sortie : ${JSON.stringify(r.j)}`);
 });
 check("TF-3135 VERT : une table JSON et un dossier à sous-dossier (le nom réel dans le nom du dossier) : le sous-dossier est renommé, l'ancien disparaît", () => {
-  const p = poste("g-pseudo-sousdossier", { codex: true, codexJs: fauxCodexRend(JSON_PLEIN), env: { AGENT_TIERS_MARGE_S: "5" } });
+  const p = poste("g-pseudo-sousdossier", { codex: true, codexJs: fauxCodexRend(pleinPour("Client-Test/vues.py", 1, "# vues de Client-Test")), env: { AGENT_TIERS_MARGE_S: "5" } });
   const d = join(T, "dossier-g-pseudo-sousdossier"); mkdirSync(join(d, NOM_FICTIF), { recursive: true });
   writeFileSync(join(d, NOM_FICTIF, "vues.py"), `# vues de ${NOM_FICTIF}\n`); writeFileSync(join(d, "racine.md"), "rien");
   const c = join(T, "consigne-g-pseudo-sousdossier.md"); writeFileSync(c, "Relis le fichier et rends un JSON.");
@@ -796,7 +799,7 @@ check("TF-3135 ROUGE→VERT : un doublon de remplacement (« <nom> managés » a
   const a = pseudo("pseudo-doublon", { "note.md": doublon }, `${NOM_FICTIF} => services managés\n`);
   ok(a.code === 2 && a.j.verdict === "REFUS" && !a.lance && /2 doublon\(s\) de remplacement/.test(a.j.message || "") && /doublon fichier 1, ligne 1/.test(a.j.message || "") && /doublon fichier 1, ligne 2/.test(a.j.message || ""), `exit ${a.code}, ${a.j.message}`);
   ok(lu(a.d, "note.md") === doublon && sansLeNom(a), "le dossier doit rester tel quel et la sortie ne répète pas le nom");
-  const b = pseudo("pseudo-sans-doublon", { "note.md": `Le client ${NOM_FICTIF} gère le parc.\n` }, `${NOM_FICTIF} => services managés\n`);
+  const b = pseudo("pseudo-sans-doublon", { "note.md": `Le client ${NOM_FICTIF} gère le parc.\n` }, `${NOM_FICTIF} => services managés\n`, { rendu: pleinPour("note.md", 1, "services managés gère le parc.") });
   ok(b.code === 0 && b.lance && lu(b.d, "note.md") === "Le client services managés gère le parc.\n", `exit ${b.code}, ${b.j.message || ""}, contenu ${lu(b.d, "note.md")}`);
 });
 check("TF-3135 ROUGE : --pseudonymes refusée hors relire et concevoir, table absente, ligne illisible, table vide (code 2)", () => {
@@ -974,9 +977,11 @@ check("TF-3184 VERT : SKILL.md documente la chaîne (lanceur, contexte obligatoi
 
 // Campagne trio-1.13 (revue 20261215a) : chaque lot porte ses cas neufs dans sa recette autonome ; le self-test les joue toutes et
 // compte une recette en échec comme un échec. Chacune finit par une ligne « <lot> : N PASS, M FAIL ».
-for (const recette of ["recette-verdicts.mjs", "recette-lancement.mjs", "recette-chaine-audio.mjs", "recette-trio.mjs"]) {
-  check(`campagne trio-1.13 : ${recette} passe en entier`, () => {
-    const r = spawnSync(process.execPath, [join(dirname(SCRIPT), recette)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024, timeout: 900000 });
+// Campagne trio-1.14 (revue 20261215b) : la recette de la confrontation (lot l2b) et la recette d'intégration (V11, lot l2a) s'y ajoutent ;
+// l'intégration se joue avec `--exiger tout` : après la fusion des 5 lots, aucun de ses cas n'est plus « attendu ».
+for (const [recette, ...args] of [["recette-verdicts.mjs"], ["recette-lancement.mjs"], ["recette-chaine-audio.mjs"], ["recette-trio.mjs"], ["recette-confronter.mjs"], ["recette-integration.mjs", "--exiger", "tout"]]) {
+  check(`campagnes trio-1.13 et trio-1.14 : ${recette} passe en entier`, () => {
+    const r = spawnSync(process.execPath, [join(dirname(SCRIPT), recette), ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024, timeout: 900000 });
     const fin = String(r.stdout || "").trim().split("\n").pop();
     ok(r.status === 0 && / 0 FAIL$/.test(fin), `exit ${r.status} : ${fin}${r.error ? ` (${r.error.code})` : ""}`);
     console.log(`    ${fin}`);

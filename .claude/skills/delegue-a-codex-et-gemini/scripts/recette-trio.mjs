@@ -6,11 +6,14 @@
  *       .git ni .env, nettoyage, agent absent, CLAUDE_SEUL, options refusées, porte des noms et son remède, sortie sans texte de constat.
  *   T8 confronter.mjs : regroupement par lieu et par titre, matrice vu par 1, 2 ou 3, étiquettes A, B, C tirées au hasard, correspondance
  *       hors de la sortie standard, réponse de Claude passée par verifier-extraits, tableau d'arbitrage.
+ *   Campagne trio-1.14, lot l2a (revue 20261215b) : V1 union des livrables et copie vérifiée, V3 options relayées, V7 relance et résumé,
+ *       V8 --relancer et empreintes, V9 et V13 croisement, V18 vérification de l'état, V21 dossier de travail, V25 variables du journal,
+ *       commande de confrontation exacte. La recette d'intégration (recette-integration.mjs) joue les mêmes coutures sur le vrai lanceur.
  * Usage : node recette-trio.mjs · exit 0 = vert, 1 = au moins un cas rouge.
  */
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname } from "node:path";
+import { join, dirname, basename } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { proximite, regrouper, matrice, extraireConstats, normaliserGravite } from "./confronter.mjs";
@@ -25,7 +28,14 @@ const T = mkdtempSync(join(tmpdir(), "recette-trio-"));
 
 // Le faux lanceur : `etat` rend les agents de FAUX_DISPONIBLES ; un geste suit le mode FAUX_<AGENT> et note chaque appel dans FAUX_JOURNAL
 // (agent, essai, début, fin, arguments, contenu du dossier reçu) ; `verifier-extraits` suit FAUX_VERIF. Aucun agent réel n'est lancé.
+// Campagne trio-1.14 (lot l2a) : `etat` porte le dernier succès de chaque agent (FAUX_SUCCES_<AGENT> : absent, vieux, ou maintenant par défaut)
+// et `etat --verifier` la sonde (FAUX_VERIFIE_<AGENT>=echec la fait échouer), notée au journal ; chaque appel note AGENT_TIERS_DEMANDE et
+// AGENT_TIERS_ESSAI reçus ; les sorties portent les champs des interfaces 2, 3 et 6 (delai_atteint, delai_s, aveu_erreur, preuve_lecture).
 const FAUX = join(T, "faux-lanceur.cjs");
+const MOTIF_LANCEUR = "contrôle des extraits : 3 extraits introuvables dans le fichier à la ligne citée (3 ou plus)";
+const AVERT_LANCEUR = "3 extrait(s) cité(s) par Codex ne se retrouve(nt) pas dans le fichier, à la ligne citée (à 2 lignes près) : propositions[0], propositions[1], propositions[1]. Claude ne retient aucun constat sur une citation fausse.";
+const ALERTE_LANCEUR = "porte des noms NON_VERIFIE : table des noms interdits absente de ce poste. Claude le dit dans sa restitution : ce n'est pas un contrôle sans nom.";
+const ERREUR_LANCEUR = `${"trace sans intérêt ".repeat(120)}\nprint_timeout atteint : Antigravity s'est arrêté de lui-même au délai`;
 writeFileSync(FAUX, `const fs = require("fs"), path = require("path");
 const [geste, ...a] = process.argv.slice(2);
 const opt = (n) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : null; };
@@ -36,7 +46,20 @@ const dormir = (ms) => { if (ms > 0) Atomics.wait(new Int32Array(new SharedArray
 const rendre = (o, code) => { process.stdout.write(JSON.stringify(o)); process.exit(code); };
 if (geste === "etat") {
   const d = (process.env.FAUX_DISPONIBLES ?? "codex,antigravity").split(",").filter(Boolean);
-  rendre({ verdict: d.length ? "PRET" : "CLAUDE_SEUL", agents: {}, disponibles: d, annonce: null }, 0);
+  const verifier = a.includes("--verifier");
+  if (verifier) noter({ geste, verifier });
+  const succes = (ag) => { const v = process.env["FAUX_SUCCES_" + ag.toUpperCase()]; return v === "absent" ? null : v === "vieux" ? new Date(Date.now() - 48 * 3600 * 1000).toISOString() : v || new Date().toISOString(); };
+  const agents = {};
+  for (const ag of ["codex", "antigravity"]) {
+    const x = agents[ag] = { installe: d.includes(ag), connecte: d.includes(ag), disponible: d.includes(ag), dernier_succes: d.includes(ag) ? succes(ag) : null };
+    if (verifier && x.disponible) {
+      const ko = process.env["FAUX_VERIFIE_" + ag.toUpperCase()] === "echec";
+      x.verifie = { ok: !ko, motif: ko ? "sonde en échec (recette) : session expirée" : "sonde réussie (recette)", le: new Date().toISOString() };
+      if (ko) x.disponible = false; else x.dernier_succes = x.verifie.le;
+    }
+  }
+  const disp = ["codex", "antigravity"].filter((ag) => agents[ag].disponible);
+  rendre({ verdict: disp.length ? "PRET" : "CLAUDE_SEUL", agents, disponibles: disp, annonce: null }, 0);
 }
 if (geste === "verifier-extraits") {
   noter({ geste, json: opt("--json"), dossier: opt("--dossier") });
@@ -50,18 +73,23 @@ const mode = process.env["FAUX_" + String(agent).toUpperCase()] || "pass";
 const essai = lire().filter((x) => x.agent === agent && x.geste === geste).length + 1;
 const lister = (d, p = "") => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? lister(path.join(d, e.name), p + e.name + "/") : [p + e.name]));
 const debut = Date.now(), contenu = lister(dossier);
+const recus = { demande: process.env.AGENT_TIERS_DEMANDE ?? null, essai_env: process.env.AGENT_TIERS_ESSAI ?? null };
 const base = { geste, agent, modele: "faux", dossier, fichiers_ecrits: [] };
 const constats = (propre) => ({ propositions: [{ titre: "Le défaut commun aux deux relecteurs", gravite: "grave", fichier: "doc.md", ligne: 3, extrait: "ligne trois du document" }, { titre: propre, gravite: "majeur", fichier: "doc.md", ligne: agent === "codex" ? 40 : 90, extrait: "autre ligne" }] });
 if (mode === "tue-parent") {
-  noter({ agent, geste, essai, debut, contenu, mode });
+  noter({ agent, geste, essai, debut, contenu, mode, ...recus });
   const etatF = path.join(path.dirname(dossier), "trio-etat.json");
   for (let i = 0; i < 300; i++) { try { const e = JSON.parse(fs.readFileSync(etatF, "utf8")); if (e.taches.codex && e.taches.codex.etat === "finie") break; } catch {} dormir(100); }
   try { process.kill(process.ppid); } catch {}
   process.exit(0);
 }
 dormir(Number(process.env.FAUX_DELAI_MS || 0));
-const vide = { ...base, verdict: "PARTIEL", statut: "ok", json: { relecteur: agent, note_sur_100: 0, propositions: [] }, motif: "le JSON rendu est vide" };
-const aveu = { ...base, verdict: "FAIL", statut: "ok", json: { defauts: [], verdict: null, erreur: "sans exécuter de commande" }, motif: "erreur déclarée" };
+const delaiRecu = Number(opt("--delai") || 400);
+// Interface 6 : toute relecture --json porte preuve_lecture ; interface 3 : un FAIL d'aveu porte aveu_erreur ; interface 2 : un délai atteint porte
+// delai_atteint, delai_s (le délai accordé) et le statut « delai depasse ».
+const vide = { ...base, verdict: "PARTIEL", statut: "ok", json: { relecteur: agent, note_sur_100: 0, propositions: [] }, motif: "le JSON rendu est vide", preuve_lecture: { ok: false, motif: "aucun extrait vérifié" } };
+const aveu = { ...base, verdict: "FAIL", statut: "ok", json: { defauts: [], verdict: null, erreur: "sans exécuter de commande" }, motif: "erreur déclarée", aveu_erreur: true };
+const failDelai = { ...base, verdict: "FAIL", statut: "delai depasse", json: null, delai_atteint: true, delai_s: delaiRecu, motif: "délai atteint : relance avec --delai " + 2 * delaiRecu };
 const reussi = () => {
   if (geste === "concevoir") { fs.writeFileSync(path.join(dossier, "maquette.html"), "<html>variante</html>"); return { ...base, verdict: "PASS", statut: "ok", fichiers_ecrits: ["maquette.html"], json: null }; }
   if (geste === "image") { const n = opt("--nom"); fs.writeFileSync(path.join(dossier, n), Buffer.from([0x89, 0x50, 0x4e, 0x47])); return { ...base, verdict: "PASS", statut: "ok", fichiers_ecrits: [n], json: null }; }
@@ -72,10 +100,29 @@ if (mode === "pass") [s, code] = [reussi(), 0];
 else if (mode === "vide") [s, code] = [vide, 4];
 else if (mode === "vide-puis-pass") [s, code] = essai === 1 ? [vide, 4] : [reussi(), 0];
 else if (mode === "aveu-puis-pass") [s, code] = essai === 1 ? [aveu, 1] : [reussi(), 0];
-else if (mode === "fail") [s, code] = [{ ...base, verdict: "FAIL", statut: "delai depasse", json: null }, 1];
+else if (mode === "fail") [s, code] = [{ ...base, verdict: "FAIL", statut: "echec", json: null }, 1];
+else if (mode === "fail-delai") [s, code] = [failDelai, 1];
+else if (mode === "delai-puis-pass") [s, code] = essai === 1 ? [failDelai, 1] : [reussi(), 0];
+else if (mode === "partiel-delai") { fs.writeFileSync(path.join(dossier, "maquette.html"), "<html>partielle</html>"); [s, code] = [{ ...base, verdict: "PARTIEL", statut: "delai depasse", delai_atteint: true, delai_s: delaiRecu, fichiers_ecrits: ["maquette.html"], livrables: ["maquette.html"], json: null, motif: "délai atteint avec des fichiers écrits" }, 4]; }
+else if (mode === "erreur-cle") [s, code] = [{ ...base, verdict: "FAIL", statut: "ok", json: { defauts: [], erreur: "un fichier d'entrée a changé" }, motif: "relecture en lecture seule : 1 fichier(s) d'entrée modifié(s) (doc.md)", fichiers_entree_modifies: ["doc.md"] }, 1];
+else if (mode === "fail-constats") [s, code] = [{ ...base, verdict: "FAIL", statut: "ok", json: constats("Constat d'un relecteur en échec"), motif: "relecture en lecture seule : 1 fichier(s) d'entrée modifié(s) (doc.md)" }, 1];
+else if (mode === "partiel-avert") [s, code] = [{ ...base, verdict: "PARTIEL", statut: "ok", json: constats("x"), motif: ${JSON.stringify(MOTIF_LANCEUR)}, avertissement: ${JSON.stringify(AVERT_LANCEUR)}, alerte_noms: ${JSON.stringify(ALERTE_LANCEUR)}, preuve_lecture: { ok: true }, controle_extraits: { total: 6, verifies: 3, introuvables: [{ chemin: "propositions[0]" }, { chemin: "propositions[1]" }, { chemin: "propositions[1]" }], non_verifiables: [] } }, 4];
+else if (mode === "fail-sans-motif") [s, code] = [{ ...base, verdict: "FAIL", statut: "echec", json: null, erreur: ${JSON.stringify(ERREUR_LANCEUR)} }, 1];
+else if (mode === "sans-liste") {
+  // V1 : le geste a écrit ses fichiers, mais fichiers_ecrits ne les nomme pas (le défaut du lanceur, image récupérée ou fichier modifié en place).
+  if (geste === "concevoir") { fs.writeFileSync(path.join(dossier, "maquette.html"), "<html>variante</html>"); fs.writeFileSync(path.join(dossier, "vide.html"), ""); }
+  if (geste === "image") fs.writeFileSync(path.join(dossier, opt("--nom")), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  [s, code] = [{ ...base, verdict: "PASS", statut: "ok", fichiers_ecrits: [], json: null }, 0];
+}
+else if (mode === "piege-copie") {
+  // V1 : la copie du livrable ne peut pas se faire (un dossier occupe déjà sa place sous livrables/).
+  fs.writeFileSync(path.join(dossier, "maquette.html"), "<html>variante</html>");
+  fs.mkdirSync(path.join(path.dirname(dossier), "livrables", agent, "maquette.html"), { recursive: true });
+  [s, code] = [{ ...base, verdict: "PASS", statut: "ok", fichiers_ecrits: ["maquette.html"], json: null }, 0];
+}
 else if (mode === "partiel-lu") [s, code] = [{ ...base, verdict: "PARTIEL", statut: "ok", json: constats("x"), controle_extraits: { total: 5, verifies: 2, introuvables: [{ chemin: "propositions[0]" }, { chemin: "propositions[1]" }, { chemin: "propositions[1]" }], non_verifiables: [] }, motif: "3 extraits introuvables" }, 4];
 else if (mode === "refus") [s, code] = [{ verdict: "REFUS", geste, message: "1 occurrence d'un nom de la table, fichier n°1 ligne 2", controle_noms: { verdict: "REFUS" } }, 2];
-noter({ agent, geste, essai, debut, fin: Date.now(), argv: a, contenu, mode });
+noter({ agent, geste, essai, debut, fin: Date.now(), argv: a, contenu, mode, ...recus });
 rendre(s, code);
 `);
 
@@ -90,8 +137,11 @@ writeFileSync(join(E, "sous", ".env.local"), "CLE_FICTIVE=valeur-de-recette\n");
 const C = join(T, "consigne.md"); writeFileSync(C, "Relis doc.md à charge et rends un JSON.");
 let n = 0;
 const nouveau = (nom) => { n++; return { travail: join(T, `travail-${n}-${nom}`), journal: join(T, `journal-${n}-${nom}.jsonl`) }; };
+// Les variables que trio.mjs pose lui-même (V25) ne s'héritent pas de la session qui joue la recette : leur présence chez le faux lanceur le prouve.
+const ENV_BASE = { ...process.env };
+for (const k of ["AGENT_TIERS_DEMANDE", "AGENT_TIERS_ESSAI"]) delete ENV_BASE[k];
 const lancer = (script, args, env = {}) => {
-  const r = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: { ...process.env, TRIO_LANCEUR_JS: FAUX, ...env }, timeout: 120000 });
+  const r = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: { ...ENV_BASE, TRIO_LANCEUR_JS: FAUX, ...env }, timeout: 120000 });
   let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé par le code */ }
   return { code: r.status, j, brut: r.stdout || "", err: r.stderr || "" };
 };
@@ -121,7 +171,9 @@ check("T13 ROUGE→VERT : un PARTIEL de JSON vide est relancé une fois et rend 
   ok(nb("codex") === 2 && nb("antigravity") === 2, `appels : codex ${nb("codex")}, antigravity ${nb("antigravity")}`);
   ok(existsSync(join(c.travail, "sorties", "codex-essai1.json")) && existsSync(join(c.travail, "sorties", "codex-essai2.json")), "les essais ne sont pas gardés dans sorties/");
 });
-check("T13 ROUGE→VERT : un FAIL d'aveu (clé erreur) est relancé une fois ; un FAIL de délai et un PARTIEL aux extraits vérifiés ne le sont pas", () => {
+// V7 (campagne trio-1.14) : un FAIL au délai se relance désormais (cas V7 plus bas) ; le FAIL non relancé de ce cas est un échec ordinaire, sans
+// delai_atteint ni aveu_erreur, et l'aveu se lit sur aveu_erreur du lanceur (interface 3).
+check("T13 ROUGE→VERT : un FAIL d'aveu (aveu_erreur du lanceur) est relancé une fois ; un FAIL ordinaire (ni délai atteint, ni aveu) et un PARTIEL aux extraits vérifiés ne le sont pas", () => {
   const c = nouveau("relance-aveu");
   const r = relire(c, [], { FAUX_CODEX: "aveu-puis-pass", FAUX_ANTIGRAVITY: "fail" });
   ok(r.j.agents.codex.verdict === "PASS" && r.j.agents.codex.essais === 2 && /aveu/.test(r.j.agents.codex.relance || ""), JSON.stringify(r.j.agents.codex));
@@ -210,6 +262,199 @@ check("T13 ROUGE→VERT : un refus de la porte des noms rend REFUS (code 2) et p
   const p = nouveau("pseudonymes");
   relire(p, ["--pseudonymes", table]);
   ok(appels(p.journal).every((l) => l.argv.join(" ").includes(`--pseudonymes ${table}`)), "--pseudonymes n'est pas passé au lanceur");
+});
+
+// ——— Campagne trio-1.14, lot l2a (revue 20261215b) : V1, V3, V7, V8, V9, V13, V18, V21, V25 et la commande de confrontation ———
+const etatTrio = (c) => JSON.parse(readFileSync(join(c.travail, "trio-etat.json"), "utf8"));
+const appelsDe = (c, a) => appels(c.journal).filter((l) => l.agent === a);
+check("V3 ROUGE→VERT : --delai, --modele et --effort sont acceptés pour relire, concevoir et image, et relayés tels quels au lanceur", () => {
+  for (const [g, args] of [["relire", ["--consigne", C, "--json"]], ["concevoir", ["--consigne", C]], ["image", ["--prompt", "un phare", "--nom", "phare.png"]]]) {
+    const c = nouveau(`v3-${g}`);
+    const r = lancer(TRIO, [g, "--entree", E, ...args, "--travail", c.travail, "--delai", "900", "--modele", "modele-de-recette", "--effort", "high"], { FAUX_JOURNAL: c.journal });
+    ok(r.code === 0 && r.j.verdict === "PASS", `${g} : exit ${r.code} ${r.j.verdict} ${r.j.message || ""}`);
+    const l = appels(c.journal).filter((x) => x.agent);
+    ok(l.length === 2 && l.every((x) => { const s = x.argv.join(" "); return s.includes("--delai 900") && s.includes("--modele modele-de-recette") && s.includes("--effort high"); }), `${g} : ${l.map((x) => x.argv.join(" ")).join(" | ")}`);
+  }
+});
+check("V25 ROUGE→VERT : chaque lancement pose AGENT_TIERS_DEMANDE (12 hexadécimaux tirés une fois par demande, gardés dans trio-etat.json) et AGENT_TIERS_ESSAI (le numéro d'essai de la tâche)", () => {
+  const c = nouveau("v25");
+  relire(c, [], { FAUX_CODEX: "vide-puis-pass" });
+  const e = etatTrio(c);
+  ok(/^[0-9a-f]{12}$/.test(e.demande || ""), `demande dans trio-etat.json : ${e.demande}`);
+  const l = appels(c.journal).filter((x) => x.agent);
+  ok(l.length === 3 && l.every((x) => x.demande === e.demande), `demandes reçues : ${l.map((x) => x.demande).join(", ")}`);
+  const essais = (a) => l.filter((x) => x.agent === a).map((x) => x.essai_env).join(",");
+  ok(essais("codex") === "1,2" && essais("antigravity") === "1", `essais reçus : codex ${essais("codex")}, antigravity ${essais("antigravity")}`);
+  const c2 = nouveau("v25-autre");
+  relire(c2);
+  ok(etatTrio(c2).demande !== e.demande, "deux demandes ont reçu le même identifiant");
+});
+check("V7 ROUGE→VERT : le résumé recopie tels quels motif, statut, avertissement et alerte_noms du lanceur ; sans motif, il porte la fin de erreur", () => {
+  const c = nouveau("v7-resume");
+  const r = relire(c, [], { FAUX_CODEX: "partiel-avert", FAUX_ANTIGRAVITY: "fail-sans-motif" });
+  const x = r.j.agents.codex, g = r.j.agents.antigravity;
+  ok(x.motif === MOTIF_LANCEUR && x.statut === "ok" && x.avertissement === AVERT_LANCEUR && x.alerte_noms === ALERTE_LANCEUR && !("erreur_fin" in x), JSON.stringify(x));
+  ok(g.motif === null && g.statut === "echec" && typeof g.erreur_fin === "string" && g.erreur_fin.length <= 300 && ERREUR_LANCEUR.endsWith(g.erreur_fin) && /print_timeout/.test(g.erreur_fin), JSON.stringify(g));
+  ok(!r.brut.includes("Le défaut commun aux deux relecteurs"), "la sortie porte le texte d'un constat");
+});
+check("V7 ROUGE→VERT : un FAIL au délai (delai_atteint) est relancé une fois à 2 × delai_s, avec ou sans --delai ; un délai qui récidive s'arrête à 2 essais", () => {
+  const c = nouveau("v7-delai");
+  const r = relire(c, ["--delai", "300"], { FAUX_ANTIGRAVITY: "delai-puis-pass", FAUX_DISPONIBLES: "antigravity" });
+  ok(r.code === 0 && r.j.agents.antigravity.verdict === "PASS" && r.j.agents.antigravity.essais === 2 && /délai/.test(r.j.agents.antigravity.relance || ""), `exit ${r.code} ${r.j.message || ""} ${JSON.stringify(r.j.agents && r.j.agents.antigravity)}`);
+  const l = appelsDe(c, "antigravity").map((x) => x.argv.join(" "));
+  ok(l.length === 2 && l[0].includes("--delai 300") && l[1].includes("--delai 600") && !l[1].includes("--delai 300"), l.join(" | "));
+  const d = nouveau("v7-delai-defaut");
+  relire(d, [], { FAUX_ANTIGRAVITY: "delai-puis-pass", FAUX_DISPONIBLES: "antigravity" });
+  const ld = appelsDe(d, "antigravity").map((x) => x.argv.join(" "));
+  ok(ld.length === 2 && !ld[0].includes("--delai") && ld[1].includes("--delai 800"), ld.join(" | "));
+  const k = nouveau("v7-delai-recidive");
+  const rk = relire(k, ["--delai", "300"], { FAUX_ANTIGRAVITY: "fail-delai", FAUX_DISPONIBLES: "antigravity" });
+  ok(rk.code === 1 && rk.j.agents.antigravity.verdict === "FAIL" && rk.j.agents.antigravity.essais === 2 && appelsDe(k, "antigravity").length === 2, JSON.stringify(rk.j.agents && rk.j.agents.antigravity));
+});
+check("V7 BORNE : un PARTIEL au délai, livrables écrits, n'est pas relancé (la relance effacerait la copie) ; ses livrables sont ressortis", () => {
+  const c = nouveau("v7-partiel-delai");
+  const r = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--travail", c.travail], { FAUX_JOURNAL: c.journal, FAUX_CODEX: "partiel-delai", FAUX_DISPONIBLES: "codex" });
+  ok(r.code === 4 && r.j.agents.codex.verdict === "PARTIEL" && r.j.agents.codex.essais === 1 && appelsDe(c, "codex").length === 1, JSON.stringify(r.j.agents && r.j.agents.codex));
+  ok(readFileSync(join(c.travail, "livrables", "codex", "maquette.html"), "utf8") === "<html>partielle</html>", "le livrable du PARTIEL au délai n'est pas ressorti");
+});
+check("V7 ROUGE→VERT : l'aveu se relance sur aveu_erreur du lanceur, jamais sur la seule clé erreur d'un JSON en FAIL", () => {
+  const c = nouveau("v7-erreur-cle");
+  const r = relire(c, [], { FAUX_CODEX: "erreur-cle", FAUX_ANTIGRAVITY: "aveu-puis-pass" });
+  ok(r.j.agents.codex.verdict === "FAIL" && r.j.agents.codex.essais === 1 && r.j.agents.codex.relance === null && appelsDe(c, "codex").length === 1, JSON.stringify(r.j.agents.codex));
+  ok(r.j.agents.antigravity.verdict === "PASS" && r.j.agents.antigravity.essais === 2 && /aveu/.test(r.j.agents.antigravity.relance || ""), JSON.stringify(r.j.agents.antigravity));
+});
+check("V7 ROUGE→VERT : le chemin du dossier de travail s'écrit sur la sortie d'erreur dès sa création : une commande interrompue l'a déjà dit, une commande sans --travail nomme son dossier neuf", () => {
+  const c = nouveau("v7-chemin");
+  const r = relire(c, [], { FAUX_ANTIGRAVITY: "tue-parent" });
+  ok(!r.j.verdict && r.err.includes(c.travail), `sortie d'erreur de la commande interrompue : ${r.err.slice(0, 300)}`);
+  attendreMort(etatTrio(c).taches.antigravity.pid);
+  const r2 = lancer(TRIO, ["relire", "--entree", E, "--consigne", C, "--json"], { FAUX_JOURNAL: nouveau("v7-chemin-neuf").journal });
+  const neuf = r2.j.travail || "";
+  if (neuf && dirname(neuf) === tmpdir() && /^trio-/.test(basename(neuf))) rmSync(neuf, { recursive: true, force: true });
+  ok(neuf && r2.err.includes(neuf), `dossier neuf ${neuf} absent de la sortie d'erreur : ${r2.err.slice(0, 300)}`);
+});
+check("V8 ROUGE→VERT : --relancer <agent> relance un agent fini, en échec ou non, sur le même --travail ; l'essai suivant est gardé dans sorties/ et l'autre agent n'est pas relancé", () => {
+  const c = nouveau("v8-relancer");
+  const r1 = relire(c, [], { FAUX_ANTIGRAVITY: "fail" });
+  ok(r1.j.agents.antigravity.verdict === "FAIL" && r1.j.agents.antigravity.essais === 1, JSON.stringify(r1.j.agents.antigravity));
+  const r2 = relire(c, ["--relancer", "antigravity"]);
+  ok(r2.code === 0 && r2.j.verdict === "PASS" && r2.j.agents.antigravity.verdict === "PASS" && r2.j.agents.antigravity.essais === 2 && r2.j.agents.codex.essais === 1, `exit ${r2.code} ${r2.j.verdict} ${r2.j.message || ""} ${JSON.stringify(r2.j.agents || {})}`);
+  ok(appelsDe(c, "codex").length === 1 && appelsDe(c, "antigravity").length === 2, `appels : codex ${appelsDe(c, "codex").length}, antigravity ${appelsDe(c, "antigravity").length}`);
+  ok(["antigravity-essai1.json", "antigravity-essai2.json"].every((f) => existsSync(join(c.travail, "sorties", f))) && JSON.parse(readFileSync(join(c.travail, "sorties", "antigravity.json"), "utf8")).verdict === "PASS", "les essais ne sont pas gardés dans sorties/");
+  const r3 = relire(c, ["--relancer", "codex"]);
+  ok(r3.j.agents && r3.j.agents.codex.essais === 2 && appelsDe(c, "codex").length === 2 && appelsDe(c, "antigravity").length === 2, `un agent fini en PASS n'est pas relancé : ${JSON.stringify(r3.j.agents || r3.j.message)}`);
+  ok(relire(c, ["--relancer", "gemini"]).code === 2 && relire(nouveau("v8-sans-etat"), ["--relancer", "codex"]).code === 2, "--relancer d'un agent inconnu, ou sans état à reprendre, accepté");
+});
+check("V8 ROUGE→VERT : trio-etat.json garde les empreintes de l'entrée, de la consigne et des sorties ; --reprendre refuse une entrée ou une consigne modifiée au même chemin, et un état d'une autre version", () => {
+  const E8 = join(T, "entree-v8"); mkdirSync(join(E8, "sous"), { recursive: true });
+  writeFileSync(join(E8, "doc.md"), "# Document\n\nligne trois du document\n"); writeFileSync(join(E8, "sous", "note.md"), "note\n");
+  const C8 = join(T, "consigne-v8.md"); writeFileSync(C8, "Relis doc.md à charge et rends un JSON.");
+  const c = nouveau("v8-empreintes");
+  const trio8 = (plus = []) => lancer(TRIO, ["relire", "--entree", E8, "--consigne", C8, "--json", "--travail", c.travail, ...plus], { FAUX_JOURNAL: c.journal });
+  trio8();
+  const e = etatTrio(c), h = /^[0-9a-f]{64}$/;
+  ok(e.empreintes && h.test(e.empreintes.entree) && h.test(e.empreintes.consigne) && h.test(e.taches.codex.empreinte_sortie || "") && h.test(e.taches.antigravity.empreinte_sortie || ""), JSON.stringify({ empreintes: e.empreintes, codex: e.taches.codex.empreinte_sortie }));
+  writeFileSync(join(E8, "sous", "note.md"), "note modifiée\n");
+  const r1 = trio8(["--reprendre"]);
+  ok(r1.code === 2 && /entrée/.test(r1.j.message || "") && /modifi/.test(r1.j.message || ""), `entrée modifiée : exit ${r1.code} ${r1.j.message}`);
+  writeFileSync(join(E8, "sous", "note.md"), "note\n");
+  writeFileSync(C8, "Une autre consigne, au même chemin.");
+  const r2 = trio8(["--reprendre"]);
+  ok(r2.code === 2 && /consigne/.test(r2.j.message || "") && /modifi/.test(r2.j.message || ""), `consigne modifiée : exit ${r2.code} ${r2.j.message}`);
+  writeFileSync(C8, "Relis doc.md à charge et rends un JSON.");
+  const r3 = trio8(["--reprendre"]);
+  ok(r3.code === 0 && r3.j.verdict === "PASS" && appelsDe(c, "codex").length === 1, `entrée et consigne rétablies : exit ${r3.code} ${r3.j.message || ""}`);
+  const v = nouveau("v8-version"); mkdirSync(v.travail);
+  writeFileSync(join(v.travail, "trio-etat.json"), JSON.stringify({ version: 1, signature: {}, taches: {} }));
+  const rv = relire(v, ["--reprendre"]);
+  ok(rv.code === 2 && /version/.test(rv.j.message || ""), `état d'une autre version : exit ${rv.code} ${rv.j.message}`);
+});
+check("V8 ROUGE→VERT : --reprendre relance une tâche finie dont la sortie a disparu ou a été modifiée, sous la même demande", () => {
+  const c = nouveau("v8-sortie");
+  relire(c);
+  const demande = etatTrio(c).demande;
+  rmSync(join(c.travail, "sorties", "codex.json"));
+  writeFileSync(join(c.travail, "sorties", "antigravity.json"), "{}\n");
+  const r = relire(c, ["--reprendre"]);
+  ok(r.code === 0 && r.j.verdict === "PASS" && r.j.agents.codex.essais === 2 && r.j.agents.antigravity.essais === 2, `exit ${r.code} ${r.j.verdict} ${JSON.stringify(r.j.agents || {})}`);
+  ok(/disparu/.test(r.j.agents.codex.reprise || "") && /modifi/.test(r.j.agents.antigravity.reprise || ""), JSON.stringify([r.j.agents.codex.reprise, r.j.agents.antigravity.reprise]));
+  ok(appelsDe(c, "codex").length === 2 && appelsDe(c, "antigravity").length === 2, "les tâches aux sorties perdues n'ont pas été relancées");
+  ok(demande && etatTrio(c).demande === demande && appelsDe(c, "codex").every((l) => l.demande === demande), "la reprise a changé l'identifiant de la demande");
+});
+check("V9 ROUGE→VERT : le croisement ne porte aucun compte de constats par agent nommé : vu_par_1, vu_par_2, constats_total et sources, des nombres", () => {
+  const c = nouveau("v9");
+  const r = relire(c);
+  ok(Object.keys(r.j.croisement || {}).sort().join(",") === "constats_total,sources,vu_par_1,vu_par_2", JSON.stringify(r.j.croisement));
+  ok(r.j.croisement.vu_par_2 === 1 && r.j.croisement.vu_par_1 === 2 && r.j.croisement.constats_total === 4 && r.j.croisement.sources === 2, JSON.stringify(r.j.croisement));
+  ok(!/constats_par_agent|seuls_par_agent/.test(r.brut), "la sortie porte encore un compte par agent");
+});
+check("V13 ROUGE→VERT : le croisement ne compte que les sorties en PASS ou PARTIEL : un FAIL qui porte un JSON de constats n'y entre pas", () => {
+  const c = nouveau("v13");
+  const r = relire(c, [], { FAUX_ANTIGRAVITY: "fail-constats" });
+  ok(r.j.agents.antigravity.verdict === "FAIL" && r.j.agents.antigravity.essais === 1, JSON.stringify(r.j.agents.antigravity));
+  ok(r.j.croisement.sources === 1 && r.j.croisement.vu_par_2 === 0 && r.j.croisement.vu_par_1 === 2 && r.j.croisement.constats_total === 2, JSON.stringify(r.j.croisement));
+  const p = nouveau("v13-partiel");
+  const rp = relire(p, [], { FAUX_ANTIGRAVITY: "partiel-avert" });
+  ok(rp.j.croisement.sources === 2 && rp.j.croisement.vu_par_2 === 1, `un PARTIEL n'est pas compté : ${JSON.stringify(rp.j.croisement)}`);
+});
+check("V18 ROUGE→VERT : un agent sans dernier succès, ou au succès de plus de 24 h, passe par etat --verifier ; non vérifié, il n'est pas lancé et sa part revient à Claude, dite dans la sortie", () => {
+  const c = nouveau("v18-echec");
+  const r = relire(c, [], { FAUX_SUCCES_ANTIGRAVITY: "absent", FAUX_VERIFIE_ANTIGRAVITY: "echec" });
+  const g = r.j.agents.antigravity;
+  ok(r.code === 0 && r.j.verdict === "PASS" && g.verdict === "NON_VERIFIE" && /sonde en échec/.test(g.motif || "") && /Claude fait sa part/.test(g.message || ""), `exit ${r.code} ${r.j.verdict} ${JSON.stringify(g)}`);
+  ok(!appelsDe(c, "antigravity").length && appelsDe(c, "codex").length === 1, "l'agent non vérifié a été lancé, ou l'autre ne l'a pas été");
+  ok(appels(c.journal).filter((l) => l.geste === "etat" && l.verifier).length === 1, "etat --verifier n'a pas été appelé une fois");
+  const v = nouveau("v18-vieux");
+  const rv = relire(v, [], { FAUX_SUCCES_CODEX: "vieux" });
+  ok(rv.j.verdict === "PASS" && appels(v.journal).filter((l) => l.geste === "etat").length === 1 && appelsDe(v, "codex").length === 1, `succès de plus de 24 h : ${rv.j.verdict}, ${JSON.stringify(appels(v.journal).map((l) => l.geste))}`);
+  const f = nouveau("v18-frais");
+  relire(f);
+  ok(!appels(f.journal).some((l) => l.geste === "etat"), "etat --verifier appelé alors que les 2 succès datent de moins de 24 h");
+  const n = nouveau("v18-aucun");
+  const rn = relire(n, [], { FAUX_SUCCES_CODEX: "absent", FAUX_SUCCES_ANTIGRAVITY: "absent", FAUX_VERIFIE_CODEX: "echec", FAUX_VERIFIE_ANTIGRAVITY: "echec" });
+  ok(rn.code === 0 && rn.j.verdict === "CLAUDE_SEUL" && rn.j.agents.codex.verdict === "NON_VERIFIE" && rn.j.agents.antigravity.verdict === "NON_VERIFIE" && !existsSync(n.travail) && !appelsDe(n, "codex").length, `aucun agent vérifié : exit ${rn.code} ${rn.j.verdict} ${JSON.stringify(rn.j.agents || {})}`);
+});
+check("V21 ROUGE→VERT : un premier lancement refuse un --travail existant non vide (code 2, rien d'effacé, aucun agent lancé) ; un dossier existant vide est accepté", () => {
+  const c = nouveau("v21-plein");
+  mkdirSync(join(c.travail, "codex"), { recursive: true }); writeFileSync(join(c.travail, "codex", "precieux.txt"), "à garder");
+  const r = relire(c);
+  ok(r.code === 2 && /non vide/.test(r.j.message || ""), `exit ${r.code} ${r.j.message}`);
+  ok(existsSync(join(c.travail, "codex", "precieux.txt")) && !appels(c.journal).length, "le dossier a perdu un fichier, ou un agent a été lancé");
+  const v = nouveau("v21-vide"); mkdirSync(v.travail);
+  const rv = relire(v);
+  ok(rv.code === 0 && rv.j.verdict === "PASS", `dossier vide : exit ${rv.code} ${rv.j.message || ""}`);
+});
+check("V21 ROUGE→VERT : seules les copies créées par l'exécution s'effacent : à la reprise, la copie de l'agent fini lors de l'exécution interrompue reste", () => {
+  const c = nouveau("v21-reprise");
+  relire(c, [], { FAUX_ANTIGRAVITY: "tue-parent" });
+  attendreMort(etatTrio(c).taches.antigravity.pid);
+  ok(existsSync(join(c.travail, "codex", "doc.md")), "la copie de Codex manque après l'interruption");
+  const r = relire(c, ["--reprendre"]);
+  ok(r.code === 0 && r.j.verdict === "PASS", `reprise : exit ${r.code} ${r.j.message || ""}`);
+  ok(existsSync(join(c.travail, "codex", "doc.md")) && !existsSync(join(c.travail, "antigravity")), `copies après la reprise : codex ${existsSync(join(c.travail, "codex"))}, antigravity ${existsSync(join(c.travail, "antigravity"))}`);
+});
+check("V1 ROUGE→VERT : la commande ressort l'union de fichiers_ecrits, des noms de --livrables et de --nom présents et non vides, même absents de fichiers_ecrits", () => {
+  const c = nouveau("v1-concevoir");
+  const r = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--livrables", "maquette.html,absent.html,vide.html", "--travail", c.travail], { FAUX_JOURNAL: c.journal, FAUX_CODEX: "sans-liste", FAUX_DISPONIBLES: "codex" });
+  ok(r.code === 0 && r.j.agents && (r.j.agents.codex.livrables || []).join() === "livrables/codex/maquette.html", `exit ${r.code} ${JSON.stringify(r.j.agents && r.j.agents.codex)}`);
+  ok(readFileSync(join(c.travail, "livrables", "codex", "maquette.html"), "utf8") === "<html>variante</html>" && !existsSync(join(c.travail, "codex")), "livrable non ressorti, ou copie non retirée");
+  const i = nouveau("v1-image");
+  const ri = lancer(TRIO, ["image", "--entree", E, "--prompt", "un phare", "--nom", "phare.png", "--travail", i.travail], { FAUX_JOURNAL: i.journal, FAUX_CODEX: "sans-liste", FAUX_DISPONIBLES: "codex" });
+  ok(ri.j.agents && (ri.j.agents.codex.livrables || []).join() === "livrables/codex/phare.png" && existsSync(join(i.travail, "livrables", "codex", "phare.png")), JSON.stringify(ri.j.agents && ri.j.agents.codex));
+});
+check("V1 ROUGE→VERT : une copie de livrable qui ne se vérifie pas garde le dossier de l'agent, et la sortie le dit", () => {
+  const c = nouveau("v1-piege");
+  const r = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--travail", c.travail], { FAUX_JOURNAL: c.journal, FAUX_CODEX: "piege-copie", FAUX_DISPONIBLES: "codex" });
+  ok(r.j.agents && (r.j.agents.codex.copies_non_verifiees || []).join() === "maquette.html", `exit ${r.code} ${JSON.stringify(r.j.agents && r.j.agents.codex)} ${r.err.slice(-300)}`);
+  ok(existsSync(join(c.travail, "codex", "maquette.html")), "le dossier de l'agent a été effacé alors que la copie de son livrable a échoué");
+});
+check("ROUGE→VERT : la consigne de relire donne la commande confronter.mjs exacte : chemin absolu du script, --dossier vers l'entrée, les seules sources qui ont rendu une sortie", () => {
+  const c = nouveau("commande-confronter");
+  const r = relire(c, [], { FAUX_DISPONIBLES: "codex" });
+  const k = r.j.consigne || "";
+  ok(k.includes(`node "${CONFRONTER}"`) && k.includes(`--dossier "${E}"`), k);
+  ok(k.includes(`--codex "${join(c.travail, "sorties", "codex.json")}"`) && !k.includes("--antigravity"), k);
+  ok(!/<travail>|<entrée>/.test(k), `la commande garde des emplacements à remplir : ${k}`);
 });
 
 // ——— T8 — la confrontation à l'aveugle ———
@@ -406,6 +651,25 @@ check("Documentation : chaque ajout des lots v1, v2 et a, et des T8, T12 à T18,
   const manquent = attendus.filter(([m]) => !m.test(DOCS)).map(([, nom]) => nom);
   ok(!manquent.length, `non documenté : ${manquent.join(" ; ")}`);
   ok(SKILL_MD.includes("](references/lanceur.md)") && SKILL_MD.includes("](references/historique.md)"), "SKILL.md ne renvoie pas à lanceur.md et historique.md");
+});
+
+// V12 (revue 20261215b) : lanceur.md se relit contre le code fusionné ; il ne garde ni l'aveu d'une doc écrite sans voir le code, ni les
+// marques internes des lots, et nomme chaque ajout de la campagne trio-1.14.
+check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaque ajout de la campagne trio-1.14 documenté", () => {
+  ok(!/sans que l'auteur de ce fichier ait vu leur code/.test(LANCEUR_MD), "lanceur.md avoue encore une doc écrite sans voir le code");
+  ok(!/\(lots? v[12]|lot v[12]\)|\(lot a\)|interface \d/.test(LANCEUR_MD), "lanceur.md garde des marques internes de lot ou d'interface");
+  const DOCS = SKILL_MD + "\n" + LANCEUR_MD;
+  const attendus = [
+    [/delai_atteint/, "délai atteint (V7)"], [/1 s par 4 Ko/, "délai de relire selon la taille (V3)"], [/preuves_lecture/, "preuve de lecture par contenu (V4)"],
+    [/15 caractères/, "extraits de 15 caractères (V6)"], [/livrables_inchanges/, "livrable inchangé (V2)"], [/aveu_erreur/, "aveu d'erreur (V7)"],
+    [/OPENAI_API_KEY/, "clés d'API retirées (V16)"], [/agent-tiers-zone/, "zone du lanceur (V15)"], [/TRONQUÉE/, "inventaire tronqué (V29)"],
+    [/--avec-reponse/, "réponse brute (V32)"], [/offline=True/, "banc hors ligne (V34)"], [/--relancer/, "relance ciblée (V8)"],
+    [/NON_VERIFIE/, "agent non vérifié (V18)"], [/--details/, "détail anonyme (V9)"], [/--variantes/, "variantes A, B, C (V10)"],
+    [/sources_ecartees/, "source écartée (V13)"], [/couple oracle et règle/, "exclusion par couple (V30)"], [/--fichier-contexte/, "contexte par fichier (V23)"],
+    [/motif_code/, "code de motif (V28)"], [/recette-integration\.mjs/, "recette d'intégration (V11)"],
+  ];
+  const manquent = attendus.filter(([m]) => !m.test(DOCS)).map(([, nom]) => nom);
+  ok(!manquent.length, `non documenté : ${manquent.join(" ; ")}`);
 });
 
 rmSync(T, { recursive: true, force: true });

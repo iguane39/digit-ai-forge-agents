@@ -15,7 +15,7 @@
  *     ou, à défaut, sous leur clé (`contenu_rogne`) ;
  *   - les codes de `check_html.py` (`--version-regles`), dont la sévérité n'est pas lisible : ils comptent comme bloquants.
  * Chaque règle bloquante doit être CITÉE dans l'extrait (son identifiant, sur une consigne), ou EXCLUE avec un motif dans
- * `references/regles-jugees-exclusions.json` (par règle, ou pour un oracle entier). Sinon : FAIL, la règle et son oracle nommés.
+ * `references/regles-jugees-exclusions.json` (par couple oracle et règle, ou pour un oracle entier : V30). Sinon : FAIL, la règle et son oracle nommés.
  *
  * Usage : node verifier-regles-jugees.mjs [--extrait <f.md>] [--exclusions <f.json>] [--oracles-design <dossier>] [--page-html <dossier>]
  *   défauts : l'extrait et les exclusions du skill ; `<FORGE_ROOT>/digit-ai-forge-design/oracles` ; `scripts/` du skill frère digit-ai-page-html.
@@ -98,7 +98,9 @@ if (existsSync(fichierExclusions)) {
 const motive = (e) => typeof e.motif === "string" && e.motif.trim().length >= MOTIF_MIN;
 const sansMotif = [...(exclusions.regles || []), ...(exclusions.oracles || [])].filter((e) => !motive(e)).map((e) => e.regle || e.oracle);
 const oraclesExclus = new Map((exclusions.oracles || []).filter(motive).map((e) => [e.oracle, e.motif.trim()]));
-const reglesExclues = new Map((exclusions.regles || []).filter(motive).map((e) => [e.regle, e]));
+// V30 : une exclusion de règle vise le COUPLE oracle et règle : un identifiant que 2 oracles émettent ne s'exclut pas d'un oracle par l'autre.
+const cleCouple = (regle, oracle) => `${oracle}|${regle}`;
+const reglesExclues = new Map((exclusions.regles || []).filter(motive).filter((e) => e.oracle).map((e) => [cleCouple(e.regle, e.oracle), e]));
 
 // check_html.py : ses codes se lisent par son interface (--version-regles) ; exclu pour l'oracle entier, il n'est pas exigé.
 if (existsSync(checkHtml)) {
@@ -120,11 +122,13 @@ const manquantes = [], citees = [], exclues = [];
 for (const [id, os] of [...regles.entries()].sort((a, b) => a[0].localeCompare(b[0], "fr", { numeric: true }))) {
   const exigeants = [...os].filter((o) => !oraclesExclus.has(o));
   if (!exigeants.length) continue;
-  if (cite(id)) citees.push(id);
-  else if (reglesExclues.has(id)) exclues.push(id);
-  else manquantes.push({ regle: id, oracle: exigeants.join(", ") });
+  if (cite(id)) { citees.push(id); continue; }
+  const sansExclusion = exigeants.filter((o) => !reglesExclues.has(cleCouple(id, o)));
+  if (!sansExclusion.length) exclues.push(id);
+  else manquantes.push({ regle: id, oracle: sansExclusion.join(", ") });
 }
-const avertissements = [...reglesExclues.keys()].filter((id) => !regles.has(id)).map((id) => `exclusion périmée : ${id} n'est plus émise en bloquant par les oracles lus`);
+const avertissements = [...reglesExclues.values()].filter((e) => !(regles.has(e.regle) && regles.get(e.regle).has(e.oracle))).map((e) => `exclusion périmée : ${e.regle} n'est plus émise en bloquant par ${e.oracle} parmi les oracles lus`);
+for (const e of (exclusions.regles || []).filter((x) => motive(x) && !x.oracle)) avertissements.push(`exclusion sans oracle : ${e.regle}, elle ne couvre rien (une exclusion de règle nomme son oracle)`);
 for (const o of oraclesExclus.keys()) if (!oracles_lus.some((x) => x.oracle === o) && !oraclesDesign.includes(o)) avertissements.push(`exclusion d'oracle périmée : ${o} n'est pas lu`);
 for (const id of sansMotif) avertissements.push(`exclusion sans motif (au moins ${MOTIF_MIN} caractères) : ${id}, elle ne couvre rien`);
 

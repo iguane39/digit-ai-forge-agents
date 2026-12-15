@@ -1,0 +1,395 @@
+#!/usr/bin/env node
+/**
+ * recette-integration.mjs — la recette d'intégration du Trio (V11 de la revue « Challenge du Trio 1.13.1 par le Trio », 20261215b).
+ *
+ * LE FAIT. Les recettes du lanceur jouent agent-tiers.mjs seul, celle du Trio remplace le lanceur par un faux (TRIO_LANCEUR_JS), et les
+ * autres coupent les oracles de design : aucun cas ne traversait les coutures entre trio.mjs, confronter.mjs, le lanceur et les oracles.
+ * V1 (l'image de Gemini effacée par la commande du Trio), V4, V5 et V7 y sont nés, sous 252 cas verts.
+ *
+ * CE QUE FAIT LA RECETTE. Elle joue trio.mjs (relire, concevoir, image) et confronter.mjs contre le VRAI agent-tiers.mjs de cet arbre, sur
+ * un poste factice : profil, marque et journal dans un dossier jetable (FORGE_UTILISATEUR_DIR), un faux Codex et un faux Antigravity
+ * (AGENT_TIERS_CODEX_JS, AGENT_TIERS_AGY_JS), un dossier d'artefacts factice (AGENT_TIERS_AGY_BRAIN), des tables de noms inventées, le journal
+ * des gestes coupé (AGENT_TIERS_JOURNAL=0) sauf dans le cas du journal. Le concevoir des oracles de design laisse AGENT_TIERS_ORACLES_DESIGN
+ * non coupé et joue un faux render_page.py (AGENT_TIERS_RENDER_PAGE, Python requis) et un faux run-oracles-design.mjs (FORGE_ROOT vers un parc
+ * factice). Les faux agents notent chaque appel (sonde, geste, arguments, AGENT_TIERS_DEMANDE et AGENT_TIERS_ESSAI reçus) dans le dossier
+ * INTEG_APPELS du poste ; leur conduite suit INTEG_CODEX et INTEG_AGY. Aucun appel réel à Codex ni à Gemini.
+ *
+ * Un cas qui dépend d'un lot du lanceur pas encore fusionné porte l'étiquette de ce lot (l1a, l1b) : son échec s'écrit « attendu après fusion
+ * de l1a », se compte à part et ne rend pas la recette rouge ; un tel cas déjà vert le dit. --exiger l1a,l1b (ou --exiger tout) les rend
+ * exigibles : la session le fait à la fusion des lots, puis retire les étiquettes.
+ * Usage : node recette-integration.mjs [--exiger <lots>|tout] · exit 0 = aucun cas exigible rouge, 1 sinon, 2 option inconnue.
+ * Dernière ligne : « intégration : N PASS, K attendu(s) après fusion (…), M FAIL ».
+ */
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const ICI = dirname(fileURLToPath(import.meta.url));
+const TRIO = join(ICI, "trio.mjs"), LANCEUR = join(ICI, "agent-tiers.mjs");
+const PYTHON = process.env.AGENT_TIERS_PYTHON || "python";
+
+const args = process.argv.slice(2);
+let exiges = new Set();
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === "--exiger" && args[i + 1] && !args[i + 1].startsWith("--")) { exiges = new Set(args[++i].split(",").map((x) => x.trim()).filter(Boolean)); continue; }
+  console.error(`option inconnue ou sans valeur : ${args[i]} (attendue : --exiger <lots>|tout)`);
+  process.exit(2);
+}
+const exigible = (lot) => !lot || exiges.has("tout") || exiges.has(lot);
+
+let pass = 0, fail = 0;
+const attendus = {};
+/** Un cas ; `apres` : le lot du lanceur dont il dépend. Un tel cas rouge se compte à part tant que le lot n'est pas exigé. */
+const check = (nom, fn, { apres = null } = {}) => {
+  try { fn(); console.log(`  [PASS] ${nom}${apres ? ` (attendu après fusion de ${apres}, déjà vert)` : ""}`); pass++; }
+  catch (e) {
+    const m = String(e && e.message || e).slice(0, 600);
+    if (exigible(apres)) { console.error(`  [FAIL] ${nom} — ${m}`); fail++; }
+    else { console.log(`  [attendu après fusion de ${apres}] ${nom} — ${m}`); attendus[apres] = (attendus[apres] || 0) + 1; }
+  }
+};
+const ok = (c, m) => { if (!c) throw new Error(m); };
+
+const T = mkdtempSync(join(tmpdir(), "recette-integration-"));
+// La porte des noms du lanceur juge chaque dossier : tables fictives aux noms inventés, comme les recettes du lanceur.
+const TABLE_NOMS = join(T, "table-noms-fictive.json"); writeFileSync(TABLE_NOMS, JSON.stringify({ noms: ["Zorglub-Fictif"], identifiants: [] }));
+const TABLE_PRODUITS = join(T, "table-produits-fictive.json"); writeFileSync(TABLE_PRODUITS, JSON.stringify({ produits: { "Produit-Fictif-Quark": "Produit-00" } }));
+const BASE_ENV = { ...process.env, FORGE_NOMS_INTERDITS: TABLE_NOMS, FORGE_PRODUITS_PSEUDO: TABLE_PRODUITS };
+for (const k of Object.keys(BASE_ENV)) if (/^(AGENT_TIERS_|RECETTE_|FAUX_|INTEG_)/.test(k) && k !== "AGENT_TIERS_PYTHON") delete BASE_ENV[k];
+delete BASE_ENV.TRIO_LANCEUR_JS;
+
+// ——— Les entrées du Trio ———
+const LIGNES_DOC = ["# Note de cadrage du Trio", "",
+  "La première règle impose une relecture à charge du document.",
+  "Chaque constat cite un extrait copié tel quel du fichier lu.",
+  "Le délai de la relecture suit la taille du dossier confié.",
+  "Une sortie disparue se relance, elle ne passe jamais pour faite.",
+  "Les comptes par agent restent cachés jusqu'à la révélation.",
+  "La copie de chaque livrable se vérifie avant tout effacement.",
+  "Un agent non vérifié laisse sa part à Claude, sans erreur.",
+  "La commande de confrontation se donne entière, chemins compris.",
+  "Le journal des gestes porte la demande et le numéro d'essai.",
+  "Une image produite par un agent sort du dossier avant l'effacement.", ""];
+const E_RELIRE = join(T, "entree-relire"); mkdirSync(E_RELIRE);
+writeFileSync(join(E_RELIRE, "doc.md"), LIGNES_DOC.join("\n"));
+const PAGE_ORIGINE = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Origine</title></head><body><h1>Gabarit d\'origine</h1></body></html>\n';
+const E_CONCEVOIR = join(T, "entree-concevoir"); mkdirSync(E_CONCEVOIR);
+writeFileSync(join(E_CONCEVOIR, "brief.md"), "# Brief\n\nRefondre la page d'accueil, une seule page HTML.\n");
+writeFileSync(join(E_CONCEVOIR, "maquette.html"), PAGE_ORIGINE);
+const E_IMAGE = join(T, "entree-image"); mkdirSync(E_IMAGE);
+writeFileSync(join(E_IMAGE, "brief.md"), "# Brief\n\nUn phare au crépuscule.\n");
+const C_RELIRE = join(T, "consigne-relire.md"); writeFileSync(C_RELIRE, "Relis doc.md à charge et rends un JSON de constats.");
+const C_CONCEVOIR = join(T, "consigne-concevoir.md"); writeFileSync(C_CONCEVOIR, "Refonds maquette.html selon brief.md, dans le dossier courant.");
+
+// ——— Les faux agents ———
+// Un même corps pour les deux, au rôle près. Codex : `login status`, `exec … -o <fichier> <invite>` ; Antigravity : `-p <invite> …`, enveloppe
+// JSON sur la sortie standard. La sonde de `etat --verifier` (« Réponds par le seul mot OK… ») répond OK, sauf INTEG_CODEX_SONDE ou
+// INTEG_AGY_SONDE à « echec ». Un geste suit le mode INTEG_CODEX ou INTEG_AGY (« mode » ou « mode:paramètre »).
+const fauxAgent = (role) => [
+  "const fs = require('fs'), path = require('path'), zlib = require('zlib');",
+  `const ROLE = ${JSON.stringify(role)};`,
+  `const LIGNES = ${JSON.stringify(LIGNES_DOC)};`,
+  "const a = process.argv.slice(2), env = process.env;",
+  "const J = env.INTEG_APPELS, fj = J ? path.join(J, ROLE + '.jsonl') : null;",
+  "const lireJ = () => (fj && fs.existsSync(fj) ? fs.readFileSync(fj, 'utf8').split('\\n').filter(Boolean).map((l) => JSON.parse(l)) : []);",
+  "const noter = (o) => { if (fj) { fs.mkdirSync(J, { recursive: true }); fs.appendFileSync(fj, JSON.stringify(Object.assign({ ts: Date.now() }, o)) + '\\n'); } };",
+  "const dormir = (ms) => { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };",
+  "const TABLE = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });",
+  "const crc32 = (b) => { let c = 0xffffffff; for (const x of b) c = TABLE[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };",
+  "const bloc = (t, d) => { const tt = Buffer.from(t, 'latin1'), l = Buffer.alloc(4), c = Buffer.alloc(4); l.writeUInt32BE(d.length); c.writeUInt32BE(crc32(Buffer.concat([tt, d]))); return Buffer.concat([l, tt, d, c]); };",
+  "const png = (w, h) => { const i = Buffer.alloc(13); i.writeUInt32BE(w, 0); i.writeUInt32BE(h, 4); i[8] = 8; i[9] = 2; return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), bloc('IHDR', i), bloc('IDAT', zlib.deflateSync(Buffer.alloc(h * (1 + w * 3)))), bloc('IEND', Buffer.alloc(0))]); };",
+  "let dossier, invite, rendre;",
+  "if (ROLE === 'codex') {",
+  "  if (a[0] === 'login') { noter({ type: 'login' }); process.stdout.write(env.INTEG_CODEX_LOGIN || 'Logged in using ChatGPT'); process.exit(0); }",
+  "  dossier = a[a.indexOf('-C') + 1]; invite = a[a.length - 1];",
+  "  const o = a.indexOf('-o') >= 0 ? a[a.indexOf('-o') + 1] : null;",
+  "  rendre = (texte, code) => { if (o) fs.writeFileSync(o, texte); process.exit(code || 0); };",
+  "} else {",
+  "  dossier = process.cwd(); invite = a[a.indexOf('-p') + 1];",
+  "  rendre = (texte, code, statut) => { process.stdout.write(JSON.stringify({ status: statut || 'SUCCESS', response: texte })); process.exit(code || 0); };",
+  "}",
+  "if (/^Réponds par le seul mot OK/.test(invite || '')) {",
+  "  noter({ type: 'sonde' });",
+  "  if (env[ROLE === 'codex' ? 'INTEG_CODEX_SONDE' : 'INTEG_AGY_SONDE'] === 'echec') { if (ROLE === 'codex') process.exit(1); rendre('', 0, 'ERROR'); }",
+  "  rendre('OK');",
+  "}",
+  "const essai = lireJ().filter((x) => x.type === 'geste').length + 1;",
+  "const [mode, param] = String(env[ROLE === 'codex' ? 'INTEG_CODEX' : 'INTEG_AGY'] || 'relire-ok').split(':');",
+  "noter({ type: 'geste', essai, mode, argv: a, demande: env.AGENT_TIERS_DEMANDE === undefined ? null : env.AGENT_TIERS_DEMANDE, essai_env: env.AGENT_TIERS_ESSAI === undefined ? null : env.AGENT_TIERS_ESSAI });",
+  "const constat = (titre, gravite, n, avecExtrait) => Object.assign({ titre, gravite, fichier: 'doc.md', ligne: n }, avecExtrait === false ? {} : { extrait: LIGNES[n - 1] });",
+  "const propre = ROLE === 'codex' ? constat('Les comptes par agent trahissent l\\'aveugle', 'mineur', 7) : constat('Le journal ne dit pas le numéro de l\\'essai', 'mineur', 11);",
+  "const lu = () => JSON.stringify({ relecteur: ROLE, note_sur_100: 70, fichiers_lus: ['doc.md'], propositions: [constat('La règle de relecture à charge reste vague', 'majeur', 3), propre] });",
+  "if (mode === 'dort' || (mode === 'dort-essai1' && essai === 1)) dormir(Number(param || 0));",
+  "if (mode === 'relire-ok' || mode === 'dort' || mode === 'dort-essai1') rendre(lu());",
+  "if (mode === 'relire-sans-preuve') rendre(JSON.stringify({ note_sur_100: 60, fichiers_lus: ['doc.md'], propositions: [constat('Le délai est trop court', 'majeur', 5, false), constat('La copie n\\'est pas vérifiée', 'majeur', 8, false), constat('Le journal est muet', 'mineur', 11, false)] }));",
+  "if (mode === 'relire-avert') rendre(JSON.stringify({ note_sur_100: 65, fichiers_lus: ['doc.md'], propositions: [3, 4, 5, 6, 8].map((n) => constat('Constat de la ligne ' + n, 'mineur', n)).concat([{ titre: 'Constat à l\\'extrait inventé', gravite: 'mineur', fichier: 'doc.md', ligne: 10, extrait: 'Cette phrase n\\'existe nulle part dans le document relu.' }]) }));",
+  "if (mode === 'aveu' || (mode === 'aveu-puis-ok' && essai === 1)) rendre(JSON.stringify({ defauts: [], erreur: 'je n\\'ai pas pu lire le dossier confié' }));",
+  "if (mode === 'aveu-puis-ok') rendre(lu());",
+  "if (mode === 'sans-preuve-puis-ok') rendre(essai === 1 ? JSON.stringify({ relecteur: ROLE, note_sur_100: 0, propositions: [] }) : lu());",
+  "if (mode === 'vide-puis-ok') rendre(essai === 1 ? JSON.stringify({ note_sur_100: 0, propositions: [] }) : lu());",
+  "if (mode === 'modifie-entree') { fs.appendFileSync(path.join(dossier, 'doc.md'), '\\nmodifié par le relecteur\\n'); const j = JSON.parse(lu()); j.erreur = 'j\\'ai dû corriger doc.md pour le lire'; rendre(JSON.stringify(j)); }",
+  "if (mode === 'concevoir-reecrit') { fs.writeFileSync(path.join(dossier, 'maquette.html'), '<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\"><title>Variante</title></head><body><h1>Variante de ' + ROLE + '</h1></body></html>\\n'); rendre('maquette.html réécrite'); }",
+  "if (mode === 'concevoir-intact') rendre('rien écrit');",
+  "if (mode === 'image-dossier') { fs.writeFileSync(path.join(dossier, param || 'phare.png'), png(64, 32)); rendre((param || 'phare.png') + ', 64x32'); }",
+  "if (mode === 'image-brain') {",
+  "  const conv = path.join(env.AGENT_TIERS_AGY_BRAIN, 'conv-' + Date.now()); fs.mkdirSync(conv, { recursive: true });",
+  "  const cible = path.join(conv, 'phare_' + Date.now() + '.png'); fs.writeFileSync(cible, png(48, 24));",
+  "  const p = cible.replace(/\\\\/g, '/');",
+  "  rendre('Image générée.\\n[' + p + '](file:///' + p + ') (non copiée : aucune commande autorisée) | 48x24');",
+  "}",
+  "rendre('mode inconnu : ' + mode, 1);",
+].join("\n") + "\n";
+const FAUX_CODEX = join(T, "faux-codex.cjs"); writeFileSync(FAUX_CODEX, fauxAgent("codex"));
+const FAUX_AGY = join(T, "faux-agy.cjs"); writeFileSync(FAUX_AGY, fauxAgent("antigravity"));
+// Le navigateur de banc factice : aucune erreur JavaScript (le banc réel a sa recette, recette-verdicts.mjs T5 et T25).
+const BANC_FAUX = join(T, "banc-faux.cjs"); writeFileSync(BANC_FAUX, "process.stdout.write(JSON.stringify({ erreurs: [] }) + '\\n'); process.exit(0);\n");
+// Les oracles de design factices : render_page.py suit INTEG_RENDER (pass, fail, plante) ; run-oracles-design.mjs rend PASS. Chacun note son appel.
+const RENDER_FAUX = join(T, "render_page.py");
+writeFileSync(RENDER_FAUX, [
+  "import json, os, sys",
+  "mode = os.environ.get('INTEG_RENDER', 'pass')",
+  "j = os.environ.get('INTEG_APPELS')",
+  "if j:",
+  "    os.makedirs(j, exist_ok=True)",
+  "    with open(os.path.join(j, 'render_page.jsonl'), 'a', encoding='utf-8') as f:",
+  "        f.write(json.dumps({'page': os.path.basename(sys.argv[1]), 'mode': mode}) + '\\n')",
+  "if mode == 'plante':",
+  "    sys.stderr.write('Traceback (most recent call last): erreur simulée du rendu\\n')",
+  "    sys.exit(1)",
+  "if mode == 'fail':",
+  "    print(json.dumps({'verdict': 'FAIL', 'breakpoints': {'1280': {'blocking': 2}, '390': {'blocking': 1}}}))",
+  "    sys.exit(1)",
+  "print(json.dumps({'verdict': 'PASS', 'breakpoints': {'1280': {'blocking': 0}}}))",
+  "",
+].join("\n"));
+const PARC = join(T, "parc"); mkdirSync(join(PARC, "digit-ai-forge-design", "oracles"), { recursive: true });
+writeFileSync(join(PARC, "digit-ai-forge-design", "oracles", "run-oracles-design.mjs"), [
+  "import { appendFileSync, mkdirSync } from 'node:fs';",
+  "import { join } from 'node:path';",
+  "const j = process.env.INTEG_APPELS;",
+  "if (j) { mkdirSync(j, { recursive: true }); appendFileSync(join(j, 'run-oracles-design.jsonl'), JSON.stringify({ page: process.argv[2] }) + '\\n'); }",
+  "process.stdout.write(JSON.stringify({ verdict: 'PASS', oracles: [{ oracle: 'fictif', findings: [] }] }));",
+  "process.exit(0);",
+  "",
+].join("\n"));
+const avecPython = spawnSync(PYTHON, ["-c", "print(1)"], { encoding: "utf8" }).status === 0;
+
+// ——— Le poste factice ———
+let rang = 0;
+/** Un poste neuf : les agents installés (`agents`, l'autre est absent), leur dernier succès (`succes`), marque, journal et appels à lui ;
+ *  `env` ajoute ou retire (null). */
+const poste = ({ agents = ["codex", "antigravity"], succes = agents, env = {} } = {}) => {
+  const H = join(T, `poste-${++rang}`);
+  const e = { ...BASE_ENV, USERPROFILE: H, HOME: H, APPDATA: join(H, "Roaming"), LOCALAPPDATA: join(H, "Local"), CODEX_HOME: join(H, ".codex"),
+    FORGE_UTILISATEUR_DIR: join(H, ".digit-ai"), AGENT_TIERS_CODEX_JS: agents.includes("codex") ? FAUX_CODEX : join(H, "codex-absent.cjs"),
+    AGENT_TIERS_AGY_JS: agents.includes("antigravity") ? FAUX_AGY : join(H, "agy-absent.cjs"), AGENT_TIERS_AGY_BRAIN: join(H, "brain"),
+    AGENT_TIERS_JOURNAL: "0", AGENT_TIERS_MARGE_S: "0", AGENT_TIERS_ORACLES_DESIGN: "0", AGENT_TIERS_BANC: BANC_FAUX, AGENT_TIERS_SONDE_S: "20",
+    INTEG_APPELS: join(H, "appels") };
+  for (const [k, v] of Object.entries(env)) { if (v === null) delete e[k]; else e[k] = v; }
+  mkdirSync(e.CODEX_HOME, { recursive: true }); writeFileSync(join(e.CODEX_HOME, "auth.json"), "{}");
+  mkdirSync(join(H, ".gemini", "antigravity-cli"), { recursive: true }); writeFileSync(join(H, ".gemini", "antigravity-cli", "settings.json"), "{}");
+  mkdirSync(join(H, "brain"), { recursive: true });
+  const le = new Date().toISOString();
+  mkdirSync(join(H, ".digit-ai"), { recursive: true });
+  writeFileSync(join(H, ".digit-ai", "agents-tiers.json"), JSON.stringify({ annonce_faite: le, dernier_succes: Object.fromEntries(succes.map((a) => [a, le])) }));
+  const travail = join(H, "travail");
+  const lancer = (script, a) => {
+    const r = spawnSync(process.execPath, [script, ...a], { encoding: "utf8", env: e, timeout: 240000, maxBuffer: 64 * 1024 * 1024 });
+    let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé par le code */ }
+    return { code: r.status, j, err: r.stderr || "", sortie: r.stdout || "" };
+  };
+  const appels = (qui) => { const f = join(e.INTEG_APPELS, `${qui}.jsonl`); return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []; };
+  return {
+    H, env: e, travail, lancer, appels,
+    trio: (geste, a) => lancer(TRIO, [geste, ...a, "--travail", travail]),
+    gestes: (qui) => appels(qui).filter((x) => x.type === "geste"),
+    sortie: (agent) => JSON.parse(readFileSync(join(travail, "sorties", `${agent}.json`), "utf8")),
+    etat: () => JSON.parse(readFileSync(join(travail, "trio-etat.json"), "utf8")),
+    journal: () => { const f = join(e.FORGE_UTILISATEUR_DIR, "agents-tiers-journal.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []; },
+  };
+};
+const RELIRE = ["--entree", E_RELIRE, "--consigne", C_RELIRE, "--json"];
+const CONCEVOIR = ["--entree", E_CONCEVOIR, "--consigne", C_CONCEVOIR];
+const IMAGE = ["--entree", E_IMAGE, "--prompt", "un phare au crépuscule", "--nom", "phare.png"];
+const resume = (r) => JSON.stringify(r.j.agents || r.j.message || r.err.slice(-300));
+const sansDossiersAgents = (p) => !existsSync(join(p.travail, "codex")) && !existsSync(join(p.travail, "antigravity"));
+
+// ——— V1 : l'image que Gemini produit n'est plus effacée par la commande du Trio ———
+check("V1 ROUGE→VERT : image — l'image qu'Antigravity écrit dans son dossier d'artefacts, récupérée par le lanceur, sort dans livrables/antigravity/ avant l'effacement de la copie ; celle de Codex aussi", () => {
+  const p = poste({ env: { INTEG_CODEX: "image-dossier:phare.png", INTEG_AGY: "image-brain" } });
+  const r = p.trio("image", IMAGE);
+  ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${resume(r)}`);
+  const sortie = join(p.travail, "livrables", "antigravity", "phare.png");
+  ok(existsSync(sortie) && (r.j.agents.antigravity.livrables || []).join() === "livrables/antigravity/phare.png", `image de Gemini perdue : ${resume(r)}`);
+  const source = p.sortie("antigravity").recuperation && p.sortie("antigravity").recuperation.source;
+  ok(source && readFileSync(sortie).equals(readFileSync(source)), "l'image ressortie n'est pas celle du dossier d'artefacts");
+  ok(existsSync(join(p.travail, "livrables", "codex", "phare.png")) && sansDossiersAgents(p), "image de Codex perdue, ou copies non retirées");
+});
+check("V1 : la sortie du lanceur compte l'image récupérée dans fichiers_ecrits (interface 1)", () => {
+  const p = poste({ env: { INTEG_AGY: "image-brain" }, agents: ["antigravity"] });
+  const r = p.trio("image", IMAGE);
+  ok(r.j.verdict === "PASS" && (p.sortie("antigravity").fichiers_ecrits || []).includes("phare.png"), `fichiers_ecrits : ${JSON.stringify(existsSync(join(p.travail, "sorties", "antigravity.json")) ? p.sortie("antigravity").fichiers_ecrits : null)}`);
+}, { apres: "l1a" });
+
+// ——— V2 : un livrable modifié en place compte comme écrit ———
+check("V2 ROUGE→VERT : concevoir --livrables maquette.html, la page de l'entrée réécrite en place par les 2 agents : chaque variante sort dans livrables/<agent>/, avec son contenu neuf", () => {
+  const p = poste({ env: { INTEG_CODEX: "concevoir-reecrit", INTEG_AGY: "concevoir-reecrit" } });
+  const r = p.trio("concevoir", [...CONCEVOIR, "--livrables", "maquette.html"]);
+  ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${resume(r)}`);
+  for (const a of ["codex", "antigravity"]) {
+    const f = join(p.travail, "livrables", a, "maquette.html");
+    ok(existsSync(f) && readFileSync(f, "utf8").includes(`Variante de ${a}`), `variante de ${a} perdue : ${resume(r)}`);
+  }
+  ok(sansDossiersAgents(p), "copies non retirées");
+});
+check("V2 : sans --livrables, la page de l'entrée réécrite en place compte comme écrite (PASS) et sort dans livrables/", () => {
+  const p = poste({ env: { INTEG_CODEX: "concevoir-reecrit" }, agents: ["codex"] });
+  const r = p.trio("concevoir", CONCEVOIR);
+  ok(r.j.agents && r.j.agents.codex.verdict === "PASS" && existsSync(join(p.travail, "livrables", "codex", "maquette.html")), resume(r));
+}, { apres: "l1a" });
+check("V2 : la page de l'entrée laissée intacte ne valide plus une conception sans travail (FAIL)", () => {
+  const p = poste({ env: { INTEG_CODEX: "concevoir-intact" }, agents: ["codex"] });
+  const r = p.trio("concevoir", [...CONCEVOIR, "--livrables", "maquette.html"]);
+  ok(r.j.agents && r.j.agents.codex.verdict === "FAIL", resume(r));
+}, { apres: "l1a" });
+
+// ——— V3 : le délai passe par la commande du Trio ———
+check("V3 ROUGE→VERT : --delai, --modele et --effort de trio.mjs arrivent aux 2 agents à travers le lanceur (-m et model_reasoning_effort chez Codex, --model, --effort et --print-timeout chez Antigravity)", () => {
+  const p = poste();
+  const r = p.trio("relire", [...RELIRE, "--delai", "30", "--modele", "m-integration", "--effort", "low"]);
+  ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${resume(r)}`);
+  const x = (p.gestes("codex")[0] || { argv: [] }).argv.join(" "), g = (p.gestes("antigravity")[0] || { argv: [] }).argv.join(" ");
+  ok(x.includes("-m m-integration") && x.includes("model_reasoning_effort=low"), `Codex : ${x.slice(0, 300)}`);
+  ok(g.includes("--model m-integration") && g.includes("--effort low") && g.includes("--print-timeout 30s"), `Antigravity : ${g.slice(0, 300)}`);
+});
+check("V3 : la sortie du lanceur porte le délai accordé (delai_s, interface 2)", () => {
+  const p = poste({ agents: ["codex"] });
+  p.trio("relire", [...RELIRE, "--delai", "30"]);
+  ok(p.sortie("codex").delai_s === 30, `delai_s : ${p.sortie("codex").delai_s}`);
+}, { apres: "l1a" });
+
+// ——— V4 : la preuve de lecture exige un contenu ———
+check("V4 : 3 constats sans extrait et un nom recopié de l'inventaire ne prouvent aucune lecture : PARTIEL, relancé une fois par le Trio sur preuve_lecture.ok faux", () => {
+  const p = poste({ env: { INTEG_CODEX: "relire-sans-preuve" }, agents: ["codex"] });
+  const r = p.trio("relire", RELIRE);
+  const x = r.j.agents && r.j.agents.codex;
+  ok(x && x.verdict === "PARTIEL" && x.essais === 2 && /preuve de lecture/.test(x.relance || ""), resume(r));
+}, { apres: "l1a" });
+
+// ——— V5 : un oracle de design qui plante ne passe plus pour « aucun FAIL » ———
+if (avecPython) {
+  const ORACLES = { AGENT_TIERS_ORACLES_DESIGN: null, AGENT_TIERS_RENDER_PAGE: RENDER_FAUX, FORGE_ROOT: PARC, AGENT_TIERS_ORACLES_BORNE_S: "30" };
+  check("V5 VERT et V2 ROUGE→VERT : concevoir, oracles de design non coupés : le faux render_page.py (2 + 1 bloquants) et le faux run-oracles-design.mjs sont joués, le Trio rend PARTIEL avec le motif du lanceur tel quel, et la page jugée, réécrite en place, sort dans livrables/", () => {
+    const p = poste({ env: { ...ORACLES, INTEG_RENDER: "fail", INTEG_CODEX: "concevoir-reecrit" }, agents: ["codex"] });
+    const r = p.trio("concevoir", [...CONCEVOIR, "--livrables", "maquette.html"]);
+    const x = r.j.agents && r.j.agents.codex;
+    ok(r.code === 4 && x && x.verdict === "PARTIEL" && x.motif === p.sortie("codex").motif && /oracles de design/.test(x.motif || ""), resume(r));
+    ok(p.appels("render_page").length === 1 && p.appels("run-oracles-design").length === 1, `oracles joués : render_page ${p.appels("render_page").length}, run-oracles-design ${p.appels("run-oracles-design").length}`);
+    ok(existsSync(join(p.travail, "livrables", "codex", "maquette.html")), "la page jugée n'est pas ressortie");
+  });
+  check("V5 : un render_page.py qui sort en 1 sans JSON n'est plus « aucun FAIL » : le Trio rend PARTIEL, motif des oracles", () => {
+    const p = poste({ env: { ...ORACLES, INTEG_RENDER: "plante", INTEG_CODEX: "concevoir-reecrit" }, agents: ["codex"] });
+    const r = p.trio("concevoir", [...CONCEVOIR, "--livrables", "maquette.html"]);
+    const x = r.j.agents && r.j.agents.codex;
+    ok(p.appels("render_page").length === 1, "le faux render_page.py n'a pas été joué");
+    ok(x && x.verdict === "PARTIEL" && /oracle/i.test(x.motif || ""), resume(r));
+  }, { apres: "l1a" });
+} else console.log(`  [NON JOUÉ] V5 : ${PYTHON} introuvable, le faux render_page.py ne peut pas être joué (ni compté PASS, ni compté FAIL)`);
+
+// ——— V7 : un échec dit sa cause, et le délai atteint se relance une fois ———
+check("V7 ROUGE→VERT : un délai atteint chez Antigravity (--delai 3 relayé, agent qui dort 20 s) rend un FAIL qui dit sa cause (motif ou fin de erreur) et le statut « delai depasse », en 2 essais au plus", () => {
+  const p = poste({ env: { INTEG_AGY: "dort:20000" } });
+  const r = p.trio("relire", [...RELIRE, "--delai", "3"]);
+  const g = r.j.agents && r.j.agents.antigravity;
+  ok(g && g.verdict === "FAIL" && g.statut === "delai depasse" && /délai/.test(`${g.motif || ""} ${g.erreur_fin || ""}`) && g.essais <= 2, resume(r));
+  ok(r.j.agents.codex.verdict === "PASS" && r.j.verdict === "PARTIEL", `codex ${r.j.agents.codex.verdict}, verdict ${r.j.verdict}`);
+});
+check("V7 : un délai atteint (delai_atteint, delai_s) se relance une fois à délai doublé : --print-timeout 4s puis 8s, PASS au 2e essai", () => {
+  const p = poste({ env: { INTEG_AGY: "dort-essai1:8000" }, agents: ["antigravity"] });
+  const r = p.trio("relire", [...RELIRE, "--delai", "4"]);
+  const g = r.j.agents && r.j.agents.antigravity, essais = p.gestes("antigravity").map((x) => x.argv.join(" "));
+  ok(g && g.verdict === "PASS" && g.essais === 2 && /délai/.test(g.relance || ""), resume(r));
+  ok(essais.length === 2 && essais[0].includes("--print-timeout 4s") && essais[1].includes("--print-timeout 8s"), essais.map((x) => x.slice(0, 160)).join(" | "));
+}, { apres: "l1a" });
+check("V7 VERT : un JSON qui ne porte que le nom du relecteur (aucune preuve de lecture), PARTIEL au preuve_lecture.ok faux, se relance une fois et rend PASS au 2e essai", () => {
+  const p = poste({ env: { INTEG_CODEX: "sans-preuve-puis-ok" }, agents: ["codex"] });
+  const r = p.trio("relire", RELIRE);
+  const x = r.j.agents && r.j.agents.codex;
+  ok(x && x.verdict === "PASS" && x.essais === 2 && /preuve de lecture/.test(x.relance || ""), resume(r));
+});
+check("V7 : un JSON entièrement vide (TF-3047), dont la sortie PARTIEL porte aussi preuve_lecture.ok faux (interface 6), se relance une fois et rend PASS au 2e essai", () => {
+  const p = poste({ env: { INTEG_CODEX: "vide-puis-ok" }, agents: ["codex"] });
+  const r = p.trio("relire", RELIRE);
+  const x = r.j.agents && r.j.agents.codex;
+  ok(x && x.verdict === "PASS" && x.essais === 2 && /preuve de lecture/.test(x.relance || ""), resume(r));
+}, { apres: "l1a" });
+check("V7 : un aveu d'erreur (aveu_erreur du lanceur) se relance une fois et rend PASS au 2e essai", () => {
+  const p = poste({ env: { INTEG_CODEX: "aveu-puis-ok" }, agents: ["codex"] });
+  const r = p.trio("relire", RELIRE);
+  const x = r.j.agents && r.j.agents.codex;
+  ok(x && x.verdict === "PASS" && x.essais === 2 && /aveu/.test(x.relance || ""), resume(r));
+}, { apres: "l1a" });
+check("V7 ROUGE→VERT : un FAIL du lanceur dont le JSON porte une clé erreur sans être un aveu (entrée modifiée pendant la relecture) n'est pas relancé", () => {
+  const p = poste({ env: { INTEG_CODEX: "modifie-entree" }, agents: ["codex"] });
+  const r = p.trio("relire", RELIRE);
+  const x = r.j.agents && r.j.agents.codex;
+  ok(x && x.verdict === "FAIL" && x.essais === 1 && p.gestes("codex").length === 1 && /lecture seule/.test(x.motif || ""), resume(r));
+});
+check("V7 ROUGE→VERT : le résumé recopie tels quels l'avertissement des extraits et l'alerte de la porte des noms du lanceur", () => {
+  const p = poste({ env: { INTEG_CODEX: "relire-avert" }, agents: ["codex"] });
+  const r = p.trio("relire", RELIRE);
+  const x = r.j.agents && r.j.agents.codex, s = p.sortie("codex");
+  ok(x && x.verdict === "PASS" && s.avertissement && x.avertissement === s.avertissement, `résumé ${JSON.stringify(x)} ; lanceur ${s.avertissement}`);
+  const q = poste({ env: { FORGE_NOMS_INTERDITS: join(T, "table-absente.json"), FORGE_PRODUITS_PSEUDO: join(T, "table-absente.json"), FORGE_ROOT: join(T, "racine-sans-canal") }, agents: ["codex"] });
+  const rq = q.trio("relire", RELIRE);
+  const y = rq.j.agents && rq.j.agents.codex, sq = q.sortie("codex");
+  ok(sq.alerte_noms && y && y.alerte_noms === sq.alerte_noms, `résumé ${JSON.stringify(y)} ; lanceur ${sq.alerte_noms}`);
+});
+
+// ——— V18 : la commande du Trio vérifie l'abonnement avant de lancer ———
+check("V18 ROUGE→VERT : Antigravity sans dernier succès passe par etat --verifier ; sa sonde échoue : il n'est pas lancé, sa part revient à Claude, le motif de la sonde est dans la sortie", () => {
+  const p = poste({ succes: ["codex"], env: { INTEG_AGY_SONDE: "echec" } });
+  const r = p.trio("relire", RELIRE);
+  const g = r.j.agents && r.j.agents.antigravity;
+  ok(r.code === 0 && r.j.verdict === "PASS" && g && g.verdict === "NON_VERIFIE" && g.motif && /Claude/.test(g.message || ""), resume(r));
+  ok(p.appels("antigravity").some((x) => x.type === "sonde") && !p.gestes("antigravity").length && p.gestes("codex").length === 1, `appels : ${JSON.stringify(["codex", "antigravity"].map((a) => p.appels(a).map((x) => x.type)))}`);
+});
+
+// ——— V25 : le journal mesure la demande et l'essai ———
+check("V25 : le journal des gestes porte la demande de trio-etat.json et le numéro d'essai ; la confrontation n'y écrit rien (seuls les gestes d'agent)", () => {
+  const p = poste({ env: { AGENT_TIERS_JOURNAL: null } });
+  const r = p.trio("relire", RELIRE);
+  ok(r.j.verdict === "PASS", resume(r));
+  const demande = p.etat().demande, l = p.journal().filter((x) => x.geste === "relire");
+  ok(l.length === 2 && l.every((x) => x.demande === demande && x.essai === 1), `lignes : ${JSON.stringify(l.map((x) => ({ demande: x.demande, essai: x.essai })))} ; demande ${demande}`);
+  const claude = join(p.H, "claude.json"); writeFileSync(claude, JSON.stringify({ propositions: [{ titre: "La règle de relecture à charge reste vague", gravite: "majeur", fichier: "doc.md", ligne: 3, extrait: LIGNES_DOC[2] }] }));
+  p.lancer(join(ICI, "confronter.mjs"), ["--claude", claude, "--dossier", E_RELIRE, "--sortie", join(p.H, "conf.json")]);
+  ok(!p.journal().some((x) => x.geste === "verifier-extraits"), "le geste local verifier-extraits est journalisé");
+}, { apres: "l1b" });
+
+// ——— La confrontation : la commande que donne le Trio se joue telle quelle ———
+check("ROUGE→VERT : la commande confronter.mjs que donne la consigne de relire se joue telle quelle contre le vrai lanceur : PASS, 3 sources A, B, C, le constat commun vu par 3, aucune source nommée", () => {
+  const p = poste();
+  const r = p.trio("relire", RELIRE);
+  ok(r.j.verdict === "PASS", resume(r));
+  const k = r.j.consigne || "", i = k.indexOf("node ");
+  ok(i >= 0, `aucune commande node dans la consigne : ${k}`);
+  const jetons = [...k.slice(i + 5).matchAll(/"([^"]*)"|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1] : m[2]));
+  const claude = join(p.H, "claude.json"), md = join(p.H, "tableau.md"), conf = join(p.H, "confrontation.json");
+  writeFileSync(claude, JSON.stringify({ propositions: [{ titre: "La règle de relecture à charge reste vague", gravite: "majeur", fichier: "doc.md", ligne: 3, extrait: LIGNES_DOC[2] }] }));
+  const valeurs = { "--claude": claude, "--md": md, "--sortie": conf };
+  const commande = jetons.map((t, n) => (/^<.*>$/.test(t) ? valeurs[jetons[n - 1]] || `emplacement inattendu ${t}` : t));
+  ok(!commande.some((t) => /emplacement inattendu|<|>/.test(t)), `commande non jouable telle quelle : ${commande.join(" ")}`);
+  const c = spawnSync(process.execPath, commande, { encoding: "utf8", env: p.env, timeout: 120000 });
+  let j = {}; try { j = JSON.parse(c.stdout); } catch { /* jugé ci-dessous */ }
+  ok(c.status === 0 && j.verdict === "PASS" && (j.sources || []).join() === "A,B,C" && j.matrice && j.matrice.vu_par_3 === 1, `exit ${c.status} ${j.verdict} ${j.motif || ""} ${String(c.stderr || "").slice(-200)}`);
+  ok(!/codex|antigravity|gemini/i.test(JSON.stringify({ c: j.constats, m: j.matrice, s: j.sources })), "la sortie standard de la confrontation nomme une source");
+});
+
+rmSync(T, { recursive: true, force: true });
+const nbAttendus = Object.values(attendus).reduce((a, b) => a + b, 0);
+const detail = Object.entries(attendus).map(([l, n]) => `${l} : ${n}`).join(", ");
+console.log(`intégration : ${pass} PASS, ${nbAttendus} attendu(s) après fusion${nbAttendus ? ` (${detail})` : ""}, ${fail} FAIL`);
+process.exit(fail ? 1 : 0);
