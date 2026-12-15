@@ -48,6 +48,9 @@ export const ECART_LIGNES = 3;
 export const SEUIL_TITRE = 0.5;
 export const SOURCES = ["claude", "codex", "antigravity"];
 const ORDRE_GRAVITE = { grave: 0, majeur: 1, "non classé": 2, mineur: 3 };
+// V14 : les listes d'un JSON de relecture qui ne sont pas des constats (preuve de lecture, ce que le relecteur écarte, ses sources) : un objet
+// `{nom}` de `fichiers_lus` n'est pas un constat, même quand sa clé `nom` ou `texte` ressemble à un titre.
+const LISTES_HORS_CONSTATS = new Set(["fichiers_lus", "preuves_lecture", "non_verifie", "ce_qui_tient", "constats_ecartes", "sources"]);
 
 const premiereChaine = (n, cles) => { for (const k of cles) if (typeof n[k] === "string" && n[k].trim()) return n[k].trim(); return ""; };
 
@@ -63,19 +66,24 @@ export function normaliserGravite(g) {
   return "non classé";
 }
 
-/** Le lieu d'un constat : { fichier, ligne } lu sur le nœud, puis sur ses enfants (une preuve imbriquée), ou null. */
+/**
+ * Le lieu d'un constat : { fichier, ligne } lu sur le nœud, puis sur ses enfants (une preuve imbriquée), ou null. V14, dans l'ordre du lanceur
+ * (`localiser` d'agent-tiers.mjs) : le couple explicite `fichier` et `ligne` d'abord, puis une chaîne « fichier:ligne » d'un autre champ, jamais
+ * celle d'un champ extrait (une citation « v2.1:3 » n'est pas un lieu), puis le fichier seul.
+ */
 function localiser(n) {
-  for (const v of Object.values(n)) {
-    if (typeof v !== "string") continue;
-    const m = LOC_CHAINE.exec(v.trim());
-    if (m) return { fichier: m[1], ligne: Number(m[2]) };
-  }
   const f = premiereChaine(n, CLES_FICHIER);
   if (f) {
     const lg = CLES_LIGNE.map((k) => n[k]).find((v) => v !== undefined && v !== null && v !== "");
     const m = lg === undefined ? null : /^L?(\d+)/.exec(String(lg).trim());
-    return { fichier: f, ligne: m ? Number(m[1]) : null };
+    if (m) return { fichier: f, ligne: Number(m[1]) };
   }
+  for (const [k, v] of Object.entries(n)) {
+    if (CLES_EXTRAIT.includes(k) || typeof v !== "string") continue;
+    const m = LOC_CHAINE.exec(v.trim());
+    if (m) return { fichier: m[1], ligne: Number(m[2]) };
+  }
+  if (f) return { fichier: f, ligne: null };
   for (const v of Object.values(n)) {
     if (v === null || typeof v !== "object") continue;
     for (const x of Array.isArray(v) ? v : [v]) if (x && typeof x === "object" && !Array.isArray(x)) { const l = localiser(x); if (l) return l; }
@@ -108,7 +116,7 @@ export function extraireConstats(json) {
         fichier: loc ? loc.fichier : null, ligne: loc ? loc.ligne : null, extrait: extraitDe(v) || null });
       return;
     }
-    for (const [k, x] of Object.entries(v)) if (x !== null && typeof x === "object") marche(x, chemin ? `${chemin}.${k}` : k, false);
+    for (const [k, x] of Object.entries(v)) if (x !== null && typeof x === "object" && !LISTES_HORS_CONSTATS.has(k)) marche(x, chemin ? `${chemin}.${k}` : k, false);
   };
   marche(json, "", false);
   return out;
@@ -128,9 +136,11 @@ export function dice(a, b) {
   return (2 * n) / (a.size + b.size);
 }
 const normChemin = (f) => String(f).trim().replace(/\\/g, "/").replace(/^(\.\/)+/, "").toLowerCase();
+// V14 : le nom seul ne rapproche 2 chemins que si l'un des deux n'a pas de dossier (« doc.md » et « scripts/doc.md ») : « a/doc.md » et
+// « b/doc.md » sont 2 fichiers. Un chemin qui en prolonge un autre par ses dossiers (« src/scripts/doc.md ») reste le même fichier.
 export function memeFichier(f1, f2) {
   const a = normChemin(f1), b = normChemin(f2);
-  return a === b || a.endsWith("/" + b) || b.endsWith("/" + a) || a.split("/").pop() === b.split("/").pop();
+  return a === b || a.endsWith("/" + b) || b.endsWith("/" + a);
 }
 /** 2 et plus : même fichier, lignes à ECART_LIGNES près ; de SEUIL_TITRE à 1 : titres proches, lieux compatibles ; 0 : sans rapport. */
 export function proximite(c, m) {
@@ -195,11 +205,14 @@ export function etatExtrait(constat, controle) {
   return "vérifié";
 }
 
-/** La réponse de Claude passe par le geste `verifier-extraits` du lanceur (interface 5) : mêmes règles que `relire --json`. */
-export function verifierExtraitsClaude(fichierJson, dossier) {
+/**
+ * La réponse de Claude passe par le geste `verifier-extraits` du lanceur (interface 5) : mêmes règles que `relire --json`. V14 : une entrée tierce
+ * en JSON nu (sans le contrôle d'une sortie du lanceur) y passe aussi, et `--correspondance <table>` lui est relayée.
+ */
+export function verifierExtraitsClaude(fichierJson, dossier, correspondance = null) {
   const l = lanceur();
   if (!existsSync(l)) return { joue: false, motif: `lanceur absent : ${l}` };
-  const r = spawnSync(process.execPath, [l, "verifier-extraits", "--json", fichierJson, "--dossier", dossier], { encoding: "utf8", timeout: 120000, maxBuffer: 16 * 1024 * 1024 });
+  const r = spawnSync(process.execPath, [l, "verifier-extraits", "--json", fichierJson, "--dossier", dossier, ...(correspondance ? ["--correspondance", correspondance] : [])], { encoding: "utf8", timeout: 120000, maxBuffer: 16 * 1024 * 1024 });
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* jugé plus bas */ }
   if (!j || !j.controle_extraits || !["PASS", "PARTIEL"].includes(j.verdict))
     return { joue: false, motif: `le lanceur n'a pas rendu de contrôle des extraits (code ${r.status}${j && j.message ? ` : ${j.message}` : ""})` };
@@ -229,7 +242,7 @@ export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation
 function principal() {
   const args = process.argv.slice(2);
   const refus = (message) => { process.stdout.write(JSON.stringify({ verdict: "REFUS", message }, null, 1) + "\n"); process.exit(2); };
-  const CONNUES = ["--claude", "--codex", "--antigravity", "--dossier", "--sortie", "--md"];
+  const CONNUES = ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md"];
   for (let i = 0; i < args.length; i += 2) {
     if (!CONNUES.includes(args[i])) refus(`option inconnue : ${args[i]} (attendues : ${CONNUES.join(", ")})`);
     if (args[i + 1] === undefined || args[i + 1].startsWith("--")) refus(`${args[i]} attend une valeur`);
@@ -237,6 +250,8 @@ function principal() {
   const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : null; };
   if (!opt("--claude")) refus("--claude attendu : la réponse de Claude, écrite et scellée avant de lire celles de Codex et de Gemini");
   if (!opt("--dossier") || !existsSync(opt("--dossier"))) refus("--dossier attendu : le dossier où se lisent les fichiers cités");
+  if (opt("--correspondance") && !existsSync(opt("--correspondance"))) refus(`--correspondance : fichier absent (${opt("--correspondance")}), la table « nom d'emprunt => chemin lisible » du lanceur`);
+  const correspondance = opt("--correspondance") ? resolve(opt("--correspondance")) : null;
   const entrees = {};
   for (const s of SOURCES) {
     const f = opt(`--${s}`);
@@ -253,9 +268,15 @@ function principal() {
   // La réponse de Claude passe le contrôle des extraits du lanceur ; une sortie du lanceur passée pour Claude est ramenée à son JSON.
   let fichierClaude = resolve(opt("--claude")), tmp = null;
   if (entrees.claude.sortie_lanceur) { tmp = mkdtempSync(join(tmpdir(), "confronter-")); fichierClaude = join(tmp, "claude.json"); writeFileSync(fichierClaude, JSON.stringify(entrees.claude.json)); }
-  const ctlClaude = verifierExtraitsClaude(fichierClaude, resolve(opt("--dossier")));
+  const ctlClaude = verifierExtraitsClaude(fichierClaude, resolve(opt("--dossier")), correspondance);
   if (tmp) rmSync(tmp, { recursive: true, force: true });
   if (ctlClaude.joue) entrees.claude.controle = ctlClaude.controle_extraits;
+  // V14 : une entrée tierce en JSON nu n'a pas de contrôle de lanceur : ses extraits passent par verifier-extraits comme ceux de Claude. Un
+  // contrôle non joué laisse l'état « non contrôlé » dans le tableau, sans rien conclure sur la source.
+  for (const s of sources) if (s !== "claude" && !entrees[s].sortie_lanceur) {
+    const ctl = verifierExtraitsClaude(resolve(opt(`--${s}`)), resolve(opt("--dossier")), correspondance);
+    if (ctl.joue) entrees[s].controle = ctl.controle_extraits;
+  }
 
   const parSource = sources.map((s) => ({ source: s, constats: extraireConstats(entrees[s].json).map((c) => ({ ...c, etat_extrait: etatExtrait(c, entrees[s].controle) })) }));
   const groupes = regrouper(parSource);

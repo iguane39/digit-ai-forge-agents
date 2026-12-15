@@ -95,6 +95,49 @@ check("V30 ROUGE→VERT : une exclusion de ZZ9 pour l'oracle a ne couvre pas ZZ9
   ok(sansOracle.code === 1 && sansOracle.j.avertissements.some((x) => /sans oracle/.test(x)), `exclusion sans oracle : exit ${sansOracle.code} ${JSON.stringify(sansOracle.j.avertissements)}`);
 });
 
+check("V14 ROUGE→VERT : memeFichier ne rapproche par le nom seul que si l'un des 2 chemins n'a pas de dossier", () => {
+  ok(!memeFichier("a/doc.md", "b/doc.md"), "deux dossiers différents, même nom : rapprochés");
+  ok(!memeFichier("scripts/a/index.html", "scripts/b/index.html"), "deux sous-dossiers frères : rapprochés");
+  ok(memeFichier("doc.md", "scripts/doc.md") && memeFichier("scripts/doc.md", "doc.md"), "un chemin sans dossier n'est pas rapproché par son nom");
+  ok(memeFichier("scripts/doc.md", "src/scripts/doc.md") && memeFichier("A\\Doc.md", "a/doc.md"), "un chemin suffixe ou une casse différente n'est pas rapproché");
+});
+check("V14 ROUGE→VERT : localiser lit le couple fichier et ligne avant toute chaîne « fichier:ligne », et ne lit jamais le champ extrait pour se localiser", () => {
+  const [a] = extraireConstats({ propositions: [{ titre: "Le couple explicite prime", fichier: "a.md", ligne: 12, preuve: "voir b.md:99" }] });
+  ok(a.fichier === "a.md" && a.ligne === 12, `le couple explicite est battu par la chaîne : ${a.fichier}:${a.ligne}`);
+  const [b] = extraireConstats({ propositions: [{ titre: "Un extrait qui ressemble à un lieu", extrait: "la version v2.1:3 est citée" }, { titre: "Extrait exact", citation: "note.md:7" }] });
+  ok(b.fichier === null && b.ligne === null, `l'extrait sert de lieu : ${b.fichier}:${b.ligne}`);
+  const c = extraireConstats({ propositions: [{ titre: "Extrait exact", citation: "note.md:7" }] })[0];
+  ok(c.fichier === null, "une citation qui a la forme d'un lieu sert de lieu");
+  const d = extraireConstats({ propositions: [{ titre: "Lieu en chaîne", lieu: "c.md:5-8" }, { titre: "Preuve imbriquée", preuve: { fichier: "d.md", ligne: 4, extrait: "x" } }, { titre: "Fichier sans ligne", fichier: "e.md" }] });
+  ok(d[0].fichier === "c.md" && d[0].ligne === 5 && d[1].fichier === "d.md" && d[1].ligne === 4 && d[2].fichier === "e.md" && d[2].ligne === null, `lieux : ${JSON.stringify(d.map((x) => [x.fichier, x.ligne]))}`);
+});
+check("V14 ROUGE→VERT : extraireConstats ignore fichiers_lus, preuves_lecture, non_verifie, ce_qui_tient, constats_ecartes et sources", () => {
+  const json = { propositions: [{ titre: "Le seul constat", gravite: "grave" }],
+    fichiers_lus: [{ nom: "doc.md" }, { nom: "autre.md" }], preuves_lecture: [{ texte: "lu", fichier: "doc.md", ligne: 1, extrait: "ligne dix" }],
+    non_verifie: [{ description: "pas jugé" }], ce_qui_tient: [{ texte: "tient" }], constats_ecartes: [{ titre: "écarté par le relecteur" }], sources: [{ nom: "S1" }] };
+  const c = extraireConstats(json);
+  ok(c.length === 1 && c[0].titre === "Le seul constat", `constats lus : ${JSON.stringify(c.map((x) => x.titre))}`);
+});
+const lotV14 = join(T, "v14"); mkdirSync(lotV14);
+const CL14 = ecrire(lotV14, "claude.json", { propositions: [{ titre: "Défaut de Claude", gravite: "majeur", fichier: "doc.md", ligne: 10, extrait: "ligne dix du document" }] });
+const CX14 = ecrire(lotV14, "codex.json", { propositions: [{ titre: "Défaut de Codex", gravite: "majeur", fichier: "doc.md", ligne: 11, extrait: "citation introuvable du fichier" }] });
+check("V14 ROUGE→VERT : --correspondance est acceptée (fichier absent refusé) et relayée à verifier-extraits ; une entrée tierce en JSON nu passe aussi par verifier-extraits", () => {
+  const table = ecrire(lotV14, "table.txt", "alias-opaque.md => doc.md\n");
+  const journal = join(lotV14, "journal.jsonl");
+  const r = lancer(CONFRONTER, ["--claude", CL14, "--codex", CX14, "--dossier", E, "--correspondance", table, "--sortie", join(lotV14, "s1.json")],
+    { FAUX_JOURNAL: journal, FAUX_CTL: JSON.stringify({ "codex.json": { verdict: "PARTIEL", introuvables: [{ chemin: "propositions[0]", fichier: "doc.md", ligne: 11 }] } }) });
+  ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${r.j.message || r.j.motif || ""}`);
+  const vers = appels(journal).filter((x) => x.geste === "verifier-extraits");
+  ok(vers.length === 2 && vers[0].json === CL14, `les appels : ${JSON.stringify(vers)}`);
+  ok(vers.every((x) => x.correspondance === table), `--correspondance n'est pas relayée aux 2 appels : ${JSON.stringify(vers.map((x) => x.correspondance))}`);
+  ok(vers[1].json === CX14, `l'entrée tierce nue ne passe pas par verifier-extraits : ${vers[1] && vers[1].json}`);
+  const rev = JSON.parse(readFileSync(join(lotV14, "s1.json"), "utf8")).revelation;
+  const lettre = Object.keys(rev).find((l) => rev[l] === "codex");
+  ok(r.j.constats[0].extraits[lettre] === "introuvable", `l'extrait introuvable du tiers n'est pas marqué : ${JSON.stringify(r.j.constats[0].extraits)}`);
+  const absent = lancer(CONFRONTER, ["--claude", CL14, "--dossier", E, "--correspondance", join(lotV14, "absente.txt")]);
+  ok(absent.code === 2 && absent.j.verdict === "REFUS", `table absente : exit ${absent.code}`);
+});
+
 rmSync(T, { recursive: true, force: true });
 console.log(`confronter-l2b : ${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);
