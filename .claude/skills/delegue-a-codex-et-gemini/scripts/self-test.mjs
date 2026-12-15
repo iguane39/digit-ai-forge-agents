@@ -273,7 +273,9 @@ check("TF-3186 VERT : l'extrait cite T8, B-T1, B-T3 et SC4, chacun avec son jeto
 });
 check("TF-3186 ROUGE : l'extrait d'avant (règles 6 à 8 retirées) est refusé pour les 4 identifiants, et un identifiant sans son motif l'est aussi", () => {
   const texte = readFileSync(join(dirname(SCRIPT), "..", "references", "regles-jugees-concevoir.md"), "utf8");
-  const debut = texte.indexOf("6. **Anneau de focus"), fin = texte.indexOf("Commandes à rejouer");
+  // T18 (15/12/2026) : l'extrait ne porte plus de « Commandes à rejouer » (le pilote joue les oracles au retour) ; les règles 6 à 8 finissent
+  // où commence la règle 9, et l'extrait d'avant reste celui des règles 1 à 5 et 9 et suivantes.
+  const debut = texte.indexOf("6. **Anneau de focus"), fin = texte.indexOf("\n9. **");
   ok(debut > 0 && fin > debut, "les règles 6 à 8 sont introuvables dans le fichier de référence");
   const ancien = texte.slice(0, debut) + texte.slice(fin);
   const manquesAncien = regleManquante(ancien);
