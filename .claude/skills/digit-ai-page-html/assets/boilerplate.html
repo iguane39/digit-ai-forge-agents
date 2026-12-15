@@ -259,6 +259,14 @@
     th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
     th { font-family: var(--head); font-weight: 700; }
     td.cellule-code, th.cellule-code { font-family: var(--mono); overflow-wrap: anywhere; }
+    /* TF-3228 (lot Produit-90 20261215d, RT-7, 15/12/2026) — LA LIGNE DEPLIABLE, forme d'une liste a details
+       (composant table-detail.js, references/composants.md § 10 ; exemple dans le corps de la page). Chevron U+203A
+       (TF-0435). Aucun chevron de balise dans ce commentaire : les generateurs du pilot et de plan-d-amelioration
+       cherchent la premiere balise main du document par motif, et la trouveraient ici. */
+    .td-btn { font: inherit; color: var(--blue); background: none; border: 1px solid var(--line); border-radius: var(--r-sm); width: 24px; height: 24px; cursor: pointer; transition: transform .15s; }
+    .td-btn[aria-expanded="true"] { transform: rotate(90deg); }
+    .td-btn:focus-visible { outline: var(--focus-anneau); outline-offset: var(--focus-decalage); }
+    tr[data-detail] td { background: var(--bg); padding: 12px 16px 12px 44px; }
     @media screen and (max-width: 900px) {
       /* TF-0900 : c'est ICI que le conteneur defilant sert — le thead est masque par le repli
          en cartes (ligne suivante), donc aucun sticky ne peut etre casse, et un tableau non
@@ -381,6 +389,11 @@
       .garder-ensemble { break-inside: avoid; page-break-inside: avoid; }
       a[href^="http"]::after { content: " (" attr(href) ")"; font-size: .85em; color: var(--muted); }
       .theme-toggle { display: none; }
+      /* TF-3228 — chaque ligne de detail se lit a l'impression (L17). `!important` N'EST PAS DECORATIF : la garde
+         `[hidden] { display: none !important; }` plus haut l'emporte sur toute declaration normale. Mesure sous
+         media print dans Chromium le 15/12/2026 : sans lui, la ligne de detail fermee reste `display: none`. */
+      tr[data-detail][hidden] { display: table-row !important; }
+      .td-btn { display: none; }
     }
   </style>
 </head>
@@ -434,6 +447,109 @@
           <h3>{Sous-élément}</h3>
           <p>{Carte de contenu — solidaire en PDF grâce à <code>break-inside: avoid</code>.}</p>
         </div>
+      </section>
+
+      <!-- TF-3228 (lot Produit-90 20261215d, RT-7, 15/12/2026) — UNE LISTE DONT LES LIGNES ONT UN DÉTAIL SE DÉPLIE
+           DANS LA LIGNE. Le porteur, devant un tableau de 15 lignes qui renvoyaient chacune à une fiche plus bas :
+           « fais une liste avec accordéon pour le détail. Ce principe devrait être automatique avec la Factory lorsque
+           les listes ont des détails. » Le détail vit dans la ligne qui le porte (`tr[data-detail]`, composant
+           table-detail.js, references/composants.md § 10), jamais dans un chapitre vers lequel la ligne renverrait :
+           L38 de check_html.py le refuse, bloquant depuis la 1.68.0. Le composant se POSE, il ne se colle pas :
+             node scripts/embarquer-composants.mjs --poser <page.html> --composants table-detail.js
+           Ici le bloc est déjà posé, et `--ecrire` le tient à la parité de sa source. L'impression déplie chaque
+           détail (règle `@media print` du <style>, L17). Une page sans liste à détails retire cette section entière,
+           bloc et script compris. -->
+      <section>
+        <h2>{Liste à détails}</h2>
+        <div class="table-hote">
+          <table>
+            <caption>{Ce que la liste énumère} — ouvrir une ligne pour lire son détail</caption>
+            <thead><tr><th scope="col">{Élément}</th><th scope="col">{Statut}</th><th scope="col">{Porteur}</th></tr></thead>
+            <tbody>
+              <tr><td><button type="button" class="td-btn" aria-expanded="false" aria-controls="detail-1" aria-label="Déplier le détail de {Élément 1}">›</button> {Élément 1}</td><td>{statut}</td><td>{porteur}</td></tr>
+              <tr data-detail id="detail-1" hidden><td colspan="3">{Le détail complet de l'élément 1&nbsp;: ce que le lecteur doit savoir pour décider, sans quitter la liste.}</td></tr>
+              <tr><td><button type="button" class="td-btn" aria-expanded="false" aria-controls="detail-2" aria-label="Déplier le détail de {Élément 2}">›</button> {Élément 2}</td><td>{statut}</td><td>{porteur}</td></tr>
+              <tr data-detail id="detail-2" hidden><td colspan="3">{Le détail complet de l'élément 2.}</td></tr>
+            </tbody>
+          </table>
+        </div>
+<!-- COMPOSANT-EMBARQUE:DEBUT table-detail.js — copie du socle digit-ai-page-html/assets/table-detail.js,
+     posée par digit-ai-page-html/scripts/embarquer-composants.mjs. NE PAS ÉDITER ICI : la SOURCE fait foi.
+     La copie se régénère (--ecrire) et sa dérive est refusée (--constat, oracle-parite-assets). -->
+<script data-composant="table-detail.js" data-empreinte="sha256:01c776363c9e69b148089ba2a20f1fa9b83b3498fb76281f17be0a54c0d97a5d">
+/* Digit-AI — Ligne de tableau depliable (TF-0432, lot Produit-05 20260820b, 21/08).
+   La convention data-detail existait cote CONSOMMATEUR (table-filters exclut tr[data-detail]
+   du comptage et la fait voyager avec sa ligne mere) ; ce composant la PRODUIT.
+   Contrat de marquage :
+     <tr><td><button type="button" class="td-btn" aria-expanded="false" aria-controls="det-1">›</button> Libelle</td>…</tr>
+     <tr data-detail id="det-1" hidden><td colspan="N">… detail …</td></tr>
+   Comportement : clic = bascule aria-expanded + hidden ; a l'impression TOUTES les lignes de
+   detail sont visibles (regle @media print du livrable — L17 la juge) ; un #hash qui vise un
+   element dans une ligne de detail fermee l'ouvre ; le filtrage (table-filters) masque la ligne
+   de detail avec sa ligne mere. Le chevron est U+203A, present dans toute pile de repli (TF-0435). */
+(function (root) {
+  'use strict';
+
+  function detailDe(btn) { return document.getElementById(btn.getAttribute('aria-controls') || ''); }
+
+  function basculer(btn, ouvrir) {
+    var det = detailDe(btn);
+    if (!det) return;
+    var etat = typeof ouvrir === 'boolean' ? ouvrir : btn.getAttribute('aria-expanded') !== 'true';
+    btn.setAttribute('aria-expanded', etat ? 'true' : 'false');
+    det.hidden = !etat;
+    var mere = btn.closest ? btn.closest('tr') : null;
+    if (mere) mere.classList.toggle('td-ouverte', etat);
+  }
+
+  function init(table) {
+    if (!table || table.getAttribute('data-td-ready') === '1') return null;
+    var boutons = Array.prototype.slice.call(table.querySelectorAll('button[aria-controls]')).filter(function (b) {
+      var d = detailDe(b);
+      return d && d.hasAttribute('data-detail');
+    });
+    if (!boutons.length) return null;
+    boutons.forEach(function (b) {
+      if (!b.classList.contains('td-btn')) b.classList.add('td-btn');
+      if (!b.textContent.trim()) b.textContent = '›';
+      b.addEventListener('click', function () { basculer(b); });
+      var det = detailDe(b);
+      det.hidden = b.getAttribute('aria-expanded') !== 'true';
+    });
+
+    function ouvrirDepuisHash() {
+      var h = location.hash ? location.hash.slice(1) : '';
+      if (!h) return;
+      var cible = document.getElementById(h);
+      if (!cible) return;
+      var det = cible.closest ? cible.closest('tr[data-detail]') : null;
+      if (!det || !table.contains(det)) return;
+      var b = boutons.filter(function (x) { return detailDe(x) === det; })[0];
+      if (b) { basculer(b, true); if (cible.scrollIntoView) cible.scrollIntoView(); }
+    }
+    window.addEventListener('hashchange', ouvrirDepuisHash);
+    ouvrirDepuisHash();
+
+    table.setAttribute('data-td-ready', '1');
+    return { ouvrirTout: function () { boutons.forEach(function (b) { basculer(b, true); }); },
+             fermerTout: function () { boutons.forEach(function (b) { basculer(b, false); }); } };
+  }
+
+  function initAll(racine) {
+    var scope = racine || document;
+    return Array.prototype.map.call(scope.querySelectorAll('table'), init).filter(Boolean);
+  }
+
+  root.DigitAITableDetail = { init: init, initAll: initAll };
+})(typeof window !== 'undefined' ? window : this);
+</script>
+<!-- COMPOSANT-EMBARQUE:FIN table-detail.js -->
+        <script>
+        (function () {
+          function armer() { DigitAITableDetail.initAll(); }
+          if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', armer); else armer();
+        })();
+        </script>
       </section>
     </main>
 

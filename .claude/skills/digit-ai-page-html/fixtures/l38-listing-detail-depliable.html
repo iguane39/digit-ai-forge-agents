@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — Ordonnancement des etapes de MEP — 20261215a</title>
+<style>
+:root{--ink:#0F172A;--line:#E6EAF2;--head:"Montserrat",system-ui,sans-serif;
+ --sans:"Inter",system-ui,sans-serif;--w:min(92vw,1680px)}
+[hidden]{display:none !important}
+body{margin:0;font-family:var(--sans);color:var(--ink)}
+.wrap{max-width:var(--w);margin:0 auto;padding:20px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line)}
+.td-btn{font:inherit;background:none;border:1px solid var(--line);border-radius:8px;width:24px;height:24px;cursor:pointer}
+tr[data-detail] td{padding:12px 16px 12px 44px}
+@media (max-width:640px){.wrap{padding:10px}}
+@media print{body{background:#fff}tr[data-detail][hidden]{display:table-row !important}.td-btn{display:none}}
+</style></head>
+<!--
+  TF-3228 (lot Produit-90 20261215d, RT-7, 15/12/2026), sens VERT : le remede que le message de L38 prescrit.
+  Le listing de l38-listing-detail-ailleurs.html, dont chaque ligne porte son mode operatoire en ligne depliable
+  (tr[data-detail]) ; les sections qui doublaient les lignes sont retirees. Le composant table-detail.js n'est PAS
+  embarque ici : le banc (run_l38_bloquant) joue sur une copie la commande que cite le message de L38,
+  `node embarquer-composants.mjs --poser <page.html> --composants table-detail.js`, puis juge la copie posee.
+  Attendu : aucun echec L38, L17 ni L23, avant comme apres la pose.
+-->
+<body><main class="wrap">
+<h1>Ordonnancement des etapes de MEP</h1>
+<h2 id="listing">Les actions de la mise en production</h2>
+<table>
+<thead><tr><th>Action</th><th>Acteur</th><th>Fenetre</th></tr></thead>
+<tbody>
+<tr><td><button type="button" class="td-btn" aria-expanded="false" aria-controls="det-a1" aria-label="Deplier le mode operatoire de A1">›</button> A1 Geler les ecritures</td><td>Exploitant</td><td>la veille au soir</td></tr>
+<tr data-detail id="det-a1" hidden><td colspan="3">La veille au soir, l exploitant suspend les traitements planifies de comptabilite, verifie
+qu aucune ecriture n est en cours dans le journal, puis pose le drapeau de gel sur la base de
+production ; en cas d echec, il previent le responsable de la bascule avant minuit.</td></tr>
+<tr><td><button type="button" class="td-btn" aria-expanded="false" aria-controls="det-a2" aria-label="Deplier le mode operatoire de A2">›</button> A2 Sauvegarder la base</td><td>Exploitant</td><td>avant la bascule</td></tr>
+<tr data-detail id="det-a2" hidden><td colspan="3">L exploitant lance la sauvegarde complete de la base de production, controle la taille du
+fichier obtenu contre celle de la veille, copie la sauvegarde sur le second site et consigne
+son empreinte dans le registre de bascule avant de donner la main a l integrateur.</td></tr>
+<tr><td><button type="button" class="td-btn" aria-expanded="false" aria-controls="det-a3" aria-label="Deplier le mode operatoire de A3">›</button> A3 Deployer la version</td><td>Integrateur</td><td>pendant la bascule</td></tr>
+<tr data-detail id="det-a3" hidden><td colspan="3">L integrateur deploie l image validee en recette, rejoue les migrations de schema dans
+l ordre du lot, verifie la page de sante de chaque service puis lance les trois parcours de
+controle ; un parcours rouge declenche le retour arriere sans attendre de decision.</td></tr>
+<tr><td><button type="button" class="td-btn" aria-expanded="false" aria-controls="det-a4" aria-label="Deplier le mode operatoire de A4">›</button> A4 Rouvrir les ecritures</td><td>Exploitant</td><td>apres les parcours verts</td></tr>
+<tr data-detail id="det-a4" hidden><td colspan="3">Une fois les parcours verts, l exploitant retire le drapeau de gel, relance les traitements
+planifies suspendus la veille, surveille la premiere heure de journal et transmet le compte
+rendu de bascule au responsable avec l empreinte de la sauvegarde et la version deployee.</td></tr>
+</tbody></table>
+<script>document.addEventListener('DOMContentLoaded', function () { DigitAITableDetail.initAll(); });</script>
+</main></body></html>

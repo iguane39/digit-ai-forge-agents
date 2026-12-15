@@ -356,7 +356,7 @@ Initialisation : `DigitAITabs.initAll()`. Règle **L16** de `check_html` : tout 
 réaffichés sous `@media print`. Revue de lecture : `render_page.py --sections "[role=tabpanel]"`
 capture chaque panneau.
 
-## 10 — Ligne de tableau dépliable 🟡 (détail à la demande sans quitter le tableau)
+## 10 — Ligne de tableau dépliable 🔴 (dès qu'une liste a des détails ; détail à la demande sans quitter le tableau)
 
 Asset : [`assets/table-detail.js`](../assets/table-detail.js) (TF-0432, lot Produit-05
 20260820b). La convention `tr[data-detail]` existait côté **consommateur** (`table-filters.js`
@@ -371,9 +371,20 @@ l'exclut du comptage et la fait voyager avec sa ligne mère) sans composant pour
 .td-btn { font: inherit; color: var(--blue); background: none; border: 1px solid var(--line); border-radius: var(--r-sm); width: 24px; height: 24px; cursor: pointer; transition: transform .15s; }
 .td-btn[aria-expanded="true"] { transform: rotate(90deg); }
 tr[data-detail] td { background: var(--bg, #f6f8fc); border-bottom: 1px solid var(--line); padding: 12px 16px 12px 44px; }
-@media print { tr[data-detail][hidden] { display: table-row; } .td-btn { display: none; } }
+@media print { tr[data-detail][hidden] { display: table-row !important; } .td-btn { display: none; } }
 ```
-Initialisation : `DigitAITableDetail.initAll()` ; un `#hash` qui vise un élément d'une ligne
+**`!important` n'est pas décoratif (TF-3228, 15/12/2026).** La garde `[hidden] { display: none !important; }` du
+boilerplate (L23) l'emporte sur toute déclaration normale : mesuré sous `media print` dans Chromium, la règle sans
+`!important` laisse la ligne de détail fermée en `display: none`, et le détail ne s'imprime pas.
+
+**La forme par défaut d'une liste à détails (TF-3228, RT-7, 15/12/2026).** Le porteur, devant un tableau dont
+15 lignes renvoyaient chacune à une fiche plus bas : « fais une liste avec accordéon pour le détail. Ce principe
+devrait être automatique avec la Factory lorsque les listes ont des détails. » Une liste dont les lignes ont un
+détail le porte dans la ligne, dépliable ; L38 refuse (bloquant depuis la 1.68.0) le tableau qui renvoie son détail
+à un autre chapitre. Exemple complet, composant posé et règle d'impression comprise : `assets/boilerplate.html`.
+Pose : `node scripts/embarquer-composants.mjs --poser <page.html> --composants table-detail.js`.
+
+Initialisation : `DigitAITableDetail.initAll()`, après le bloc posé ; un `#hash` qui vise un élément d'une ligne
 fermée l'ouvre. Le chevron est `›` (U+203A), présent dans toute pile de repli (TF-0435) — jamais
 `\25B6`. Règle **L17** de `check_html` : toute ligne de détail a un `id`, un bouton qui la vise,
 un `colspan` égal au nombre de colonnes, et une règle `@media print` qui la déplie. Avec

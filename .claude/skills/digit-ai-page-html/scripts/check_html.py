@@ -4491,7 +4491,12 @@ def check_lisibilite(html: str, a: Arbre):
     # lignes au moins, vers deux cibles distinctes : une référence commune à toutes les lignes
     # (une procédure de retour arrière) n'est pas le détail d'un objet. Une ligne en statut
     # défavorable est écartée : son lien vers l'action est le remède que L37 prescrit.
-    # AVERTISSEMENT (règle neuve, D-70 (b)). Sortie déclarative : `data-renvoi-ok` sur le tableau.
+    # Entrée en AVERTISSEMENT (règle neuve, D-70 (b)) ; BLOQUANTE depuis TF-3228 (lot Produit-90 20261215d, RT-7,
+    # 15/12/2026). Le porteur a refusé une fiche dont 15 lignes renvoyaient chacune à une fiche plus bas (L38 l'avait
+    # dit, en avertissement) : « fais une liste avec accordéon pour le détail. Ce principe devrait être automatique avec
+    # la Factory lorsque les listes ont des détails. » Sa demande vaut décision. Mesure du 15/12/2026 sur le parc
+    # versionné du pilot et des 13 forges (1 043 pages) : 4 pages accusées, dont 1 seule passe de PASS à FAIL.
+    # Sortie déclarative inchangée : `data-renvoi-ok` sur le tableau.
     # Hors mesure, et publié au périmètre de non-mesure : un objet du sujet ABSENT du listing (les
     # phases A′ et C du cas fondateur), et un complément écrit ailleurs sans lien depuis la ligne.
     def _mots(txt):
@@ -4565,14 +4570,17 @@ def check_lisibilite(html: str, a: Arbre):
                     renvois.setdefault(href, (cellules[0].texte_propre(), len(neufs)))
         if len(renvois) >= 2:
             href, (objet, nb) = next(iter(renvois.items()))
-            warns.append(
-                f"L38 listing qui renvoie son détail ailleurs (avertissement) : {len(renvois)} "
+            fails.append(
+                f"L38 listing qui renvoie son détail ailleurs : {len(renvois)} "
                 f"ligne(s) de {t.chemin()} renvoient vers une section d'un autre chapitre qui "
                 f"reprend le même objet et le complète — « {objet[:40]} » → {href}, {nb} mots que la "
-                "ligne n'a pas (TF-1742, classe page-html-liste-renvoi-sans-detail). Le lecteur du "
-                "listing n'a pas toute l'information : la porter DANS la ligne (ligne dépliable, "
-                "L9 et L17) et retirer la section qui la double, ou déclarer un listing de renvoi "
-                "voulu par `data-renvoi-ok` sur le tableau.")
+                "ligne n'a pas (TF-1742, TF-3228, classe page-html-liste-renvoi-sans-detail). Le lecteur du "
+                "listing n'a pas toute l'information : la porter DANS la ligne, en ligne dépliable "
+                "(`tr[data-detail]`, L17), et retirer la section qui la double. Le composant se pose par "
+                "`node embarquer-composants.mjs --poser <page.html> --composants table-detail.js` (scripts/ "
+                "du socle), puis `DigitAITableDetail.initAll()` après le bloc posé ; exemple complet, règle "
+                "d'impression comprise, dans assets/boilerplate.html (references/composants.md § 10). Un "
+                "listing de renvoi voulu se déclare par `data-renvoi-ok` sur le tableau.")
 
     # --- L39 : une forme que le socle couvre ne se réalise pas à la main (TF-1857) ------------
     # LE FAIT (lot Produit-79 20261017c, RA-12 ; classe graphique-maison-hors-composant-du-socle).

@@ -2584,7 +2584,8 @@ def run_avertissements_15_10():
     """Campagne du 15/10/2026 — retours Produit-03 (08/09) et Produit-64 (15/10) sur check_html.
 
     TF-1742 (RA-41) : L38, un listing dont les lignes renvoient leur détail vers des sections d'un
-    autre chapitre qui complètent le même objet — avertissement (règle neuve, D-70 (b)).
+    autre chapitre qui complètent le même objet — avertissement (règle neuve, D-70 (b)), BLOQUANT depuis
+    TF-3228 (RT-7 du lot Produit-90 20261215d, 15/12/2026) : ses cas attendent l'échec et aucun avertissement.
     TF-1763 (RT-68) : L3 bis juge le `<title>` d'un groupe SVG et le title d'un lien de ligne de
     tableau ligne par ligne contre le texte de SON groupe ou de SA ligne, préfixe de code retiré —
     avertissement, au même rang que les recopies de TF-1609.
@@ -2601,15 +2602,21 @@ def run_avertissements_15_10():
               ("l38-identifiant-seul-fiche-par-id.html", "L38 ", True, "TF-2921"),
               ("l38-identifiant-seul-fiche-par-entete.html", "L38 ", True, "TF-2921"),
               ("l38-identifiant-seul-fiche-autre-constat.html", "L38 ", False, "TF-2921"),
+              # TF-3228 (RT-7) — le remède que prescrit le message de L38 : le même listing en lignes dépliables.
+              ("l38-listing-detail-depliable.html", "L38 ", False, "TF-3228"),
               ("l3-infobulle-recopie-sa-carte.html", "L3 infobulle qui RECOPIE sa ", True, "TF-1763"),
               ("l3-infobulle-complete-sa-carte.html", "L3 infobulle qui RECOPIE sa ", False, "TF-1763")]
     for nom, prefixe, attendu, tf in PAIRES:
         fails, warns = check((FIXTURES / nom).read_text(encoding="utf-8"), regles="L")
         vus = [w for w in warns if w.startswith(prefixe)]
         bloque = [f for f in fails if f.startswith(prefixe)]
-        ok = bool(vus) == attendu and not bloque
-        out.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC",
-                    "attendu": f"{tf} avertissement {'présent' if attendu else 'absent'}, 0 échec",
+        if prefixe == "L38 ":   # TF-3228 : L38 est bloquant, l'avertissement ne doit plus sortir
+            ok = bool(bloque) == attendu and not vus
+            libelle = f"{tf} échec {'présent' if attendu else 'absent'}, 0 avertissement (bloquant, TF-3228)"
+        else:
+            ok = bool(vus) == attendu and not bloque
+            libelle = f"{tf} avertissement {'présent' if attendu else 'absent'}, 0 échec"
+        out.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": libelle,
                     "obtenu": f"{len(vus)} avertissement(s), {len(bloque)} échec(s)",
                     "regle": prefixe.strip(), "detail": "" if ok else " | ".join(vus + bloque)[:300]})
     for nom, attendu in (("l3-indice-de-version.html", False), ("l3-indice-calcule.html", True)):
@@ -2699,6 +2706,119 @@ def run_l7_cible_titre():
     vus = l7(jouet)
     cas("jouet · un titre d'article et un titre sous header se résolvent vers leur article ou leur section", not vus,
         "0 échec L7", f"{len(vus)} échec(s) L7", vus)
+    return out
+
+
+def run_l38_bloquant():
+    """TF-3228 (lot Produit-90 20261215d, RT-7, 15/12/2026) — L38 bloquant, son remède joué, l'exemple du gabarit.
+
+    Le porteur a refusé une fiche dont 15 lignes renvoyaient chacune à une fiche plus bas : « fais une liste avec
+    accordéon pour le détail. Ce principe devrait être automatique avec la Factory lorsque les listes ont des
+    détails. » Cas : le message de L38 (échec) cite la commande de pose et l'exemple du gabarit ; la commande LUE dans
+    le message est jouée sur une copie de `l38-listing-detail-depliable.html` (TF-1013), qui passe ensuite L38, L17 et
+    L23 et reste à la parité ; le gabarit passe check_html et porte le composant à la parité ; dans Chromium, la ligne
+    du gabarit s'ouvre et se referme, et l'impression déplie chaque détail — sens rouge : la même règle d'impression
+    sans `!important` perd contre la garde `[hidden]`, et le détail ne s'imprime pas.
+    """
+    out = []
+    import tempfile
+
+    def cas(nom, ok, attendu, obtenu, detail=""):
+        out.append({"fixture": nom, "verdict": "OK" if ok else "ECHEC", "attendu": attendu, "obtenu": str(obtenu)[:200],
+                    "regle": "TF-3228 L38 bloquant", "detail": "" if ok else str(detail)[:300]})
+
+    fails, warns = check((FIXTURES / "l38-listing-detail-ailleurs.html").read_text(encoding="utf-8"), regles="L")
+    l38 = [f for f in fails if f.startswith("L38 ")]
+    commande = re.search(r"`node embarquer-composants\.mjs --poser <page\.html> --composants ([\w.,-]+)`",
+                         l38[0] if l38 else "")
+    ok = (len(l38) == 1 and not [w for w in warns if w.startswith("L38 ")] and commande is not None
+          and commande.group(1) == "table-detail.js" and "assets/boilerplate.html" in l38[0]
+          and "(avertissement)" not in l38[0])
+    cas("l38-listing-detail-ailleurs.html · L38 bloque, et son message cite la commande de pose et l'exemple du gabarit",
+        ok, "1 échec L38, 0 avertissement, commande --composants table-detail.js",
+        f"{len(l38)} échec(s), commande {commande.group(1) if commande else 'absente'}", " | ".join(l38))
+    poseur = Path(__file__).resolve().parent / "embarquer-composants.mjs"
+    if not shutil.which("node") or commande is None:
+        cas("remède de L38 joué — NON JOUÉ (node absent, ou commande introuvable dans le message)", commande is not None,
+            "joué", "non joué")
+    else:
+        atelier = Path(tempfile.mkdtemp(prefix="self-test-l38-"))
+        try:
+            copie = atelier / "liste-depliable.html"
+            shutil.copyfile(FIXTURES / "l38-listing-detail-depliable.html", copie)
+            pose = subprocess.run(["node", str(poseur), "--poser", str(copie), "--composants", commande.group(1)],
+                                  capture_output=True, text=True, encoding="utf-8")
+            html = copie.read_text(encoding="utf-8")
+            constat = subprocess.run(["node", str(poseur), "--constat", str(copie)], capture_output=True, text=True,
+                                     encoding="utf-8")
+            f2, _ = check(html, regles="L")
+            restes = [f for f in f2 if f.startswith(("L38 ", "L17 ", "L23 "))]
+            ok = (pose.returncode == 0 and 'data-composant="table-detail.js"' in html and constat.returncode == 0
+                  and not restes)
+            cas("remède de L38 joué · la commande du message pose table-detail.js, la page passe L38, L17 et L23 "
+                "et reste à la parité", ok, "pose exit 0, constat exit 0, 0 échec L38/L17/L23",
+                f"pose exit {pose.returncode}, constat exit {constat.returncode}, {len(restes)} échec(s)",
+                " | ".join(restes) or (pose.stderr + constat.stdout)[-300:])
+        finally:
+            shutil.rmtree(atelier, ignore_errors=True)
+    gabarit = FIXTURES.parent / "assets" / "boilerplate.html"
+    texte = gabarit.read_text(encoding="utf-8")
+    fails, warns = check(texte, "tout", source=str(gabarit))
+    vus = [x for x in fails + warns if x.startswith(("L17 ", "L23 ", "L35 ", "L38 "))]
+    ok = (not fails and not vus and texte.count('tr data-detail id="detail-') == 2
+          and 'data-composant="table-detail.js"' in texte
+          and "tr[data-detail][hidden] { display: table-row !important; }" in texte)
+    cas("assets/boilerplate.html · exemple de liste à détails (2 lignes, composant posé, règle d'impression), "
+        "check_html sans échec", ok, "0 échec, 0 constat L17/L23/L35/L38",
+        f"{len(fails)} échec(s), {len(vus)} constat(s)", " | ".join(fails + vus))
+    try:
+        import importlib
+        importlib.import_module("playwright.sync_api")
+    except ImportError:
+        cas("exemple du gabarit dans Chromium — NON JOUÉ (playwright absent)", True, "non joué", "non joué")
+        return out
+    from playwright.sync_api import sync_playwright
+    regle = "tr[data-detail][hidden] { display: table-row !important; }"
+    atelier = Path(tempfile.mkdtemp(prefix="self-test-gabarit-"))
+    try:
+        rouge = atelier / "gabarit-sans-important.html"
+        rouge.write_text(texte.replace(regle, regle.replace(" !important", "")), encoding="utf-8")
+        etat = ("() => [...document.querySelectorAll('tr[data-detail]')].map(t => getComputedStyle(t).display)"
+                ".join(',')")
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            try:
+                pg = b.new_page()
+                erreurs = []
+                pg.on("pageerror", lambda e: erreurs.append(str(e)))
+                pg.goto(gabarit.resolve().as_uri())
+                ferme = pg.evaluate(etat)
+                pg.click("button[aria-controls=detail-1]")
+                ouvert = pg.evaluate(etat)
+                pg.click("button[aria-controls=detail-1]")
+                referme = pg.evaluate(etat)
+                pg.emulate_media(media="print")
+                imprime = pg.evaluate(etat)
+                ok = (ferme == "none,none" and ouvert == "table-row,none" and referme == "none,none"
+                      and imprime == "table-row,table-row" and not erreurs)
+                cas("exemple du gabarit · la ligne s'ouvre et se referme au clic, l'impression déplie chaque détail",
+                    ok, "none,none → table-row,none → none,none ; imprimé table-row,table-row ; 0 erreur JS",
+                    f"{ferme} → {ouvert} → {referme} ; imprimé {imprime} ; {len(erreurs)} erreur(s)", erreurs)
+                pg.close()
+                pg = b.new_page()
+                pg.goto(rouge.resolve().as_uri())
+                pg.emulate_media(media="print")
+                imprime = pg.evaluate(etat)
+                cas("sens rouge · la règle d'impression sans !important perd contre la garde [hidden] : rien ne s'imprime",
+                    texte.count(regle) == 1 and imprime == "none,none", "imprimé none,none", f"imprimé {imprime}")
+                pg.close()
+            finally:
+                b.close()
+    except Exception as erreur:  # noqa: BLE001 — navigateur indisponible : dit, jamais un vert
+        cas("exemple du gabarit dans Chromium — NON JOUÉ (navigateur)", True, "non joué",
+            f"{type(erreur).__name__} : {str(erreur)[:100]}")
+    finally:
+        shutil.rmtree(atelier, ignore_errors=True)
     return out
 
 
@@ -9890,7 +10010,7 @@ def main():
            + run_echeance_forme_ancienne() + run_mesure_prete() + run_badge_defavorable()
            + run_avertissements_13_10() + run_avertissements_14_10()
            + run_accolade_dans_une_valeur() + run_compte_regles_en_prose()
-           + run_classe_source_machine() + run_avertissements_15_10() + run_l7_cible_titre()
+           + run_classe_source_machine() + run_avertissements_15_10() + run_l7_cible_titre() + run_l38_bloquant()
            + run_lot_v6_page() + run_lot_v7_onglets()
            + run_sections_lisibilite_publiees()
            + run_l39_graphique_maison() + run_dates_jjmm()

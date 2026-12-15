@@ -1935,7 +1935,7 @@ référentiel, la mesure nulle part.
 **La règle.** Une ligne de corps de tableau qui renvoie, par une ancre interne (`href="#…"`), vers
 une section HORS du tableau dont le titre s'ouvre sur l'objet de la ligne (le texte de sa première
 cellule) et qui porte au moins **15 mots** que la ligne n'a pas, renvoie son détail ailleurs. Deux
-lignes au moins, vers deux cibles distinctes, font l'avertissement : une référence commune à toutes
+lignes au moins, vers deux cibles distinctes, font le constat : une référence commune à toutes
 les lignes (une procédure de retour arrière) n'est pas le détail d'un objet. Une ligne en statut
 défavorable est écartée, son lien vers l'action est le remède de L37. Remède : porter le détail
 DANS la ligne (ligne dépliable, L9 et L17) et retirer la section qui le double. Listing de renvoi
@@ -1945,6 +1945,23 @@ voulu : `data-renvoi-ok` sur le tableau. **Avertissement** (règle neuve, D-70 (
 mode opératoire de MEP du cas fondateur (une version antérieure) ; les autres sont des index de
 catalogue dont chaque ligne renvoie à sa fiche, la forme que le destinataire a refusée, mais qu'un
 index assumé peut déclarer. Le bruit n'est pas démontré nul : la règle reste un avertissement.
+
+**Bloquante depuis la 1.68.0 (TF-3228, RT-7 du lot Produit-90 20261215d, 15/12/2026).** Une fiche remise portait un
+tableau de 15 points, chaque ligne renvoyant par ancre à une fiche détaillée plus bas ; `check_html` 1.67.0 disait
+« L38 … (avertissement) : 6 ligne(s) », et la page est partie. Le porteur l'a refusée : « fais une liste avec
+accordéon pour le détail. Ce principe devrait être automatique avec la Factory lorsque les listes ont des
+détails. » Sa demande vaut décision : L38 est un **échec**, et son message donne le remède à jouer — la ligne
+dépliable (`tr[data-detail]`, composant `table-detail.js`, L17), posée par
+`node embarquer-composants.mjs --poser <page.html> --composants table-detail.js`, puis
+`DigitAITableDetail.initAll()` après le bloc posé ; le boilerplate en porte un exemple complet, règle d'impression
+comprise (`tr[data-detail][hidden] { display: table-row !important; }` : sans `!important`, la garde `[hidden]` de
+L23 l'emporte et le détail ne s'imprime pas). `data-renvoi-ok` reste la sortie d'un index de renvoi voulu.
+Mesure du 15/12/2026 sur le parc versionné du pilot et des 13 forges (1 043 pages), 1.67.0 contre 1.68.0 :
+4 pages accusées, dont 3 fixtures rouges de L38 déjà en échec ailleurs et **1 page qui passe de PASS à FAIL**, le
+gabarit `gabarits/documents/guide-de-reference/INSTANCE.html` du pilot (3 lignes de `table#standards-t03` vers
+les fiches de règle `STD-R01` et suivantes). Fixtures : `l38-listing-detail-depliable.html` (verte, le remède :
+le listing du cas fondateur en lignes dépliables, sur laquelle le banc `run_l38_bloquant` joue la commande du
+message puis la juge) ; les trois rouges ci-dessous rendent désormais l'échec.
 
 **Hors mesure, publié au périmètre de non-mesure.** Un objet du sujet ABSENT du listing (les phases
 A′ et C du cas fondateur) et un complément écrit dans un autre chapitre sans lien depuis la ligne :
@@ -1963,7 +1980,7 @@ le porte dans son `id` (`fiche-el-02`) ou dans son en-tête, au début ou non (�
 Les jetons de l'identifiant se retrouvent dans l'ordre, séparés de deux signes au plus, et ne se prolongent
 pas : `el-02` n'est pas `el-020`. Le seuil de 15 mots que la ligne n'a pas, les deux lignes vers deux cibles
 distinctes et `data-renvoi-ok` sont inchangés. Fixtures : `l38-identifiant-seul-fiche-par-id.html` et
-`l38-identifiant-seul-fiche-par-entete.html` (rouges : l'avertissement, aucun échec),
+`l38-identifiant-seul-fiche-par-entete.html` (rouges : l'échec L38 depuis la 1.68.0, l'avertissement avant),
 `l38-identifiant-seul-fiche-autre-constat.html` (verte : des fiches `el-020`, `el-030`, `el-040` qui ne
 nomment pas `EL-02`). Bruit mesuré le 28/11/2026 sur les 1 963 pages du parc (voir L18 (jeton)) : 1 page de
 plus accusée, en avertissement.
