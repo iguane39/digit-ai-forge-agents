@@ -253,7 +253,7 @@ check("T24 ROUGE→VERT : à la reprise, decouper.py réutilise les tranches don
   ok(lireJ(c.travail, "index.json").tranches.every((t, i) => t.empreinte === idx.tranches[i].empreinte), "les empreintes doivent être celles de la découpe d'origine");
   ok(appels(c.travail) === 3 && r3.j.tranches.every((t) => t.reprise), `une transcription a été refaite (${appels(c.travail)} appels)`);
 });
-check("T24 ROUGE→VERT : la provenance (tranche, contexte, modèle demandé, contrat) est vérifiée avant toute reprise : un écart refait la tranche et le dit ; une provenance absente aussi ; une provenance qui concorde reprend", () => {
+check("T24 ROUGE→VERT : la provenance (tranche, modèle demandé, contrat) est vérifiée avant toute reprise : un écart refait la tranche et le dit ; provenance et contexte.txt absents aussi ; une provenance qui concorde reprend", () => {
   const c = chaine("t24-provenance");
   ok(c.run({ plus: ["--modele", "modele-fictif-1"] }).code === 0, "chaîne de départ en échec");
   const prov = lireJ(c.travail, "t01", "provenance.json");
@@ -264,11 +264,44 @@ check("T24 ROUGE→VERT : la provenance (tranche, contexte, modèle demandé, co
   const autreModele = c.run({ plus: ["--modele", "modele-fictif-2"] });
   ok(autreModele.code === 0 && autreModele.j.tranches.every((t) => !t.reprise && /modèle demandé différent/.test(t.refaite_pour || "")) && appels(c.travail) === 6, `autre modèle : ${JSON.stringify(autreModele.j.tranches)}`);
   ok(lireJ(c.travail, "t03", "provenance.json").modele_demande === "modele-fictif-2", "la provenance doit suivre le nouvel essai promu");
-  const autreContexte = c.run({ contexte: ["--contexte", `${CONTEXTE_A} Un point de plus.`], plus: ["--modele", "modele-fictif-2"] });
-  ok(autreContexte.code === 0 && autreContexte.j.tranches.every((t) => !t.reprise && /contexte différent/.test(t.refaite_pour || "")) && appels(c.travail) === 9, `autre contexte : ${JSON.stringify(autreContexte.j.tranches.map((t) => t.refaite_pour))}`);
-  rmSync(join(c.travail, "t01", "provenance.json"));
-  const sansTrace = c.run({ contexte: ["--contexte", `${CONTEXTE_A} Un point de plus.`], plus: ["--modele", "modele-fictif-2"] });
-  ok(sansTrace.code === 0 && sansTrace.j.tranches.map((t) => t.reprise).join() === "false,true,true" && /provenance absente/.test(sansTrace.j.tranches[0].refaite_pour || "") && appels(c.travail) === 10, JSON.stringify(sansTrace.j.tranches));
+  rmSync(join(c.travail, "t01", "provenance.json")); rmSync(join(c.travail, "t01", "contexte.txt"));
+  const sansTrace = c.run({ plus: ["--modele", "modele-fictif-2"] });
+  ok(sansTrace.code === 0 && sansTrace.j.tranches.map((t) => t.reprise).join() === "false,true,true" && /provenance et contexte\.txt absents/.test(sansTrace.j.tranches[0].refaite_pour || "") && appels(c.travail) === 7, JSON.stringify(sansTrace.j.tranches));
+  const autreContrat = JSON.parse(lire(c.travail, "t02", "provenance.json")); autreContrat.contrat = 1;
+  writeFileSync(join(c.travail, "t02", "provenance.json"), JSON.stringify(autreContrat));
+  const r = c.run({ plus: ["--modele", "modele-fictif-2"] });
+  ok(r.code === 0 && r.j.tranches.map((t) => t.reprise).join() === "true,false,true" && /contrat/.test(r.j.tranches[1].refaite_pour || "") && appels(c.travail) === 8, `autre contrat : ${JSON.stringify(r.j.tranches)}`);
+});
+check("T24 / TF-3184 ROUGE→VERT : à la reprise, un contexte différent de celui de l'appel (provenance.json ou contexte.txt) arrête TOUT : code 1, tranches nommées, rien d'écrit, aucun agent lancé ; --refaire-tranches le lève", () => {
+  const AUTRE = `${CONTEXTE_A} Un point de plus.`;
+  const c = chaine("t24-garde-reprise");
+  ok(c.run().code === 0, "chaîne de départ en échec");
+  const md = lire(c.md), reunion = lire(c.travail, "reunion.json");
+  const r = c.run({ contexte: ["--contexte", AUTRE] });
+  ok(r.code === 1 && r.j.verdict === "FAIL" && r.j.transcript_ecrit === false, `exit ${r.code}, ${r.j.verdict} ${r.j.motif || r.j.message || ""}`);
+  ok(r.j.tranches_divergentes.map((d) => d.tranche).join() === "1,2,3" && /--refaire-tranches 1,2,3/.test(r.j.motif || ""), JSON.stringify(r.j.tranches_divergentes));
+  ok(appels(c.travail) === 3 && lire(c.md) === md && lire(c.travail, "reunion.json") === reunion && !existsSync(join(c.travail, "reunion.candidate.json")), "la garde doit refuser avant tout lancement et ne rien écrire");
+  // La provenance seule (contexte.txt au contexte de l'appel) refuse de même.
+  const p = lireJ(c.travail, "t02", "provenance.json"); p.contexte_empreinte = empreinte(CONTEXTE_AUTRE);
+  writeFileSync(join(c.travail, "t02", "provenance.json"), JSON.stringify(p));
+  const q = c.run();
+  ok(q.code === 1 && q.j.tranches_divergentes.length === 1 && q.j.tranches_divergentes[0].tranche === 2 && /provenance/.test(q.j.tranches_divergentes[0].cause) && appels(c.travail) === 3, `provenance : exit ${q.code}, ${JSON.stringify(q.j.tranches_divergentes)}`);
+  // Un autre modèle en plus du contexte différent ne contourne pas la garde.
+  const m = c.run({ contexte: ["--contexte", AUTRE], plus: ["--modele", "modele-fictif-3"] });
+  ok(m.code === 1 && m.j.tranches_divergentes.length === 3 && appels(c.travail) === 3, `contexte et modèle différents : exit ${m.code}`);
+  const v = c.run({ contexte: ["--contexte", AUTRE], plus: ["--refaire-tranches", "1,2,3"] });
+  ok(v.code === 0 && v.j.verdict === "PASS" && v.j.tranches.every((t) => !t.reprise) && appels(c.travail) === 6, `remède : exit ${v.code}, ${v.j.motif || ""}`);
+  ok(lireJ(c.travail, "t02", "provenance.json").contexte_empreinte === empreinte(AUTRE), "la provenance doit suivre le nouveau contexte");
+});
+check("T24 / TF-3184 VERT : un dossier antérieur au lot (aucun provenance.json) au contexte.txt égal au contexte de l'appel est repris sans aucune relance", () => {
+  const c = chaine("t24-ancien");
+  ok(c.run().code === 0, "chaîne de départ en échec");
+  for (const d of ["t01", "t02", "t03"]) rmSync(join(c.travail, d, "provenance.json"));
+  const r = c.run();
+  ok(r.code === 0 && r.j.verdict === "PASS" && r.j.tranches.every((t) => t.reprise && !t.refaite_pour) && appels(c.travail) === 3, `exit ${r.code}, ${JSON.stringify(r.j.tranches)}`);
+  writeFileSync(join(c.travail, "t03", "contexte.txt"), `${CONTEXTE_AUTRE}\n`);
+  const x = c.run();
+  ok(x.code === 1 && x.j.tranches_divergentes.length === 1 && x.j.tranches_divergentes[0].tranche === 3 && appels(c.travail) === 3, `contexte.txt différent sans provenance : exit ${x.code}`);
 });
 check("T24 ROUGE→VERT : --chevauchement-s 4 recouvre chaque tranche sur la précédente ; l'assemblage garde chaque tour de la zone d'une seule tranche (16 tours toutes les 5 s, aucun doublon)", () => {
   const c = chaine("t24-chevauchement");
