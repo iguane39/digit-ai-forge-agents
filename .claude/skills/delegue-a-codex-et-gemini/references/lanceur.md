@@ -32,7 +32,12 @@ options communes : --sortie <f> · --delai <s> · --modele <id> · --effort <niv
   prend le suffixe de l'effort demandé (banc A1 du 15/12/2026). Un `--modele` explicite à suffixe d'effort donne son effort
   quand `--effort` manque, et un suffixe qui contredit `--effort` est refusé en code 2 avant tout lancement (V17). Le geste `image`
   tourne à `medium` depuis ce banc : 2 sujets, 2 agents, 1 essai par case, aucune différence de qualité vue, de 2 à 24 %
-  de temps en moins ; `transcrire` reste à `high`, faute de mesure.
+  de temps en moins. Le geste `transcrire` tourne à `medium` depuis le banc du 16/12/2026 : 5 paires sur un corpus synthétique,
+  même taux d'erreur de mots hors nombres dans 4 paires, 0,32 point de plus dans la cinquième, 29 % de temps en moins ; des
+  voix humaines restent à mesurer (`references/corpus-transcription/README.md`).
+- **Couverture d'un transcript à la fin estimée du dernier tour (banc du 16/12/2026).** Le contrôle lisait le début du dernier
+  tour : une tranche finie par un monologue de 225 mots commencé à 3:05 sur 4:28 était dite tronquée. Il ajoute désormais au
+  début du dernier tour ses mots à 3 par seconde (`controle.fin_estimee`) ; une fin silencieuse reste PARTIEL.
 - **Image de Gemini récupérée par le lanceur (banc A1).** L'outil d'image d'Antigravity écrit un JPEG dans son dossier
   d'artefacts (`~/.gemini/antigravity-cli/brain/<conversation>/`), et le geste n'accorde aucune commande (T16) : en 1.13.0,
   2 images générées sur 2 n'étaient pas livrées. Le lanceur prend le dernier chemin d'image que la réponse cite, sous ce

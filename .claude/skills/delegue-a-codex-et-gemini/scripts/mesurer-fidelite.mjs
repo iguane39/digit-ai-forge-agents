@@ -4,9 +4,9 @@
  *
  * Le contrôle de transcription du lanceur (agent-tiers.mjs, geste transcrire) et celui de l'assemblage (assembler.py) jugent la STRUCTURE :
  * tours, horodatages, couverture. Aucun ne juge si le texte dit ce qui a été dit. Ce script le mesure, contre une référence qu'un humain
- * a annotée en écoutant l'enregistrement (format : references/corpus-transcription/README.md). Le corpus lui-même n'est pas constitué :
- * il demande des enregistrements autorisés et une annotation à l'écoute. Sans lui, ce script ne mesure rien de réel ; la recette l'exerce
- * sur des textes fictifs.
+ * a annotée en écoutant l'enregistrement (format : references/corpus-transcription/README.md). Le corpus réel n'est pas constitué :
+ * il demande des enregistrements autorisés et une annotation à l'écoute. Un corpus synthétique, lu par les voix de Windows et donc exact
+ * sans écoute, a servi le 16/12/2026 à comparer les efforts high et medium (même README) ; la recette exerce ce script sur des textes fictifs.
  *
  * Usage :
  *   node mesurer-fidelite.mjs --hypothese <transcript.json | transcript.md> --reference <reference.json> [--fenetre-frontiere-s 15] [--sortie <res.json>]
@@ -18,6 +18,7 @@
  * Mesures (aucun seuil n'est posé : c'est une mesure, pas un verdict) :
  *   mots       taux d'erreur de mots (distance de Levenshtein par mots sur tout le texte, minuscules, sans ponctuation) : substitutions,
  *              omissions (mots de la référence absents), insertions (mots ajoutés), wer = (S + O + I) / mots de la référence.
+ *   mots_hors_nombres  le même taux, chiffres et mots de nombre retirés des deux côtés : « dix-sept mai » et « 17 mai » ne diffèrent plus.
  *   tours      tours de la référence alignés à un tour du transcript (ordre conservé, similarité de mots d'au moins 0,3), tours omis
  *              (sans équivalent) et tours inventés (du transcript sans équivalent).
  *   locuteurs  erreurs de locuteur sur les tours alignés. Les étiquettes « Locuteur N » ne valent que dans une tranche : chaque étiquette du
@@ -162,6 +163,14 @@ function aligner(r, h) {
 const tauxArrondi = (x) => Math.round(x * 10000) / 10000;
 const motsRef = ref.flatMap((x) => x.mots), motsHyp = hyp.flatMap((x) => x.mots);
 const lev = levenshtein(motsRef, motsHyp);
+// Banc A1 du 16/12/2026 : la voix dit « dix-sept mai », le transcripteur écrit « 17 mai » ; le taux brut compte cette graphie comme
+// 3 erreurs, et les nombres y pesaient 8 points sur 9. Le taux hors nombres retire des deux côtés les mots qui portent un chiffre et les
+// mots de nombre (« un » et « une » restent : ce sont aussi des articles), puis refait la distance. Reste compté : « pour » de « pour cent »
+// écrit « % », « euros » écrit « € ».
+const MOTS_NOMBRE = new Set("zéro deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize vingt vingts trente quarante cinquante soixante cent cents mille million millions milliard milliards virgule".split(" "));
+const horsNombres = (liste) => liste.filter((w) => !/\p{N}/u.test(w) && !MOTS_NOMBRE.has(w));
+const refHN = horsNombres(motsRef), hypHN = horsNombres(motsHyp);
+const levHN = levenshtein(refHN, hypHN);
 const paires = aligner(ref, hyp);
 const alignesRef = new Set(paires.map((p) => p[0])), alignesHyp = new Set(paires.map((p) => p[1]));
 
@@ -187,6 +196,7 @@ const prochesFrontiere = ref.map((x, i) => [x, i]).filter(([x]) => frontieres.so
 fin("MESURE", {
   hypothese: { tours: hyp.length, tours_ecartes: lu.ecartes },
   mots: { reference: motsRef.length, hypothese: motsHyp.length, ...lev, wer: motsRef.length ? tauxArrondi((lev.substitutions + lev.omissions + lev.insertions) / motsRef.length) : null },
+  mots_hors_nombres: { reference: refHN.length, hypothese: hypHN.length, ...levHN, wer: refHN.length ? tauxArrondi((levHN.substitutions + levHN.omissions + levHN.insertions) / refHN.length) : null },
   tours: { reference: ref.length, hypothese: hyp.length, alignes: paires.length, omis: ref.length - alignesRef.size, inventes: hyp.length - alignesHyp.size,
     omis_numeros: ref.map((_, i) => i + 1).filter((n) => !alignesRef.has(n - 1)) },
   locuteurs: { evalues: paires.length, erreurs: erreursLocuteur, taux: paires.length ? tauxArrondi(erreursLocuteur / paires.length) : null, correspondance },

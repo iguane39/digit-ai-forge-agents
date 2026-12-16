@@ -277,3 +277,20 @@ audio), 9 interfaces fixées avant le lancement, et V22 au pilot (hook de lexiqu
 constaté sur `dc606f3`, puis son cas vert. La cause commune des graves (V1, V4, V5, V7) était une couture entre lots que
 chaque recette, jouée contre un faux lanceur, ne traversait pas : `recette-integration.mjs` (V11) la traverse désormais. À la
 fusion, elle a trouvé un dernier écart, le PARTIEL d'un JSON vide sans `preuve_lecture`, corrigé avant la publication.
+
+## Version 1.15.0 : la transcription mesurée à l'effort medium (banc du 16/12/2026)
+
+La revue 20261215a avait laissé `transcrire` à `high` faute de mesure, et la mesure attendait un enregistrement autorisé et sa
+référence annotée à l'écoute. Le banc du 16/12/2026 s'en est passé : une réunion fictive, écrite pour l'occasion, a été lue
+réplique par réplique par 3 voix françaises hors ligne de Windows, si bien que le texte exact et chaque repère étaient connus
+sans écoute. 5 paires high et medium, jouées en même temps sur l'abonnement, ont donné le même taux d'erreur de mots hors
+nombres dans 4 paires, 0,32 point de plus à medium dans la cinquième, les mêmes tours, locuteurs et repères, et 29 % de temps en
+moins (418 s contre 586 s). `transcrire` passe à `medium` au référentiel ; le détail est dans `references/corpus-transcription/README.md`.
+
+Le banc a montré 2 défauts de mesure, corrigés avec leur cas rouge :
+
+- le taux brut comptait « 17 mai » contre « dix-sept mai » comme 3 erreurs, et les nombres y pesaient 8 points sur 9 :
+  `mesurer-fidelite.mjs` rend aussi `mots_hors_nombres` ;
+- le contrôle du transcript lisait la couverture au DÉBUT du dernier tour : une tranche finie par un monologue de 225 mots,
+  commencé à 3:05 sur 4:28, était dite tronquée à 69 %. Il la lit à la fin estimée du dernier tour (`fin_estimee`, 3 mots
+  par seconde) ; une fin silencieuse reste PARTIEL, car sans le son rien ne la distingue d'une coupure.

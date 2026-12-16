@@ -1,6 +1,6 @@
 # Corpus de fidélité de la transcription — format
 
-Ce dossier décrit le format d'un corpus annoté qui permettrait de mesurer la fidélité des transcripts du geste `transcrire`. Il ne contient aucun corpus. Il n'en existe aucun à ce jour : le constituer demande des enregistrements dont le porteur a le droit de se servir, et une annotation faite à l'écoute, que ni Claude, ni Codex, ni Gemini ne peuvent faire à sa place. Tant qu'il manque, `scripts/mesurer-fidelite.mjs` ne mesure rien de réel : sa recette (`scripts/recette-chaine-audio.mjs`) l'exerce sur des textes fictifs.
+Ce dossier décrit le format d'un corpus annoté qui permettrait de mesurer la fidélité des transcripts du geste `transcrire`. Il ne contient aucun corpus. Aucun corpus réel n'existe à ce jour. Le constituer demande des enregistrements dont le porteur a le droit de se servir, et une annotation faite à l'écoute, que ni Claude, ni Codex, ni Gemini ne peuvent faire à sa place. Un corpus synthétique en tient lieu depuis le 16/12/2026 : ses réunions fictives sont lues par les voix de Windows, donc leur texte exact est connu sans écoute (section « Corpus synthétique »). Sa recette (`scripts/recette-chaine-audio.mjs`) exerce `scripts/mesurer-fidelite.mjs` sur des textes fictifs.
 
 ## Pourquoi un corpus
 
@@ -71,6 +71,40 @@ node scripts/mesurer-fidelite.mjs --hypothese <transcript.json|transcript.md> --
 - `silences` et `frontieres` : les deux défauts nommés plus haut.
 
 Aucun seuil n'est posé : le script mesure, il ne juge pas. Les seuils se décideront sur les premières mesures réelles, et s'écriront à ce moment-là, avec la date et le corpus qui les fondent.
+
+## Corpus synthétique
+
+Le 16/12/2026, la question « l'effort `medium` suffit-il à la transcription ? » attendait un enregistrement autorisé. Elle a été tranchée sans lui : une réunion fictive, écrite pour l'occasion, est lue réplique par réplique par 3 voix françaises hors ligne de Windows (Hortense, Paul, Julie). Le texte de la référence est celui que la voix lit, et chaque repère se mesure sur les échantillons : la référence est exacte par construction, sans écoute.
+
+Le dossier `synthetique/` porte de quoi reconstruire les cas ; l'audio, 6 Mo par cas, n'est pas versionné :
+
+| Fichier | Rôle |
+|---|---|
+| `scenario-long.json` | la réunion de 13 min 25 s : 44 répliques, 3 interruptions, un monologue de 4 minutes, 75 s de silence final |
+| `scenario-01.json` | sa première partie, dont les 300 premières secondes font le cas téléphonique |
+| `construire.py` | lit un scénario, fait lire chaque réplique, assemble l'audio, écrit `audio.mp3`, `reference.json` et `reperes-exacts.json` ; `--telephone 300` garde 300 s, coupe la bande à 300-3 400 Hz et ajoute un bruit de salle |
+| `tts-onecore.ps1` | la lecture par les voix OneCore de Windows (WinRT), hors ligne et sans clé |
+
+```
+python -I construire.py scenario-long.json <dossier hors dépôt>
+python -I construire.py scenario-01.json <dossier hors dépôt> --telephone 300
+```
+
+`construire.py` demande `numpy` et `imageio-ffmpeg` (l'encodeur MP3). La référence fait un tour par réplique ; le transcripteur en fait un par changement de locuteur. Pour la mesure des tours, les répliques consécutives d'un même locuteur se fusionnent ; la mesure des frontières garde la référence par réplique.
+
+Mesures du 16/12/2026, 5 paires high et medium jouées en même temps sur l'abonnement :
+
+| Cas | Effort | Durée | Taux d'erreur brut | Hors nombres | Tours, locuteurs, silence |
+|---|---|---|---|---|---|
+| réunion, 1 tranche, essai 1 | high / medium | 101 s / 96 s | 8,97 % / 8,54 % | 1,07 % / 1,07 % | identiques, 0 erreur |
+| réunion, 1 tranche, essai 2 | high / medium | 106 s / 81 s | 8,92 % / 9,07 % | 1,18 % / 1,18 % | identiques, 0 erreur |
+| téléphone, essai 1 | high / medium | 109 s / 75 s | 12,02 % / 11,46 % | 3,01 % / 3,01 % | identiques, 0 erreur |
+| téléphone, essai 2 | high / medium | 119 s / 87 s | 12,02 % / 12,25 % | 3,01 % / 3,01 % | identiques, 0 erreur |
+| réunion, 3 tranches de 268 s | high / medium | 151 s / 79 s | 9,51 % / 9,99 % | 1,23 % / 1,55 % | identiques : 3 erreurs de locuteur, 1 tour omis aux frontières |
+
+Le taux brut compte « 17 mai » contre « dix-sept mai » comme 3 erreurs : les nombres y pèsent 8 points sur 9, d'où le taux hors nombres de `mesurer-fidelite.mjs`. Aucun tour n'a été inventé dans le silence final. Les défauts de frontière sont ceux de la chaîne sans chevauchement, aux 2 efforts. Conclusion retenue au référentiel `references/modeles-tiers.json` : `transcrire` passe à `medium`, 29 % de temps en moins.
+
+Ce que ce corpus ne dit pas : des voix humaines, une salle réelle, des accents, deux personnes qui parlent fort en même temps. Le corpus réel décrit plus haut reste à constituer.
 
 ## Ce qui reste à faire, et à qui
 

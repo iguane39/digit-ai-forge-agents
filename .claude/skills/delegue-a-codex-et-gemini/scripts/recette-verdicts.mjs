@@ -620,6 +620,13 @@ check("T11 ROUGE→VERT : « 05:10.500 » se lit 5 min 10 s (plus 5 h 18) ; frac
   const court = transcrire([tour("0:00"), tour("05:10.500")], "--duree", "320");
   ok(court.j.verdict === "PASS" && court.j.controle.couverture === "97 %" && court.j.controle.dernier === "5:10", `${court.j.verdict} ${JSON.stringify(court.j.controle)} ${court.j.motif}`);
 });
+check("B16 ROUGE→VERT : une tranche finie par un long monologue (225 mots à 3:05 sur 268 s) n'est plus dite tronquée ; une fin courte suivie de silence le reste", () => {
+  const monologue = Array.from({ length: 225 }, (_, i) => `mot${i}`).join(" ");
+  const long = transcrire([tour("0:00"), tour("1:30"), { t: "03:05", locuteur: "Marc", texte: monologue }], "--duree", "268");
+  ok(long.j.verdict === "PASS" && long.j.controle.dernier === "3:05" && long.j.controle.fin_estimee === "4:20" && long.j.controle.couverture === "97 %", `${long.j.verdict} ${JSON.stringify(long.j.controle)} ${long.j.motif}`);
+  const court = transcrire([tour("0:00"), tour("1:30"), { t: "03:01", locuteur: "Claire", texte: Array.from({ length: 31 }, () => "oui").join(" ") }], "--duree", "268");
+  ok(court.j.verdict === "PARTIEL" && /transcript tronqué : dernier horodatage à 3:01, fin estimée du dernier tour à 3:11/.test(court.j.motif || "") && court.j.controle.couverture === "71 %", `${court.j.verdict} ${JSON.stringify(court.j.controle)} ${court.j.motif}`);
+});
 check("T11 ROUGE : toute autre forme est illisible (12, 1h02, 10:75, 125:30, ISO, nombre, plage à bout illisible) → PARTIEL qui les compte", () => {
   const formes = ["12", "1h02", "10:75", "125:30", "2026-12-15T10:00:00", 90, "00:10-abc", "00:10-", "1:2:3"];
   const r = transcrire([tour("00:00"), ...formes.map((t) => tour(t)), tour("18:40")], "--duree", "1125");

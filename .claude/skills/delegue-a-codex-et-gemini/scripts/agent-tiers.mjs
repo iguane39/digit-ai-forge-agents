@@ -789,7 +789,7 @@ fin("FAIL", corps, 1);
 /**
  * RP-232 : juge le transcript écrit par le geste transcrire. Rend { refus, defauts, tours, resume } : `refus` (FAIL) quand le fichier
  * manque, est illisible, ne porte aucun tour ou que l'agent dit ne pas entendre l'audio ; `defauts` (PARTIEL) pour un horodatage
- * illisible ou en recul de plus de 5 s, ou un dernier horodatage sous 85 % ou au-delà de 105 % de la durée annoncée. Non jugé : la
+ * illisible ou en recul de plus de 5 s, une fin estimée du dernier tour sous 85 % ou un dernier horodatage au-delà de 105 % de la durée annoncée. Non jugé : la
  * fidélité au son, et la justesse de chaque horodatage pris un à un.
  * T11 (interface 8 de la campagne trio-1.13) : un horodatage s'écrit `M:SS`, `MM:SS` ou `H:MM:SS`, avec une fraction `.mmm` ou `,mmm` ignorée,
  * ou une plage `a-b` / `a–b` dont seul le début compte ; toute autre forme est illisible (« 05:10.500 » n'est plus lu 5 h 18). Un tour est valide
@@ -821,23 +821,31 @@ function controlerTranscript(fichier, duree) {
   const invalides = tours.length - valides.length;
   if (!valides.length) return { ...vide, refus: `transcript sans aucun tour valide : ${invalides} tour(s) sans texte ou sans locuteur` };
   const defauts = [];
-  let precedent = 0, dernier = 0, illisibles = 0, reculs = 0, mots = 0;
+  // Banc A1 du 16/12/2026 : une tranche finie par un monologue de 225 mots commencé à 3:05 sur 4:28 rendait « tronqué » (69 %) alors que
+  // rien ne manquait. La couverture se lit donc à la FIN ESTIMÉE du dernier tour : son début plus ses mots au débit rapide de 3 mots par
+  // seconde (le banc a mesuré 2,7), qui sous-estime la durée et ne masque pas une vraie coupure. Une fin silencieuse reste PARTIEL : sans le
+  // son, rien ne la distingue d'une coupure.
+  let precedent = 0, dernier = 0, illisibles = 0, reculs = 0, mots = 0, finEstimee = 0;
   for (const x of valides) {
-    mots += x.texte.split(/\s+/).filter(Boolean).length;
+    const n = x.texte.split(/\s+/).filter(Boolean).length;
+    mots += n;
     const s = sec(x.t);
     if (s === null) { illisibles++; continue; }
     if (s < precedent - 5) reculs++;
     precedent = s; dernier = Math.max(dernier, s);
+    finEstimee = Math.max(finEstimee, s + n / 3);
   }
+  finEstimee = Math.round(finEstimee);
   if (invalides) defauts.push(`${invalides} tour(s) invalide(s) écarté(s) (texte ou locuteur vide) sur ${tours.length}`);
   if (illisibles) defauts.push(`${illisibles} horodatage(s) illisible(s) (formes admises : M:SS, MM:SS, H:MM:SS, fraction facultative, plage a-b)`);
   if (reculs) defauts.push(`${reculs} horodatage(s) en recul de plus de 5 s`);
   // Recette réelle du 05/12/2026 : 18 min 45 s d'audio, texte fidèle (88,1 % des mots de l'API) mais dernier horodatage à 21:57 ; des
   // horodatages au-delà de la durée sont faux, et un compte rendu qui renvoie à un repère audio s'y tromperait.
   if (duree && dernier > 1.05 * duree) defauts.push(`horodatages au-delà de l'audio : dernier à ${Math.floor(dernier / 60)}:${String(dernier % 60).padStart(2, "0")} pour ${Math.round(duree)} s d'audio (plus de 105 %), repères temporels à recaler`);
-  if (duree && dernier < 0.85 * duree) defauts.push(`transcript tronqué : dernier horodatage à ${Math.floor(dernier / 60)}:${String(dernier % 60).padStart(2, "0")} pour ${Math.round(duree)} s d'audio (moins de 85 %)`);
+  const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  if (duree && finEstimee < 0.85 * duree) defauts.push(`transcript tronqué : dernier horodatage à ${mmss(dernier)}, fin estimée du dernier tour à ${mmss(finEstimee)}, pour ${Math.round(duree)} s d'audio (moins de 85 %)`);
   const locuteurs = [...new Set(valides.map((x) => x.locuteur.trim()))];
-  return { defauts, tours: valides.length, resume: { tours: valides.length, ...(invalides ? { tours_invalides: invalides } : {}), mots, dernier: `${Math.floor(dernier / 60)}:${String(dernier % 60).padStart(2, "0")}`, locuteurs, ...(duree ? { couverture: `${Math.round((100 * dernier) / duree)} %` } : {}) } };
+  return { defauts, tours: valides.length, resume: { tours: valides.length, ...(invalides ? { tours_invalides: invalides } : {}), mots, dernier: mmss(dernier), fin_estimee: mmss(finEstimee), locuteurs, ...(duree ? { couverture: `${Math.round((100 * finEstimee) / duree)} %` } : {}) } };
 }
 
 /** TF-3047 : vrai quand aucune valeur du JSON n'est renseignée (null, 0, false, chaîne ou liste vides, à toute profondeur). */

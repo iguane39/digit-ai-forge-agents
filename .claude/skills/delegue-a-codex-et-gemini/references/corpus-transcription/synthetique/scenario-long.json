@@ -1,0 +1,192 @@
+{
+ "cas": "reunion-longue-synthese-02",
+ "voix": {
+  "Claire": "Microsoft Hortense",
+  "Marc": "Microsoft Paul",
+  "Sophie": "Microsoft Julie"
+ },
+ "silence_final_s": 75,
+ "repliques": [
+  {
+   "loc": "Claire",
+   "texte": "Bonjour à tous, merci d'être là. On ouvre le comité de suivi du projet Lumio pour la société Batimor. L'ordre du jour tient en trois points : le bilan du premier trimestre, le budget, puis le plan de déploiement à Clermont-Ferrand."
+  },
+  {
+   "loc": "Marc",
+   "texte": "Merci Claire. Avant de commencer, je signale que Sophie doit partir à onze heures et quart, donc on garde le budget pour la fin si elle n'est pas concernée."
+  },
+  {
+   "loc": "Sophie",
+   "texte": "Si, justement, je suis concernée par le budget, c'est moi qui porte la ligne des licences. Je préfère qu'on le traite en deuxième, comme prévu."
+  },
+  {
+   "loc": "Claire",
+   "texte": "Très bien, on garde l'ordre prévu. Marc, tu nous fais le bilan du trimestre ?"
+  },
+  {
+   "loc": "Marc",
+   "texte": "Oui. Je vais prendre un peu de temps, parce que le trimestre a été chargé et que plusieurs décisions en dépendent. Commençons par les chiffres. Nous avons livré quatre versions de l'application Lumio entre le six janvier et le vingt-huit mars. La version un point quatre a corrigé les deux défauts bloquants relevés par l'équipe de recette, et la version un point six a ouvert le module de réservation aux agences pilotes."
+  },
+  {
+   "loc": "Marc",
+   "texte": "Sur l'usage, nous comptons mille deux cent quarante utilisateurs actifs chaque semaine, contre huit cent dix à la fin de l'année dernière. C'est une hausse d'environ cinquante-trois pour cent. Le taux de réservations abandonnées est passé de dix-huit à onze pour cent, ce qui était l'indicateur principal fixé par le comité de direction en décembre."
+  },
+  {
+   "loc": "Marc",
+   "texte": "Ensuite, la qualité de service. Le contrat prévoit un engagement de disponibilité de quatre-vingt-dix-neuf virgule cinq pour cent par mois. Nous l'avons tenu en janvier et en mars. En février, nous sommes descendus à quatre-vingt-dix-neuf virgule un, à cause d'une panne de l'hébergeur le dix-sept février, qui a duré un peu moins de trois heures. L'hébergeur a reconnu sa responsabilité et nous a envoyé un avoir. Nous avons aussi ajouté une alerte qui prévient l'astreinte en moins de cinq minutes, au lieu de vingt auparavant."
+  },
+  {
+   "loc": "Marc",
+   "texte": "Troisième sujet, la conformité au règlement sur la protection des données. Le registre des traitements est à jour. Nous avons supprimé deux champs du formulaire d'inscription qui n'étaient pas nécessaires, la date de naissance et le second numéro de téléphone. La déléguée à la protection des données a validé l'analyse d'impact le vingt et un mars. Il reste un point ouvert : la durée de conservation des journaux techniques, que nous gardons aujourd'hui treize mois, alors que la politique du groupe demande six mois."
+  },
+  {
+   "loc": "Marc",
+   "texte": "Quatrième sujet, l'équipe. Nous avons accueilli deux développeurs en février, un pour l'interface et un pour les échanges avec le logiciel de comptabilité. En revanche, la personne qui tenait les tests automatiques est partie fin mars, et son remplacement n'est pas encore signé. C'est le principal risque du trimestre à venir, parce que la couverture des tests automatiques est tombée de soixante-douze à soixante-cinq pour cent en un mois."
+  },
+  {
+   "loc": "Marc",
+   "texte": "Cinquième sujet, les échanges avec les autres systèmes. L'interface de programmation qui relie Lumio au logiciel de planning des agences fonctionne depuis le trois février. Elle traite en moyenne quatre mille deux cents appels par jour, avec un temps de réponse médian de cent quatre-vingts millisecondes. Le lien avec la comptabilité, lui, a pris du retard : il devait ouvrir le premier mars et n'ouvrira pas avant le quinze avril, parce que l'éditeur du logiciel de comptabilité a changé son format d'échange sans prévenir."
+  },
+  {
+   "loc": "Marc",
+   "texte": "Enfin, ce que nous en tirons. Le module de réservation tient ses promesses et les agences pilotes le demandent pour toutes leurs équipes. Les deux faiblesses sont la couverture des tests et le lien avec la comptabilité. Je propose donc deux décisions pour aujourd'hui : recruter un profil de test en priorité, quitte à décaler une évolution d'interface, et demander à l'éditeur de comptabilité un engagement écrit sur la date du quinze avril."
+  },
+  {
+   "loc": "Sophie",
+   "texte": "Sur l'éditeur, je peux m'en charger, je l'ai au téléphone jeudi.",
+   "chevauche_s": 1.2
+  },
+  {
+   "loc": "Marc",
+   "texte": "Parfait, merci Sophie. C'est tout pour le bilan."
+  },
+  {
+   "loc": "Claire",
+   "texte": "Merci Marc, c'est clair. Une question avant de passer au budget : la panne du dix-sept février, est-ce que des réservations ont été perdues ?"
+  },
+  {
+   "loc": "Marc",
+   "texte": "Non. Les réservations en cours ont été rejouées au redémarrage. Nous avons vérifié une par une les trente-sept réservations de la période, aucune n'a été perdue."
+  },
+  {
+   "loc": "Claire",
+   "texte": "Bien. Sophie, le budget."
+  },
+  {
+   "loc": "Sophie",
+   "texte": "Alors, le budget annuel voté est de deux cent quarante-sept mille euros. À fin mars, nous avons consommé soixante et onze mille euros, soit vingt-neuf pour cent, pour vingt-cinq pour cent de l'année écoulée. Nous sommes donc légèrement en avance sur la dépense. La cause est connue : les licences du logiciel de planning ont été payées en une fois en janvier, pour dix-neuf mille euros, au lieu d'être étalées."
+  },
+  {
+   "loc": "Sophie",
+   "texte": "Si on retire cet effet, nous sommes à vingt-deux pour cent, donc plutôt en dessous. Le recrutement du profil de test, que Marc propose, coûterait environ quarante mille euros sur les neuf mois restants. Il tient dans l'enveloppe si nous reportons la refonte de l'espace client, chiffrée à trente-cinq mille euros, à l'année prochaine."
+  },
+  {
+   "loc": "Claire",
+   "texte": "Et si on ne reporte pas la refonte ?",
+   "chevauche_s": 0.9
+  },
+  {
+   "loc": "Sophie",
+   "texte": "Alors il faut une rallonge d'environ trente mille euros, à demander au comité de direction de juin."
+  },
+  {
+   "loc": "Marc",
+   "texte": "Je préfère le report. La refonte n'apporte rien tant que la réservation n'est pas ouverte à toutes les agences."
+  },
+  {
+   "loc": "Claire",
+   "texte": "D'accord, je retiens le report de la refonte et le recrutement du profil de test. Je le note comme décision du comité. Dernier point, le déploiement à Clermont-Ferrand."
+  },
+  {
+   "loc": "Sophie",
+   "texte": "Je dois filer dans dix minutes, je vous laisse ce point. Mon seul message : les agences de Clermont-Ferrand ferment pour inventaire la première semaine de mai, donc il ne faut rien déployer entre le quatre et le dix mai."
+  },
+  {
+   "loc": "Claire",
+   "texte": "C'est noté, merci Sophie, bonne journée."
+  },
+  {
+   "loc": "Marc",
+   "texte": "Pour Clermont-Ferrand, le plan prévoit trois vagues. Première vague le vingt-deux avril, avec les deux agences du centre-ville. Deuxième vague le douze mai, après l'inventaire, avec les quatre agences de la périphérie. Troisième vague le deux juin, avec l'entrepôt et le service client. Chaque vague est précédée d'une formation d'une demi-journée, et d'une semaine où l'ancien outil reste ouvert en parallèle."
+  },
+  {
+   "loc": "Claire",
+   "texte": "Combien de personnes à former au total ?"
+  },
+  {
+   "loc": "Marc",
+   "texte": "Quatre-vingt-six personnes, réparties en neuf sessions. Le support de formation existe déjà, c'est celui des agences pilotes, mis à jour pour la version un point six."
+  },
+  {
+   "loc": "Claire",
+   "texte": "Très bien. Je récapitule les décisions. Un : recruter un profil de test en priorité. Deux : reporter la refonte de l'espace client à l'année prochaine. Trois : Sophie obtient de l'éditeur de comptabilité un engagement écrit sur le quinze avril. Quatre : ramener la conservation des journaux techniques à six mois, Marc, tu t'en occupes. Cinq : aucun déploiement à Clermont-Ferrand entre le quatre et le dix mai. Prochain comité le vingt-quatre avril à dix heures. Merci à tous."
+  },
+  {
+   "loc": "Marc",
+   "texte": "Merci Claire, à bientôt."
+  },
+  {
+   "loc": "Sophie",
+   "texte": "On reprend après la pause. Cette seconde partie est l'atelier technique sur la migration des données de l'ancien outil vers Lumio. Marc, tu as préparé le déroulé complet, je te laisse la parole aussi longtemps qu'il faut.",
+   "pause_avant_s": 25
+  },
+  {
+   "loc": "Marc",
+   "texte": "Merci Sophie. Je vais dérouler la migration de bout en bout, puis je prendrai les questions à la fin. L'ancien outil s'appelle Planéo. Il tourne depuis deux mille quatorze sur un serveur installé dans les locaux du siège, à Vichy. Sa base contient un peu plus de trois cent dix mille réservations, quarante-deux mille fiches clients et environ neuf cents comptes d'utilisateurs, dont à peu près la moitié ne se sont pas connectés depuis plus de deux ans."
+  },
+  {
+   "loc": "Marc",
+   "texte": "Premier principe : nous ne migrons pas tout. Les réservations de plus de cinq ans n'ont plus d'usage métier, et la politique d'archivage du groupe demande de les sortir des systèmes courants. Elles partiront dans un fichier d'archive chiffré, déposé dans le coffre documentaire, avec une empreinte qui permet de prouver qu'il n'a pas été modifié. Cela représente environ cent quatre-vingt mille réservations, soit plus de la moitié du volume."
+  },
+  {
+   "loc": "Marc",
+   "texte": "Deuxième principe : les comptes inactifs ne sont pas recréés. Un utilisateur qui ne s'est pas connecté depuis dix-huit mois recevra un message l'invitant à demander l'ouverture d'un compte dans Lumio. Cela évite de transporter des droits que personne ne contrôle plus. Nous estimons que quatre cent soixante comptes sont dans ce cas."
+  },
+  {
+   "loc": "Marc",
+   "texte": "Troisième principe : chaque fiche client est dédoublonnée avant d'entrer dans Lumio. L'ancien outil acceptait deux fiches pour le même client si l'adresse électronique différait d'un caractère. Un premier passage automatique a trouvé six mille trois cents doublons probables. Nous les classons en trois niveaux de confiance. Le niveau haut, environ quatre mille fiches, sera fusionné sans intervention. Le niveau moyen, mille huit cents fiches, sera présenté aux agences pour validation. Le niveau bas, cinq cents fiches, restera séparé."
+  },
+  {
+   "loc": "Marc",
+   "texte": "Passons au calendrier. La migration se fait en quatre répétitions et une bascule. La première répétition, le huit avril, sert à mesurer la durée du traitement sur la copie complète de la base. La deuxième, le quinze avril, vérifie les corrections faites après la première. La troisième, le vingt-neuf avril, se joue dans les conditions exactes de la bascule, un samedi, avec l'équipe d'astreinte au complet. La quatrième, le six mai, est une répétition de secours, que nous n'utiliserons que si la troisième échoue."
+  },
+  {
+   "loc": "Marc",
+   "texte": "La bascule elle-même est prévue le samedi dix-sept mai, de six heures à quatorze heures. Pendant cette plage, l'ancien outil passe en lecture seule, et les agences, fermées ce jour-là pour la plupart, prennent les réservations urgentes par téléphone sur un formulaire papier, ressaisi le lundi. La dernière mesure donne cinq heures et quarante minutes de traitement, ce qui laisse un peu plus de deux heures de marge."
+  },
+  {
+   "loc": "Marc",
+   "texte": "Comment saurons-nous que la migration est réussie ? Nous avons fixé cinq contrôles. Un : le nombre de réservations migrées égale le nombre de réservations de moins de cinq ans dans l'ancien outil, à l'unité près. Deux : le total des montants réservés est identique, au centime près. Trois : un échantillon de deux cents réservations tirées au hasard est comparé champ par champ. Quatre : chaque agence ouvre dix réservations de son choix et confirme qu'elles sont justes. Cinq : aucun compte inactif n'a été recréé."
+  },
+  {
+   "loc": "Marc",
+   "texte": "Si un seul de ces contrôles échoue, nous revenons à l'ancien outil. Le retour arrière est simple, puisque l'ancien outil n'aura rien perdu : il reste en lecture seule et il suffit de le rouvrir en écriture. Nous avons chronométré ce retour à vingt-deux minutes. La décision de revenir en arrière appartient à Claire, au plus tard à treize heures trente, pour que les agences soient prévenues avant leur réouverture du lundi."
+  },
+  {
+   "loc": "Marc",
+   "texte": "Dernier point avant les questions : les risques. Le premier est la qualité des adresses postales, dont onze pour cent ne passent pas le contrôle du service national d'adresses. Elles seront migrées telles quelles, avec une étiquette à corriger. Le deuxième est la durée du traitement si la base grossit d'ici mai ; nous referons la mesure à chaque répétition. Le troisième est la disponibilité de l'équipe un samedi de pont ; les plannings d'astreinte sont signés jusqu'au dix-huit mai. Voilà, j'ai terminé."
+  },
+  {
+   "loc": "Sophie",
+   "texte": "Merci Marc, c'est très complet. Une question sur les doublons de niveau moyen : combien de temps les agences auront-elles pour valider ?"
+  },
+  {
+   "loc": "Marc",
+   "texte": "Trois semaines, entre la deuxième et la troisième répétition. Au-delà, les fiches non validées restent séparées, comme le niveau bas.",
+   "chevauche_s": 0.0
+  },
+  {
+   "loc": "Claire",
+   "texte": "Et les cinq cents fiches de niveau bas, qui les reprend ensuite ?",
+   "chevauche_s": 1.0
+  },
+  {
+   "loc": "Marc",
+   "texte": "Le service client, au fil de l'eau, quand un client appelle. Il n'y a pas de campagne prévue."
+  },
+  {
+   "loc": "Sophie",
+   "texte": "D'accord. Je note la date de bascule, le dix-sept mai, et la décision de retour arrière à treize heures trente au plus tard. On s'arrête là pour aujourd'hui. Merci à tous."
+  }
+ ]
+}

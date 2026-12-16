@@ -1,6 +1,6 @@
 {
  "role": "Modèles par défaut des agents tiers et effort par geste du skill delegue-a-codex-et-gemini, lus par scripts/agent-tiers.mjs (T19 de la revue 20261215a, loi transverse 4 : une donnée volatile est une donnée, datée et sourcée, jamais écrite dans le code). --modele et --effort les remplacent pour un appel. Un fichier absent, illisible ou incomplet refuse le geste (code 2).",
- "date": "2026-12-15",
+ "date": "2026-12-16",
  "source": "Valeurs écrites en dur dans agent-tiers.mjs jusqu'à la version 1.12.0 du skill (lignes 88 et 263), reprises telles quelles ; SKILL.md 1.12.0, section des modèles par défaut ; references/installer-codex-et-gemini.md (Codex CLI 0.171.0 mesuré le 21/11/2026, Antigravity 1.5.14).",
  "modeles": {
   "codex": {
@@ -18,14 +18,19 @@
   "relire": "high",
   "concevoir": "high",
   "image": "medium",
-  "transcrire": "high"
+  "transcrire": "medium"
  },
  "mesures": {
   "image": {
    "date": "2026-12-15",
    "effort_retenu": "medium",
    "source": "banc A1 du 15/12/2026, 2 sujets (aquarelle d'un phare, atelier isométrique) × Codex et Gemini × high et medium, 1 essai par case, images regardées par Claude : consignes tenues aux 2 efforts, aucune différence de qualité vue. Durées high puis medium : Codex 92 s et 88 s contre 83 s et 67 s ; Gemini 82 s et 79 s contre 80 s et 73 s. Chez Antigravity, l'effort passe par le suffixe du modèle (gemini-4-neon-medium)."
+  },
+  "transcrire": {
+   "date": "2026-12-16",
+   "effort_retenu": "medium",
+   "source": "banc du 16/12/2026 sur un corpus synthétique (references/corpus-transcription/synthetique/) : réunion fictive de 13 min 25 s lue par 3 voix françaises de Windows, 1 944 mots, 3 interruptions, 75 s de silence final, et sa version téléphonique dégradée de 5 min ; référence exacte par construction. 5 paires high et medium jouées en même temps : taux d'erreur de mots hors nombres égal dans 4 paires (1,07 %, 1,18 %, 3,01 %, 3,01 %), plus haut de 0,32 point à medium dans la paire à 3 tranches (1,55 % contre 1,23 %) ; tours, locuteurs, repères et silence final identiques aux 2 efforts ; durée totale 418 s à medium contre 586 s à high (29 % de moins). Non mesuré : des voix humaines, une salle réelle, des accents."
   }
  },
- "a_mesurer": "medium pour transcrire est à mesurer avant bascule (revue 20261215a, T19) : aucune mesure de fidélité ni de durée n'existe à cet effort ; transcrire reste à high jusqu'à cette mesure."
+ "a_mesurer": "transcrire à medium sur un enregistrement réel autorisé et sa référence annotée à l'écoute : le banc du 16/12/2026 n'a entendu que des voix de synthèse. Un écart constaté se corrige par --effort high à l'appel, ou ici."
 }

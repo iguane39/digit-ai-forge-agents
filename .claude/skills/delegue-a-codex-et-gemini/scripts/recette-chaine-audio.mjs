@@ -721,6 +721,15 @@ check("T30 ROUGE : 1 substitution, 3 omissions et 5 insertions donnent 9 erreurs
   const rm = mesurer(md);
   ok(rm.code === 0 && rm.j.mots.wer === 0.3913 && rm.j.tours.alignes === 4 && rm.j.reperes.ecart_max_s === 8, `Markdown assemblé : ${rm.stdout || rm.stderr}`);
 });
+check("B16 ROUGE→VERT : « deux cent quarante-sept mille » contre « 247 000 » et « dix-sept » contre « 17 » font des erreurs au taux brut, aucune au taux hors nombres", () => {
+  const ref = { tours: [{ t: "00:00", locuteur: "Alice", texte: "Le budget est de deux cent quarante-sept mille euros, le dix-sept mai, pour un an." }] };
+  const r = mesurer({ tours: [{ t: "00:00", locuteur: "Alice", texte: "Le budget est de 247 000 euros, le 17 mai, pour un an." }] }, ref);
+  ok(r.code === 0 && r.j.mots.wer > 0.3, `taux brut attendu au-dessus de 0,3 : ${JSON.stringify(r.j.mots)}`);
+  const h = r.j.mots_hors_nombres;
+  ok(h && h.reference === 10 && h.hypothese === 10 && h.wer === 0, `taux hors nombres : ${JSON.stringify(h)}`);
+  const faux = mesurer({ tours: [{ t: "00:00", locuteur: "Alice", texte: "Le budget est de 247 000 dollars, le 17 mai, pour un an." }] }, ref);
+  ok(faux.j.mots_hors_nombres.substitutions === 1 && faux.j.mots_hors_nombres.wer === 0.1, `un mot faux hors nombres reste compté : ${JSON.stringify(faux.j.mots_hors_nombres)}`);
+});
 check("T30 ROUGE : une option inconnue, une référence absente ou sans tours, un JSON sans tours et une fenêtre hors bornes sont refusés en code 2", () => {
   const f = join(T, "h-usage.json"); writeFileSync(f, JSON.stringify({ tours: REFERENCE.tours }));
   const g = join(T, "r-usage.json"); writeFileSync(g, JSON.stringify(REFERENCE));
