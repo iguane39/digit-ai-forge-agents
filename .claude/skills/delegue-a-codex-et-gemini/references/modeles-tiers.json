@@ -18,7 +18,7 @@
   "relire": "high",
   "concevoir": "high",
   "image": "medium",
-  "transcrire": "medium"
+  "transcrire": "high"
  },
  "mesures": {
   "image": {
@@ -28,9 +28,10 @@
   },
   "transcrire": {
    "date": "2026-12-16",
-   "effort_retenu": "medium",
-   "source": "banc du 16/12/2026 sur un corpus synthétique (references/corpus-transcription/synthetique/) : réunion fictive de 13 min 25 s lue par 3 voix françaises de Windows, 1 944 mots, 3 interruptions, 75 s de silence final, et sa version téléphonique dégradée de 5 min ; référence exacte par construction. 5 paires high et medium jouées en même temps : taux d'erreur de mots hors nombres égal dans 4 paires (1,07 %, 1,18 %, 3,01 %, 3,01 %), plus haut de 0,32 point à medium dans la paire à 3 tranches (1,55 % contre 1,23 %) ; tours, locuteurs, repères et silence final identiques aux 2 efforts ; durée totale 418 s à medium contre 586 s à high (29 % de moins). Non mesuré : des voix humaines, une salle réelle, des accents."
+   "effort_retenu": "high",
+   "source": "banc du 16/12/2026 sur un corpus synthétique (references/corpus-transcription/synthetique/) : réunion fictive de 13 min 25 s lue par 3 voix françaises de Windows, 1 944 mots, 3 interruptions, 75 s de silence final, et sa version téléphonique dégradée de 5 min ; référence exacte par construction. 5 paires high et medium jouées en même temps : taux d'erreur de mots hors nombres égal dans 4 paires (1,07 %, 1,18 %, 3,01 %, 3,01 %), plus haut de 0,32 point à medium dans la paire à 3 tranches (1,55 % contre 1,23 %) ; tours, locuteurs, repères et silence final identiques aux 2 efforts ; durée totale 418 s à medium contre 586 s à high (29 % de moins). Non mesuré : des voix humaines, une salle réelle, des accents.",
+   "decision": "D-301 (b) du porteur, 16/12/2026 : transcrire revient à high jusqu'à une mesure sur une réunion réelle ; le banc synthétique ne suffit pas à basculer."
   }
  },
- "a_mesurer": "transcrire à medium sur un enregistrement réel autorisé et sa référence annotée à l'écoute : le banc du 16/12/2026 n'a entendu que des voix de synthèse. Un écart constaté se corrige par --effort high à l'appel, ou ici."
+ "a_mesurer": "medium pour transcrire sur un enregistrement réel autorisé et sa référence annotée à l'écoute (D-301 (b), 16/12/2026) : le banc du 16/12/2026 n'a entendu que des voix de synthèse ; transcrire reste à high jusqu'à cette mesure."
 }

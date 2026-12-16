@@ -102,7 +102,7 @@ Mesures du 16/12/2026, 5 paires high et medium jouées en même temps sur l'abon
 | téléphone, essai 2 | high / medium | 119 s / 87 s | 12,02 % / 12,25 % | 3,01 % / 3,01 % | identiques, 0 erreur |
 | réunion, 3 tranches de 268 s | high / medium | 151 s / 79 s | 9,51 % / 9,99 % | 1,23 % / 1,55 % | identiques : 3 erreurs de locuteur, 1 tour omis aux frontières |
 
-Le taux brut compte « 17 mai » contre « dix-sept mai » comme 3 erreurs : les nombres y pèsent 8 points sur 9, d'où le taux hors nombres de `mesurer-fidelite.mjs`. Aucun tour n'a été inventé dans le silence final. Les défauts de frontière sont ceux de la chaîne sans chevauchement, aux 2 efforts. Conclusion retenue au référentiel `references/modeles-tiers.json` : `transcrire` passe à `medium`, 29 % de temps en moins.
+Le taux brut compte « 17 mai » contre « dix-sept mai » comme 3 erreurs : les nombres y pèsent 8 points sur 9, d'où le taux hors nombres de `mesurer-fidelite.mjs`. Aucun tour n'a été inventé dans le silence final. Les défauts de frontière sont ceux de la chaîne sans chevauchement, aux 2 efforts. Le porteur a tranché le 16/12/2026 (D-301 (b)) : `transcrire` reste à `high` au référentiel `references/modeles-tiers.json`, et la bascule à `medium`, 29 % de temps en moins, attend une mesure sur une réunion réelle.
 
 Ce que ce corpus ne dit pas : des voix humaines, une salle réelle, des accents, deux personnes qui parlent fort en même temps. Le corpus réel décrit plus haut reste à constituer.
 

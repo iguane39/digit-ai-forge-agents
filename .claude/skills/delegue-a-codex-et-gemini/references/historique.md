@@ -285,7 +285,9 @@ référence annotée à l'écoute. Le banc du 16/12/2026 s'en est passé : une r
 réplique par réplique par 3 voix françaises hors ligne de Windows, si bien que le texte exact et chaque repère étaient connus
 sans écoute. 5 paires high et medium, jouées en même temps sur l'abonnement, ont donné le même taux d'erreur de mots hors
 nombres dans 4 paires, 0,32 point de plus à medium dans la cinquième, les mêmes tours, locuteurs et repères, et 29 % de temps en
-moins (418 s contre 586 s). `transcrire` passe à `medium` au référentiel ; le détail est dans `references/corpus-transcription/README.md`.
+moins (418 s contre 586 s). La version 1.15.0 a passé `transcrire` à `medium` ; le porteur a choisi le retour à `high`
+(D-301 (b), version 1.15.1) jusqu'à une mesure sur une réunion réelle, parce que le banc n'a entendu que des voix de synthèse.
+Le détail est dans `references/corpus-transcription/README.md`.
 
 Le banc a montré 2 défauts de mesure, corrigés avec leur cas rouge :
 

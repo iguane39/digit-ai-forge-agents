@@ -32,9 +32,9 @@ options communes : --sortie <f> · --delai <s> · --modele <id> · --effort <niv
   prend le suffixe de l'effort demandé (banc A1 du 15/12/2026). Un `--modele` explicite à suffixe d'effort donne son effort
   quand `--effort` manque, et un suffixe qui contredit `--effort` est refusé en code 2 avant tout lancement (V17). Le geste `image`
   tourne à `medium` depuis ce banc : 2 sujets, 2 agents, 1 essai par case, aucune différence de qualité vue, de 2 à 24 %
-  de temps en moins. Le geste `transcrire` tourne à `medium` depuis le banc du 16/12/2026 : 5 paires sur un corpus synthétique,
-  même taux d'erreur de mots hors nombres dans 4 paires, 0,32 point de plus dans la cinquième, 29 % de temps en moins ; des
-  voix humaines restent à mesurer (`references/corpus-transcription/README.md`).
+  de temps en moins. Le geste `transcrire` reste à `high` (D-301 (b) du porteur, 16/12/2026) : le banc synthétique du même jour
+  donne à `medium` le même taux d'erreur de mots hors nombres dans 4 paires sur 5 et 29 % de temps en moins, mais il n'a
+  entendu que des voix de synthèse ; la bascule attend une réunion réelle (`references/corpus-transcription/README.md`).
 - **Couverture d'un transcript à la fin estimée du dernier tour (banc du 16/12/2026).** Le contrôle lisait le début du dernier
   tour : une tranche finie par un monologue de 225 mots commencé à 3:05 sur 4:28 était dite tronquée. Il ajoute désormais au
   début du dernier tour ses mots à 3 par seconde (`controle.fin_estimee`) ; une fin silencieuse reste PARTIEL.

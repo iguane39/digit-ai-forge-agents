@@ -190,16 +190,16 @@ const relire = (p, d, plus = [], o = {}) => p.lancer(["relire", "--agent", o.age
     const j = JSON.parse(readFileSync(join(SKILL_REEL, "references", "modeles-tiers.json"), "utf8"));
     ok(j.date && j.source && j.modeles.codex.modele === "gpt-6.2-sol" && j.modeles.antigravity.modele === "gemini-4-neon-high", JSON.stringify(j.modeles));
     ok(["codex", "antigravity"].every((a) => j.modeles[a].date && j.modeles[a].source), "date ou source manquante par agent");
-    ok(["relire", "concevoir"].every((g) => j.effort_par_geste[g] === "high"), JSON.stringify(j.effort_par_geste));
+    ok(["relire", "concevoir", "transcrire"].every((g) => j.effort_par_geste[g] === "high"), JSON.stringify(j.effort_par_geste));
     // Banc A1 du 15/12/2026 : image passe à medium sur mesure ; la mesure est datée et sourcée.
     ok(j.effort_par_geste.image === "medium" && j.mesures && j.mesures.image && j.mesures.image.date && /A1/.test(j.mesures.image.source || ""), `image : ${JSON.stringify(j.mesures)}`);
-    // Banc du 16/12/2026 : transcrire passe à medium sur un corpus synthétique ; les voix humaines restent à mesurer.
-    ok(j.effort_par_geste.transcrire === "medium" && j.mesures.transcrire && j.mesures.transcrire.date === "2026-12-16" && /synthétique/.test(j.mesures.transcrire.source || ""), `transcrire : ${JSON.stringify(j.mesures.transcrire)}`);
+    // Banc du 16/12/2026 sur un corpus synthétique, puis D-301 (b) du porteur : transcrire reste à high jusqu'à une réunion réelle.
+    ok(j.mesures.transcrire && j.mesures.transcrire.date === "2026-12-16" && /synthétique/.test(j.mesures.transcrire.source || "") && j.mesures.transcrire.effort_retenu === "high" && /D-301/.test(j.mesures.transcrire.decision || ""), `transcrire : ${JSON.stringify(j.mesures.transcrire)}`);
     ok(/medium/.test(j.a_mesurer || "") && /transcrire/.test(j.a_mesurer || "") && /réel/.test(j.a_mesurer || ""), `mention : ${j.a_mesurer}`);
     const r = p.lancer(["relire", "--agent", "antigravity", "--dossier", d, "--consigne", c, "--a-blanc"]);
     ok(r.j.modele === "gemini-4-neon-high" && r.j.argv.includes("high"), `${r.j.modele} ${JSON.stringify(r.j.argv)}`);
     const tr = p.lancer(["transcrire", "--agent", "antigravity", "--dossier", dossier("t19-audio", { "x.mp3": "" }), "--audio", "x.mp3", "--a-blanc"]);
-    ok(tr.j.modele === "gemini-4-neon-medium", `transcrire à blanc : ${tr.j.modele} ${JSON.stringify(tr.j.argv)}`);
+    ok(tr.j.modele === "gemini-4-neon-high", `transcrire à blanc : ${tr.j.modele} ${JSON.stringify(tr.j.argv)}`);
   });
   check("T19 ROUGE : le modèle se lit dans le référentiel (un référentiel au modèle changé le change), jamais dans le code", () => {
     const ref = JSON.parse(readFileSync(join(SKILL_REEL, "references", "modeles-tiers.json"), "utf8"));
