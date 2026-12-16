@@ -324,7 +324,7 @@ export async function pageHtml(plan, audit, { domaines = lireDomaines(), socle =
   remplir(/<h1>[^<]*<\/h1>/, `<h1>${esc(titre)}</h1>\n        <p class="meta">Indice ${esc(indice)} · ${esc(plan.date)} · vue générée depuis le fichier de données, ne pas éditer</p>`, 'titre principal');
   const barre = `<div class="find-bar">
       <label for="find">Rechercher dans le plan</label>
-      <input id="find" type="search" placeholder="Rechercher une fiche, un domaine, une source…">
+      <input id="find" type="search" placeholder="Fiche, domaine, source…">
       <p id="findCount" class="find-count" aria-live="polite"></p>
     </div>\n`;
   // Le socle peut porter des attributs sur <main> (data-budget-mots depuis digit-ai-page-html 1.64.0,

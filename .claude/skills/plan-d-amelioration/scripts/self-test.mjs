@@ -120,6 +120,11 @@ try {
     const horsSocle = h.replace(/<!-- COMPOSANT-EMBARQUE:DEBUT [\s\S]*?<!-- COMPOSANT-EMBARQUE:FIN [^>]*-->/g, '');
     ch.length === 8 && !/<script[^>]+src=|<link[^>]+href="http/i.test(horsSocle) ?bon('rendre : huit chapitres, aucune ressource externe') : mal(`rendre : ${ch.length} chapitres, ou ressource externe`);
     /COMPOSANT-EMBARQUE:DEBUT table-filters\.js/.test(h) && /COMPOSANT-EMBARQUE:DEBUT table-detail\.js/.test(h) ? bon('rendre : composants du socle posés sous marqueur scellé') : mal('rendre : composants du socle absents');
+    // 1.1.1 (TF-3252) : le texte d'attente du champ de recherche tient dans le champ à 390 px. render_page le jugeait rogné
+    // (367 px de texte pour 301 px utiles) ; à 16 px, 24 caractères en occupent environ 200. Le libellé visible porte le sens entier.
+    const attente = (h.match(/<input id="find"[^>]*placeholder="([^"]*)"/) || [])[1];
+    attente !== undefined && [...attente].length <= 24 ? bon(`rendre : le texte d'attente de la recherche tient à 390 px (${[...attente].length} caractères)`)
+      : mal(`rendre : texte d'attente de la recherche absent ou trop long pour le champ à 390 px : « ${attente} »`);
     const filtres = spawnSync(process.execPath, [path.join(SKILLDIR, '..', 'quality-oracles', 'scripts', 'oracle-filtres-tableau.mjs'), page], { encoding: 'utf8' });
     filtres.status === 0 ? bon('page rendue : oracle-filtres-tableau PASS') : mal(`page rendue : oracle-filtres-tableau exit ${filtres.status}`);
     const py = ['python', 'python3', 'py'].find((p) => spawnSync(p, ['--version'], { encoding: 'utf8' }).status === 0);

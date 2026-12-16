@@ -2,7 +2,7 @@
 name: plan-d-amelioration
 description: Joint, juge et rend le plan d'amélioration qui suit un audit applicatif. Une amélioration est un écart à une AMBITION du produit, une remédiation un écart à une NORME du référentiel d'audit. Les améliorations vivent dans un fichier de données (fiche à dix champs, treize domaines, chiffres à statut) ; le skill les JOINT aux actions de remédiation de forge-audit (zéro doublon avec un contrôle évalué, renvois résolus, table de jonction), les JUGE par un oracle du contrat de sortie (PA1-PA14) et les REND en page HTML autoportante au socle digit-ai-page-html, huit chapitres, et en Markdown. Use when / déclencher dès qu'il faut produire, vérifier ou remettre un plan d'amélioration, des axes d'amélioration ou une trajectoire d'évolution après un audit. Ne pas déclencher pour mener l'audit (→ forge-audit), corriger des anomalies (→ audite-et-corrige-l-appli), challenger un plan fini (→ contre-expertise) ni rédiger une propale (→ digit-ai-propale).
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
 ---
 
 # plan-d-amelioration — joindre, juger, rendre un plan d'amélioration post-audit
@@ -102,3 +102,8 @@ assemblée se vérifie, et une coquille qui a perdu son `<head>`, son `<body>` o
 feuille et dans un script rend une page entière (rouge en 1.0.2 : 126 011 octets sans en-tête), la coquille
 de l'ancien motif est dite tronquée, un gabarit sans `<body>` est refusé. La règle d'impression des fiches
 dépliables porte aussi `!important` : sans lui, elle perd contre la garde `[hidden]` du socle (TF-3236).
+
+**1.1.1 (16/12/2026, TF-3252).** Le texte d'attente du champ de recherche était rogné à 390 px : 367 px de
+texte pour 301 px utiles, que `render_page.py` refusait en bloquant. Il devient « Fiche, domaine, source… » ;
+le libellé visible « Rechercher dans le plan » garde le sens entier. Recette : le texte d'attente de la page
+rendue compte 24 caractères au plus (rouge sur 1.1.0, 45 caractères).
