@@ -2,7 +2,7 @@
 name: oeil-critique
 description: Analyse les échanges du poste depuis la dernière exécution, refus de hook compris, et rend la liste des modifications à faire à la Factory, sans écrire de code ni de règle. Sept missions — revue de code, intentions contre livraisons, réponse en une fois, architecture par palier, process attendus, existant et suppressions, agents (pistes au registre en candidat). Modifications automatiques exécutées ensuite par la session qui reçoit la liste ; majeures posées au format B, recommandation scellée avant l'affichage et dévoilée après le choix, cinq au plus par exécution. Repère par poste depuis le 20/10/2026. Use when / déclencher dès que l'utilisateur dit « œil critique », « /oeil-critique », demande l'analyse des échanges depuis la dernière fois, ou ce que la Factory devrait corriger d'après ses échanges récents. Ne pas déclencher pour une revue de code seule (→ code-review), pour juger un livrable fini (→ contre-expertise ou quality-oracles), ni pour relire un seul tour (→ relecture d'intention du pilot).
 metadata:
-  version: "1.6.1"
+  version: "1.6.2"
 ---
 
 # oeil-critique — analyser les échanges du poste et lister les modifications
@@ -59,6 +59,9 @@ l'extraction du 05/11 au 12/11 n'avait rendu que 7 sessions, sans en dire la cau
 (A7) : l'union git des 2 postes avait laissé 2 dévoilements de D-106, et le bilan rendait -1 en attente. `repere.mjs avancer` compare
 un second avancement sur la même fin à l'exécution d'avant (A6). `sources.mjs silencieux` écrit `jetons_relectures_motif` quand le
 relevé de flotte est illisible, au lieu d'un null muet (A5).
+Version 1.6.2 du 16/12/2026, décision D-294 (a), exécutions du 17/11 au 16/12 sur Dell-XPS-16 : `extraire.mjs` range le message
+d'une autre session Claude et l'avis du classifieur de sécurité en `injection`. Ils arrivent sans balise, et 4 lots sur 12 les
+comptaient parmi les messages humains, dont un « Accord reçu » pris pour un GO de push (A5-20261216).
 
 **Limite déclarée, à lire avant tout usage.** Deux exécutions réelles complètes, une par poste : le
 26/10/2026 sur Dell-XPS-16 et le 29/10/2026 sur DESKTOP-ULTRA7. La seconde est la première à lire les
@@ -264,7 +267,7 @@ Le dossier du skill se note `{skilldir}` ; la session tourne au pilot `digit-ai-
   normalisée qui garde son numéro d'item, un avertissement qui survit à la correction de son item,
   un item en cours endormi, une forge aveugle, des lots jamais parvenus, et un domaine d'oracle qui
   n'a échoué qu'avant la période, compté sans échec.
-- `node {skilldir}/scripts/extraire.mjs --self-test` : 16 cas, dont (1.6.1) 10 jours purgés quand le plus ancien transcript suit le début de la période, et (1.5.1) un nom de produit hors table qui ne sort plus
+- `node {skilldir}/scripts/extraire.mjs --self-test` : 16 cas, dont (1.6.2) le message d'une autre session et l'avis du classifieur comptés en injection, (1.6.1) 10 jours purgés quand le plus ancien transcript suit le début de la période, et (1.5.1) un nom de produit hors table qui ne sort plus
   ni du champ projet ni des textes (son témoin, sans masque, le laisse sortir ; mutations du masque des textes, du masque du
   projet et de l'écosystème : le self-test passe au rouge), le produit de la table rendu par son pseudonyme, le dépôt de
   l'écosystème gardé avec ses produits déclarés, un nom long masqué au bout d'un tiret et un nom court laissé entier (1.5.2), et la source absente refusée sans rien écrire (pseudonymeur, parc illisible, masque manquant) ;

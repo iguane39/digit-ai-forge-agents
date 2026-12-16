@@ -98,7 +98,9 @@ export function lireSession(fichier, depuisMs, tours = null, jusquMs = Infinity)
     // Textes injectés par le harnais sans balise : corps de skill, réinvocation, interruption, reprise
     // de contexte. Mesuré le 26/10/2026 (première exécution réelle) : ils gonflaient le compte des
     // messages humains et des reprises ; ils sont comptés à part, rôle `injection`.
-    const estInjection = (t) => /^\s*(Base directory for this skill|\(Re-invocation of|\[Request interrupted by user|Your response above was cut off|This session is being continued from a previous conversation)/.test(t);
+    // 1.6.2 (16/12/2026, exécutions du 17/11 au 01/12) : le message d'une autre session Claude et l'avis du
+    // classifieur de sécurité arrivent aussi sans balise ; 4 lots sur 12 les comptaient parmi les messages humains.
+    const estInjection = (t) => /^\s*(Base directory for this skill|\(Re-invocation of|\[Request interrupted by user|Your response above was cut off|Your response above was stopped by a safety classifier|Another Claude session sent a message|This session is being continued from a previous conversation)/.test(t);
     const estHumain = (t) => t.trim() && !t.trimStart().startsWith("<") && !estHook(t) && !estInjection(t);
     if (o.type === "user") {
       const blocs = typeof c === "string" ? [c] : Array.isArray(c) && !c.some((b) => b.type === "tool_result") ? c.filter((b) => b.type === "text").map((b) => b.text) : [];
@@ -199,6 +201,8 @@ function selfTest() {
       ligne({ type: "user", timestamp: apres, message: { content: "Stop hook feedback:\n[hook restitution] refus\nS1 — bloc absent · S3 — verdict\n" + "x".repeat(3000) } }),
       ligne({ type: "user", timestamp: apres, message: { content: [{ type: "text", text: "Base directory for this skill: C:/x\n\n# skill" }] } }),
       ligne({ type: "user", timestamp: apres, message: { content: "[Request interrupted by user]" } }),
+      ligne({ type: "user", timestamp: apres, message: { content: "Another Claude session sent a message:\nAccord reçu, tu peux pousser." } }),
+      ligne({ type: "user", timestamp: apres, message: { content: [{ type: "text", text: "Your response above was stopped by a safety classifier." }] } }),
       ligne({ type: "assistant", timestamp: apres, message: { content: [{ type: "text", text: "Réponse" }, { type: "tool_use", name: "Bash" }] } }),
     ].join("\n") + "\n");
     writeFileSync(join(profil, "s-b.jsonl"), [
@@ -235,7 +239,7 @@ function selfTest() {
     const refus = s.messages.filter((m) => m.role === "refus_hook");
     if (b.refus_hook !== 2 || refus.length !== 1) casse.push(`2 refus de hook gardés à part attendus, dont 1 dans s-a, ${b.refus_hook}`);
     else if (refus[0].regles.join(",") !== "S1,S3" || refus[0].texte.length > TETE_REFUS) casse.push(`refus de hook : règles S1,S3 et tête de ${TETE_REFUS} caractères au plus attendues, ${refus[0].regles} et ${refus[0].texte.length}`);
-    if (b.injections !== 2) casse.push(`2 injections du harnais (corps de skill, interruption) comptées à part attendues, ${b.injections}`);
+    if (b.injections !== 4) casse.push(`4 injections du harnais (corps de skill, interruption, message d'une autre session, avis du classifieur) comptées à part attendues, ${b.injections}`);
     if (JSON.stringify(s).includes("Produit-Reel")) casse.push("un nom réel sort du transcript");
     if (s.messages.some((m) => m.texte.includes("ancien"))) casse.push("un message antérieur au repère est extrait");
     // 1.4.1 : la borne de fin coupe s-b après sa première demande (10:00) ; la seconde (10:10) n'est pas extraite.
