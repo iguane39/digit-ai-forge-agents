@@ -70,6 +70,24 @@ export function masqueurParc(racine, pseudoProduit, estPublic) {
   };
 }
 
+// 1.6.2 (16/12/2026, A7) — LES VALEURS DE SECRETS SE MASQUENT AVANT LA PSEUDONYMISATION. Le fait : 3 lots sur 17 des exécutions
+// du 17/11 au 16/12 ont trouvé dans leurs extraits des mots de passe, une clé de fonction et des valeurs de clés en clair, copiés des
+// réponses et des messages. La pseudonymisation ne voit que des noms. Ici, la clé reste lisible et seule la valeur devient « ***masqué*** ».
+// NON JUGÉ : un secret sans forme reconnaissable (mot de passe seul sur sa ligne, sans clé ni préfixe connu).
+const MASQUE_SECRET = "***masqué***";
+const SECRETS = [
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, () => MASQUE_SECRET],
+  [/(:\/\/[^\s:/@]+:)[^\s@/]+@/g, (_m, a) => `${a}${MASQUE_SECRET}@`],
+  [/([?&](?:code|sig|key|token|access_token|client_secret)=)[^\s&"'<>]{8,}/gi, (_m, a) => `${a}${MASQUE_SECRET}`],
+  [/(?<![A-Za-z])((?:password|passwd|pwd|mot de passe|mdp|secret|client_secret|api[_-]?key|apikey|access[_-]?key|accountkey|token|jeton)\s*["']?\s*[:=]\s*["']?)[^\s"',;<>]{6,}/gi, (_m, a) => `${a}${MASQUE_SECRET}`],
+  [/\b(?:sk-(?:ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g, () => MASQUE_SECRET],
+];
+export function masquerSecrets(t) {
+  let s = String(t ?? "");
+  for (const [motif, remplacer] of SECRETS) s = s.replace(motif, remplacer);
+  return s;
+}
+
 /** Caractères gardés d'un retour de hook : la tête porte le verdict et les codes de règle. */
 export const TETE_REFUS = 1500;
 
@@ -164,7 +182,7 @@ export function extraire({ depuis, jusqu = null, sortie, exclure = null, profils
       if (!messages.some((m) => m.role === "humain") && messages.some((m) => m.role === "automatique")) { bilan.sessions_automatiques++; continue; }
       // Les noms du parc d'abord : l'anonymiseur peut déformer un nom de répertoire sans l'effacer (même ordre que sources.mjs).
       const projet = anonymiser(masque.projet(basename(join(f, "..")))).texte;
-      const pseudo = messages.map((m) => ({ ...m, texte: anonymiser(masque.texte(m.texte)).texte }));
+      const pseudo = messages.map((m) => ({ ...m, texte: anonymiser(masque.texte(masquerSecrets(m.texte))).texte }));
       const cible = join(sortie, `${id}.json`);
       writeFileSync(cible, JSON.stringify({ session: id, projet, messages: pseudo }, null, 1) + "\n");
       bilan.sessions++;
@@ -241,6 +259,20 @@ function selfTest() {
     else if (refus[0].regles.join(",") !== "S1,S3" || refus[0].texte.length > TETE_REFUS) casse.push(`refus de hook : règles S1,S3 et tête de ${TETE_REFUS} caractères au plus attendues, ${refus[0].regles} et ${refus[0].texte.length}`);
     if (b.injections !== 4) casse.push(`4 injections du harnais (corps de skill, interruption, message d'une autre session, avis du classifieur) comptées à part attendues, ${b.injections}`);
     if (JSON.stringify(s).includes("Produit-Reel")) casse.push("un nom réel sort du transcript");
+    // 1.6.2 (A7) : 6 formes de secret masquées, un témoin sans secret laissé tel quel. Les jetons s'assemblent à l'exécution
+    // (la protection des secrets de l'hébergeur refuse un faux jeton écrit en clair, mémoire du 06/11/2026).
+    const jeton = "gh" + "p_" + "A1b2C3d4".repeat(5);
+    const formes = [
+      ["DB_PASSWORD=Hunter2pwXyz", "Hunter2pwXyz"],
+      ["postgres://admin:Hunter2pwXyz@db.example/prod", "Hunter2pwXyz"],
+      ["https://f.example/api/x?code=AbCdEfGhIjKlMnOp123", "AbCdEfGhIjKlMnOp123"],
+      ["DefaultEndpointsProtocol=https;AccountKey=abc123xyz789==", "abc123xyz789"],
+      [`jeton ${jeton} collé`, jeton],
+      ["-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----", "MIIEow"],
+    ];
+    for (const [entree, valeur] of formes) if (masquerSecrets(entree).includes(valeur)) casse.push(`secret non masqué : ${entree.slice(0, 30)}…`);
+    const temoin = "Le mot de passe se range dans le coffre R-64 ; la clé reste à demander.";
+    if (masquerSecrets(temoin) !== temoin) casse.push("témoin sans secret modifié par le masque");
     if (s.messages.some((m) => m.texte.includes("ancien"))) casse.push("un message antérieur au repère est extrait");
     // 1.4.1 : la borne de fin coupe s-b après sa première demande (10:00) ; la seconde (10:10) n'est pas extraite.
     const bj = extraire({ depuis: "2026-10-20T00:00:00+02:00", jusqu: "2026-10-21T10:08:00Z", sortie: join(tmp, "out-borne"), exclure: "s-courante", profils: [join(tmp, "projects")], anonymiser, masque });
