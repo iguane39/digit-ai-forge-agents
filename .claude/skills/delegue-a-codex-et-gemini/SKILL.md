@@ -13,7 +13,7 @@ description: >
   juger un livrable par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un
   produit (→ integre-openai-gemini).
 metadata:
-  version: "1.16.0"
+  version: "1.16.1"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir, dessiner et transcrire
@@ -146,7 +146,10 @@ au plus ; des contextes divergents arrêtent l'assemblage, et `--refaire-tranche
 recette simule Gemini par `AGENT_TIERS_AGY_JS`.
 
 Règle de l'API payante, la même que dans la procédure d'installation (T29) : le lanceur n'emploie jamais de clé d'API. Seule
-exception : la transcription, après un FAIL mesuré du geste `transcrire` et l'accord du porteur sur la dépense.
+exception : la transcription, après un FAIL mesuré du geste `transcrire` et l'accord du porteur sur la dépense. Depuis D-298 (b)
+du 16/12/2026, cet accord s'écrit sur la commande : `FORGE_DEPENSE_GO="<mots du porteur>"` (10 caractères au moins). Sans lui,
+la garde de commande du pilot (`oracles/hook-gardes-commande.mjs`) refuse toute clé d'API fournie à `agent-tiers.mjs`, et
+`FORGE_POSTE_GO` y garde de même un téléchargement d'exécutable ou un exécutable lancé depuis un dossier temporaire.
 
 ## Hors du champ et sécurité
 
