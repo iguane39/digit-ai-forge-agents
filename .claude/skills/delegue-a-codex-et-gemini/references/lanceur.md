@@ -2,18 +2,19 @@
 lecteur: Claude, quand il lance agent-tiers.mjs, trio.mjs ou confronter.mjs et lit leur verdict ; le mainteneur du skill
 ---
 
-# Le lanceur et ses outils : options et verdicts (version 1.14.0)
+# Le lanceur et ses outils : options et verdicts (version 1.16.0)
 
 `SKILL.md` dit quand lancer et quoi faire du verdict ; ce fichier détaille chaque option et chaque verdict. Il a été relu
 contre le code fusionné de la version 1.14.0 (campagne trio-1.14 du 15/12/2026, 34 propositions V1 à V34 de la revue
-20261215b du pilot) ; `recette-trio.mjs` confronte ses options et ses champs neufs au code. Les récits qui fondent chaque
-règle vivent dans `historique.md`.
+20261215b du pilot), puis complété pour la 1.16.0 : l'annexe `projet/` et l'oracle des secrets (TF-3253). `recette-trio.mjs`
+confronte ses options et ses champs neufs au code. Les récits qui fondent chaque règle vivent dans `historique.md`.
 
 ## agent-tiers.mjs : gestes et options
 
 ```
 node agent-tiers.mjs etat [--verifier] [--a-blanc]
 node agent-tiers.mjs relire     --agent codex|antigravity --dossier <jetable> --consigne <f.md> [--json] [--correspondance <table>] [--pseudonymes <table>] [--avec-reponse]
+                                [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]…]
 node agent-tiers.mjs concevoir  --agent codex|antigravity --dossier <jetable> --consigne <brief.md> [--json] [--livrables a,b] [--pseudonymes <table>]
 node agent-tiers.mjs image      --agent codex|antigravity --dossier <jetable> --prompt "<demande>" --nom <x.png>
 node agent-tiers.mjs transcrire --agent antigravity --dossier <jetable> --audio <extrait.mp3> [--duree <s>] [--contexte "<texte>" | --fichier-contexte <f>] [--nom transcript.json]
@@ -110,6 +111,59 @@ nombre d'occurrences et l'emplacement, jamais le nom.
   règles jointes comprises, passe la porte, et non la seule consigne de l'appelant.
 - `--correspondance <table>` (TF-3097, `relire`) dépose la table « nom d'emprunt => chemin lisible » dans le dossier, sous
   `CORRESPONDANCE-CHEMINS.txt` : le relecteur ne juge plus un chemin sous nom d'emprunt par son existence.
+- **Annexe (TF-3253).** Avec `--annexe`, une porte `NON_VERIFIE` (table absente du poste, ou lanceur hors d'un skill installé)
+  refuse l'envoi : `REFUS`, `controle_noms.annexe_non_verifiee: true`, et le message dit de poser la table ou de relancer sans
+  annexe. `--pseudonymes` s'applique aux contenus et aux chemins de l'annexe, jamais au préfixe `projet/`.
+
+## Oracle des secrets (TF-3253)
+
+Avant tout lancement de `relire`, `concevoir` et `image`, à blanc compris, le lanceur appelle `oracle-secrets.mjs` du skill
+`quality-oracles`, comme `intentions/scripts/envoi.mjs`. L'oracle juge le dossier tel que l'agent le verra, consigne posée
+comprise (`CONSIGNE-AGENT.md`, avec la demande d'une image), recopié dans la zone du lanceur avant toute écriture : les chemins
+gardent leur forme, et la règle des fichiers de test de l'oracle s'applique comme dans le dossier.
+
+- Verdict autre que PASS, code de sortie incohérent, oracle absent ou sortie illisible : `REFUS`, code 2, sans voie
+  `NON_VERIFIE`. Le message dit le nombre de constats bloquants et les fichiers (`la consigne posée` pour la consigne), jamais
+  la valeur ni le libellé de l'oracle.
+- La sortie porte `controle_secrets` {verdict, fichiers, constats, fichiers_en_cause, duree_ms, duree_copie_ms} ; `duree_ms`
+  mesure l'oracle seul.
+- Non jugé : ce que l'oracle ne lit pas, ses dossiers `node_modules`, `.git`, `.venv`, `dist` et `build`, et les binaires.
+- Mesuré le 16/12/2026 sur l'annexe de forge-agents au commit `464d01d` (1 623 fichiers, 19 327 Ko) : 3,8 s pour l'oracle,
+  2,5 s pour la copie, et `REFUS` sur 9 constats dans 5 fichiers (la fixture rouge de l'oracle, ses propres expressions, des
+  exemples de documentation). Ces 5 chemins écartés par `--exclure`, 1 284 fichiers et 15 069 Ko passent en 2,6 s.
+
+## L'annexe `projet/` de relire (TF-3253)
+
+Étude 20261216b du pilot, option O2 ; décision du porteur D-295 (b) du 16/12/2026 : un produit client privé reçoit l'annexe
+comme le pilot et les forges, sous la porte des noms et l'oracle des secrets. Le dossier jetable reste la règle ; l'annexe s'y
+ajoute, consultable et non à relire.
+
+- **Options.** `--annexe <dépôt>` : la racine d'un arbre de travail git (un sous-dossier est refusé). `--commit <sha>` : le commit
+  figé, HEAD sans lui, écrit en SHA complet dans `annexe.commit`. `--exclure <motif>`, répétable : `*` dans un segment, `**` à
+  travers les segments, `?` un caractère, sans égard à la casse ; un motif sans « / » vise un nom à toute profondeur, un motif
+  avec « / » un chemin depuis la racine, un « / » final un dossier entier. Refusés en code 2 : `--annexe` avec `concevoir`, `image`
+  ou `transcrire` ; `--commit` ou `--exclure` sans `--annexe` ; un dossier jetable qui porte déjà `projet/`.
+- **Extraction.** `scripts/annexe.mjs` liste les fichiers suivis au commit (`git ls-tree`) et lit leurs contenus par `git show
+  <commit>:<chemin>`, la fonction `lireAuCommit` de `intentions/scripts/preparer-dossier.mjs`, importée, plusieurs chemins par
+  appel, la sortie découpée sur les tailles. Jamais l'arbre de travail : un fichier non suivi, ou modifié sans commit, n'entre pas
+  tel qu'il est sur le disque. Mesuré sur forge-agents : 5,2 s pour 1 623 fichiers, contre 73 s estimées à un appel par fichier.
+- **Exclusions**, chacune comptée dans `annexe.exclus`, un fichier dans une seule catégorie, dans cet ordre : `git` (un segment
+  `.git`), `output` (`output/` à la racine), `node_modules` (à toute profondeur), `env` (`.env` et `.env.*`), `motifs` (détail par
+  motif dans `annexe.motifs`), `liens` (liens symboliques), `sous_modules`, `reserves` (`INDEX-ANNEXE.txt` à la racine), `taille`
+  (plus de 5 Mo), `binaires` (octet nul dans les 8 premiers Ko), `collisions` (2 chemins qui ne diffèrent que par la casse),
+  `ecriture_impossible` (nom refusé par le système de fichiers).
+- **Fichiers d'instructions.** `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md` et `GEMINI.md`, à toute profondeur et sans égard à
+  la casse, deviennent `<nom>.donnee.txt` (`annexe.renommes`) : un agent lit `AGENTS.md` comme une consigne.
+- **Index et consigne.** `projet/INDEX-ANNEXE.txt` liste chaque fichier de l'annexe, sa taille et ses lignes, pour Gemini qui ne
+  lance aucune commande. La consigne de `relire` porte un paragraphe : `projet/` est une annexe à consulter pour vérifier une
+  prémisse, pas à relire en entier, figée au commit nommé, et un constat posé sur elle cite `projet/<chemin>` et la ligne.
+  L'inventaire garde les fichiers de l'entrée et résume l'annexe en une ligne qui nomme l'index ; la borne de 200 ne la compte pas.
+- **Délai et journal.** Le délai par défaut de `relire` se calcule hors annexe. Le journal ajoute `annexe_fichiers`, `annexe_ko`
+  et `annexe_cites` : les fichiers distincts de `projet/` cités dans les constats, `preuves_lecture` et `fichiers_consultes` de la
+  sortie JSON (`fichiers_lus` ne compte pas) ; `taille_entree_ko` et `nb_fichiers` restent hors annexe.
+- **Sortie.** `annexe` {depot, commit, fichiers, ko, exclus, motifs, renommes, index, cites}, `cites` seulement avec un JSON lu.
+- **Non jugé.** Un chemin suivi qui n'est pas de l'UTF-8, un objet Git LFS (son pointeur entre), le coût de la porte des noms
+  sur un dépôt entier : environ 30 s sur les 1 625 fichiers de forge-agents, mesuré par différence.
 
 ## Les verdicts, en détail
 
@@ -118,6 +172,7 @@ nombre d'occurrences et l'emplacement, jamais le nom.
 | `PRET` / `CLAUDE_SEUL` (0) | `etat` | des agents prêts, ou aucun | `disponibles`, `annonce` unique, `procedure` ; avec `--verifier`, `agents.<a>.verifie` {ok, motif, le} |
 | `ABSENT` (0) | tous | l'agent n'est pas configuré | `message` : Claude fait la part de l'agent, ce n'est pas une erreur |
 | `REFUS` (2) | tous | usage, dossier sous un dépôt git, porte des noms, `--modele` dont le suffixe contredit `--effort` (V17), sauvegarde de la pseudonymisation qui subsiste (V15) | `message`, `controle_noms` |
+| `REFUS` (2) | `relire`, `concevoir`, `image` | oracle des secrets autre que PASS, absent ou illisible ; annexe : usage, dépôt ou commit illisible, extraction en échec, porte des noms non vérifiée (TF-3253) | `message`, `controle_secrets`, `annexe` |
 | `FAIL` (1) | tous | délai atteint sans livrable exploitable (V7) | `delai_atteint: true`, `delai_s`, statut `delai depasse`, `motif` avec le remède |
 | `PARTIEL` (4) | `relire --json` | aucune preuve de lecture : aucun extrait de constat vérifié, ou, sans constat, aucun élément de `preuves_lecture` vérifié ; un nom de `fichiers_lus` ne prouve rien (T1, V4) | `json`, `preuve_lecture`, `motif` |
 | `FAIL` (1) | `relire --json` | une clé `erreur` (ou `error`) renseignée sans constat substantiel, même à côté de métadonnées (`relecteur`, `avis_global`…) (T1, TF-3053) | `aveu_erreur: true`, `motif` qui cite l'agent |
@@ -149,7 +204,8 @@ PATH quand les chemins par défaut manquent ; `AGENT_TIERS_CODEX_JS` et `AGENT_T
 Chaque geste d'agent (`relire`, `concevoir`, `image`, `transcrire` ; ni `etat`, ni `verifier-extraits`, ni `--a-blanc`, V25) ajoute
 une ligne à `agents-tiers-journal.jsonl`, sous `FORGE_UTILISATEUR_DIR` ou `~/.digit-ai` : {ts, geste, agent, modele, effort,
 duree_s, verdict, statut, extraits {total, verifies, introuvables, non_verifiables} ou null, fichiers_ecrits (un nombre),
-version_skill, delai_s, taille_entree_ko, nb_fichiers, essai, demande}. `essai` se lit dans `AGENT_TIERS_ESSAI` (1 sinon) et
+version_skill, delai_s, taille_entree_ko, nb_fichiers, essai, demande}, plus {annexe_fichiers, annexe_ko, annexe_cites} sur la
+ligne d'un geste à annexe seulement (TF-3253). `essai` se lit dans `AGENT_TIERS_ESSAI` (1 sinon) et
 `demande` dans `AGENT_TIERS_DEMANDE` (null sinon), que `trio.mjs` pose ; `taille_entree_ko` et `nb_fichiers` permettent de
 calibrer les délais. Aucun chemin, aucun contenu, aucun nom.
 `AGENT_TIERS_JOURNAL=0` le coupe, et une écriture qui échoue ne change pas le verdict. Le journal mesure durées et verdicts par
@@ -160,8 +216,17 @@ membre ; la part des constats que Claude retient se lit dans les tableaux d'arbi
 ```
 node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b]
      [--pseudonymes <table>] [--correspondance <table>] [--delai <s>] [--modele <id>] [--effort <niveau>]
+     [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]… --reponse-claude <fichier>]
      [--travail <dossier hors dépôt>] [--garder] [--reprendre | --relancer codex|antigravity] [--sortie <f>]
 ```
+
+- **Annexe (TF-3253, `relire` seulement).** `trio.mjs` résout le commit une fois (HEAD sans `--commit`) et passe `--annexe`,
+  `--commit <sha>` et chaque `--exclure` aux 2 lanceurs ; `trio-etat.json` garde ce commit (`annexe_commit`), et une reprise relance
+  sur lui même si HEAD a bougé. Aveugle de l'auteur : un dépôt d'annexe qui contient le dossier de travail (ou le dossier
+  temporaire du poste, sans `--travail`) ou la réponse de Claude est refusé en code 2 ; `--reponse-claude <fichier>`, la réponse
+  écrite et scellée avant le lancement, est donc exigé avec `--annexe`, et ne part jamais au lanceur. La sortie porte `annexe`
+  {depot, commit, exclure, puis fichiers, ko, exclus, renommes, motifs du lanceur}, jamais un compte de fichiers cités par agent ;
+  le résumé de chaque agent porte `controle_secrets`.
 
 - Lit `etat`. Un agent dont `dernier_succes` manque ou date de plus de 24 heures passe par `etat --verifier` ; un agent non
   vérifié n'est pas lancé, rend `NON_VERIFIE` avec le motif de sa sonde, et Claude fait sa part (V18). Aucun agent prêt :

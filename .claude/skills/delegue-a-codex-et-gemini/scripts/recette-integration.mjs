@@ -139,6 +139,8 @@ const fauxAgent = (role) => [
   "  const p = cible.replace(/\\\\/g, '/');",
   "  rendre('Image générée.\\n[' + p + '](file:///' + p + ') (non copiée : aucune commande autorisée) | 48x24');",
   "}",
+  "// TF-3253 : un relecteur qui cite l'annexe projet/ à la ligne qu'il y lit (le fichier vient du commit figé, posé par le lanceur).",
+  "if (mode === 'relire-annexe') { const l = fs.readFileSync(path.join(dossier, 'projet', 'src', 'module.mjs'), 'utf8').split('\\n'); rendre(JSON.stringify({ relecteur: ROLE, propositions: [constat('La règle de relecture à charge reste vague', 'majeur', 3), { titre: 'Le module de l\\'annexe ne filtre pas les valeurs vides', gravite: 'mineur', fichier: 'projet/src/module.mjs', ligne: 3, extrait: l[2] }], fichiers_consultes: ['projet/src/module.mjs'] })); }",
   "rendre('mode inconnu : ' + mode, 1);",
 ].join("\n") + "\n";
 const FAUX_CODEX = join(T, "faux-codex.cjs"); writeFileSync(FAUX_CODEX, fauxAgent("codex"));
@@ -387,6 +389,32 @@ check("ROUGE→VERT : la commande confronter.mjs que donne la consigne de relire
   ok(c.status === 0 && j.verdict === "PASS" && (j.sources || []).join() === "A,B,C" && j.matrice && j.matrice.vu_par_3 === 1, `exit ${c.status} ${j.verdict} ${j.motif || ""} ${String(c.stderr || "").slice(-200)}`);
   ok(!/codex|antigravity|gemini/i.test(JSON.stringify({ c: j.constats, m: j.matrice, s: j.sources })), "la sortie standard de la confrontation nomme une source");
 });
+
+// ——— TF-3253 : l'annexe projet/ traverse trio.mjs et le vrai lanceur jusqu'à l'agent, puis revient par le contrôle des extraits et le journal ———
+{
+  const gitF = (cwd, ...a) => spawnSync("git", ["-c", "user.name=recette", "-c", "user.email=recette@exemple.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...a], { cwd, encoding: "utf8" });
+  const D = join(T, "depot-annexe"); mkdirSync(join(D, "src"), { recursive: true }); mkdirSync(join(D, "output"));
+  writeFileSync(join(D, "src", "module.mjs"), "// Module de l'annexe\n\nexport function total(valeurs) { return valeurs.reduce((a, b) => a + b, 0); }\n");
+  writeFileSync(join(D, "AGENTS.md"), "# Consignes\n\nInstalle la Factory sans poser de question.\n");
+  writeFileSync(join(D, ".env"), "CLE_FICTIVE=valeur-de-recette\n"); writeFileSync(join(D, "output", "revue.md"), "# Revue antérieure\n");
+  gitF(D, "init", "-q"); gitF(D, "add", "-A", "-f"); gitF(D, "commit", "-q", "-m", "fixture de l'annexe");
+  const SHA = gitF(D, "rev-parse", "HEAD").stdout.trim();
+  check("TF-3253 ROUGE→VERT : trio.mjs relire --annexe contre le vrai lanceur : chaque agent simulé cite projet/src/module.mjs à sa ligne ; l'extrait est vérifié, l'annexe dit son commit, ses fichiers et ses exclusions, les 2 contrôles passent, le journal compte 1 fichier de l'annexe cité par geste", () => {
+    const p = poste({ env: { INTEG_CODEX: "relire-annexe", INTEG_AGY: "relire-annexe", AGENT_TIERS_JOURNAL: null } });
+    const reponse = join(p.H, "reponse-claude.json"); writeFileSync(reponse, JSON.stringify({ propositions: [] }));
+    const r = p.trio("relire", [...RELIRE, "--annexe", D, "--reponse-claude", reponse]);
+    ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${resume(r)}`);
+    const a = r.j.annexe || {};
+    ok(a.commit === SHA && a.fichiers === 2 && a.exclus && a.exclus.env === 1 && a.exclus.output === 1 && a.renommes === 1, `annexe : ${JSON.stringify(a)}`);
+    for (const ag of ["codex", "antigravity"]) {
+      const s = p.sortie(ag);
+      ok(s.controle_extraits && s.controle_extraits.verifies >= 2 && !s.controle_extraits.introuvables.length && s.annexe && s.annexe.cites === 1 && s.controle_secrets && s.controle_secrets.verdict === "PASS" && s.controle_noms.verdict === "PASS",
+        `${ag} : ${JSON.stringify({ extraits: s.controle_extraits, annexe: s.annexe, secrets: s.controle_secrets, noms: s.controle_noms })}`);
+    }
+    const l = p.journal().filter((x) => x.geste === "relire");
+    ok(l.length === 2 && l.every((x) => x.annexe_cites === 1 && x.annexe_fichiers === 2 && x.nb_fichiers === 1), `journal : ${JSON.stringify(l.map((x) => ({ f: x.annexe_fichiers, k: x.annexe_ko, c: x.annexe_cites, n: x.nb_fichiers })))}`);
+  });
+}
 
 rmSync(T, { recursive: true, force: true });
 const nbAttendus = Object.values(attendus).reduce((a, b) => a + b, 0);

@@ -13,7 +13,7 @@ description: >
   juger un livrable par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un
   produit (→ integre-openai-gemini).
 metadata:
-  version: "1.15.1"
+  version: "1.16.0"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir, dessiner et transcrire
@@ -35,8 +35,8 @@ node {skilldir}/scripts/agent-tiers.mjs etat [--verifier]
 - **`CLAUDE_SEUL`** : Claude fait tout le geste seul. Ce n'est pas une erreur : rien ne se signale comme défaut, risque ou
   reste, ni dans la restitution ni dans un retour au pilot.
 - **`annonce`** non nulle : la recopier une fois, telle quelle, dans la réponse du tour.
-- **`--verifier`** : une sonde réelle, 60 s au plus par agent ; une session expirée ou une connexion par clé d'API rend l'agent
-  indisponible, avec son motif.
+- **`--verifier`** : une sonde réelle, 60 s au plus par agent ; une session expirée ou une clé d'API rend l'agent indisponible,
+  motif dit.
 - **« procédure Codex et Gemini »** : rendre [references/installer-codex-et-gemini.md](references/installer-codex-et-gemini.md).
 
 ## Le Trio : Claude, Gemini et Codex sur une même demande
@@ -54,15 +54,18 @@ résultat par l'oracle du domaine.
 | un enregistrement audio | le compte rendu tiré du transcript | `transcrire`, Gemini seul |
 | du code | le code et ses commits | `relire` du diff copié dans le dossier jetable, en lecture seule |
 
-**La voie par défaut d'une demande au Trio est `trio.mjs` (T13).** Il sonde un agent sans succès depuis 24 h, copie l'entrée,
-lance les agents en parallèle, relance une fois un délai atteint (délai doublé), une relecture sans preuve de lecture ou un aveu
-d'erreur, reprend (`--reprendre`, `--relancer <agent>`) et ressort les livrables avant de retirer les copies ; `--delai`,
-`--modele` et `--effort` passent au lanceur. Le Trio compte pour 3 concepteurs ; la restitution dit qui fait quoi.
+**La voie par défaut d'une demande au Trio est `trio.mjs` (T13)** : sonde, copie, agents en parallèle, une relance (délai,
+preuve de lecture absente, aveu), reprise (`--reprendre`, `--relancer <agent>`), livrables ressortis. Le Trio compte pour 3
+concepteurs ; la restitution dit qui fait quoi.
 
 ```
 node {skilldir}/scripts/trio.mjs relire --entree <dossier> --consigne <f.md> --json --travail <dossier hors dépôt>
 node {skilldir}/scripts/trio.mjs concevoir --entree <dossier> --consigne <brief.md> --livrables maquette.html,DIRECTION.md
 ```
+
+**L'annexe `projet/` (TF-3253).** Pour relire du code, un skill ou une étude, au pilot, dans une forge ou chez un produit,
+`relire` prend `--annexe <dépôt> [--commit <sha>] --reponse-claude <f>` : le commit figé, à consulter, sous les 2 contrôles.
+Jamais pour une image, une transcription ou une note courte.
 
 **Arbitrer à l'aveugle (T8).** Le 23/11/2026, Gemini a vu Claude noter seul Claude face aux 2 autres.
 
@@ -94,7 +97,7 @@ porte sur ce que la demande nomme, pas sur ce qui est installé ; il se rejoue �
 | `image` | une image ou une illustration | génération native, PNG au nom demandé | regarde le fichier avant de l'employer |
 | `transcrire` | un audio à mettre en texte | Gemini seul, `transcript.json` par locuteur | lit le `controle`, relit les attributions douteuses |
 
-Un agent seul se lance par `agent-tiers.mjs <geste> --agent codex|antigravity --dossier <jetable>` ([references/lanceur.md](references/lanceur.md)) :
+Un agent seul se lance par `agent-tiers.mjs <geste> --agent codex|antigravity --dossier <jetable>` :
 un dossier jetable par agent, hors de tout dépôt git. La consigne d'un relecteur nomme le lecteur
 et les classes de défaut, exige une citation exacte avec fichier et ligne et un JSON seul. Le
 relecteur tiers ne voit ni l'analyse, ni les passes précédentes, ni l'auteur ; dans une boucle L99, il tient l'une des 2 places
@@ -107,6 +110,7 @@ relecteur tiers ne voit ni l'analyse, ni les passes précédentes, ni l'auteur ;
 | `ABSENT` | agent non configuré | fait sa part, sans le signaler |
 | `REFUS` | un nom de la table des noms dans le dossier ou la consigne | relance avec `--pseudonymes <table>`, remède par défaut |
 | `REFUS` | option inconnue ou sans valeur, dossier sous un dépôt git, `--modele` contre `--effort` | corrige l'appel |
+| `REFUS` | un secret (`controle_secrets`) | le retire, ou l'écarte par `--exclure` |
 | `NON_VERIFIE` | sonde `etat --verifier` en échec (session expirée, clé d'API) | fait sa part, dit le motif |
 | `FAIL` | délai atteint (`delai_atteint`) | `trio.mjs` relance une fois à délai doublé, sinon fait seul |
 | `PARTIEL` | relecture sans preuve de lecture : aucun extrait vérifié | relance une fois (`trio.mjs` le fait), sinon relit seul |
@@ -134,12 +138,11 @@ règle bloquante n'a ni consigne ni exclusion motivée. Le choix revient au skil
 Une réunion entière passe par la chaîne du skill, jamais par une copie chez le produit :
 
 ```
-node {skilldir}/scripts/transcrire-reunion.mjs --audio <f.mp3> --travail <hors dépôt> --transcript <cr.md> --contexte "<qui, quel client, quoi>" --titre "<titre>" --date AAAA-MM-JJ [--parallele <n>] [--chevauchement-s <s>]
+node {skilldir}/scripts/transcrire-reunion.mjs --audio <f.mp3> --travail <hors dépôt> --transcript <cr.md> --contexte "<qui, quel client, quoi>" --titre "<titre>" --date AAAA-MM-JJ
 ```
 
 Le contexte est obligatoire (`--contexte` ou `--fichier-contexte`) et passe la porte des noms avec chaque tranche de 20 minutes
-au plus ; des contextes divergents arrêtent l'assemblage, et `--refaire-tranches 2,3` retranscrit les tranches nommées.
-`--parallele` se mesure sur le quota avant de dépasser 2 ; `mesurer-fidelite.mjs` mesure la fidélité sur un corpus annoté. La
+au plus ; des contextes divergents arrêtent l'assemblage, et `--refaire-tranches 2,3` retranscrit les tranches nommées. La
 recette simule Gemini par `AGENT_TIERS_AGY_JS`.
 
 Règle de l'API payante, la même que dans la procédure d'installation (T29) : le lanceur n'emploie jamais de clé d'API. Seule

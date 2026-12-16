@@ -296,3 +296,39 @@ Le banc a montré 2 défauts de mesure, corrigés avec leur cas rouge :
 - le contrôle du transcript lisait la couverture au DÉBUT du dernier tour : une tranche finie par un monologue de 225 mots,
   commencé à 3:05 sur 4:28, était dite tronquée à 69 %. Il la lit à la fin estimée du dernier tour (`fin_estimee`, 3 mots
   par seconde) ; une fin silencieuse reste PARTIEL, car sans le son rien ne la distingue d'une coupure.
+
+## Version 1.16.0 : l'annexe `projet/` de relire (étude 20261216b du pilot, TF-3253, D-295 (b))
+
+L'étude 20261216b du pilot a demandé si Codex et Gemini devaient voir le projet complet. Instruite par le Trio, elle a retenu
+l'accès contextuel (O2). Avec le dépôt de forge-agents à portée, les 2 tiers ont ouvert 13 et 26 fichiers sur 1 750. Ils ont
+établi 5 faits que le dossier choisi ne laissait pas voir, dont celui-ci : le Trio n'appelait pas l'oracle des secrets. Le porteur
+a décidé, le 16/12/2026 (D-295 (b)), qu'un produit client privé reçoit l'annexe comme le pilot et les forges, sous la porte des
+noms et l'oracle des secrets.
+
+TF-3253 a porté cette décision dans le skill :
+
+- `relire --annexe <dépôt> [--commit <sha>] [--exclure <motif>]…` ajoute au dossier jetable l'annexe `projet/`. Ce sont les
+  fichiers suivis du commit figé, lus par `git show <commit>:<chemin>` avec la fonction `lireAuCommit` du skill `intentions`,
+  importée et jamais recopiée. Les exclusions sont comptées et les fichiers d'instructions d'agent renommés. Un index sert à
+  Gemini, et la consigne dit l'annexe consultable, pas à relire.
+- `trio.mjs` résout le commit une fois et le garde pour la reprise. Il refuse un dépôt d'annexe qui contient le dossier de travail
+  ou la réponse de Claude, l'aveugle de l'auteur de l'étude ; `--reponse-claude` est donc exigé avec `--annexe`.
+- L'oracle des secrets juge désormais tout envoi de `relire`, `concevoir` et `image`, avec ou sans annexe : un verdict autre
+  que PASS refuse l'envoi. Avec une annexe, une porte des noms sans table refuse aussi, au lieu de laisser partir.
+
+Mesuré le 16/12/2026 sur l'annexe de forge-agents au commit `464d01d`, à blanc et sous la charge d'une recette parallèle :
+
+| Mesure | Annexe complète | 5 chemins écartés par `--exclure` |
+|---|---|---|
+| Fichiers et taille | 1 623 fichiers, 19 327 Ko (124 binaires exclus) | 1 284 fichiers, 15 069 Ko |
+| Extraction par lots de `git show` | 5,2 s (73 s estimées à un appel par fichier) | non mesurée à part |
+| Oracle des secrets seul | 3,8 s (3 808 ms) | 2,6 s (2 557 ms) |
+| Copie pour l'oracle | 2,5 s | 2,1 s |
+| Lancement à blanc entier | 44 s, dont la porte des noms vers 30 s, par différence | 40 s |
+| Verdict | REFUS : 9 constats de l'oracle des secrets dans 5 fichiers | PASS |
+
+Les 5 fichiers refusés sont la fixture rouge de l'oracle des secrets, l'oracle lui-même, son registre et 2 scripts qui citent des
+formes de clé. Une annexe de forge ou du pilot a donc besoin de `--exclure` pour ses fixtures de secrets, et le refus le dit.
+Chaque règle a son cas rouge, constaté sur `464d01d`, puis son cas vert : 10 dans `recette-lancement.mjs`, 2 dans
+`recette-trio.mjs` et 1 dans `recette-integration.mjs`, qui traverse le vrai `trio.mjs` et le vrai lanceur avec un agent simulé
+qui cite `projet/<chemin>`.

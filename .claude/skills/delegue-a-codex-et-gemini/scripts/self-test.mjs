@@ -240,6 +240,9 @@ check("TF-2908 ROUGE : l'extrait se lit dans le fichier de référence (marqueur
   const sans = p.avec(join(copie, "scripts", "agent-tiers.mjs"), "concevoir", "--agent", "codex", "--dossier", J, "--consigne", C, "--delai", "40");
   ok(sans.code === 2 && /référence absent/.test(sans.j.message || ""), `fichier absent : exit ${sans.code} ${sans.j.message}`);
   writeFileSync(join(copie, "references", "regles-jugees-concevoir.md"), "## Règles que la Factory juge\nMARQUEUR-JETABLE-2908 {FORGE_ROOT}\n");
+  // TF-3253 : le lanceur exige l'oracle des secrets du skill frère quality-oracles avant concevoir ; la copie le trouve à côté, comme un skill installé.
+  const qo = join(T, "quality-oracles", "scripts"); mkdirSync(join(qo, "lib"), { recursive: true });
+  for (const f of ["oracle-secrets.mjs", "lib/contrat.mjs", "lib/perimetre.mjs"]) writeFileSync(join(qo, ...f.split("/")), readFileSync(join(dirname(SCRIPT), "..", "..", "quality-oracles", "scripts", ...f.split("/"))));
   const d = join(T, "dossier-regles-copie"); mkdirSync(d);
   const avec = p.avec(join(copie, "scripts", "agent-tiers.mjs"), "concevoir", "--agent", "codex", "--dossier", d, "--consigne", C, "--delai", "40");
   ok(avec.code === 0 && /MARQUEUR-JETABLE-2908/.test(readFileSync(join(d, "consigne-recue.txt"), "utf8")), `marqueur absent : exit ${avec.code}`);

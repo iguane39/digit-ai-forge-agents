@@ -676,6 +676,52 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
   ok(!manquent.length, `non documenté : ${manquent.join(" ; ")}`);
 });
 
+// ——— TF-3253 — l'annexe projet/ du geste relire, côté commande du Trio (le lanceur la pose ; recette-lancement.mjs et recette-integration.mjs la jugent) ———
+{
+  const gitF = (cwd, ...a) => spawnSync("git", ["-c", "user.name=recette", "-c", "user.email=recette@exemple.invalid", "-c", "commit.gpgsign=false", ...a], { cwd, encoding: "utf8" });
+  const D = join(T, "depot-annexe"); mkdirSync(join(D, "src"), { recursive: true });
+  gitF(D, "init", "-q"); writeFileSync(join(D, "src", "a.mjs"), "export const a = 1;\n"); gitF(D, "add", "-A"); gitF(D, "commit", "-q", "-m", "un");
+  const SHA1 = gitF(D, "rev-parse", "HEAD").stdout.trim();
+  const REPONSE = join(T, "reponse-claude.json"); writeFileSync(REPONSE, JSON.stringify({ propositions: [] }));
+  const ANNEXE = ["--annexe", D, "--exclure", "*.log", "--exclure", "docs/**", "--reponse-claude", REPONSE];
+  check("TF-3253 ROUGE→VERT : trio.mjs relire --annexe résout HEAD une fois, passe --annexe, --commit <sha> et chaque --exclure aux 2 lanceurs (jamais la réponse de Claude), écrit le commit dans la sortie et dans trio-etat.json ; une reprise relance sur ce commit même si HEAD a bougé", () => {
+    const c = nouveau("annexe");
+    const r = relire(c, ANNEXE);
+    ok(r.code === 0 && r.j.verdict === "PASS" && r.j.annexe && r.j.annexe.commit === SHA1 && r.j.annexe.depot === D, `exit ${r.code} ${r.j.verdict} ${JSON.stringify(r.j.annexe)} ${r.j.message || ""}`);
+    for (const a of ["codex", "antigravity"]) {
+      const x = appels(c.journal).find((l) => l.agent === a), s = x ? x.argv.join(" ") : "";
+      ok(s.includes(`--annexe ${D}`) && s.includes(`--commit ${SHA1}`) && s.includes("--exclure *.log") && s.includes("--exclure docs/**") && !s.includes(REPONSE), `${a} : ${s.slice(0, 400)}`);
+    }
+    ok(JSON.parse(readFileSync(join(c.travail, "trio-etat.json"), "utf8")).annexe_commit === SHA1, "trio-etat.json ne garde pas le commit de l'annexe");
+    const k = nouveau("annexe-reprise");
+    const r1 = relire(k, ANNEXE, { FAUX_ANTIGRAVITY: "tue-parent" });
+    ok(r1.code !== 0 && !r1.j.verdict, `la commande n'a pas été interrompue : exit ${r1.code} ${r1.j.verdict} ${r1.j.message || ""}`);
+    attendreMort(JSON.parse(readFileSync(join(k.travail, "trio-etat.json"), "utf8")).taches.antigravity.pid);
+    writeFileSync(join(D, "src", "b.mjs"), "export const b = 2;\n"); gitF(D, "add", "-A"); gitF(D, "commit", "-q", "-m", "deux");
+    const r2 = relire(k, [...ANNEXE, "--reprendre"]);
+    // Le mode tue-parent du faux lanceur ne note pas ses arguments : seul l'essai de la reprise se lit.
+    const essais = appels(k.journal).filter((l) => l.agent === "antigravity").map((l) => (l.argv || []).join(" "));
+    ok(r2.code === 0 && r2.j.annexe.commit === SHA1 && essais.length === 2 && essais[1].includes(`--commit ${SHA1}`), `reprise : exit ${r2.code} ${JSON.stringify(r2.j.annexe)} ; essais : ${essais.map((x) => x.slice(0, 120)).join(" | ")}`);
+  });
+  check("TF-3253 ROUGE→VERT : aveugle de l'auteur — trio.mjs refuse (code 2) une annexe dont le dépôt contient --travail ou la réponse de Claude, et --annexe sans --reponse-claude ; --annexe avec concevoir ou image, et --commit ou --exclure sans --annexe, sont refusés ; rien n'est lancé", () => {
+    const dedansTravail = { travail: join(D, "travail-du-trio"), journal: join(T, "journal-aveugle-1.jsonl") };
+    const a = relire(dedansTravail, ANNEXE);
+    ok(a.code === 2 && /aveugle de l'auteur/.test(a.j.message || "") && /dossier de travail/.test(a.j.message || "") && !existsSync(dedansTravail.travail), `--travail dans le dépôt : exit ${a.code} ${a.j.message}`);
+    const reponseDedans = join(D, "reponse-claude.json"); writeFileSync(reponseDedans, "{}");
+    const b = relire(nouveau("reponse-dedans"), ["--annexe", D, "--reponse-claude", reponseDedans]);
+    ok(b.code === 2 && /aveugle de l'auteur/.test(b.j.message || "") && /réponse de Claude/.test(b.j.message || ""), `réponse dans le dépôt : exit ${b.code} ${b.j.message}`);
+    rmSync(reponseDedans, { force: true });
+    const s = relire(nouveau("sans-reponse"), ["--annexe", D]);
+    ok(s.code === 2 && /--annexe exige --reponse-claude/.test(s.j.message || ""), `sans --reponse-claude : exit ${s.code} ${s.j.message}`);
+    for (const g of ["concevoir", "image"]) {
+      const x = lancer(TRIO, [g, "--entree", E, ...(g === "image" ? ["--prompt", "un phare", "--nom", "phare.png"] : ["--consigne", C]), "--annexe", D, "--travail", nouveau(`annexe-${g}`).travail]);
+      ok(x.code === 2 && new RegExp(`--annexe : option refusée pour le geste ${g}`).test(x.j.message || ""), `${g} : exit ${x.code} ${x.j.message}`);
+    }
+    const z = relire(nouveau("commit-seul"), ["--commit", SHA1]);
+    ok(z.code === 2 && /ne vont qu'avec --annexe/.test(z.j.message || ""), `--commit seul : exit ${z.code} ${z.j.message}`);
+  });
+}
+
 rmSync(T, { recursive: true, force: true });
 console.log(`trio-d : ${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

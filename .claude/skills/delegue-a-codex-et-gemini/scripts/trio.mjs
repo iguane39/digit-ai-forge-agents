@@ -36,9 +36,16 @@
  * - V25 : chaque lancement pose AGENT_TIERS_DEMANDE (12 hexadécimaux tirés une fois par demande, gardés dans trio-etat.json) et
  *   AGENT_TIERS_ESSAI (le numéro d'essai de la tâche), que le journal du lanceur recopie (interface 5).
  *
+ * TF-3253 (étude 20261216b du pilot, D-295 (b)) : relire --annexe <dépôt git> [--commit <sha>] [--exclure <motif>]… --reponse-claude <fichier>.
+ *   Le commit se résout ici une fois (HEAD sans --commit) et passe tel quel aux 2 lanceurs, qui posent l'annexe projet/ (agent-tiers.mjs) ;
+ *   trio-etat.json le garde, et une reprise relance sur ce même commit. Aveugle de l'auteur : un dépôt d'annexe qui contient le dossier de
+ *   travail ou la réponse de Claude est refusé (code 2) ; --reponse-claude est donc exigé avec --annexe. La sortie porte `annexe` (dépôt,
+ *   commit, motifs, puis comptes et exclusions du lanceur), jamais un compte de fichiers cités par agent.
+ *
  * Usage :
  *   node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b]
  *        [--pseudonymes <table>] [--correspondance <table>] [--delai <s>] [--modele <id>] [--effort <niveau>]
+ *        [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]… --reponse-claude <fichier>]   (relire seulement)
  *        [--travail <dossier hors dépôt>] [--garder] [--reprendre] [--relancer codex|antigravity] [--sortie <f>]
  *   --travail absent : un dossier neuf sous le dossier temporaire du poste ; --reprendre et --relancer l'exigent. Donné pour un premier
  *     lancement, il est absent ou vide.
@@ -66,7 +73,10 @@ import { extraireConstats, regrouper, matrice, lanceur } from "./confronter.mjs"
 const AGENTS = ["codex", "antigravity"];
 const NOMS = { codex: "Codex", antigravity: "Gemini (par Antigravity)" };
 const GESTES = ["relire", "concevoir", "image"];
-const A_VALEUR = ["--entree", "--consigne", "--prompt", "--nom", "--livrables", "--pseudonymes", "--correspondance", "--travail", "--sortie", "--delai", "--modele", "--effort", "--relancer"];
+const A_VALEUR = ["--entree", "--consigne", "--prompt", "--nom", "--livrables", "--pseudonymes", "--correspondance", "--travail", "--sortie", "--delai", "--modele", "--effort", "--relancer",
+  "--annexe", "--commit", "--exclure", "--reponse-claude"];
+// TF-3253 : --exclure se répète, un motif par occurrence, tous relayés au lanceur.
+const REPETABLES = ["--exclure"];
 const DRAPEAUX = ["--json", "--garder", "--reprendre"];
 // Les options admises par tous les gestes ; au-delà, chaque geste n'admet que les siennes (PERMISES), les autres sont refusées (code 2).
 const COMMUNES = ["--entree", "--travail", "--garder", "--reprendre", "--relancer", "--sortie", "--delai", "--modele", "--effort"];
@@ -74,7 +84,7 @@ const COMMUNES = ["--entree", "--travail", "--garder", "--reprendre", "--relance
 const FRAICHEUR_SUCCES_MS = 24 * 3600 * 1000;
 const CONFRONTER = join(dirname(fileURLToPath(import.meta.url)), "confronter.mjs");
 const PERMISES = {
-  relire: ["--consigne", "--json", "--pseudonymes", "--correspondance"],
+  relire: ["--consigne", "--json", "--pseudonymes", "--correspondance", "--annexe", "--commit", "--exclure", "--reponse-claude"],
   concevoir: ["--consigne", "--json", "--livrables", "--pseudonymes"],
   image: ["--prompt", "--nom"],
 };
@@ -98,7 +108,8 @@ for (let i = 0; i < reste.length; i++) {
   if (DRAPEAUX.includes(a)) { o[a] = true; continue; }
   if (!A_VALEUR.includes(a)) refus(`option inconnue : ${a}`);
   if (reste[i + 1] === undefined || reste[i + 1].startsWith("--")) refus(`${a} attend une valeur`);
-  o[a] = reste[++i];
+  if (REPETABLES.includes(a)) (o[a] = o[a] || []).push(reste[++i]);
+  else o[a] = reste[++i];
 }
 sortieDemandee = o["--sortie"] ? resolve(o["--sortie"]) : null;
 for (const k of [...A_VALEUR, ...DRAPEAUX]) {
@@ -107,7 +118,8 @@ for (const k of [...A_VALEUR, ...DRAPEAUX]) {
 }
 for (const k of REQUISES[geste]) if (!o[k]) refus(`${geste} : ${k} attendu`);
 if (o["--nom"] && (/[\\/]/.test(o["--nom"]) || !/\.png$/i.test(o["--nom"]))) refus("--nom : un nom de fichier .png, sans chemin");
-for (const k of ["--consigne", "--pseudonymes", "--correspondance"]) if (o[k] && !existsSync(o[k])) refus(`${k} : fichier absent (${o[k]})`);
+for (const k of ["--consigne", "--pseudonymes", "--correspondance", "--reponse-claude"]) if (o[k] && !existsSync(o[k])) refus(`${k} : fichier absent (${o[k]})`);
+if (!o["--annexe"] && (o["--commit"] || o["--exclure"] || o["--reponse-claude"])) refus("--commit, --exclure et --reponse-claude ne vont qu'avec --annexe <dépôt git> (relire)");
 if (!o["--entree"]) refus("--entree attendu : le dossier à confier aux agents (document à relire, brief)");
 const entree = resolve(o["--entree"]);
 if (!existsSync(entree) || !statSync(entree).isDirectory()) refus(`--entree : dossier absent (${entree})`);
@@ -119,6 +131,21 @@ if (reprise && !o["--travail"]) refus(`${o["--relancer"] ? "--relancer" : "--rep
 const sousDepot = (d) => { for (let x = d; ; x = dirname(x)) { if (existsSync(join(x, ".git"))) return x; if (dirname(x) === x) return null; } };
 const dedans = (enfant, parent) => (enfant + sep).toLowerCase().startsWith((parent + sep).toLowerCase());
 let travail = o["--travail"] ? resolve(o["--travail"]) : null;
+// TF-3253 : l'annexe projet/ du geste relire. Le commit se résout une fois, ici, et les 2 lanceurs reçoivent le même. Point 9 de la consigne du lot,
+// l'aveugle de l'auteur : le dépôt de l'annexe ne contient ni le dossier de travail (les sorties des agents, ou le dossier temporaire du poste où il
+// naîtra) ni la réponse de Claude, sinon un commit peut les porter jusqu'aux tiers. Ce contrôle passe avant celui d'un --travail sous git.
+let annexe = null;
+if (o["--annexe"]) {
+  if (!o["--reponse-claude"]) refus("--annexe exige --reponse-claude <fichier> : la réponse de Claude, écrite et scellée avant le lancement ; l'aveugle de l'auteur se vérifie sur son emplacement");
+  let moduleAnnexe = null;
+  try { moduleAnnexe = await import(new URL("./annexe.mjs", import.meta.url).href); } catch { refus("module de l'annexe absent (scripts/annexe.mjs à côté de trio.mjs)"); }
+  const r = moduleAnnexe.resoudreAnnexe(o["--annexe"], o["--commit"] || null);
+  if (r.message) refus(r.message);
+  const lieuTravail = travail || tmpdir(), reponse = resolve(o["--reponse-claude"]);
+  if (dedans(lieuTravail, r.depot)) refus(`aveugle de l'auteur : le dépôt de l'annexe (${r.depot}) contient le dossier de travail du Trio (${lieuTravail}), où vivent les sorties des agents ; un --travail hors de ce dépôt est attendu`);
+  if (dedans(reponse, r.depot)) refus(`aveugle de l'auteur : le dépôt de l'annexe (${r.depot}) contient la réponse de Claude (${reponse}) ; elle vit hors de ce dépôt`);
+  annexe = { depot: r.depot, commit: r.commit, exclure: o["--exclure"] || [] };
+}
 if (travail) {
   const depot = sousDepot(travail);
   if (depot) refus(`--travail sous un dépôt git (${depot}) : un dossier jetable hors de tout dépôt est attendu`);
@@ -164,7 +191,9 @@ function empreinteEntree(d) {
 }
 
 const signature = { geste, entree, consigne: o["--consigne"] ? resolve(o["--consigne"]) : null, prompt: o["--prompt"] || null, nom: o["--nom"] || null, json: !!o["--json"],
-  livrables: o["--livrables"] || null, pseudonymes: o["--pseudonymes"] ? resolve(o["--pseudonymes"]) : null, correspondance: o["--correspondance"] ? resolve(o["--correspondance"]) : null };
+  livrables: o["--livrables"] || null, pseudonymes: o["--pseudonymes"] ? resolve(o["--pseudonymes"]) : null, correspondance: o["--correspondance"] ? resolve(o["--correspondance"]) : null,
+  // TF-3253 : l'annexe fait partie de la demande (dépôt, commit tel que demandé, motifs, réponse de Claude) ; sans annexe, la signature reste celle d'avant.
+  ...(annexe ? { annexe: annexe.depot, commit: o["--commit"] || null, exclure: annexe.exclure, reponse_claude: resolve(o["--reponse-claude"]) } : {}) };
 const empreintes = { entree: empreinteEntree(entree), consigne: signature.consigne ? empreinte(signature.consigne) : null };
 let etat = null;
 if (travail && existsSync(join(travail, "trio-etat.json"))) {
@@ -178,6 +207,8 @@ if (travail && existsSync(join(travail, "trio-etat.json"))) {
   const vivant = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
   for (const [a, t] of Object.entries(etat.taches)) if (t.etat === "en_cours" && t.pid && vivant(t.pid))
     refus(`la tâche ${a} tourne encore (PID ${t.pid}) : attends sa fin, ou arrête-la par ce PID, puis reprends`);
+  // TF-3253 : l'annexe reste figée au commit du premier lancement, même si HEAD a bougé depuis : la reprise ne mêle pas deux annexes.
+  if (annexe && etat.annexe_commit) annexe.commit = etat.annexe_commit;
 } else if (reprise) refus(`aucun état du Trio à reprendre dans ${travail}`);
 
 // V8 : une tâche finie se reprend telle quelle si sa sortie est intacte (empreinte) ; disparue, modifiée, ou nommée par --relancer, elle se relance.
@@ -215,7 +246,7 @@ const sansAgent = (a) => (nonVerifies[a]
   ? { verdict: "NON_VERIFIE", motif: nonVerifies[a], message: `${NOMS[a]} n'a pas passé la vérification de son abonnement (etat --verifier) : il n'est pas lancé, Claude fait sa part. Le motif de la sonde se dit au porteur ; ce n'est pas un échec du geste.` }
   : { verdict: "ABSENT", message: `${NOMS[a]} n'est pas configuré sur ce poste : Claude fait sa part. Ce n'est pas une erreur.` });
 if (!finies.length && !aLancer.length) {
-  fin("CLAUDE_SEUL", { agents: Object.fromEntries(AGENTS.map((a) => [a, sansAgent(a)])), croisement: null, annonce,
+  fin("CLAUDE_SEUL", { ...(annexe ? { annexe } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, sansAgent(a)])), croisement: null, annonce,
     consigne: Object.keys(nonVerifies).length
       ? "Aucun agent n'est à la fois prêt et vérifié sur ce poste : Claude fait le geste seul. Le motif de chaque agent non vérifié est dans agents ; ce n'est pas un échec du geste."
       : "Aucun agent n'est prêt sur ce poste : Claude fait le geste seul. Ce n'est pas une erreur, ne le signale pas comme tel." }, 0);
@@ -228,7 +259,7 @@ mkdirSync(join(travail, "sorties"), { recursive: true });
 // V7 : le chemin du dossier de travail se dit dès sa création : une commande interrompue a déjà nommé l'état à reprendre.
 process.stderr.write(`trio : dossier de travail ${travail}\n`);
 // V25 : l'identifiant de la demande se tire une fois et se garde : une reprise le conserve, le journal du lanceur le recopie.
-if (!etat) etat = { version: 2, signature, empreintes, demande: randomBytes(6).toString("hex"), debut: new Date().toISOString(), taches: {} };
+if (!etat) etat = { version: 2, signature, empreintes, demande: randomBytes(6).toString("hex"), debut: new Date().toISOString(), taches: {}, ...(annexe ? { annexe_commit: annexe.commit } : {}) };
 for (const a of aLancer) {
   const p = etat.taches[a] || {};
   etat.taches[a] = { etat: "a_faire", essais: p.essais || 0, relances: p.relances || 0, ...(p.copie ? { copie: p.copie } : {}), ...(motifsReprise[a] ? { motif_reprise: motifsReprise[a] } : {}) };
@@ -274,6 +305,8 @@ if (o["--json"]) passage.push("--json");
 if (o["--livrables"]) passage.push("--livrables", o["--livrables"]);
 if (o["--pseudonymes"]) passage.push("--pseudonymes", resolve(o["--pseudonymes"]));
 if (o["--correspondance"]) passage.push("--correspondance", resolve(o["--correspondance"]));
+// TF-3253 : le dépôt de l'annexe, le commit résolu (ou repris de l'état) et chaque motif, tels quels ; la réponse de Claude ne part jamais au lanceur.
+if (annexe) { passage.push("--annexe", annexe.depot, "--commit", annexe.commit); for (const m of annexe.exclure) passage.push("--exclure", m); }
 // V3 (interface 4) : --modele et --effort passent tels quels, le lanceur les valide ; --delai aussi, sauf à la relance d'un délai atteint.
 if (o["--modele"]) passage.push("--modele", o["--modele"]);
 if (o["--effort"]) passage.push("--effort", o["--effort"]);
@@ -385,7 +418,7 @@ const resume = (a) => {
     sortie: `sorties/${a}.json`, livrables: t.livrables || [],
     ...(nonVerifiees.length ? { copies_non_verifiees: nonVerifiees, dossier_garde: join(travail, a) } : {}), fichiers_ecrits: (s.fichiers_ecrits || []).length,
     controle_extraits: ce ? { total: ce.total ?? null, verifies: ce.verifies ?? null, introuvables: (ce.introuvables || []).length, non_verifiables: (ce.non_verifiables || []).length } : null,
-    controle_noms: s.controle_noms ? s.controle_noms.verdict : null };
+    controle_noms: s.controle_noms ? s.controle_noms.verdict : null, controle_secrets: s.controle_secrets ? s.controle_secrets.verdict : null };
 };
 let croisement = null;
 const rendus = AGENTS.filter((a) => !["ABSENT", "NON_VERIFIE"].includes(resultats[a].verdict));
@@ -400,14 +433,19 @@ if (geste === "relire" && o["--json"]) {
 const verdicts = rendus.map((a) => resultats[a].verdict);
 const verdict = !verdicts.length ? "CLAUDE_SEUL" : verdicts.includes("REFUS") ? "REFUS" : verdicts.every((v) => v === "PASS") ? "PASS" : verdicts.every((v) => v === "FAIL") ? "FAIL" : "PARTIEL";
 const code = { CLAUDE_SEUL: 0, PASS: 0, FAIL: 1, REFUS: 2, PARTIEL: 4 }[verdict];
-const remede = verdict === "REFUS" && rendus.some((a) => resultats[a].controle_noms && resultats[a].controle_noms.verdict === "REFUS") && !o["--pseudonymes"]
+// TF-3253 : une porte non vérifiée avec une annexe (table absente du poste) ne se soigne pas par --pseudonymes : le message du lanceur dit le remède.
+const remede = verdict === "REFUS" && rendus.some((a) => resultats[a].controle_noms && resultats[a].controle_noms.verdict === "REFUS" && !resultats[a].controle_noms.annexe_non_verifiee) && !o["--pseudonymes"]
   ? "la porte des noms a refusé l'envoi : relance avec --pseudonymes <table « nom réel => nom d'emprunt »> (remède par défaut), sur un --travail neuf" : null;
 // La commande de confrontation se donne entière : chemin absolu du script, --dossier vers l'entrée, les seules sources qui ont rendu une sortie.
 const entreGuillemets = (p) => `"${p}"`;
 const commandeConfronter = [`node ${entreGuillemets(CONFRONTER)} --claude <reponse-claude.json>`,
   ...rendus.filter((a) => existsSync(join(travail, "sorties", `${a}.json`))).map((a) => `--${a} ${entreGuillemets(join(travail, "sorties", `${a}.json`))}`),
   `--dossier ${entreGuillemets(entree)} --md <tableau.md> --sortie <confrontation.json>`].join(" ");
-fin(verdict, { travail, agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}),
+// TF-3253 : l'annexe dans la sortie, le commit d'abord (« sans --commit, HEAD, écrit dans la sortie »), puis les comptes du premier lanceur qui l'a
+// posée (les 2 lisent le même commit avec les mêmes motifs) ; jamais les fichiers cités par agent, qui restent dans sorties/<agent>.json.
+const posee = rendus.map((a) => resultats[a] && resultats[a].annexe).find((x) => x && typeof x === "object");
+const annexeSortie = annexe ? { ...annexe, ...(posee ? { fichiers: posee.fichiers, ko: posee.ko, exclus: posee.exclus, renommes: posee.renommes, ...(posee.motifs ? { motifs: posee.motifs } : {}) } : {}) } : null;
+fin(verdict, { travail, ...(annexeSortie ? { annexe: annexeSortie } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}),
   consigne: geste === "relire"
     ? `Claude scelle sa propre réponse avant de lire les sorties, puis les confronte à l'aveugle, ses 3 fichiers à la place des emplacements entre chevrons : ${commandeConfronter}`
     : "Les variantes se présentent sous les étiquettes A, B, C, tirées au hasard ; les auteurs se révèlent après la notation." }, code);

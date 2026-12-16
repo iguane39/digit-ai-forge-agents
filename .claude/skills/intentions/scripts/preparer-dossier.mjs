@@ -55,6 +55,14 @@ export function fabriquePseudonymiseur(anonymiser, nomsProduit) {
   };
 }
 
+/** Le contenu des chemins au commit figé, lu par `git show <commit>:<chemin>` (A.2), jamais dans l'arbre de travail : la sortie brute de git,
+ *  les contenus des chemins mis bout à bout sans séparateur, ou null quand git refuse (un chemin absent au commit fait échouer l'appel entier).
+ *  Exporté pour l'annexe du Trio (delegue-a-codex-et-gemini, TF-3253), qui lit plusieurs chemins par appel et découpe la sortie sur leurs tailles. */
+export function lireAuCommit(racine, commit, chemins) {
+  const r = spawnSync('git', ['-C', racine, 'show', ...chemins.map((c) => `${commit}:${c}`)], { maxBuffer: 128e6 });
+  return r.status === 0 ? r.stdout : null;
+}
+
 /** Les valeurs de --depot, répétées : `options` ne garde que la dernière. */
 export function lireDepots(argv) {
   const r = [];
@@ -107,9 +115,9 @@ async function main() {
       if (!src) { absents++; console.error(`la ligne de la liste (rang ${rang + 1}) ne commence pas par le nom du dossier d'un dépôt de --depot`); continue; }
       relDepot = relDepot.slice(cut + 1);
     }
-    const r = spawnSync('git', ['-C', src.racine, 'show', `${src.commit}:${relDepot}`], { encoding: 'utf8', maxBuffer: 128e6 });
-    if (r.status !== 0) { absents++; console.error(`absent au commit ${src.commit} : un fichier de la liste (rang ${rang + 1})`); continue; }
-    const c = pseudo(r.stdout);
+    const contenu = lireAuCommit(src.racine, src.commit, [relDepot]);
+    if (contenu === null) { absents++; console.error(`absent au commit ${src.commit} : un fichier de la liste (rang ${rang + 1})`); continue; }
+    const c = pseudo(contenu.toString('utf8'));
     const n = pseudo((src.prefixe ? `${src.prefixe}/` : '') + relDepot);
     laisses += c.refuses.length + n.refuses.length;
     for (const x of [...c.remplaces, ...n.remplaces]) tousRemplaces.add(x);
