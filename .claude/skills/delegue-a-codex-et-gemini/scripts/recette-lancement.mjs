@@ -1070,7 +1070,9 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
     ok(/1 fichier\(s\) hors de l'annexe projet\//.test(c) && /- projet\/ : annexe de \d+ fichier\(s\)/.test(c) && /projet\/INDEX-ANNEXE\.txt/.test(c) && !/TRONQUÉE/.test(c) && !/- projet\/src\/module\.mjs/.test(c), c.slice(-900));
     ok(c.lastIndexOf("Rappel d'outil") > c.indexOf("Annexe projet/"), "le rappel d'outil doit rester la dernière consigne");
   });
-  check("TF-3253 ROUGE→VERT : le délai par défaut de relire se calcule hors annexe (à blanc : même délai avec et sans annexe, l'annexe pesant assez pour le changer) ; --a-blanc n'écrit rien dans le dossier", () => {
+  // T5 (revue 20261217a) met à jour ce cas : la taille de l'annexe ne compte toujours pas dans le délai (TF-3253), mais l'annexe ajoute un forfait,
+  // lu dans references/reglages-annexe.json ; l'égalité « avec = sans » devient « avec = sans + forfait annoncé », une assertion plus étroite, non assouplie.
+  check("TF-3253 et T5 ROUGE→VERT : le délai par défaut de relire se calcule hors annexe et y ajoute le forfait d'annexe (à blanc : le délai avec annexe dépasse celui sans annexe EXACTEMENT du forfait que la sortie annonce, l'annexe pesant assez pour changer le délai si elle comptait) ; --a-blanc n'écrit rien dans le dossier", () => {
     const p = poste();
     const d = dossier("annexe-delai", { "note.md": "une ligne de la note\n".repeat(200) });
     const c = consigne("annexe-delai");
@@ -1078,8 +1080,43 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
     const avec = p.lancer(["relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--annexe", A.r, "--a-blanc"]);
     ok(sans.code === 0 && avec.code === 0 && avec.j.verdict === "A_BLANC", `sans : exit ${sans.code} ; avec : exit ${avec.code} ${avec.j.message || ""}`);
     ok(avec.j.annexe && avec.j.annexe.ko >= 8, `annexe trop légère pour juger le délai : ${JSON.stringify(avec.j.annexe)}`);
-    ok(avec.j.delai_s === sans.j.delai_s, `délai avec annexe ${avec.j.delai_s}, sans ${sans.j.delai_s}`);
+    const forfait = avec.j.annexe && avec.j.annexe.forfait_delai_s;
+    ok(Number.isInteger(forfait) && forfait > 0, `le forfait d'annexe n'est pas annoncé dans la sortie (annexe.forfait_delai_s) : ${JSON.stringify(avec.j.annexe)}`);
+    ok(avec.j.delai_s === sans.j.delai_s + forfait, `délai avec annexe ${avec.j.delai_s}, sans ${sans.j.delai_s}, forfait annoncé ${forfait}`);
     ok(!existsSync(join(d, "projet")) && !existsSync(join(d, "CONSIGNE-AGENT.md")), "--a-blanc a écrit dans le dossier");
+  });
+  check("T5 ROUGE→VERT : le forfait vient du fichier de données references/reglages-annexe.json (daté, sourcé, avec ses mesures), jamais d'une constante : un autre forfait donne un autre délai ; un --delai explicite prime sans forfait ; le forfait est borné à 1 800 s avec le reste", () => {
+    const p = poste();
+    const reel = JSON.parse(readFileSync(join(SKILL_REEL, "references", "reglages-annexe.json"), "utf8"));
+    ok(reel.delai_relire && Number.isInteger(reel.delai_relire.forfait_annexe_s) && reel.delai_relire.forfait_annexe_s > 0 && reel.date && reel.delai_relire.source && reel.delai_relire.mesures, `fichier de données incomplet : ${JSON.stringify(reel).slice(0, 300)}`);
+    const d = dossier("annexe-forfait", { "note.md": "une ligne de la note\n".repeat(200) });
+    const c = consigne("annexe-forfait");
+    const sans = p.lancer(["relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--a-blanc"]);
+    const avecReel = p.lancer(["relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--annexe", A.r, "--a-blanc"]);
+    ok(avecReel.j.delai_s === sans.j.delai_s + reel.delai_relire.forfait_annexe_s, `le délai ne suit pas le fichier : ${avecReel.j.delai_s} contre ${sans.j.delai_s} + ${reel.delai_relire.forfait_annexe_s}`);
+    const autre = join(T, "reglages-annexe-777.json"); writeFileSync(autre, JSON.stringify({ ...reel, delai_relire: { ...reel.delai_relire, forfait_annexe_s: 777 } }));
+    const x = p.lancer(["relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--annexe", A.r, "--a-blanc"], { env: { AGENT_TIERS_REGLAGES_ANNEXE: autre } });
+    ok(x.code === 0 && x.j.annexe.forfait_delai_s === 777 && x.j.delai_s === sans.j.delai_s + 777, `forfait 777 : exit ${x.code}, annexe ${JSON.stringify(x.j.annexe && x.j.annexe.forfait_delai_s)}, délai ${x.j.delai_s} contre ${sans.j.delai_s} + 777 ${x.j.message || ""}`);
+    const gros = join(T, "reglages-annexe-1800.json"); writeFileSync(gros, JSON.stringify({ ...reel, delai_relire: { ...reel.delai_relire, forfait_annexe_s: 1800 } }));
+    const g = p.lancer(["relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--annexe", A.r, "--a-blanc"], { env: { AGENT_TIERS_REGLAGES_ANNEXE: gros } });
+    ok(g.j.delai_s === 1800, `délai plafonné à 1 800 s, forfait compris : ${g.j.delai_s}`);
+    const e = p.lancer(["relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--annexe", A.r, "--delai", "500", "--a-blanc"]);
+    ok(e.j.delai_s === 500 && e.j.annexe.forfait_delai_s === 0, `--delai explicite : délai ${e.j.delai_s}, forfait ${e.j.annexe && e.j.annexe.forfait_delai_s}`);
+  });
+  check("T5 ROUGE→VERT : un fichier de données absent, illisible ou incomplet refuse --annexe (code 2) en nommant le fichier, jamais un forfait muet", () => {
+    const p = poste();
+    const d = dossier("annexe-forfait-refus", { "note.md": "x\n" });
+    const c = consigne("annexe-forfait-refus");
+    const mauvais = { absent: join(T, "reglages-absent.json"), illisible: join(T, "reglages-illisible.json"), incomplet: join(T, "reglages-incomplet.json"), negatif: join(T, "reglages-negatif.json") };
+    writeFileSync(mauvais.illisible, "{ pas du JSON");
+    writeFileSync(mauvais.incomplet, JSON.stringify({ date: "2026-12-17", delai_relire: {} }));
+    writeFileSync(mauvais.negatif, JSON.stringify({ date: "2026-12-17", delai_relire: { forfait_annexe_s: -5, source: "x", mesures: {} } }));
+    for (const [nom, f] of Object.entries(mauvais)) {
+      const r = p.lancer(["relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--annexe", A.r, "--a-blanc"], { env: { AGENT_TIERS_REGLAGES_ANNEXE: f } });
+      ok(r.code === 2 && r.j.verdict === "REFUS" && /reglages-/.test(r.j.message || "") && /réglages de l'annexe/.test(r.j.message || ""), `${nom} : exit ${r.code} ${r.j.verdict} ${r.j.message}`);
+    }
+    const sansAnnexe = p.lancer(["relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--a-blanc"], { env: { AGENT_TIERS_REGLAGES_ANNEXE: mauvais.absent } });
+    ok(sansAnnexe.code === 0, `sans --annexe le fichier n'est pas lu : exit ${sansAnnexe.code} ${sansAnnexe.j.message || ""}`);
   });
   check("TF-3253 ROUGE→VERT : --annexe avec concevoir, image et transcrire est refusé en code 2, le message nomme le geste relire ; un dossier jetable qui porte déjà projet/ est refusé", () => {
     const p = poste();
@@ -1193,6 +1230,7 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
     ok(JSON.stringify(c.acceptes) === JSON.stringify([E("config.txt", 3, "affectation-en-clair")]) && Array.isArray(c.acceptes_inutiles) && !c.acceptes_inutiles.length, `acceptes ${JSON.stringify(c.acceptes)} inutiles ${JSON.stringify(c.acceptes_inutiles)}`);
     ok(sansValeur(r), "la sortie répète la valeur");
   });
+
   check("TF-3256 ROUGE→VERT : une entrée dont le fichier, la ligne ou la règle est faux ne fait rien passer : REFUS (code 2), constat toujours compté, l'entrée rendue dans `acceptes_inutiles` avec sa raison", () => {
     const p = poste();
     const d = dossier("acc-fausse", CONF);

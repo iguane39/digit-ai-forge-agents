@@ -1,0 +1,16 @@
+{
+ "role": "Réglages de l'annexe projet/ du geste relire du skill delegue-a-codex-et-gemini, lus par scripts/agent-tiers.mjs seulement quand --annexe est donné (T5 de la revue 20261217a, loi transverse 4 : une donnée volatile est une donnée, datée et sourcée, jamais écrite dans le code). Un fichier absent, illisible ou incomplet refuse --annexe (code 2). La variable AGENT_TIERS_REGLAGES_ANNEXE le remplace dans les recettes.",
+ "date": "2026-12-17",
+ "source": "Revue 20261217a du pilot (Challenge du Trio 1.17.0 par le Trio), propositions T5 et T7 ; journal des gestes agents-tiers-journal.jsonl du poste, lu le 17/12/2026 (72 lignes, dont 33 relire jugés, 6 avec annexe) ; note 20261216c du pilot (premier contrôle de l'annexe).",
+ "delai_relire": {
+  "forfait_annexe_s": 150,
+  "date": "2026-12-17",
+  "source": "Journal des gestes lu le 17/12/2026. Le délai par défaut de relire se calcule hors annexe (400 s plus 1 s par 4 Ko du dossier, 1 800 s au plus) et le forfait s'y ajoute quand --annexe est donné, le tout borné à 1 800 s ; un --delai explicite prime et n'ajoute rien. Les 6 gestes à annexe du journal portent une annexe de 1 615 à 1 656 fichiers et de 19 103 à 19 659 Ko : le forfait n'est mesuré que pour cette taille.",
+  "mesures": {
+   "paires_meme_entree_avec_et_sans_annexe": "4 paires du 16 et du 17/12/2026, relues sans puis avec annexe à la même taille d'entrée et au même nombre de fichiers (rapprochement par le journal, qui ne garde ni chemin ni contenu). Codex : 137 s puis 232 s (entrée de 67 Ko, soit +95 s), 141 s puis 188 s (38 Ko, +47 s). Gemini : 238 s puis 304 s (67 Ko, +66 s), 262 s puis 320 s (38 Ko, +58 s). Excès moyen 66,5 s, plus grand excès 95 s.",
+   "part_du_delai_avec_annexe": "Sur les 6 gestes à annexe, la part du délai accordé utilisée va de 46 % à 86 % : Codex 56 %, 46 % et 64 %, Gemini 73 %, 78 % et 86 %. Le cas à 86 % est Gemini, 603 s sur 698 accordées (entrée de 1 189 Ko, 34 fichiers), sans pair sans annexe.",
+   "choix": "150 s, soit 1,6 fois le plus grand excès apparié (95 s). Le cas à 603 s sur 698 passerait à 603 s sur 848 (71 %), le cas à 320 s sur 410 à 320 s sur 560 (57 %).",
+   "non_mesure": "Une annexe d'une autre taille que 1 600 fichiers environ (le forfait est fixe, il ne suit pas le nombre de fichiers) ; une entrée de plus de 1 189 Ko avec annexe ; l'effet de l'annexe sur un délai explicite. À remesurer avec le journal quand 10 gestes à annexe de tailles différentes y figurent."
+  }
+ }
+}

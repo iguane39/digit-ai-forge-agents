@@ -94,7 +94,8 @@
  *   sortie) par scripts/annexe.mjs, jamais dans l'arbre de travail, exclusions comptées (`annexe.exclus`), `AGENTS.md`, `AGENTS.override.md`,
  *   `CLAUDE.md` et `GEMINI.md` renommés en `<nom>.donnee.txt`, et `projet/INDEX-ANNEXE.txt` (chemin, taille, lignes) pour Gemini, qui ne lance
  *   aucune commande. La consigne dit l'annexe consultable et non à relire, figée au commit, citée par `projet/<chemin>` et la ligne ; l'inventaire
- *   la résume en une ligne. Le délai par défaut se calcule hors annexe ; `--pseudonymes` s'applique à l'annexe ; avec une annexe, une porte des
+ *   la résume en une ligne. Le délai par défaut se calcule hors annexe, plus un forfait d'annexe (T5, revue 20261217a : references/reglages-annexe.json, 1 800 s
+ *   au plus en tout, `annexe.forfait_delai_s` dans la sortie, 0 avec un --delai explicite) ; `--pseudonymes` s'applique à l'annexe ; avec une annexe, une porte des
  *   noms NON_VERIFIE refuse l'envoi (REFUS). Le journal porte `annexe_fichiers`, `annexe_ko` et `annexe_cites`. Refusée (code 2) hors de relire.
  *   Secrets (TF-3253) : avant tout lancement de relire, concevoir et image, `oracle-secrets.mjs` du skill frère quality-oracles juge le dossier tel
  *   que l'agent le verra, consigne posée comprise, copié dans la zone du lanceur ; un verdict autre que PASS, un oracle absent ou une sortie
@@ -168,6 +169,9 @@ const PROCEDURE = join(DOSSIER_SKILL, "references", "installer-codex-et-gemini.m
 const REGLES_JUGEES = join(DOSSIER_SKILL, "references", "regles-jugees-concevoir.md");
 // T19 : les modèles par défaut et l'effort par geste vivent dans un référentiel daté et sourcé du skill, jamais ici.
 const REFERENTIEL_MODELES = join(DOSSIER_SKILL, "references", "modeles-tiers.json");
+// T5 (revue 20261217a) : les réglages de l'annexe projet/ (le forfait de délai) vivent dans une donnée datée et sourcée, lue seulement avec --annexe ;
+// AGENT_TIERS_REGLAGES_ANNEXE la remplace, comme AGENT_TIERS_BANC, pour les recettes.
+const REGLAGES_ANNEXE = process.env.AGENT_TIERS_REGLAGES_ANNEXE || join(DOSSIER_SKILL, "references", "reglages-annexe.json");
 // TF-2916 — les emplacements d'un gabarit que l'agent devait remplir. Le motif du retour est `/*__X__*/` (CSS, JS) ; les formes voisines
 // des gabarits courants sont jugées de même. Majuscules seulement : `__proto__`, `__dirname` et `{{x:1}}` sont du code ordinaire.
 // Chaque motif est retiré du texte une fois vu, pour qu'un `/*__X__*/` ne compte pas aussi comme son `__X__` intérieur.
@@ -453,9 +457,10 @@ const zone = mkdtempSync(join(tmpdir(), "agent-tiers-zone-"));
 zoneGeste = zone;
 // TF-3253 : l'annexe projet/ du geste relire, extraite du commit figé dans la zone du lanceur (scripts/annexe.mjs, importé seulement ici : une
 // copie du lanceur sans ce module garde tous les autres gestes). Rien n'entre dans le dossier avant la porte des noms et l'oracle des secrets (T12).
-let annexe = null, moduleAnnexe = null;
+let annexe = null, moduleAnnexe = null, reglagesAnnexe = null;
 if (reste.includes("--annexe")) {
   if (existsSync(join(dossier, DOSSIER_ANNEXE))) refus(`le dossier jetable porte déjà ${DOSSIER_ANNEXE}/ : ce nom est réservé à l'annexe, renommer ce dossier de l'entrée ou relancer sans --annexe`);
+  reglagesAnnexe = lireReglagesAnnexe();
   try { moduleAnnexe = await import(new URL("./annexe.mjs", import.meta.url).href); } catch { refus("module de l'annexe absent (scripts/annexe.mjs à côté du lanceur) : --annexe ne peut pas se jouer"); }
   const r = moduleAnnexe.resoudreAnnexe(opt("--annexe"), opt("--commit"));
   if (r.message) refus(r.message);
@@ -509,8 +514,12 @@ if (agent === "antigravity" && modeleExplicite) {
   if (suffixe && !opt("--effort")) effort = suffixe;
 }
 const modele = modeleExplicite || (agent === "antigravity" ? modeleSelonEffort(referentiel.modeles[agent], effort) : referentiel.modeles[agent]);
-// TF-3253 : le délai par défaut de relire suit ce que l'agent relit, hors annexe (consultée, pas relue en entier).
-const delai = Number(opt("--delai") || (geste === "concevoir" ? 600 : geste === "transcrire" ? 900 : geste === "relire" ? delaiDeRelecture([...vue, ...extras].filter((x) => !x.annexe)) : 400));
+// TF-3253 : le délai par défaut de relire suit ce que l'agent relit, hors annexe (consultée, pas relue en entier). T5 (revue 20261217a) : l'annexe
+// allonge pourtant la relecture (de 137 à 232 s pour Codex, de 238 à 304 s pour Gemini à entrée égale) : un forfait, lu dans reglages-annexe.json,
+// s'ajoute au délai par défaut, le tout borné à 1 800 s ; un --delai explicite prime et n'ajoute rien.
+const forfaitAnnexe = geste === "relire" && annexe && !opt("--delai") ? reglagesAnnexe.forfaitDelaiS : 0;
+if (annexeSortie) annexeSortie.forfait_delai_s = forfaitAnnexe;
+const delai = Number(opt("--delai") || (geste === "concevoir" ? 600 : geste === "transcrire" ? 900 : geste === "relire" ? delaiDeRelecture([...vue, ...extras].filter((x) => !x.annexe), forfaitAnnexe) : 400));
 if (!(delai > 0)) refus("--delai : une durée en secondes, positive");
 // TF-2915 : le geste relire n'accorde à Antigravity que read_file (voir `allow` plus bas) ; le mode sans interaction refuse tout
 // autre outil, sans pouvoir le demander, et une commande tentée faisait échouer le geste en « json illisible ». La consigne
@@ -1127,10 +1136,10 @@ function empreinteOuNulle(p) { try { return empreinteFichier(p); } catch { retur
  * dossier tel qu'il le verra (copie pseudonymisée et table de correspondance comprises), borné à 1 800 s ; un --delai explicite prime. Le fait : sur 816 Ko,
  * Codex a fini en 373 s sur 400 et Gemini a été coupé à 404 s ; son second essai a demandé 462 s (revue 20261215b).
  */
-function delaiDeRelecture(vueDossier) {
+function delaiDeRelecture(vueDossier, forfaitAnnexe = 0) {
   let octets = 0;
   for (const x of vueDossier) { try { octets += x.donnees ? x.donnees.length : statSync(x.chemin).size; } catch { /* illisible : compté nul */ } }
-  return Math.min(1800, 400 + Math.ceil(octets / 1024 / 4));
+  return Math.min(1800, 400 + Math.ceil(octets / 1024 / 4) + forfaitAnnexe);
 }
 
 /**
@@ -1564,6 +1573,21 @@ function lireReferentiel() {
   for (const a of AGENTS) modeles[a] = champ(j && j.modeles && j.modeles[a] && j.modeles[a].modele, `modeles.${a}.modele`);
   for (const g of GESTES_AGENTS) effort[g] = champ(j && j.effort_par_geste && j.effort_par_geste[g], `effort_par_geste.${g}`);
   return { modeles, effort };
+}
+
+/**
+ * T5 (revue 20261217a) : lit references/reglages-annexe.json, la donnée datée et sourcée des réglages de l'annexe projet/. Appelée seulement quand
+ * --annexe est donné. Absent, illisible ou incomplet : refus (code 2), jamais un forfait muet. Rend { forfaitDelaiS }.
+ */
+function lireReglagesAnnexe() {
+  let j = null;
+  try { const brut = readFileSync(REGLAGES_ANNEXE, "utf8"); j = JSON.parse(brut.charCodeAt(0) === 0xFEFF ? brut.slice(1) : brut); }
+  catch { refus(existsSync(REGLAGES_ANNEXE) ? `réglages de l'annexe illisibles : ${REGLAGES_ANNEXE} (un JSON est attendu) ; aucun forfait n'est supposé` : `fichier de référence absent : ${REGLAGES_ANNEXE} (réglages de l'annexe : forfait de délai) ; aucun forfait n'est supposé`); }
+  const incomplet = (nom) => refus(`réglages de l'annexe incomplets : ${nom} (${REGLAGES_ANNEXE})`);
+  const d = j && j.delai_relire;
+  if (!d || typeof d !== "object") incomplet("delai_relire manque");
+  if (!Number.isInteger(d.forfait_annexe_s) || d.forfait_annexe_s < 0 || d.forfait_annexe_s > 1800) incomplet("delai_relire.forfait_annexe_s manque ou n'est pas un nombre entier de secondes de 0 à 1 800");
+  return { forfaitDelaiS: d.forfait_annexe_s };
 }
 
 /** T15 : le premier fichier que `candidats(dossier)` désigne, dossier par dossier du PATH ; null sinon. */

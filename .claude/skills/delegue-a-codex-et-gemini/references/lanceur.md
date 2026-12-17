@@ -186,7 +186,15 @@ ajoute, consultable et non à relire.
   lance aucune commande. La consigne de `relire` porte un paragraphe : `projet/` est une annexe à consulter pour vérifier une
   prémisse, pas à relire en entier, figée au commit nommé, et un constat posé sur elle cite `projet/<chemin>` et la ligne.
   L'inventaire garde les fichiers de l'entrée et résume l'annexe en une ligne qui nomme l'index ; la borne de 200 ne la compte pas.
-- **Délai et journal.** Le délai par défaut de `relire` se calcule hors annexe. Le journal ajoute `annexe_fichiers`, `annexe_ko`
+- **Délai (T5, revue 20261217a).** Le délai par défaut de `relire` se calcule hors annexe, puis un forfait d'annexe s'y ajoute,
+  le tout borné à 1 800 s ; un `--delai` explicite prime et n'ajoute rien. Le forfait, 150 s, vit dans `references/reglages-annexe.json`
+  (donnée datée et sourcée, lue seulement avec `--annexe` ; absente, illisible ou incomplète, elle refuse l'appel en code 2) et la
+  sortie le dit : `annexe.forfait_delai_s` (0 avec `--delai`). Calibrage, mesuré sur le journal des gestes lu le 17/12/2026
+  (6 gestes à annexe de 1 615 à 1 656 fichiers) : à même taille d'entrée, l'annexe ajoute 47 et 95 s chez Codex, 58 et 66 s chez Gemini
+  (4 paires, plus grand excès 95 s) ; le cas qui a motivé la revue, Gemini à 603 s sur 698 accordées (86 %), passe à 71 % avec 150 s.
+  150 s vaut 1,6 fois le plus grand excès mesuré. Non mesuré : une annexe d'une autre taille (le forfait est fixe) et une entrée de
+  plus de 1 189 Ko avec annexe ; la donnée dit à partir de quand remesurer. Source, paires et choix : le fichier de données.
+- **Journal.** Le journal ajoute `annexe_fichiers`, `annexe_ko`
   et `annexe_cites` : les fichiers distincts de `projet/` cités dans les constats, `preuves_lecture` et `fichiers_consultes` de la
   sortie JSON (`fichiers_lus` ne compte pas) ; `taille_entree_ko` et `nb_fichiers` restent hors annexe.
 - **Sortie.** `annexe` {depot, commit, fichiers, ko, exclus, motifs, renommes, index, cites}, `cites` seulement avec un JSON lu.
