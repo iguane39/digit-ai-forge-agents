@@ -249,7 +249,10 @@ if (etat) for (const a of AGENTS) {
   if (a === relancer) motifsReprise[a] = "relance demandée par --relancer";
   else if (!existsSync(f)) motifsReprise[a] = "sortie de la tâche finie disparue de sorties/ : tâche relancée";
   else if (t.empreinte_sortie !== empreinte(f)) motifsReprise[a] = "sortie de la tâche finie modifiée depuis sa fin (empreinte) : tâche relancée";
-  else { finies.push(a); delete t.motif_reprise; }
+  else {
+    const change = livrableChange(a, t);   // T13 : le manifeste des livrables, après la sortie
+    if (change) motifsReprise[a] = change; else { finies.push(a); delete t.motif_reprise; }
+  }
 }
 if (relancer && !etatPoste.disponibles.includes(relancer)) refus(`--relancer ${relancer} : ${NOMS[relancer]} n'est pas prêt sur ce poste`);
 let aLancer = AGENTS.filter((a) => !finies.includes(a) && etatPoste.disponibles.includes(a));
@@ -379,27 +382,52 @@ function motifRelance(s) {
 }
 
 /** V1 : les livrables d'un agent sont l'union de `fichiers_ecrits`, des noms de --livrables et de --nom, présents et non vides dans sa copie.
- *  Chaque copie se vérifie par son empreinte avant que la copie de l'agent puisse s'effacer ; une copie non vérifiée se nomme. */
+ *  Chaque copie se vérifie par son empreinte avant que la copie de l'agent puisse s'effacer ; une copie non vérifiée se nomme.
+ *  T13 (revue 20261217a) : un fichier resté identique à celui de l'entrée n'est pas un livrable et ne ressort jamais (`inchanges`) ; un geste en FAIL
+ *  ne ressort que les fichiers que le contrôle des livrables du lanceur a admis (son champ `livrables`, absent d'un FAIL ordinaire : aucun) ;
+ *  le manifeste rend l'empreinte de chaque fichier ressorti, pour que la reprise contrôle les livrables et pas seulement la sortie. */
 function sauverLivrables(agent, s) {
-  const dossierAgent = join(travail, agent), noms = new Set(), sortis = [], nonVerifiees = [];
+  const dossierAgent = join(travail, agent), noms = new Set(), sortis = [], nonVerifiees = [], inchanges = [], manifeste = {};
   const ajouter = (f) => { if (typeof f !== "string") return; const n = f.trim().replace(/\\/g, "/").replace(/^(\.\/)+/, ""); if (n) noms.add(n); };
-  for (const f of Array.isArray(s.fichiers_ecrits) ? s.fichiers_ecrits : []) ajouter(f);
-  for (const f of (o["--livrables"] || "").split(",")) ajouter(f);
-  if (o["--nom"]) ajouter(o["--nom"]);
+  if (s.verdict === "FAIL") { for (const f of Array.isArray(s.livrables) ? s.livrables : []) ajouter(f); }
+  else {
+    for (const f of Array.isArray(s.fichiers_ecrits) ? s.fichiers_ecrits : []) ajouter(f);
+    for (const f of (o["--livrables"] || "").split(",")) ajouter(f);
+    if (o["--nom"]) ajouter(o["--nom"]);
+  }
   for (const f of noms) {
     const src = join(dossierAgent, ...f.split("/"));
     if (!dedans(src, dossierAgent)) continue;   // un nom qui sort de la copie n'est pas un livrable
     let st = null; try { st = statSync(src); } catch { /* absent */ }
     if (!st || !st.isFile() || st.size === 0) continue;
+    let identique = false;
+    try { const ent = join(entree, ...f.split("/")); identique = statSync(ent).isFile() && empreinte(ent) === empreinte(src); } catch { /* absent de l'entrée : un fichier neuf */ }
+    if (identique) { inchanges.push(f); continue; }
     const dst = join(travail, "livrables", agent, ...f.split("/"));
     try {
       mkdirSync(dirname(dst), { recursive: true });
       copyFileSync(src, dst);
-      if (empreinte(dst) !== empreinte(src)) throw new Error("empreinte différente");
-      sortis.push(`livrables/${agent}/${f}`);
+      const sha = empreinte(dst);
+      if (sha !== empreinte(src)) throw new Error("empreinte différente");
+      sortis.push(`livrables/${agent}/${f}`); manifeste[f] = sha;
     } catch { nonVerifiees.push(f); }
   }
-  return { sortis, nonVerifiees };
+  return { sortis, nonVerifiees, inchanges, manifeste };
+}
+/** T13 : à la reprise d'une tâche finie, chaque livrable de son manifeste se retrouve sous livrables/<agent>/ avec la même empreinte ; rend le motif
+ *  de relance du premier qui a changé ou disparu, ou null. Un état écrit avant le manifeste n'en porte pas : rien à contrôler (non jugé). */
+function livrableChange(agent, t) {
+  const m = t.manifeste && t.manifeste.livrables;
+  if (!m || typeof m !== "object") return null;
+  const base = join(travail, "livrables", agent);
+  for (const [f, sha] of Object.entries(m)) {
+    const p = join(base, ...f.split("/"));
+    if (!dedans(p, base)) return `livrable ${f} hors de livrables/${agent}/ dans le manifeste : tâche relancée`;
+    let st = null; try { st = statSync(p); } catch { /* disparu */ }
+    if (!st || !st.isFile()) return `livrable ${f} disparu de livrables/${agent}/ depuis la fin de la tâche : tâche relancée`;
+    if (empreinte(p) !== sha) return `livrable ${f} modifié depuis la fin de la tâche (empreinte du manifeste) : tâche relancée`;
+  }
+  return null;
 }
 
 // V21 : les copies que cette exécution crée, les seules qu'elle efface à la fin.
@@ -424,6 +452,9 @@ async function tache(agent) {
     t.empreinte_sortie = createHash("sha256").update(texte).digest("hex");
     const l = sauverLivrables(agent, s);
     t.livrables = l.sortis; t.copies_non_verifiees = l.nonVerifiees;
+    // T13 : le manifeste d'empreintes de l'essai gardé, et les fichiers rendus identiques à l'entrée, qui ne sont pas ressortis.
+    t.manifeste = { essai: t.essais, livrables: l.manifeste };
+    if (l.inchanges.length) t.livrables_inchanges = l.inchanges; else delete t.livrables_inchanges;
     t.etat = "finie"; t.verdict = s.verdict; t.fin = new Date().toISOString(); delete t.pid; ecrireEtat();
     return s;
   }
@@ -486,7 +517,7 @@ const resume = (a) => {
   return { verdict: s.verdict, statut: masque(s.statut ?? null), motif, ...(motif === null && erreur && s.verdict !== "PASS" ? { erreur_fin: erreur.slice(-300) } : {}),
     ...(s.message ? { message: masque(s.message) } : {}), ...(s.avertissement ? { avertissement: masque(s.avertissement) } : {}), ...(s.alerte_noms ? { alerte_noms: masque(s.alerte_noms) } : {}),
     duree_s: s.duree_s ?? null, essais: t.essais ?? null, relance: masque(t.motif_relance || null), ...(t.motif_reprise ? { reprise: masque(t.motif_reprise) } : {}),
-    sortie: `sorties/${a}.json`, livrables: t.livrables || [], ...(reglagesAnnexe(s) ? { reglages_annexe: reglagesAnnexe(s) } : {}),
+    sortie: `sorties/${a}.json`, livrables: t.livrables || [], ...((t.livrables_inchanges || []).length ? { livrables_inchanges: t.livrables_inchanges } : {}), ...(reglagesAnnexe(s) ? { reglages_annexe: reglagesAnnexe(s) } : {}),
     ...(nonVerifiees.length ? { copies_non_verifiees: nonVerifiees, dossier_garde: join(travail, a) } : {}), fichiers_ecrits: (s.fichiers_ecrits || []).length,
     controle_noms: s.controle_noms ? s.controle_noms.verdict : null, controle_secrets: s.controle_secrets ? s.controle_secrets.verdict : null };
 };

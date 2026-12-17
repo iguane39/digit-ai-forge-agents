@@ -848,7 +848,14 @@ if (aveuErreur) {
   // V7 (interface 3 de la campagne trio-1.14) : `aveu_erreur` dit au Trio que ce FAIL est un aveu ; il relance sur ce seul champ, jamais sur une clé `erreur`.
   fin("FAIL", { ...corps, aveu_erreur: true, motif: `${NOMS[agent]} déclare une erreur dans son JSON, sans aucun constat substantiel à côté (ni défaut, ni proposition, ni note supérieure à 0, ni extrait vérifié) : « ${aveuErreur} ». Ce n'est pas une relecture sans défaut : rien n'a été lu. Relance le geste une fois après avoir vérifié la consigne d'outil et que le dossier contient le fichier à relire, ou fais la relecture par Claude.` }, 1);
 }
-if (statut === "ok" && json !== null && jsonSansValeur(json)) {
+if (statut === "ok" && json !== null && geste === "concevoir" && jsonSansValeur(json)) {
+  // R4 (reste du premier lot de la revue 20261217a, TF-3047) : en conception, la réponse JSON est un compte rendu, jamais le livrable (T1) : un compte
+  // rendu valide mais vide (`{"livrables":[],"notes":""}`) n'est pas la trace d'une relecture qui n'a rien lu, et son motif (« n'a probablement lu aucun
+  // fichier ») est celui de relire. Il ne saute plus le contrôle des livrables ni les oracles de design ; un avertissement le dit.
+  corps.json_vide = true;
+  corps.avertissement = `${NOMS[agent]} : le JSON demandé par --json est un compte rendu valide mais vide (aucune valeur renseignée) : en conception le verdict tient aux fichiers écrits, jugés par le contrôle des livrables et les oracles de design.`;
+}
+if (statut === "ok" && json !== null && geste !== "concevoir" && jsonSansValeur(json)) {
   // TF-3047 : un JSON au schéma dont aucune valeur n'est renseignée est la trace d'une relecture qui n'a rien lu, pas une relecture sans défaut :
   // une relecture à charge sans défaut porte au moins une note ou une preuve de ce qu'elle a lu. Il n'est ni PASS ni FAIL : PARTIEL, le JSON reste
   // dans la sortie, Claude décide de relancer une fois ou de faire la relecture seul.
@@ -2166,9 +2173,10 @@ function journaliser(sortie) {
  * oracles }] } ; une page FAIL si un oracle dit FAIL ou dépasse la borne, SKIP si aucun n'a jugé. Aucun oracle sur le poste, aucune page HTML,
  * ou AGENT_TIERS_ORACLES_DESIGN=0 : joue false et le motif. Les captures vont dans un dossier temporaire, jamais dans le dossier jetable.
  * Synchrone. Non jugé : au dépassement, seul le chef de l'oracle est arrêté (spawnSync), pas ses descendants.
- * V5 (revue 20261215b) : chaque oracle est joué (PASS rendu en code 0, FAIL en code 1), sauté (code 2, verdict SKIP, non lancé, absent du poste) ou
- * planté (sortie illisible, verdict et code incohérents, autre code, borne dépassée) ; un oracle planté rend la page FAIL d'exécution (`plante`),
- * jamais SKIP. V20 : sans FORGE_ROOT, la racine du parc est le dossier qui porte le dépôt du skill (<racine>/<dépôt>/.claude/skills/<skill>), comme
+ * V5 (revue 20261215b) : chaque oracle est joué (PASS rendu en code 0, FAIL en code 1), sauté (code 2 sans verdict PASS ni FAIL, verdict SKIP, non lancé,
+ * absent du poste) ou planté (sortie illisible, verdict et code incohérents, autre code, borne dépassée) ; un oracle planté rend la page FAIL d'exécution
+ * (`plante`), jamais SKIP. T12 (revue 20261217a) : un verdict PASS ou FAIL rendu avec le code 2, et la borne par page épuisée avant run-oracles-design.mjs,
+ * sont des plantages aussi. V20 : sans FORGE_ROOT, la racine du parc est le dossier qui porte le dépôt du skill (<racine>/<dépôt>/.claude/skills/<skill>), comme
  * verifier-regles-jugees.mjs ; un oracle absent figure à chaque page en sauté, avec son chemin. La fonction n'emploie que spawnSync, existsSync,
  * mkdtempSync, rmSync, join, dirname, tmpdir et DOSSIER_SKILL : recette-lancement.mjs l'extrait et la joue avec ces seuls noms.
  */
@@ -2192,7 +2200,10 @@ function jouerOraclesDesign(dossierPages, pages) {
     const brut = String(r.stdout || "").trim();
     let j = null;
     try { j = JSON.parse(brut); } catch { const a = brut.indexOf("{"), b = brut.lastIndexOf("}"); try { j = a >= 0 && b > a ? JSON.parse(brut.slice(a, b + 1)) : null; } catch { j = null; } }
-    if (r.status === 2 || (j && j.verdict === "SKIP")) return { verdict: "SKIP", bloquants: null, motif: `oracle indisponible ou indéterminé (${j && j.verdict === "SKIP" ? "verdict SKIP, " : ""}code ${r.status})` };
+    // T12 (revue 20261217a) : le code 2 est celui d'un oracle qui n'a pas pu juger ; un verdict PASS ou FAIL rendu avec ce code est un couple incohérent,
+    // plantage plus bas, et non plus un SKIP qui laisse passer la page.
+    const verdictRendu = !!(j && ["PASS", "FAIL"].includes(j.verdict));
+    if ((r.status === 2 && !verdictRendu) || (j && j.verdict === "SKIP")) return { verdict: "SKIP", bloquants: null, motif: `oracle indisponible ou indéterminé (${j && j.verdict === "SKIP" ? "verdict SKIP, " : ""}code ${r.status})` };
     // V5 : PASS en code 0 et FAIL en code 1 sont des verdicts ; toute autre sortie est un plantage, plus jamais un SKIP lu « aucun FAIL ».
     if (j && ((j.verdict === "PASS" && r.status === 0) || (j.verdict === "FAIL" && r.status === 1))) return { verdict: j.verdict, bloquants: compter(j) };
     const erreur = String(r.stderr || "").trim().split(/\r?\n/).pop().slice(-160);
@@ -2210,7 +2221,8 @@ function jouerOraclesDesign(dossierPages, pages) {
       oracles.render_page = avecRender ? jouer(renderPage, [abs, "--output", "json", "--out", join(captures, String(resultats.length + 1))], borneMs, blocsRender) : { verdict: "SKIP", bloquants: null, motif: `absent (${renderPage})` };
       if (avecRun) {
         const resteMs = borneMs - (Date.now() - debut);
-        oracles.run_oracles_design = resteMs < 5000 ? { verdict: "SKIP", bloquants: null, motif: `borne de ${Math.round(borneMs / 1000)} s par page atteinte avant cet oracle` } : jouer(runOracles, [abs, "--maquette", "--json-only"], resteMs, blocsRun);
+        // T12 : la borne épuisée avant cet oracle n'est pas un oracle sauté : la page n'est pas jugée, FAIL d'exécution comme un oracle qui dépasse sa borne.
+        oracles.run_oracles_design = resteMs < 5000 ? { verdict: "FAIL", plante: true, bloquants: null, motif: `borne de ${Math.round(borneMs / 1000)} s par page atteinte avant cet oracle : la page n'est pas jugée, elle n'est pas rendue comme sans défaut` } : jouer(runOracles, [abs, "--maquette", "--json-only"], resteMs, blocsRun);
       } else oracles.run_oracles_design = { verdict: "SKIP", bloquants: null, motif: runAbsent };
       const vs = Object.values(oracles);
       const comptes = vs.map((o) => o.bloquants).filter((n) => Number.isFinite(n));

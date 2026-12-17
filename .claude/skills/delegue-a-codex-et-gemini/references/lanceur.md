@@ -96,6 +96,9 @@ options communes : --sortie <f> · --delai <s> · --modele <id> · --effort <niv
   non prouvé, contredit, non concluant, ou à confirmer par la lecture de `tentatives.txt`.
 - **Oracles de design (T18, V5, V20).** Un oracle qui plante ou rend une sortie illisible donne une page FAIL d'exécution
   (`plante`) et un `concevoir` PARTIEL ; le résumé de `controle.oracles_design` dit les oracles joués, sautés et plantés.
+  Un oracle sort en code 2 pour dire qu'il n'a pas pu juger : sans verdict, ou au verdict SKIP, il est sauté ; avec un verdict PASS ou FAIL,
+  le couple est incohérent et l'oracle est planté. La borne par page épuisée avant `run-oracles-design.mjs` le plante aussi : la page
+  n'est pas jugée, elle n'est plus rendue en SKIP et PASS (T12, revue 20261217a).
   `run-oracles-design.mjs` se trouve sans `FORGE_ROOT`, par la racine déduite du skill, comme dans `verifier-regles-jugees.mjs`.
 - **Image (T3, V26).** Le PNG se lit bloc par bloc jusqu'à `IEND`, 64 Mo au plus : un fichier tronqué après l'en-tête est
   refusé. Les CRC et la décompression ne sont pas jugés.
@@ -269,6 +272,7 @@ ajoute, consultable et non à relire.
 | `FAIL` (1) | `relire --json` | une clé `erreur` (ou `error`) renseignée sans constat substantiel, même à côté de métadonnées (`relecteur`, `avis_global`…) (T1, TF-3053) | `aveu_erreur: true`, `motif` qui cite l'agent |
 | `PARTIEL` (4) | `relire --json` | extraits : plus de 20 % des extraits contrôlés introuvables ou non vérifiables, ou 3 introuvables au moins ; un extrait de moins de 15 caractères est non vérifiable (T4, V6) | `controle_extraits` {total, verifies, introuvables, non_verifiables} |
 | `PASS` ou `PARTIEL` | `concevoir --json` | la réponse finale n'est pas un JSON lisible, mais des livrables sont écrits : le JSON est un compte rendu, jamais le livrable, les fichiers suivent le contrôle des livrables et les oracles de design (T1, revue 20261217a). Sans livrable écrit : FAIL, motif qui nomme le JSON illisible | `json_illisible: true`, `avertissement` ; la consigne posée rappelle le JSON attendu |
+| `PASS`, `PARTIEL` ou `FAIL` | `concevoir --json` | le compte rendu est un JSON valide mais vide (`{"livrables":[],"notes":""}`) : il ne vaut pas le PARTIEL « n'a probablement lu aucun fichier » de `relire` ; le contrôle des livrables et les oracles de design jugent les fichiers, FAIL sans fichier écrit (R4, revue 20261217a) | `json_vide: true`, `avertissement` |
 | `FAIL` (1) | `relire` | un fichier d'entrée modifié ou supprimé pendant la relecture (T22) ; un fichier neuf n'ajoute qu'un `avertissement` | `motif` |
 | `FAIL` (1) | `relire --json` | JSON illisible (en `concevoir`, voir T1 plus bas : un compte rendu illisible ne fait pas échouer) ; le JSON brut se lit désormais avant tout bloc de code (T2) | `reponse` |
 | `FAIL` (1) | `relire`, Antigravity | une permission refusée (TF-2915) ; aucun contournement n'existe | `outil_refuse`, `motif` |
@@ -276,7 +280,7 @@ ajoute, consultable et non à relire.
 | `PARTIEL` (4) | `concevoir` | délai atteint, livrables écrits (TF-2856) | `livrables`, `motif` |
 | `FAIL` ou `PARTIEL` | `concevoir` | un livrable déclaré par `--livrables` manque, ou est resté identique à l'entrée : FAIL, ou PARTIEL si d'autres sont exploitables (T3, V2) | `livrables_manquants`, `livrables_inchanges` |
 | `PARTIEL` (4) | `concevoir` | emplacement de gabarit non rempli, erreur JavaScript au chargement, ou banc de chargement en panne, rendu comme erreur de chargement et non plus comme « non vérifié » (TF-2916, T5) | `livrables_suspects`, `emplacements_non_remplis`, `erreurs_chargement` |
-| `PARTIEL` (4) | `concevoir` | une page FAIL à `render_page.py` ou à `run-oracles-design.mjs`, joués par le lanceur après le contrôle des livrables, ou un oracle planté (T18, V5) | `oracles_design` {joue, motif, resultats: [{page, verdict, bloquants, plante, oracles}]} ; `controle.oracles_design` résume joués, sautés et plantés ; oracles absents : PASS, et `controle` le dit |
+| `PARTIEL` (4) | `concevoir` | une page FAIL à `render_page.py` ou à `run-oracles-design.mjs`, joués par le lanceur après le contrôle des livrables, ou un oracle planté, y compris par un code 2 au verdict PASS ou FAIL ou par la borne par page épuisée (T18, V5, T12) | `oracles_design` {joue, motif, resultats: [{page, verdict, bloquants, plante, oracles}]} ; `controle.oracles_design` résume joués, sautés et plantés ; oracles absents : PASS, et `controle` le dit |
 | `FAIL` (1) | `image` | fichier demandé absent, vide, sans signature PNG ou tronqué avant `IEND` ; un PNG valide donne ses dimensions, lues dans l'en-tête (T3, V26) | `motif` |
 | `PARTIEL` (4) | `transcrire` | horodatages en recul ou illisibles, couverture hors de 85 à 105 % de `--duree`, tours invalides (T11) | `controle` ; aucun tour valide : FAIL |
 
@@ -373,15 +377,19 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
   `--delai` égal à 2 × `delai_s`, un PARTIEL de relecture dont `preuve_lecture.ok` est faux, un FAIL d'aveu (`aveu_erreur`), et, en `relire`, un FAIL au
   statut `json illisible` ou `erreur de protocole` (T8, revue 20261217a) ; tout autre verdict se rend tel quel, et un PARTIEL au délai garde ses livrables (V7).
 - Garde l'état dans `<travail>/trio-etat.json`, version 2 : `demande`, empreintes de l'entrée et de la consigne, empreinte de
-  chaque sortie. `--reprendre` (avec `--travail`) ne relance pas une tâche finie dont la sortie est intacte, relance une tâche
-  interrompue ou dont la sortie a disparu ou changé, et refuse une entrée ou une consigne modifiée, un état de version 1, une
+  chaque sortie, et par tâche un manifeste `manifeste` {essai, livrables : nom → SHA-256} des livrables ressortis (T13, revue 20261217a).
+  `--reprendre` (avec `--travail`) ne relance pas une tâche finie dont la sortie et les livrables du manifeste sont intacts, relance une tâche
+  interrompue ou dont la sortie a disparu ou changé, ou dont un livrable a disparu de `livrables/<agent>/` ou changé d'empreinte (le motif
+  `reprise` le nomme, la relance remet le livrable), et refuse une entrée ou une consigne modifiée, un état de version 1, une
   autre demande ou une tâche dont le processus vit encore. `--relancer <agent>` relance un agent fini, en échec ou non, sur le
   même `--travail`, l'essai suivant gardé dans `sorties/` (V8) ; le compteur de relances de cet agent repart à 0, il garde sa relance
   automatique (T8).
 - Ressort dans `<travail>/livrables/<agent>/` l'union de `fichiers_ecrits`, des noms de `--livrables` et de `--nom` présents et
   non vides, vérifie chaque copie par empreinte, garde chaque essai dans `<travail>/sorties/`, puis retire les seules copies que
   l'exécution a créées, sauf `--garder` ; une copie non vérifiée garde le dossier de l'agent (`copies_non_verifiees`,
-  `dossier_garde`) (V1).
+  `dossier_garde`) (V1). Un fichier resté identique à celui de l'entrée ne ressort jamais, même nommé par `--livrables` (le résumé le
+  liste dans `livrables_inchanges`) ; un agent en FAIL ne ressort que les fichiers que le contrôle des livrables du lanceur a admis,
+  ceux de son champ `livrables`, absent d'un FAIL ordinaire : aucun (T13).
 - Rend `{verdict, agents: {codex, antigravity}, croisement, revelation, annonce, consigne}`, sans aucun texte de constat. Le résumé
   de chaque agent recopie `motif`, `statut`, `message`, `avertissement` et `alerte_noms` du lanceur, et `erreur_fin` quand le motif
   manque, avec les noms de Codex, de Gemini, d'Antigravity, de GPT et les identifiants de `references/modeles-tiers.json`

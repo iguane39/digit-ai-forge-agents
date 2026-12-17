@@ -128,6 +128,16 @@ else if (mode === "sans-liste") {
   if (geste === "image") fs.writeFileSync(path.join(dossier, opt("--nom")), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
   [s, code] = [{ ...base, verdict: "PASS", statut: "ok", fichiers_ecrits: [], json: null }, 0];
 }
+else if (mode === "inchange") {
+  // T13 (revue 20261217a) : le geste écrit direction.md et laisse doc.md, copié de l'entrée, tel quel.
+  fs.writeFileSync(path.join(dossier, "direction.md"), "# Direction de l'agent");
+  [s, code] = [{ ...base, verdict: "PASS", statut: "ok", fichiers_ecrits: ["direction.md"], json: null }, 0];
+}
+else if (mode === "fail-ecrit" || mode === "fail-admis") {
+  // T13 : un FAIL qui a écrit 2 fichiers ; « fail-admis » dit en plus lequel le contrôle des livrables a admis (champ \`livrables\` du lanceur).
+  fs.writeFileSync(path.join(dossier, "maquette.html"), "<html>admise</html>"); fs.writeFileSync(path.join(dossier, "bad.html"), "<html>refusée</html>");
+  [s, code] = [{ ...base, verdict: "FAIL", statut: "ok", fichiers_ecrits: ["maquette.html", "bad.html"], ...(mode === "fail-admis" ? { livrables: ["maquette.html"] } : {}), json: null, motif: "livrable refusé par le contrôle" }, 1];
+}
 else if (mode === "piege-copie") {
   // V1 : la copie du livrable ne peut pas se faire (un dossier occupe déjà sa place sous livrables/).
   fs.writeFileSync(path.join(dossier, "maquette.html"), "<html>variante</html>");
@@ -482,6 +492,49 @@ check("V1 ROUGE→VERT : une copie de livrable qui ne se vérifie pas garde le d
   const r = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--travail", c.travail], { FAUX_JOURNAL: c.journal, FAUX_CODEX: "piege-copie", FAUX_DISPONIBLES: "codex" });
   ok(r.j.agents && (r.j.agents.codex.copies_non_verifiees || []).join() === "maquette.html", `exit ${r.code} ${JSON.stringify(r.j.agents && r.j.agents.codex)} ${r.err.slice(-300)}`);
   ok(existsSync(join(c.travail, "codex", "maquette.html")), "le dossier de l'agent a été effacé alors que la copie de son livrable a échoué");
+});
+// ——— T13 (revue 20261217a) : manifeste des livrables, reprise, livrable inchangé, geste en FAIL ———
+const concevoirTrio = (c, plus = [], env = {}) => lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--livrables", "maquette.html", "--travail", c.travail, ...plus], { FAUX_JOURNAL: c.journal, ...env });
+check("T13 ROUGE→VERT : trio-etat.json garde par agent un manifeste d'empreintes des livrables ressortis (essai, nom, SHA-256) ; --reprendre sans toucher aux livrables ne relance personne", () => {
+  const c = nouveau("t13-manifeste");
+  const r = concevoirTrio(c);
+  ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${r.j.message || ""}`);
+  for (const a of ["codex", "antigravity"]) {
+    const m = etatTrio(c).taches[a].manifeste;
+    ok(m && m.essai === 1 && m.livrables && Object.keys(m.livrables).join() === "maquette.html" && /^[0-9a-f]{64}$/.test(m.livrables["maquette.html"]), `${a} : manifeste ${JSON.stringify(m)}`);
+  }
+  const r2 = concevoirTrio(c, ["--reprendre"]);
+  ok(r2.code === 0 && r2.j.verdict === "PASS" && appelsDe(c, "codex").length === 1 && appelsDe(c, "antigravity").length === 1 && !r2.j.agents.codex.reprise, `reprise intacte : exit ${r2.code} ${JSON.stringify(r2.j.agents || {})}`);
+});
+check("T13 ROUGE→VERT : un livrable modifié, ou disparu, entre 2 appels de --reprendre relance l'agent qui l'a rendu, et lui seul ; la relance remet le livrable et un manifeste neuf", () => {
+  const c = nouveau("t13-reprise");
+  concevoirTrio(c);
+  const livre = (a) => join(c.travail, "livrables", a, "maquette.html");
+  writeFileSync(livre("codex"), "<html>retouché à la main entre 2 appels</html>");
+  const r = concevoirTrio(c, ["--reprendre"]);
+  ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${r.j.message || ""}`);
+  ok(appelsDe(c, "codex").length === 2 && appelsDe(c, "antigravity").length === 1, `appels : codex ${appelsDe(c, "codex").length} (attendu 2), antigravity ${appelsDe(c, "antigravity").length} (attendu 1)`);
+  ok(/livrable/.test(r.j.agents.codex.reprise || "") && /maquette\.html/.test(r.j.agents.codex.reprise || "") && /modifi/.test(r.j.agents.codex.reprise || ""), `motif de reprise : ${r.j.agents.codex.reprise}`);
+  ok(readFileSync(livre("codex"), "utf8") === "<html>variante</html>" && etatTrio(c).taches.codex.manifeste.essai === 2, "le livrable n'est pas remis par la relance, ou le manifeste n'est pas celui du 2e essai");
+  rmSync(livre("antigravity"));
+  const r2 = concevoirTrio(c, ["--reprendre"]);
+  ok(appelsDe(c, "antigravity").length === 2 && appelsDe(c, "codex").length === 2 && /disparu/.test(r2.j.agents.antigravity.reprise || ""), `livrable disparu : codex ${appelsDe(c, "codex").length}, antigravity ${appelsDe(c, "antigravity").length}, ${r2.j.agents.antigravity.reprise}`);
+  ok(existsSync(livre("antigravity")), "le livrable disparu n'est pas remis par la relance");
+});
+check("T13 ROUGE→VERT : un livrable resté identique à l'entrée ne ressort jamais, même nommé par --livrables ; la sortie le dit (livrables_inchanges), le manifeste ne le porte pas", () => {
+  const c2 = nouveau("t13-inchange");
+  const r2 = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--livrables", "doc.md,direction.md", "--travail", c2.travail], { FAUX_JOURNAL: c2.journal, FAUX_CODEX: "inchange", FAUX_DISPONIBLES: "codex" });
+  ok(r2.code === 0 && r2.j.agents.codex.verdict === "PASS", `exit ${r2.code} ${JSON.stringify(r2.j.agents || {})}`);
+  ok((r2.j.agents.codex.livrables || []).join() === "livrables/codex/direction.md" && !existsSync(join(c2.travail, "livrables", "codex", "doc.md")), `livrables ressortis : ${JSON.stringify(r2.j.agents.codex.livrables)}`);
+  ok((r2.j.agents.codex.livrables_inchanges || []).join() === "doc.md" && Object.keys(etatTrio(c2).taches.codex.manifeste.livrables).join() === "direction.md", `inchangés : ${JSON.stringify(r2.j.agents.codex.livrables_inchanges)}, manifeste ${JSON.stringify(etatTrio(c2).taches.codex.manifeste)}`);
+});
+check("T13 ROUGE→VERT : un geste en FAIL ne ressort que les fichiers que le contrôle des livrables a admis : aucun sans champ livrables, seulement ceux qu'il nomme sinon", () => {
+  const a = nouveau("t13-fail-ecrit");
+  const ra = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--livrables", "maquette.html", "--travail", a.travail], { FAUX_JOURNAL: a.journal, FAUX_CODEX: "fail-ecrit", FAUX_DISPONIBLES: "codex" });
+  ok(ra.code === 1 && ra.j.agents.codex.verdict === "FAIL" && (ra.j.agents.codex.livrables || []).length === 0 && !existsSync(join(a.travail, "livrables", "codex")), `FAIL sans champ livrables : exit ${ra.code} ${JSON.stringify(ra.j.agents && ra.j.agents.codex)}`);
+  const b = nouveau("t13-fail-admis");
+  const rb = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--livrables", "maquette.html", "--travail", b.travail], { FAUX_JOURNAL: b.journal, FAUX_CODEX: "fail-admis", FAUX_DISPONIBLES: "codex" });
+  ok((rb.j.agents.codex.livrables || []).join() === "livrables/codex/maquette.html" && !existsSync(join(b.travail, "livrables", "codex", "bad.html")), `FAIL qui nomme un livrable admis : ${JSON.stringify(rb.j.agents && rb.j.agents.codex)}`);
 });
 check("ROUGE→VERT : la consigne de relire donne la commande confronter.mjs exacte : chemin absolu du script, --dossier vers l'entrée, les seules sources qui ont rendu une sortie", () => {
   const c = nouveau("commande-confronter");
