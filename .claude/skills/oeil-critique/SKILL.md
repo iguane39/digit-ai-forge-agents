@@ -2,7 +2,7 @@
 name: oeil-critique
 description: Analyse les échanges du poste depuis la dernière exécution, refus de hook compris, et rend la liste des modifications à faire à la Factory, sans écrire de code ni de règle. Sept missions — revue de code, intentions contre livraisons, réponse en une fois, architecture par palier, process attendus, existant et suppressions, agents (pistes au registre en candidat). Modifications automatiques exécutées ensuite par la session qui reçoit la liste ; majeures posées au format B, recommandation scellée avant l'affichage et dévoilée après le choix, cinq au plus par exécution. Repère par poste depuis le 20/10/2026. Use when / déclencher dès que l'utilisateur dit « œil critique », « /oeil-critique », demande l'analyse des échanges depuis la dernière fois, ou ce que la Factory devrait corriger d'après ses échanges récents. Ne pas déclencher pour une revue de code seule (→ code-review), pour juger un livrable fini (→ contre-expertise ou quality-oracles), ni pour relire un seul tour (→ relecture d'intention du pilot).
 metadata:
-  version: "1.6.2"
+  version: "1.6.3"
 ---
 
 # oeil-critique — analyser les échanges du poste et lister les modifications
@@ -64,6 +64,15 @@ d'une autre session Claude et l'avis du classifieur de sécurité en `injection`
 comptaient parmi les messages humains, dont un « Accord reçu » pris pour un GO de push (A5-20261216). Il masque aussi les valeurs
 de secrets (mot de passe, clé, jeton, URL à identifiants, `code=` de fonction, clé privée) avant la pseudonymisation : 3 lots sur 17
 en avaient trouvé en clair (A7-20261216).
+Version 1.6.3 du 16/12/2026, TF-3257, note `output/03-etudes/Digit-AI - Note - Premier controle de l annexe du Trio - 20261216c.md` du
+pilot : `extraire.mjs` lit d'abord ce que le harnais écrit sur l'auteur d'un message (`origin.kind`, `isMeta`, `isCompactSummary`,
+`turnOrigin`, `rowSource`) et ne garde le préfixe de texte qu'en repli, pour une session sans aucune origine. La revue du commit
+3f81f80 par Claude, Codex et Gemini avait trouvé 4 failles : `[SYSTEM NOTIFICATION` lu comme humain, `SubagentStop` et `SessionEnd`
+absents de la détection des hooks (et un humain qui écrit « Stop, ce hook bloque » capté comme retour de hook), un préfixe anglais
+ancré en tête, et le corps d'un message d'une autre session, arrivé en 2 blocs, resté humain. Relevé sur 636 transcripts du poste
+(3 875 messages `user` hors retours d'outil) : 275 messages d'origine harnais comptaient parmi les messages humains, dont 263 blocs de
+métadonnées d'image et 3 avis d'inactivité d'une autre session. Les valeurs factices du self-test du masque s'assemblent à
+l'exécution : `oracle-secrets` les prenait pour des secrets et refusait l'envoi du skill au Trio.
 
 **Limite déclarée, à lire avant tout usage.** Deux exécutions réelles complètes, une par poste : le
 26/10/2026 sur Dell-XPS-16 et le 29/10/2026 sur DESKTOP-ULTRA7. La seconde est la première à lire les
@@ -269,7 +278,7 @@ Le dossier du skill se note `{skilldir}` ; la session tourne au pilot `digit-ai-
   normalisée qui garde son numéro d'item, un avertissement qui survit à la correction de son item,
   un item en cours endormi, une forge aveugle, des lots jamais parvenus, et un domaine d'oracle qui
   n'a échoué qu'avant la période, compté sans échec.
-- `node {skilldir}/scripts/extraire.mjs --self-test` : 16 cas, dont (1.6.2) le message d'une autre session et l'avis du classifieur comptés en injection, 6 formes de secret masquées et un témoin laissé, (1.6.1) 10 jours purgés quand le plus ancien transcript suit le début de la période, et (1.5.1) un nom de produit hors table qui ne sort plus
+- `node {skilldir}/scripts/extraire.mjs --self-test` : 33 cas, dont (1.6.3) 17 sessions synthétiques, 15 rouges constatés sur d948af2 : les 4 failles de la revue du commit 3f81f80, un humain qui écrit « Stop, ce hook bloque… », un message d'une autre session en 2 blocs, et les signaux `origin`, `isMeta`, `isCompactSummary`, `rowSource` ; (1.6.2) le message d'une autre session et l'avis du classifieur comptés en injection, 6 formes de secret masquées et un témoin laissé, (1.6.1) 10 jours purgés quand le plus ancien transcript suit le début de la période, et (1.5.1) un nom de produit hors table qui ne sort plus
   ni du champ projet ni des textes (son témoin, sans masque, le laisse sortir ; mutations du masque des textes, du masque du
   projet et de l'écosystème : le self-test passe au rouge), le produit de la table rendu par son pseudonyme, le dépôt de
   l'écosystème gardé avec ses produits déclarés, un nom long masqué au bout d'un tiret et un nom court laissé entier (1.5.2), et la source absente refusée sans rien écrire (pseudonymeur, parc illisible, masque manquant) ;
