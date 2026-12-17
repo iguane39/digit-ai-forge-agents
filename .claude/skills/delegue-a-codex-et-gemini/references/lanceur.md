@@ -429,7 +429,10 @@ leur motif. Non lus : les oracles joués hors de la passe de fichier, `oracle-a1
 - `--chevauchement-s <s>` (défaut 0, au plus 15, au plus la moitié d'une tranche) : l'assemblage ne retire un tour de la zone
   recouverte que si la tranche voisine porte un tour équivalent (repère à 5 s au plus, texte ressemblant à 0,8 au moins), et le
   garde une fois, du côté le plus loin de la coupe ; une voisine manquante ne retire rien, un tour à repère illisible n'est jamais
-  retiré. `decouper.py` rend une seule tranche quand la durée tient dans `--tranche-s` (V24).
+  retiré. `decouper.py` rend une seule tranche quand la durée tient dans `--tranche-s` (V24). Deux tours qui se contredisent
+  par une négation (« ne … pas », « non », « jamais », « rien »…) dite d'un côté seulement, ou par un nombre (« 5 000 » contre
+  « 50 000 », « 17 » contre « 27 »), ne sont jamais équivalents, à quelque ressemblance que ce soit : les deux sont gardés (T24 de la
+  revue 20261217a). Dans le doute, le doublon se garde : un nombre écrit en chiffres d'un côté et en lettres de l'autre garde les deux.
 - Chaque essai travaille dans `tNN.essai-K`, qui ne porte que la tranche audio, son `contexte.txt` et la consigne du lanceur ; le
   contexte passe au lanceur par `--fichier-contexte`, jamais en ligne de commande (V23). Un essai PASS ou PARTIEL bascule par
   renommage de dossier : `tNN` devient `tNN.acquis`, l'essai devient `tNN`, puis `tNN.acquis` s'efface ; une coupure entre les 2

@@ -563,6 +563,25 @@ check("V24 ROUGE→VERT : sans équivalent (texte différent à la même seconde
   const c = deuxTranches([tour("01:36", "Oui, d'accord.")], [tour("00:08", "oui d accord"), tour("00:40", "suite")]);   // 96 s et 98 s, ponctuation et casse près
   ok(c.j.tours_chevauchement === 1 && c.j.tours === 2, `même texte à 2 s, à la ponctuation près : chevauchement ${c.j.tours_chevauchement}, tours ${c.j.tours}`);
 });
+// T24 (revue 20261217a) : deux répliques à 0,94 de ressemblance qui se contredisent (négation, nombre) étaient fondues en une ; la zone recouverte les garde toutes deux.
+check("T24 (revue 20261217a) ROUGE→VERT : une négation de différence (« validons » contre « ne validons pas », « oui » contre « non ») empêche la fusion des deux répliques de la zone recouverte ; le même texte est toujours fondu", () => {
+  const sans = "Nous validons le budget de cinq mille euros pour le projet.", avec = "Nous ne validons pas le budget de cinq mille euros pour le projet.";
+  const a = deuxTranches([tour("01:36", sans)], [tour("00:04", avec), tour("00:40", "suite")]);   // 96 s et 94 s : 0,94 de ressemblance
+  ok(a.j.tours_chevauchement === 0 && a.j.tours === 3 && a.md.includes(sans) && a.md.includes(avec), `négation : chevauchement ${a.j.tours_chevauchement}, tours ${a.j.tours}, ${a.stdout}`);
+  const b = deuxTranches([tour("01:36", "Oui, je valide le plan.")], [tour("00:04", "Non, je valide le plan."), tour("00:40", "suite")]);
+  ok(b.j.tours_chevauchement === 0 && b.j.tours === 3, `oui contre non : chevauchement ${b.j.tours_chevauchement}, tours ${b.j.tours}`);
+  const c = deuxTranches([tour("01:36", avec)], [tour("00:04", avec), tour("00:40", "suite")]);
+  ok(c.j.tours_chevauchement === 1 && c.j.tours === 2 && compte(c.md, avec) === 1, `même négation : chevauchement ${c.j.tours_chevauchement}, tours ${c.j.tours}`);
+});
+check("T24 (revue 20261217a) ROUGE→VERT : un nombre de différence (« 5 000 » contre « 50 000 euros », « 17 » contre « 27 mai ») empêche la fusion ; « 5 000 » contre « 5000 » reste une même réplique", () => {
+  const cinq = "Le budget du projet est fixé à 5 000 euros pour cette année.", cinquante = "Le budget du projet est fixé à 50 000 euros pour cette année.";
+  const a = deuxTranches([tour("01:36", cinq)], [tour("00:04", cinquante), tour("00:40", "suite")]);
+  ok(a.j.tours_chevauchement === 0 && a.j.tours === 3 && a.md.includes(cinq) && a.md.includes(cinquante), `montant : chevauchement ${a.j.tours_chevauchement}, tours ${a.j.tours}, ${a.stdout}`);
+  const b = deuxTranches([tour("01:36", "La réunion de cadrage aura lieu le 17 mai prochain à Lyon.")], [tour("00:04", "La réunion de cadrage aura lieu le 27 mai prochain à Lyon."), tour("00:40", "suite")]);
+  ok(b.j.tours_chevauchement === 0 && b.j.tours === 3, `date : chevauchement ${b.j.tours_chevauchement}, tours ${b.j.tours}`);
+  const c = deuxTranches([tour("01:36", cinq)], [tour("00:04", cinq.replace("5 000", "5000")), tour("00:40", "suite")]);
+  ok(c.j.tours_chevauchement === 1 && c.j.tours === 2, `même montant écrit sans espace : chevauchement ${c.j.tours_chevauchement}, tours ${c.j.tours}`);
+});
 check("V24 ROUGE→VERT : decouper.py rend une seule tranche quand la durée totale tient dans --tranche-s, même avec un chevauchement ; la chaîne complète en dit autant", () => {
   const f = join(T, "travail-decouper-une"); mkdirSync(f, { recursive: true });
   const r = spawnSync(PYTHON, ["-I", DECOUPEUR, "--audio", AUDIO, "--travail", join(f, "a"), "--tranche-s", "80", "--chevauchement-s", "10"], { encoding: "utf8" });
