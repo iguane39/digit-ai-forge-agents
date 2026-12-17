@@ -839,7 +839,9 @@ const CONTEXTE_AUTRE = "Atelier fictif avec Carole (Société Fictive C), un aut
 // `planteSur` (un nom de tranche) : l'agent écrit son transcript puis plante sur cette tranche.
 // T7 (campagne trio-1.13) : la chaîne fait écrire à chaque essai SON fichier (--nom essai-K.transcript.json) ; le faux agent écrit le fichier
 // que la consigne lui nomme (« écris le fichier X »), cherché dans l'invite et dans les fichiers texte du dossier, et à défaut transcript.json.
-const fauxTranscripteur = (nom, etirement, planteSur) => fauxAgy(`cr-${nom}`, `const mp3 = fs.readdirSync(process.cwd()).find((f) => f.endsWith(".mp3"));
+const fauxTranscripteur = (nom, etirement, planteSur) => fauxAgy(`cr-${nom}`, `// T21 (revue 20261217a) : la sonde d'etat --verifier, jouée par la chaîne avant la découpe, est une invite « Réponds par le seul mot OK » dans un dossier vide.
+if (/^Réponds par le seul mot OK/.test(process.argv[process.argv.indexOf("-p") + 1])) { process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "OK" })); process.exit(0); }
+const mp3 = fs.readdirSync(process.cwd()).find((f) => f.endsWith(".mp3"));
 fs.appendFileSync(path.join(process.cwd(), "..", "appels.txt"), mp3 + "\\n");
 const d = fs.statSync(path.join(process.cwd(), mp3)).size / 4000 * ${etirement};
 const mmss = (s) => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(Math.floor(s % 60)).padStart(2, "0");

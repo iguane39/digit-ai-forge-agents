@@ -75,6 +75,13 @@ function corpsFauxAgent() {
   const fs = require("fs"), path = require("path");
   const cwd = process.cwd();
   const prompt = process.argv[process.argv.indexOf("-p") + 1];
+  // T21 (revue 20261217a) : la sonde de `etat --verifier`, que la chaîne joue avant la découpe, est une invite « Réponds par le seul mot OK » dans un dossier vide.
+  // FAUX_SONDES (un fichier) note ses arguments et si index.json (FAUX_INDEX) existait déjà ; FAUX_SONDE=echec la fait échouer.
+  if (/^Réponds par le seul mot OK/.test(prompt)) {
+    if (process.env.FAUX_SONDES) fs.appendFileSync(process.env.FAUX_SONDES, JSON.stringify({ argv: process.argv.slice(2), index_existait: process.env.FAUX_INDEX ? fs.existsSync(process.env.FAUX_INDEX) : null }) + "\n");
+    const echec = process.env.FAUX_SONDE === "echec";
+    process.stdout.write(JSON.stringify({ status: echec ? "ERROR" : "SUCCESS", response: echec ? "session expirée (recette)" : "OK" })); process.exit(0);
+  }
   const brut = [prompt, ...fs.readdirSync(cwd).filter((f) => /\.(txt|md)$/.test(f)).map((f) => fs.readFileSync(path.join(cwd, f), "utf8"))].join("\n");
   const mp3 = fs.readdirSync(cwd).find((f) => f.endsWith(".mp3"));
   let travail = cwd;
@@ -131,7 +138,9 @@ const poste = (nom) => {
 const chaine = (nom) => {
   const env = poste(nom);
   const travail = join(T, `travail-${nom}`), md = join(T, `${nom}.md`), sortie = join(T, `${nom}-sortie.json`);
-  const argv = ({ contexte = ["--contexte", CONTEXTE_A], audio = AUDIO, trancheS = "30", plus = [], titre = TITRE, participants = PARTICIPANTS, date = "2026-12-10" } = {}) =>
+  const sondes = join(T, `${nom}-sondes.jsonl`), journal = join(env.FORGE_UTILISATEUR_DIR, "agents-tiers-journal.jsonl");
+  Object.assign(env, { FAUX_SONDES: sondes, FAUX_INDEX: join(travail, "index.json") });
+  const argv =({ contexte = ["--contexte", CONTEXTE_A], audio = AUDIO, trancheS = "30", plus = [], titre = TITRE, participants = PARTICIPANTS, date = "2026-12-10" } = {}) =>
     [REUNION, "--audio", audio, "--travail", travail, "--transcript", md, ...contexte, "--titre", titre, "--date", date, "--debut", "09:30",
       "--participants", participants, "--tranche-s", trancheS, "--delai", "40", "--sortie", sortie, ...plus];
   const rendu = (r) => { let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé par le code */ } return { code: r.status, j, stdout: r.stdout || "", stderr: r.stderr || "", sortie }; };
@@ -144,7 +153,7 @@ const chaine = (nom) => {
     enfant.stdout.on("data", (d) => { out += d; }); enfant.stderr.on("data", (d) => { err += d; });
     enfant.on("close", (code) => fini(rendu({ status: code, stdout: out, stderr: err })));
   });
-  return { run, runAsync, travail, md, sortie };
+  return { run, runAsync, travail, md, sortie, sondes, journal };
 };
 const lire = (...chemin) => readFileSync(join(...chemin), "utf8");
 const lireJ = (...chemin) => JSON.parse(lire(...chemin));
@@ -512,8 +521,10 @@ check("V23 ROUGE→VERT : le contexte passe au lanceur par --fichier-contexte, j
   const r1 = c.run({ trancheS: "40", plus: ["--effort", "high"], env: { NODE_OPTIONS: avecPreload(ESPION), ESPION_ARGV: journal } });
   ok(r1.code === 0 && r1.j.verdict === "PASS" && r1.j.decoupe.tranches === 2, `départ : exit ${r1.code}, ${r1.j.motif || r1.j.message || ""}`);
   // Le contexte ne figure dans aucun argument de ligne de commande du lanceur.
-  const lancements = lire(journal).trim().split("\n").map((l) => JSON.parse(l));
-  ok(lancements.length === 2 && lancements.every((a) => a[0] === "transcrire"), `${lancements.length} lancements du lanceur relevés (2 attendus)`);
+  // T21 (revue 20261217a) : le premier lancement du lanceur est la sonde d'etat --verifier, jouée avant la découpe ; viennent ensuite un lancement par tranche.
+  const tous = lire(journal).trim().split("\n").map((l) => JSON.parse(l));
+  ok(tous.length === 3 && tous[0][0] === "etat" && tous[0].includes("--verifier") && tous.slice(1).every((a) => a[0] === "transcrire"), `${tous.length} lancements du lanceur relevés (la sonde, puis 2 tranches attendus) : ${tous.map((a) => a[0]).join()}`);
+  const lancements = tous.slice(1);
   for (const a of lancements) {
     ok(!a.includes("--contexte"), `le lancement porte --contexte : ${a.slice(0, 6).join(" ")}`);
     ok(!a.some((x) => /Quasar-Lumen|feuille de route du produit/.test(x)), "le texte du contexte est dans un argument de ligne de commande");
@@ -688,6 +699,45 @@ check("V28 ROUGE→VERT : les sorties de la chaîne ne recopient pas le motif li
   const rc = c.run({ trancheS: "80", contexte: ["--contexte", "Atelier fictif chez Zorglub-Fictif, un client réel."] });
   ok(rc.code === 2 && rc.j.verdict === "REFUS" && rc.j.motif_code === "nom_interdit" && rc.j.tranche === 1 && rc.j.detail === "resultats/t01.essai-1.json", `refus : exit ${rc.code}, ${rc.stdout.slice(0, 400)}`);
   for (const [nom, texte] of [["stdout", rc.stdout], ["--sortie", lire(c.sortie)]]) ok(!texte.includes("Zorglub-Fictif") && !texte.includes("nom interdit trouvé") && !texte.includes("essai-1.contexte"), `${nom} recopie le message du lanceur`);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// T21 (revue 20261217a) : la sonde d'Antigravity avant la découpe ; la demande et l'essai dans le journal du lanceur.
+// ---------------------------------------------------------------------------------------------------------------------------------
+check("T21 (revue 20261217a) ROUGE→VERT : la sonde d'Antigravity est jouée avant la découpe ; en échec, la chaîne s'arrête en code 1 avec le motif de la sonde, sans rien découper ni écrire ; réussie, elle se dit dans la sortie", () => {
+  const e = chaine("t21-sonde-echec");
+  const r = e.run({ env: { FAUX_SONDE: "echec" } });
+  ok(r.code === 1 && r.j.verdict === "FAIL" && r.j.motif_code === "sonde_en_echec" && r.j.transcript_ecrit === false, `exit ${r.code}, ${r.stdout.slice(0, 400)}`);
+  ok(r.j.sonde && r.j.sonde.agent === "antigravity" && r.j.sonde.jouee === true && r.j.sonde.ok === false && /statut ERROR/.test(r.j.sonde.motif) && /sonde d'Antigravity est en échec/.test(r.j.motif), JSON.stringify(r.j));
+  ok(!existsSync(e.travail) && !existsSync(e.md), "le dossier de travail ou le transcript a été écrit malgré la sonde en échec");
+  for (const [nom, texte] of [["stdout", r.stdout], ["--sortie", lire(e.sortie)]]) for (const interdit of ["Zéphyr-Orion", "Zacharie", "Quasar-Lumen"]) ok(!texte.includes(interdit), `${nom} recopie « ${interdit} »`);
+  const v = chaine("t21-sonde-vert");
+  const rv = v.run();
+  ok(rv.code === 0 && rv.j.verdict === "PASS" && rv.j.sonde && rv.j.sonde.ok === true && rv.j.sonde.jouee === true, `exit ${rv.code}, sonde ${JSON.stringify(rv.j.sonde)}`);
+  const sondes = lire(v.sondes).trim().split("\n").map((l) => JSON.parse(l));
+  ok(sondes.length === 1 && sondes[0].index_existait === false, `la sonde doit être jouée une fois, avant que index.json (la découpe) existe : ${JSON.stringify(sondes)}`);
+});
+check("T21 (revue 20261217a) ROUGE→VERT : Antigravity non connecté : la chaîne ne s'arrête pas sur la sonde, elle découpe et rend ABSENT comme avant", () => {
+  const c = chaine("t21-non-connecte");
+  rmSync(join(T, "poste-t21-non-connecte", ".gemini", "antigravity-cli", "settings.json"));   // le fichier que la connexion pose : Antigravity n'est plus connecté
+  const r = c.run();
+  ok(r.code === 0 && r.j.verdict === "ABSENT" && r.j.decoupe.tranches === 3, `exit ${r.code}, ${r.stdout.slice(0, 300)}`);
+  ok(r.j.sonde && r.j.sonde.jouee === false && r.j.sonde.ok === null && /non connecté/.test(r.j.sonde.motif) && !existsSync(c.sondes), `sonde : ${JSON.stringify(r.j.sonde)}`);
+});
+check("T21 (revue 20261217a) ROUGE→VERT : le journal du lanceur porte, pour chaque tranche, la demande de la réunion (12 hexadécimaux, la même partout, gardée à la reprise) et le numéro d'essai de la tranche", () => {
+  const c = chaine("t21-journal");
+  const lignes = () => lire(c.journal).trim().split("\n").map((l) => JSON.parse(l)).filter((x) => x.geste === "transcrire");
+  const r1 = c.run();
+  ok(r1.code === 0 && r1.j.verdict === "PASS", `départ : exit ${r1.code}, ${r1.j.motif || ""}`);
+  const l1 = lignes();
+  ok(l1.length === 3 && l1.every((x) => /^[0-9a-f]{12}$/.test(x.demande) && x.essai === 1) && new Set(l1.map((x) => x.demande)).size === 1, `journal : ${JSON.stringify(l1.map((x) => [x.demande, x.essai]))}`);
+  ok(r1.j.reunion.demande === l1[0].demande && lireJ(c.travail, "demande.json").demande === l1[0].demande, `la sortie et demande.json doivent porter la demande du journal : ${r1.j.reunion.demande}`);
+  const r2 = c.run({ plus: ["--refaire-tranches", "2"] });
+  ok(r2.code === 0 && r2.j.verdict === "PASS" && r2.j.reunion.demande === l1[0].demande, `reprise : exit ${r2.code}, demande ${r2.j.reunion.demande}`);
+  const l2 = lignes();
+  ok(l2.length === 4 && l2[3].essai === 2 && l2[3].demande === l1[0].demande, `la tranche refaite doit être au journal en essai 2, sous la même demande : ${JSON.stringify(l2.map((x) => [x.demande, x.essai]))}`);
+  const autre = chaine("t21-journal-autre").run();
+  ok(autre.code === 0 && /^[0-9a-f]{12}$/.test(autre.j.reunion.demande) && autre.j.reunion.demande !== l1[0].demande, `une autre réunion doit avoir sa demande : ${autre.j.reunion.demande}`);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------------------

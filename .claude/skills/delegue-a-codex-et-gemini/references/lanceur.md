@@ -424,6 +424,12 @@ leur motif. Non lus : les oracles joués hors de la passe de fichier, `oracle-a1
 [--tranche-s 1125] [--refaire | --refaire-tranches 2,5] [--parallele 1-3] [--chevauchement-s 0-15] [--delai] [--modele] [--effort]
 [--sortie]`, et `--aide`. Une option inconnue, sans valeur ou un mot isolé refuse en code 2, sans rien découper (T20).
 
+- Avant toute découpe, la chaîne joue `etat --verifier` et juge Antigravity (T21 de la revue 20261217a). Installé et connecté mais en
+  échec, elle rend FAIL en code 1 (`motif_code: sonde_en_echec`, `sonde.motif`) sans rien découper ni écrire ; non installé, non
+  connecté ou sonde illisible, elle continue et `sonde` le dit. Chaque tranche lance le lanceur avec `AGENT_TIERS_DEMANDE` (un
+  identifiant de 12 hexadécimaux par réunion, gardé dans `demande.json` du dossier de travail et rendu à `reunion.demande`) et
+  `AGENT_TIERS_ESSAI` (le rang de l'essai de la tranche) : le journal des gestes relie tous les essais d'une réunion. La sonde de
+  Codex, jouée par le même geste, n'entre pas dans le jugement.
 - `--parallele <n>` (T24, défaut 1, au plus 3) : tranches en parallèle borné, ordre conservé. Le gain sur le quota réel n'est pas
   mesuré : le défaut reste 1 tant qu'un essai sur 2 tranches ne l'a pas établi.
 - À la reprise, `decouper.py` réutilise les tranches intactes (empreinte par tranche dans l'index) au lieu de tout réécrire.
@@ -474,7 +480,7 @@ leur motif. Non lus : les oracles joués hors de la passe de fichier, `oracle-a1
 | `AGENT_TIERS_SONDE_S`, `AGENT_TIERS_MARGE_S` | bornent la sonde d'`etat --verifier` (60 s) et la marge au-delà du délai (30 s) |
 | `TRIO_LANCEUR_JS` | remplace `agent-tiers.mjs` dans `trio.mjs` et `confronter.mjs` (recette) |
 | `AGENT_TIERS_AGY_BRAIN` | remplace le dossier d'artefacts d'Antigravity où se récupère l'image (recettes) |
-| `AGENT_TIERS_DEMANDE`, `AGENT_TIERS_ESSAI` | identifiant de la demande et numéro d'essai que le journal porte ; `trio.mjs` les pose |
+| `AGENT_TIERS_DEMANDE`, `AGENT_TIERS_ESSAI` | identifiant de la demande et numéro d'essai que le journal porte ; `trio.mjs` et `transcrire-reunion.mjs` les posent |
 | `RECETTE_SEULEMENT`, `RECETTE_CHAINE_FILTRE`, `RECETTE_CHAINE_SCRIPTS` | ne jouent que les cas dont le nom satisfait le motif (`recette-lancement.mjs`, `recette-chaine-audio.mjs`), ou rejouent la chaîne contre une version antérieure |
 
 `recette-integration.mjs` (V11) joue `trio.mjs` et `confronter.mjs` contre le vrai lanceur, faux Codex et faux Antigravity, et
