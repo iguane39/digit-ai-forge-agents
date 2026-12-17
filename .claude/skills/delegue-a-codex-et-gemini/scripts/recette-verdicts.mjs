@@ -749,6 +749,52 @@ check("V4 ROUGE : la consigne posée demande preuves_lecture (« Preuve de lectu
 });
 
 // ======================================================================================================================================
+// T9 et T10 (revue 20261217a) — preuve et seuil des 20 % sur les extraits des constats ; un chemin cité avec un dossier ne se vérifie que sur ce chemin
+// ======================================================================================================================================
+check("T9 ROUGE→VERT : 8 constats dont 2 aux extraits faux, plus 22 preuves_lecture exactes : PARTIEL (2 sur 8, 25 %), et 2 sous-totaux rendus (constats, preuves_lecture)", () => {
+  const r = relire("codex", enJson({ defauts: [...verifs(6), ...faux(2)], preuves_lecture: verifs(22) }), { fichiers: { "vues.py": VUES_PY } });
+  const c = r.j.controle_extraits;
+  ok(r.j.verdict === "PARTIEL" && r.code === 4 && /2 extrait\(s\) sur 8 \(25 %\)/.test(r.j.motif || ""), `${r.j.verdict} ${r.j.motif}`);
+  ok(c.total === 30 && c.constats && c.constats.total === 8 && c.constats.verifies === 6 && c.constats.introuvables === 2 && c.constats.non_verifiables === 0, JSON.stringify(c.constats));
+  ok(c.preuves_lecture && c.preuves_lecture.total === 22 && c.preuves_lecture.verifies === 22 && c.preuves_lecture.introuvables === 0 && c.preuves_lecture.non_verifiables === 0, JSON.stringify(c.preuves_lecture));
+});
+check("T9 ROUGE→VERT : 8 constats dont 1 faux (12 %) à côté de 22 preuves_lecture fausses : le seuil se calcule sur les constats, PASS ; le motif des preuves n'entre pas dans le seuil", () => {
+  const r = relire("codex", enJson({ defauts: [...verifs(7), ...faux(1)], preuves_lecture: [...verifs(2), ...faux(20)] }), { fichiers: { "vues.py": VUES_PY } });
+  ok(r.j.verdict === "PASS" && r.code === 0 && r.j.controle_extraits.constats.total === 8 && r.j.controle_extraits.preuves_lecture.introuvables === 20, `${r.j.verdict} ${r.j.motif} ${JSON.stringify(r.j.controle_extraits.constats)}`);
+});
+check("T9 ROUGE→VERT : un extrait retrouvé dans un champ qui n'est pas un constat ne prouve pas la lecture quand les constats n'ont aucun extrait : PARTIEL, preuve_lecture.ok faux", () => {
+  const r = relire("codex", enJson({ defauts: [{ titre: "x", gravite: "majeur" }], contexte_lu: { fichier: "vues.py", ligne: 8, extrait: "return sum(valeurs)" } }), { fichiers: { "vues.py": VUES_PY } });
+  ok(r.j.verdict === "PARTIEL" && r.code === 4 && r.j.preuve_lecture.ok === false && r.j.preuve_lecture.constat === true && r.j.preuve_lecture.extraits_verifies === 0, `${r.j.verdict} ${JSON.stringify(r.j.preuve_lecture)}`);
+  ok(r.j.controle_extraits.verifies === 1 && r.j.controle_extraits.constats.total === 0 && r.j.controle_extraits.hors_constat === 1, JSON.stringify(r.j.controle_extraits));
+});
+check("T9 VERT : une relecture sans extrait de constat n'a que ses preuves_lecture pour seuil : 1 retrouvée et 21 fausses rendent PARTIEL (le seuil ne disparaît pas faute de constats)", () => {
+  const r = relire("codex", enJson({ note_sur_100: 90, preuves_lecture: [...verifs(1), ...faux(21)] }), { fichiers: { "vues.py": VUES_PY } });
+  ok(r.j.verdict === "PARTIEL" && r.code === 4 && r.j.preuve_lecture.ok === true && /21 extrait\(s\) sur 22/.test(r.j.motif || ""), `${r.j.verdict} ${JSON.stringify(r.j.preuve_lecture)} ${r.j.motif}`);
+});
+check("T9 VERT : un constat titré sous un champ au nom inhabituel (observations), et une liste de constats sans nom de champ, restent des extraits de constats : ils prouvent la lecture", () => {
+  const titre = relire("codex", enJson({ observations: [{ titre: "t", gravite: "majeur", fichier: "vues.py", ligne: 8, extrait: "return sum(valeurs)" }] }), { fichiers: { "vues.py": VUES_PY } });
+  ok(titre.j.verdict === "PASS" && titre.j.controle_extraits.constats.verifies === 1 && titre.j.controle_extraits.hors_constat === 0, `${titre.j.verdict} ${JSON.stringify(titre.j.controle_extraits)}`);
+  const liste = relire("codex", enJson([{ fichier: "vues.py", ligne: 8, extrait: "return sum(valeurs)", gravite: "majeur" }]), { fichiers: { "vues.py": VUES_PY } });
+  ok(liste.j.verdict === "PASS" && liste.j.controle_extraits.constats.verifies === 1, `${liste.j.verdict} ${JSON.stringify(liste.j.controle_extraits)}`);
+});
+const DOC_T10 = "# Document\n\nUne ligne de référence assez longue pour se comparer.\n";
+const EXTRAIT_T10 = "Une ligne de référence assez longue pour se comparer.";
+const citeDoc = (fichier, extrait = EXTRAIT_T10) => ({ titre: "t", gravite: "majeur", fichier, ligne: 3, extrait });
+check("T10 ROUGE→VERT : un extrait cité sur autre/doc.md n'est pas vérifié sur reel/doc.md (même nom de base) : non vérifiable, PARTIEL, le fichier cité est rendu", () => {
+  const r = relire("codex", enJson({ defauts: [citeDoc("autre/doc.md")] }), { fichiers: { "reel/doc.md": DOC_T10 } });
+  const c = r.j.controle_extraits;
+  ok(r.j.verdict === "PARTIEL" && r.code === 4 && c.verifies === 0 && c.non_verifiables.length === 1 && c.non_verifiables[0].fichier === "autre/doc.md" && !c.chemins_resolus.length, `${r.j.verdict} ${JSON.stringify(c)}`);
+});
+check("T10 ROUGE→VERT : le nom nu doc.md se résout sur le seul reel/doc.md et le chemin vérifié est rendu ; reel/doc.md cité en entier se vérifie sans entrée de chemins_resolus ; un extrait faux dit sur quel fichier il a été cherché", () => {
+  const nu = relire("codex", enJson({ defauts: [citeDoc("doc.md")] }), { fichiers: { "reel/doc.md": DOC_T10 } });
+  ok(nu.j.verdict === "PASS" && nu.j.controle_extraits.verifies === 1 && JSON.stringify(nu.j.controle_extraits.chemins_resolus) === JSON.stringify([{ chemin: "defauts[0]", cite: "doc.md", verifie_sur: "reel/doc.md" }]), `${nu.j.verdict} ${JSON.stringify(nu.j.controle_extraits)}`);
+  const entier = relire("codex", enJson({ defauts: [citeDoc("reel/doc.md")] }), { fichiers: { "reel/doc.md": DOC_T10 } });
+  ok(entier.j.verdict === "PASS" && entier.j.controle_extraits.verifies === 1 && entier.j.controle_extraits.chemins_resolus.length === 0, `${entier.j.verdict} ${JSON.stringify(entier.j.controle_extraits)}`);
+  const faux1 = relire("codex", enJson({ defauts: [citeDoc("reel/doc.md", "Une phrase inventée qui n'existe dans aucun fichier du dossier.")] }), { fichiers: { "reel/doc.md": DOC_T10 } });
+  ok(faux1.j.controle_extraits.introuvables.length === 1 && faux1.j.controle_extraits.introuvables[0].verifie_sur === "reel/doc.md", JSON.stringify(faux1.j.controle_extraits.introuvables));
+});
+
+// ======================================================================================================================================
 // V7 (campagne trio-1.14) — délai atteint (interfaces 2 et 3)
 // ======================================================================================================================================
 const TIMEOUT_AGY = { stdout: JSON.stringify({ status: "ERROR", response: "" }), stderr: "Error: print_timeout reached, the turn was stopped\n", code: 1 };
