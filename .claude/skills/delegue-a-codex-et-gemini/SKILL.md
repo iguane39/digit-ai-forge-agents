@@ -67,7 +67,7 @@ node {skilldir}/scripts/trio.mjs concevoir --entree <dossier> --consigne <brief.
 `relire` prend `--annexe <dépôt> [--commit <sha>] --reponse-claude <f>` : le commit figé, à consulter, sous les 2 contrôles.
 Jamais pour une image, une transcription ou une note courte.
 
-**Arbitrer à l'aveugle (T8).** Le 23/11/2026, Gemini a vu Claude noter seul Claude face aux 2 autres.
+**Arbitrer à l'aveugle (T8).**
 
 1. Claude écrit sa réponse en JSON de constats et la scelle avant de lire les tiers : `trio.mjs` n'affiche aucun constat.
 2. `confronter.mjs`, dont la commande exacte est dans le champ `consigne` du Trio, regroupe les constats, les étiquette A, B, C
@@ -82,8 +82,8 @@ Jamais pour une image, une transcription ou une note courte.
 
 ## Avant le premier fichier : compter les livrables
 
-Une demande qui nomme Codex, Gemini ou « chaque LLM » comme concepteur d'un livrable charge ce skill avant toute construction
-(TF-2907 : 3 pages livrées pour 18 attendues). Avant d'écrire le premier fichier, écris en une ligne le compte attendu : types de livrable × concepteurs ×
+Une demande qui nomme Codex, Gemini ou « chaque LLM » comme concepteur d'un livrable charge ce skill avant toute construction.
+Avant d'écrire le premier fichier, écris en une ligne le compte attendu : types de livrable × concepteurs ×
 variantes par concepteur = total. Exemple : 2 tableaux de bord × 3 concepteurs × 3 maquettes chacun = 18
 maquettes. Chaque facteur se cite de la demande ; un facteur ambigu se lit au plus large ou se pose à l'utilisateur. Le compte
 porte sur ce que la demande nomme, pas sur ce qui est installé ; il se rejoue à la livraison, ou l'écart est dit.
@@ -146,10 +146,8 @@ au plus ; des contextes divergents arrêtent l'assemblage, et `--refaire-tranche
 recette simule Gemini par `AGENT_TIERS_AGY_JS`.
 
 Règle de l'API payante, la même que dans la procédure d'installation (T29) : le lanceur n'emploie jamais de clé d'API. Seule
-exception : la transcription, après un FAIL mesuré du geste `transcrire` et l'accord du porteur sur la dépense. Depuis D-298 (b)
-du 16/12/2026, cet accord s'écrit sur la commande : `FORGE_DEPENSE_GO="<mots du porteur>"` (10 caractères au moins). Sans lui,
-la garde de commande du pilot (`oracles/hook-gardes-commande.mjs`) refuse toute clé d'API fournie à `agent-tiers.mjs`, et
-`FORGE_POSTE_GO` y garde de même un téléchargement d'exécutable ou un exécutable lancé depuis un dossier temporaire.
+exception : la transcription, après un FAIL mesuré du geste `transcrire` et l'accord du porteur sur la dépense, écrit sur la
+commande par `FORGE_DEPENSE_GO` (D-298 (b), [references/lanceur.md](references/lanceur.md)).
 
 ## Hors du champ et sécurité
 

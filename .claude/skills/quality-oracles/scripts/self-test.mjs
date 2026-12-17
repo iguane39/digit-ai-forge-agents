@@ -4861,7 +4861,8 @@ else {
     const r = spawnSync(process.execPath, [path.join(SKILLDIR, 'scripts', 'oracle-secrets.mjs'), cible], { encoding: 'utf8', timeout: 120000 });
     let j = null; try { j = JSON.parse(r.stdout); } catch { /* illisible : dit ci-dessous */ }
     const bloq = (j && j.findings || []).filter(f => f.sev === 'bloquant' && !/^gitleaks /.test(f.msg));
-    const warnTest = (j && j.findings || []).filter(f => f.sev === 'warn' && /fichier de TEST/.test(f.msg));
+    // TF-3256 : gitleaks rétrograde aussi sa generic-api-key d'un fichier de test ; comme pour les bloquants, seul le scanner intégré compte ici.
+    const warnTest = (j && j.findings || []).filter(f => f.sev === 'warn' && /fichier de TEST/.test(f.msg) && !/^gitleaks /.test(f.msg));
     const lieux = [...bloq, ...warnTest].map(f => String(f.where || ''));
     // gitleaks, quand il est installé, ajoute ses propres constats (`fichier:ligne`) : leur `where` est jugé de même sur le fragment.
     const tousLieux = (j && j.findings || []).filter(f => f.sev === 'bloquant' || f.sev === 'warn').map(f => String(f.where || ''));

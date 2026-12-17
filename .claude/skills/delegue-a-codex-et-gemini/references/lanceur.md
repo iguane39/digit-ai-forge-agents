@@ -227,6 +227,14 @@ agent, et rend `agents.<agent>.verifie` {ok, motif, le}. Codex connecté par une
 `~/.digit-ai/agents-tiers.json` (`dernier_succes`), et `etat` sans `--verifier` le rend. Codex et `agy` se cherchent aussi dans le
 PATH quand les chemins par défaut manquent ; `AGENT_TIERS_CODEX_JS` et `AGENT_TIERS_AGY_JS` les remplacent dans les recettes.
 
+## Clé d'API et dépense (T29, D-298 (b))
+
+Le lanceur n'emploie jamais de clé d'API ; seule exception, la transcription après un FAIL mesuré du geste `transcrire` et
+l'accord du porteur sur la dépense. Depuis D-298 (b) du 16/12/2026, cet accord s'écrit sur la commande :
+`FORGE_DEPENSE_GO="<mots du porteur>"` (10 caractères au moins). Sans lui, la garde de commande du pilot
+(`oracles/hook-gardes-commande.mjs`) refuse toute clé d'API fournie à `agent-tiers.mjs`, et `FORGE_POSTE_GO` y garde de même
+un téléchargement d'exécutable ou un exécutable lancé depuis un dossier temporaire.
+
 ## Journal des gestes (T14)
 
 Chaque geste d'agent (`relire`, `concevoir`, `image`, `transcrire` ; ni `etat`, ni `verifier-extraits`, ni `--a-blanc`, V25) ajoute

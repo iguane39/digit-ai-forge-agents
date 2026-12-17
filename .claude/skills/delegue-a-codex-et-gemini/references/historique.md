@@ -373,3 +373,7 @@ Mesuré sur l'annexe de forge-agents entière au commit `d948af2`, sans `--exclu
 La rétrogradation des fichiers de test n'y change rien : aucune des 2 `generic-api-key` n'est dans un fichier de test. Il reste 7
 constats acceptables (5 affectations en clair et 2 `generic-api-key`) et 1 format de jeton, la clé AWS de la fixture rouge de l'oracle,
 qui demande encore un `--exclure`. Avec ce seul `--exclure` et 5 entrées d'acceptation, l'annexe passe (à blanc, 39 s).
+
+La 1.16.1, publiée pendant le lot, portait `SKILL.md` à 12 356 octets, au-delà de la borne de 12 000 que juge le cas T26 de
+`recette-trio.mjs`. Le détail de D-298 (b) passe dans `references/lanceur.md`, section « Clé d'API et dépense », et 2 rappels
+d'origine déjà écrits ici quittent `SKILL.md`, qui pèse 11 977 octets en 1.17.0.
