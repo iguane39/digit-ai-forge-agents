@@ -242,6 +242,10 @@ function envSansClesApi(ajout = {}) {
 }
 // Le suffixe d'effort d'un identifiant de modèle d'Antigravity (`agy models` : gemini-4-neon-low, -medium, -high, -xhigh).
 const SUFFIXE_EFFORT = /^(.*)-(none|low|medium|high|xhigh|max)$/;
+// T22 (revue 20261217a) : une sonde d'`etat --verifier` ne demande qu'un « OK » ; elle tourne à l'effort le plus bas que l'agent accepte, au lieu de
+// l'effort par défaut du modèle (high), qui coûte du quota et du temps pour un seul mot. Codex : `-c model_reasoning_effort=low`. Antigravity : le
+// suffixe `-low` du modèle et `--effort low`, quand le modèle porte un suffixe d'effort. Déclarée ici : `etat` s'exécute avant la fin du module.
+const EFFORT_SONDE = "low";
 const [geste, ...reste] = process.argv.slice(2);
 const opt = (n) => { const i = reste.indexOf(n); return i >= 0 ? reste[i + 1] : null; };
 // TF-3253 : toutes les valeurs d'une option répétable (--exclure), dans l'ordre.
@@ -1694,13 +1698,25 @@ function lireMarque() {
   if (!existsSync(f)) return null;
   try { const j = JSON.parse(readFileSync(f, "utf8")); return j && typeof j === "object" && !Array.isArray(j) ? j : { illisible: true }; } catch { return { illisible: true }; }
 }
+/** T22 (revue 20261217a) : la marque s'écrit dans un fichier temporaire de son dossier, puis par renommage. Deux lanceurs qui tournent ensemble
+ *  (etat --verifier et un geste, ou 2 gestes) ne se lisent plus l'un l'autre à moitié écrit : un fichier tronqué est « illisible », et une marque
+ *  illisible garde l'annonce close pour toujours. Windows refuse parfois un renommage par-dessus un fichier qu'un autre lanceur lit à cet instant :
+ *  quelques reprises. */
 function ecrireMarque(maj) {
+  let temporaire = null;
   try {
     const actuelle = lireMarque();
     if (actuelle && actuelle.illisible) return;   // une marque illisible n'est jamais écrasée : elle garde l'annonce close
     mkdirSync(dossierUtilisateur(), { recursive: true });
-    writeFileSync(join(dossierUtilisateur(), "agents-tiers.json"), JSON.stringify({ ...(actuelle || {}), ...maj }, null, 1) + "\n");
+    const cible = join(dossierUtilisateur(), "agents-tiers.json");
+    temporaire = `${cible}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+    writeFileSync(temporaire, JSON.stringify({ ...(actuelle || {}), ...maj }, null, 1) + "\n");
+    for (let n = 0; ; n++) {
+      try { renameSync(temporaire, cible); temporaire = null; return; }
+      catch (e) { if (n >= 8 || !["EPERM", "EBUSY", "EACCES"].includes(e.code)) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); }
+    }
   } catch { /* marque non écrite : ce n'est pas une erreur */ }
+  finally { if (temporaire) { try { rmSync(temporaire, { force: true }); } catch { /* reste d'un fichier temporaire : sans effet sur la marque */ } } }
 }
 function noterSucces(agentReussi, le = new Date().toISOString()) {
   const actuelle = lireMarque() || {};
@@ -1744,21 +1760,25 @@ async function sonderCodex(modele, borneS) {
     const resteMs = borneS * 1000 - (Date.now() - debut);
     if (resteMs < 1000) return { ok: false, motif: `borne de ${borneS} s atteinte après codex login status : l'invite minimale n'a pas été jouée` };
     const rendu = join(dossierSonde, "derniere.txt");
-    const r = await lancerBorne(exeSonde, [...tete, "exec", "-C", dossierSonde, "-s", "read-only", "-m", modele, "--ephemeral", "--skip-git-repo-check", "-o", rendu, "Réponds par le seul mot OK, sans rien lire ni écrire."], { cwd: dossierSonde, env, delaiMs: resteMs });
+    const r = await lancerBorne(exeSonde, [...tete, "exec", "-C", dossierSonde, "-s", "read-only", "-m", modele, "-c", `model_reasoning_effort=${EFFORT_SONDE}`, "--ephemeral", "--skip-git-repo-check", "-o", rendu, "Réponds par le seul mot OK, sans rien lire ni écrire."], { cwd: dossierSonde, env, delaiMs: resteMs });
     if (r.error) return { ok: false, motif: r.error.code === "ETIMEDOUT" ? `invite minimale sans réponse dans la borne de ${borneS} s` : `invite minimale non lancée (${r.error.code || "erreur"})` };
     if (r.status !== 0) return { ok: false, motif: `invite minimale en échec (code ${r.status}) : session expirée, modèle ${modele} indisponible ou quota atteint ; relancer « codex login »` };
     return /\bOK\b/i.test(existsSync(rendu) ? readFileSync(rendu, "utf8") : "") ? { ok: true, motif: `abonnement ChatGPT, modèle ${modele} : réponse reçue` } : { ok: false, motif: "invite minimale rendue sans la réponse demandée (OK)" };
   } finally { try { rmSync(dossierSonde, { recursive: true, force: true }); } catch { /* zone temporaire */ } }
 }
 /** T15 : la sonde d'Antigravity, une invite minimale en mode plan, bac à sable, lecture de son seul dossier vide. */
-async function sonderAntigravity(modele, borneS) {
+async function sonderAntigravity(modeleDefaut, borneS) {
   const dossierSonde = mkdtempSync(join(tmpdir(), "agent-tiers-sonde-"));
   try {
     const agy = cheminAgy(), viaNode = /\.(c|m)?js$/i.test(agy);
     const reglages = join(dossierSonde, "reglages.json");
     writeFileSync(reglages, JSON.stringify({ permissions: { allow: [`read_file(${dossierSonde})`] } }, null, 2) + "\n");
     const env = envSansClesApi({ TEMP: dossierSonde, TMP: dossierSonde });
-    const r = await lancerBorne(viaNode ? process.execPath : agy, [...(viaNode ? [agy] : []), "-p", "Réponds par le seul mot OK, sans rien lire ni écrire.", "--model", modele, "--mode", "plan", "--sandbox", "--settings", reglages, "--output-format", "json", "--print-timeout", `${Math.max(5, borneS - 5)}s`], { cwd: dossierSonde, env, delaiMs: borneS * 1000 });
+    // T22 : l'effort d'Antigravity est dans l'identifiant du modèle (suffixe), et `--effort` ne va qu'avec lui : un modèle sans suffixe d'effort
+    // se sonde tel quel, sans `--effort`, que l'agent refuserait peut-être.
+    const effort = SUFFIXE_EFFORT.test(String(modeleDefaut || "")) ? EFFORT_SONDE : null;
+    const modele = effort ? modeleSelonEffort(modeleDefaut, effort) : modeleDefaut;
+    const r = await lancerBorne(viaNode ? process.execPath : agy, [...(viaNode ? [agy] : []), "-p", "Réponds par le seul mot OK, sans rien lire ni écrire.", "--model", modele, ...(effort ? ["--effort", effort] : []), "--mode", "plan", "--sandbox", "--settings", reglages, "--output-format", "json", "--print-timeout", `${Math.max(5, borneS - 5)}s`], { cwd: dossierSonde, env, delaiMs: borneS * 1000 });
     if (r.error) return { ok: false, motif: r.error.code === "ETIMEDOUT" ? `invite minimale sans réponse en ${borneS} s` : `Antigravity ne s'est pas lancé (${r.error.code || "erreur"})` };
     let j = null; try { j = JSON.parse(r.stdout); } catch { /* dit ci-dessous */ }
     if (!j || typeof j !== "object") return { ok: false, motif: `réponse sans enveloppe JSON lisible (code ${r.status}) : version d'Antigravity à vérifier` };

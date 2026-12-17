@@ -256,6 +256,13 @@ agent, et rend `agents.<agent>.verifie` {ok, motif, le}. Codex connecté par une
 `~/.digit-ai/agents-tiers.json` (`dernier_succes`), et `etat` sans `--verifier` le rend. Codex et `agy` se cherchent aussi dans le
 PATH quand les chemins par défaut manquent ; `AGENT_TIERS_CODEX_JS` et `AGENT_TIERS_AGY_JS` les remplacent dans les recettes.
 
+La sonde ne demande qu'un « OK » : elle tourne à l'effort `low` (T22 de la revue 20261217a), `-c model_reasoning_effort=low` pour Codex,
+le suffixe `-low` du modèle et `--effort low` pour Antigravity ; un modèle d'Antigravity sans suffixe d'effort se sonde tel quel, sans
+`--effort`. Le motif d'une sonde réussie nomme le modèle sondé. La marque du poste (`agents-tiers.json`) s'écrit dans un fichier
+temporaire du même dossier puis par renommage : deux lanceurs en parallèle ne lisent plus une marque à moitié écrite, qui serait
+« illisible » et garderait l'annonce close. Un renommage qui échoue laisse l'ancienne marque et ne laisse aucun fichier temporaire.
+Non réglé : deux écritures simultanées de clés différentes peuvent encore se perdre l'une l'autre, la dernière gagne.
+
 ## Clé d'API et dépense (T29, D-298 (b))
 
 Le lanceur n'emploie jamais de clé d'API ; seule exception, la transcription après un FAIL mesuré du geste `transcrire` et
