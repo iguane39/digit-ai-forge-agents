@@ -765,6 +765,21 @@
   },
   {
    "depot": "digit-ai-factory",
+   "chemin": "oracles/oracle-skills-formation.mjs",
+   "motif": "manuel",
+   "appelants": [
+    "digit-ai-factory/oracles/baseline-recettes.json"
+   ],
+   "natures": [
+    "recette"
+   ],
+   "manuel": {
+    "motif": "Joué sur un livrable de formation (guide, proposition d'exercices) avant la formation, contre la version stable des apprenants (TF-3259, 17/12/2026) ; le produit qui écrit les guides le reçoit par lot de travaux.",
+    "commande": "node oracles\\oracle-skills-formation.mjs <livrable> [--stable <dossier>]  (exit 0, 1, 2)"
+   }
+  },
+  {
+   "depot": "digit-ai-factory",
    "chemin": "oracles/oracle-sollicitations.mjs",
    "motif": "pilot-appele",
    "appelants": [
