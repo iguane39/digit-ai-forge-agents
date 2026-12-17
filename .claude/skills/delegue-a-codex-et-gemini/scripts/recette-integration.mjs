@@ -20,7 +20,7 @@
  * Usage : node recette-integration.mjs [--exiger <lots>|tout] · exit 0 = aucun cas exigible rouge, 1 sinon, 2 option inconnue.
  * Dernière ligne : « intégration : N PASS, K attendu(s) après fusion (…), M FAIL ».
  */
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, cpSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, cpSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -575,6 +575,8 @@ const T16 = (() => {
   cpSync(dirname(ICI), skill, { recursive: true });
   mkdirSync(qo, { recursive: true });
   const reel = join(dirname(dirname(ICI)), "quality-oracles", "scripts");
+  // Fusion du second lot : depuis T15 (lot trio-l2b), le lanceur exige la garde des formules de nommage du skill frère, comme un skill installé.
+  mkdirSync(join(qo, "lib"), { recursive: true }); copyFileSync(join(reel, "lib", "noms-texte.mjs"), join(qo, "lib", "noms-texte.mjs"));
   for (const nom of ["oracle-secrets", "oracle-nom-client-publie"]) {
     writeFileSync(join(qo, `${nom}.mjs`), [
       'import { appendFileSync } from "node:fs";', 'import { spawnSync } from "node:child_process";',

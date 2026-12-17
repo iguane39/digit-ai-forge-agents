@@ -440,7 +440,8 @@ if (aLancer.length >= 2) {
   const baseControles = join(travail, "base-controles"), fichierBase = join(travail, "base-scellee.json");
   rmSync(baseControles, { recursive: true, force: true });
   process.stderr.write("trio : contrôles avant envoi joués une fois, sur une base scellée\n");
-  copier(entree, baseControles); retirerEnv(baseControles);
+  // Fusion du second lot : `image` se lance sans entrée (T23) ; la base des contrôles est alors un dossier vide, comme la copie de chaque agent.
+  if (entree) { copier(entree, baseControles); retirerEnv(baseControles); } else mkdirSync(baseControles, { recursive: true });
   const rb = spawnSync(process.execPath, [LANCEUR, geste, "--agent", aLancer[0], "--dossier", baseControles, ...passage, "--a-blanc"], { encoding: "utf8", timeout: 900000, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   rmSync(baseControles, { recursive: true, force: true });
   let jb = null; try { jb = JSON.parse(rb.stdout); } catch { /* jugé ci-dessous : rien ne se scelle */ }
