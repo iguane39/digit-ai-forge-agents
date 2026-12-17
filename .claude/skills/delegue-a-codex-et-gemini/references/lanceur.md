@@ -2,7 +2,7 @@
 lecteur: Claude, quand il lance agent-tiers.mjs, trio.mjs ou confronter.mjs et lit leur verdict ; le mainteneur du skill
 ---
 
-# Le lanceur et ses outils : options et verdicts (version 1.18.0)
+# Le lanceur et ses outils : options et verdicts (version 1.19.0)
 
 `SKILL.md` dit quand lancer et quoi faire du verdict ; ce fichier détaille chaque option et chaque verdict. Il a été relu
 contre le code fusionné de la version 1.14.0 (campagne trio-1.14 du 15/12/2026, 34 propositions V1 à V34 de la revue

@@ -407,3 +407,43 @@ premier lot, corrigé par 3 agents en parallèle puis fusionné ; chaque sujet a
 Restes portés au second lot : un nom de modèle masqué à l'intérieur d'un chemin, les exclusions non relayées à la confrontation, les
 réglages d'annexe et la commande de clôture absents de la sortie du Trio, et un compte rendu de conception vide qui saute le contrôle
 des livrables (TF-3047).
+
+## Version 1.19.0 : le Trio challengé une troisième fois, second lot (revue 20261217a du pilot, 17/12/2026)
+
+Second lot de la revue `20261217a` (« A1 & A2 » du porteur) : les propositions T9 à T25, hors T19 corrigée au pilot dans
+`oracles/hook-lexique.mjs`, et 5 restes que les agents du premier lot ont signalés sur leur propre travail (R1 à R5). 7 agents en
+parallèle, puis fusion par la session ; chaque sujet a son cas de recette, rouge avant et vert après.
+
+- **T9.** La preuve de lecture et les seuils (20 % et 3 introuvables) se calculent sur les extraits des constats ; `controle_extraits`
+  rend les sous-totaux `constats`, `preuves_lecture` et `hors_constat`. 2 constats faux sur 8, avec 22 preuves exactes, rendent PARTIEL.
+- **T10.** Un chemin cité avec un dossier ne se vérifie que sur ce chemin ; le repli par nom de base ne sert qu'aux noms nus ;
+  `chemins_resolus` et `verifie_sur` disent le chemin comparé.
+- **T11.** Un accord ne compte qu'entre extraits vérifiés et défauts concordants ; un rapprochement par le lieu seul est marqué
+  `a_confirmer` et ne compte pas.
+- **T12.** Un oracle de design non joué (borne épuisée) ou incohérent (code 2 avec un JSON FAIL) rend la page FAIL d'exécution.
+- **T13.** La reprise du Trio contrôle les livrables par manifeste d'empreintes ; un livrable identique à l'entrée ne ressort plus
+  (`livrables_inchanges`).
+- **T14.** `--secrets-acceptes` lie chaque acceptation à l'empreinte de la ligne acceptée (`empreinte`, obligatoire : rupture de format) ;
+  une ligne modifiée n'hérite plus de l'acceptation.
+- **T15.** Le lanceur applique `refusFormulesDeNommage` de `quality-oracles` à la vue et à la consigne (`controle_noms.formules`).
+- **T16.** La porte des noms et l'oracle des secrets se jouent une fois pour les 2 agents, sur une base scellée par empreinte
+  (`--base-scellee`, `base_scellee`), relances comprises.
+- **T17.** `mesurer-fidelite.mjs` rend `valeurs` : la fidélité des montants, dates, pourcentages, durées et nombres, à côté des taux de mots.
+- **T18.** `contre-expertise` 1.4.0, `prompt-analyzer-l99` 2.17.0 et `intentions` 1.1.0 passent par `trio.mjs` ou par `etat --verifier`,
+  avec un identifiant de demande ; `envoi.mjs` laisse au lanceur la porte des noms et l'oracle des secrets.
+- **T20.** `recette-integration.mjs` ne porte plus d'étiquette de lot ; lancée seule, elle échoue sur tout cas rouge.
+- **T21.** `transcrire-reunion.mjs` sonde Antigravity avant la découpe et pose `AGENT_TIERS_DEMANDE` et `AGENT_TIERS_ESSAI`.
+- **T22.** Les sondes d'`etat --verifier` tournent à l'effort `low` ; `agents-tiers.json` s'écrit par fichier temporaire et renommage.
+- **T23.** `confronter.mjs` ne lit plus `premisses_non_verifiables` ni `fichiers_consultes` comme des constats ; `trio.mjs image` se
+  lance sans `--entree`.
+- **T24.** Le chevauchement audio ne fond plus 2 répliques qui se contredisent par une négation ou un nombre.
+- **T25.** `lireAuCommit` lit au commit même sous `GIT_DIR` ; `envGitNettoye` (skill `intentions`) est partagée avec l'annexe.
+- **R1.** Le masquage des noms de modèle laisse intact un chemin ou un identifiant composé ; `--variantes` reste strict.
+- **R2.** La commande de confrontation relaie les `--exclure` ; un extrait sur un fichier exclu est « hors de la vue des tiers ».
+- **R3.** Le Trio relaie par agent `forfait_delai_s` et `exclusions_depot` (`reglages_annexe`).
+- **R4.** En conception, un compte rendu JSON vide ne saute plus le contrôle des livrables ni les oracles de design (reste de TF-3047).
+- **R5.** `cloture` donne la commande `confronter.mjs --clore` et la demande ; le journal d'arbitrage se relie au journal des gestes.
+
+La fusion a fait apparaître 4 défauts nés de la rencontre de 2 corrections, réparés par la session : un cas de R3 qui attendait le
+masquage d'un motif de chemin que R1 laisse intact ; la base de T16 qui copiait une entrée absente pour `image` (T23) ; la copie de skill
+du cas T16 sans la garde de T15 ; le cas de T12 qui recopiait une étiquette de lot retirée par T20.
