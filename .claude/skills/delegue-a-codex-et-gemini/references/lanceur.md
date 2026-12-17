@@ -71,6 +71,12 @@ options communes : --sortie <f> · --delai <s> · --modele <id> · --effort <niv
   vérifié de `preuves_lecture`. Un nom de `fichiers_lus` ne prouve plus rien : l'inventaire le donne à l'agent. La sortie porte
   `preuve_lecture` {ok, motif, constat, extraits_verifies, preuves_lecture_declarees, preuves_lecture_verifiees,
   fichiers_lus_declares, fichiers_lus_retrouves}, y compris sur le PARTIEL d'un JSON vide.
+- **Sous-totaux des extraits (T9, revue 20261217a).** `controle_extraits` garde ses totaux généraux et rend 2 sous-totaux en
+  nombres, `constats` et `preuves_lecture` ({total, verifies, introuvables, non_verifiables}), plus `hors_constat` (extraits d'un
+  champ qui n'est ni l'un ni l'autre). Un extrait est « de constat » sous un champ de constats (défauts, propositions, constats…),
+  porté par un objet à titre, ou dans une liste sans nom de champ. La preuve de lecture et les seuils de T4 se calculent sur les
+  extraits des constats (2 constats faux sur 8 pèsent 2 sur 8, quel que soit le nombre de `preuves_lecture`) ; sans extrait de
+  constat, les seuils se calculent sur `preuves_lecture`. Un extrait retrouvé hors d'un constat ne prouve rien.
 - **Extraits (V6).** Un extrait se compare entier, ou par fragments séparés par « … » ou « ... », dans l'ordre, à la ligne
   citée à 2 lignes près ; moins de 15 caractères comparés le rendent non vérifiable, jamais vérifié. Le repli sur un passage
   entre « » a disparu : un extrait recomposé autour d'une vraie citation est introuvable.
