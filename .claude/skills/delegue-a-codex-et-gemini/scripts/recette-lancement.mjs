@@ -1229,6 +1229,22 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
     const inconnu = lancerVE("--annexe-depot", A.r, "--annexe-commit", "0".repeat(40));
     ok(inconnu.code === 2 && /ne désigne aucun commit/.test(inconnu.j.message || ""), `commit inconnu : exit ${inconnu.code} ${inconnu.j.message}`);
   });
+  // T10 (revue 20261217a) : le repli par le nom de base ne sert qu'à un nom nu. Avec l'annexe, un nom nu présent dans l'entrée (src/module.mjs) et dans projet/
+  // (projet/src/module.mjs) se vérifie sur l'entrée, jamais en homonyme ambigu ; un chemin avec dossier ne se vérifie que sur lui-même.
+  check("T10 ROUGE→VERT : avec l'annexe, le nom nu module.mjs se vérifie sur l'entrée src/module.mjs (chemin rendu), projet/src/module.mjs se vérifie sur l'annexe, autre/module.mjs n'est vérifié sur aucun des deux", () => {
+    const p = poste();
+    const LIGNE_ENTREE = "export const entree = \"cette ligne n'existe que dans l'entrée\";";
+    const d = dossier("t10-entree", { "src/module.mjs": `// Module de l'entrée\n${LIGNE_ENTREE}\n` });
+    const f = join(T, "t10-reponse.json");
+    const verifier = (propositions) => { writeFileSync(f, JSON.stringify({ propositions })); return p.lancer(["verifier-extraits", "--json", f, "--dossier", d, "--annexe-depot", A.r, "--annexe-commit", HEAD_A]); };
+    const cite = (fichier, ligne, extrait) => ({ titre: "t", gravite: "majeur", fichier, ligne, extrait });
+    const nu = verifier([cite("module.mjs", 2, LIGNE_ENTREE)]);
+    ok(nu.code === 0 && nu.j.controle_extraits.verifies === 1 && JSON.stringify(nu.j.controle_extraits.chemins_resolus) === JSON.stringify([{ chemin: "propositions[0]", cite: "module.mjs", verifie_sur: "src/module.mjs" }]), `nom nu : exit ${nu.code} ${JSON.stringify(nu.j.controle_extraits || nu.j.message)}`);
+    const annexe = verifier([cite("projet/src/module.mjs", 3, LIGNES_MODULE[2])]);
+    ok(annexe.code === 0 && annexe.j.controle_extraits.verifies === 1 && annexe.j.controle_extraits.chemins_resolus.length === 0, `chemin de l'annexe : exit ${annexe.code} ${JSON.stringify(annexe.j.controle_extraits || annexe.j.message)}`);
+    const autre = verifier([cite("autre/module.mjs", 2, LIGNE_ENTREE), cite("autre/module.mjs", 3, LIGNES_MODULE[2])]);
+    ok(autre.j.controle_extraits.verifies === 0 && autre.j.controle_extraits.non_verifiables.length === 2 && autre.j.controle_extraits.non_verifiables.every((x) => x.fichier === "autre/module.mjs"), `autre dossier : ${JSON.stringify(autre.j.controle_extraits || autre.j.message)}`);
+  });
 }
 
 // TF-3256 (note 20261216c) — --secrets-acceptes : l'acceptation par appel d'un constat bloquant de l'oracle des secrets (relecture du commit 90c64d7 refusée le

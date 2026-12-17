@@ -2183,7 +2183,7 @@ function localiser(n, cleExtrait) {
   return f ? { fichier: f.trim(), erreur } : null;
 }
 
-/** Résout un chemin cité par le relecteur vers un fichier du dossier : chemin exact, préfixe du dossier retiré, nom d'emprunt de --correspondance, puis nom de base unique ; null sinon. */
+/** Résout un chemin cité par le relecteur vers un fichier du dossier : chemin exact, préfixe du dossier retiré, nom d'emprunt de --correspondance, puis, pour un nom nu seulement (T10), nom de base unique ; null sinon. */
 function creerResolveurChemins(dossier, correspondance, annexe = null) {
   const fichiers = lister(dossier).filter((f) => f !== FICHIER_CORRESPONDANCE);
   const alias = new Map((correspondance || []).map(([a, l]) => [l, a]));
@@ -2195,7 +2195,10 @@ function creerResolveurChemins(dossier, correspondance, annexe = null) {
     // T3 : un chemin `projet/<chemin>` de l'annexe au commit figé (exact seulement : ni nom d'emprunt ni repli par le nom de base), après l'entrée.
     if (annexe && annexe.fichiers.has(c)) return c;
     if (alias.has(c) && fichiers.includes(alias.get(c))) return alias.get(c);
+    // T10 (revue 20261217a) : le repli par le nom de base ne sert qu'à un nom nu. Un chemin cité avec un dossier ne se vérifie que sur ce chemin : `autre/doc.md`
+    // ne se vérifie plus sur `reel/doc.md`. L'entrée passe avant l'annexe : un nom nu présent dans l'entrée ne s'y compare jamais à `projet/…`.
     const base = c.split("/").pop();
+    if (base !== c) return null;
     const memes = fichiers.filter((x) => x.split("/").pop() === base);
     return memes.length === 1 ? memes[0] : null;
   };
@@ -2207,6 +2210,8 @@ function creerResolveurChemins(dossier, correspondance, annexe = null) {
  * suivre dans l'ordre. T9 (revue 20261217a) : le résultat rend aussi 2 sous-totaux `constats` et `preuves_lecture` ({ total, verifies, introuvables, non_verifiables }
  * en nombres) et `hors_constat` (extraits d'un champ qui n'est ni l'un ni l'autre) : la preuve de lecture et les seuils de T4 se lisent sur ces sous-totaux
  * (preuveDeLecture, jugerSeuilsExtraits), non plus sur le total.
+ * T10 (revue 20261217a) : un chemin cité avec un dossier ne se vérifie que sur ce chemin (creerResolveurChemins : le repli par le nom de base est réservé aux
+ * noms nus) ; `chemins_resolus` [{ chemin, cite, verifie_sur }] rend les extraits comparés sur un autre chemin que celui cité, et chaque introuvable porte `verifie_sur`.
  * Rend { total, verifies, introuvables, non_verifiables } : `introuvables` = fichier lu, extrait absent de la fenêtre ;
  * `non_verifiables` = pas de localisation, fichier absent ou ambigu, fichier trop gros, extrait trop court (rien n'est conclu). `correspondance` :
  * [[nom d'emprunt, chemin lisible]] de --correspondance. Le fichier et la ligne explicites se testent avant la recherche générique (T4, `localiser`).
@@ -2239,7 +2244,7 @@ function verifierExtraits(json, dossier, correspondance, annexe = null) {
   const fragmentsDe = (s) => s.split(/…|\.{3}/).map((x) => replier(sansGuillemets(x))).filter(Boolean);
   const dansLOrdre = (fragments, fenetre) => { let pos = 0; return fragments.every((fr) => { const i = fenetre.indexOf(fr, pos); if (i < 0) return false; pos = i + fr.length; return true; }); };
   const sous = () => ({ total: 0, verifies: 0, introuvables: 0, non_verifiables: 0 });
-  const res = { total: 0, verifies: 0, introuvables: [], non_verifiables: [], constats: sous(), preuves_lecture: sous(), hors_constat: 0 };
+  const res = { total: 0, verifies: 0, introuvables: [], non_verifiables: [], constats: sous(), preuves_lecture: sous(), hors_constat: 0, chemins_resolus: [] };
   const controler = (n, cle, chemin, zone) => {
     res.total++;
     const part = zone === "constats" || zone === "preuves_lecture" ? res[zone] : null;
@@ -2250,16 +2255,19 @@ function verifierExtraits(json, dossier, correspondance, annexe = null) {
     if (!loc) return nonVerifiable("aucune localisation (fichier et ligne) à côté de l'extrait");
     if (loc.erreur) return nonVerifiable(loc.erreur, loc.fichier);
     const f = resoudre(loc.fichier);
-    if (!f) return nonVerifiable("fichier absent du dossier, ou plusieurs fichiers de même nom (sous un nom d'emprunt, il peut exister sous un autre nom)", loc.fichier);
+    if (!f) return nonVerifiable("fichier absent du dossier sous ce chemin, ou plusieurs fichiers de même nom pour un nom nu (un chemin cité avec un dossier ne se vérifie que sur lui-même ; sous un nom d'emprunt, il peut exister sous un autre nom)", loc.fichier);
     const lignes = lire(f);
     if (!lignes) return nonVerifiable(annexeIllisible.has(f) ? "fichier de l'annexe illisible au commit figé (git show en échec ou taille inattendue), non comparé" : `fichier de plus de ${TAILLE_MAX_NOMS / 1024 / 1024} Mo, non comparé`, loc.fichier);
     const fragments = fragmentsDe(extrait);
     const compares = fragments.reduce((n, fr) => n + fr.length, 0);
     if (compares < 15) return nonVerifiable(`extrait trop court pour se comparer (${compares} caractère(s) comparé(s), 15 au moins)`, loc.fichier);
+    // T10 : le fichier sur lequel l'extrait est effectivement comparé se rend : `verifie_sur` à côté d'un extrait introuvable, `chemins_resolus` pour tout chemin
+    // résolu autrement que par lui-même (préfixe retiré, nom d'emprunt, nom nu).
+    if (cheminNorm(loc.fichier) !== f) res.chemins_resolus.push({ chemin, cite: loc.fichier, verifie_sur: f });
     const de = Math.max(1, Math.min(loc.de, loc.a) - TOLERANCE_LIGNES), a = Math.min(lignes.length, Math.max(loc.de, loc.a) + TOLERANCE_LIGNES);
     const fenetre = replier(lignes.slice(de - 1, Math.max(de - 1, a)).join(" "));
     if (dansLOrdre(fragments, fenetre)) { res.verifies++; if (part) part.verifies++; }
-    else { res.introuvables.push({ chemin, fichier: loc.fichier, ligne: Math.min(loc.de, loc.a), extrait: replier(extrait).slice(0, 160) }); if (part) part.introuvables++; }
+    else { res.introuvables.push({ chemin, fichier: loc.fichier, verifie_sur: f, ligne: Math.min(loc.de, loc.a), extrait: replier(extrait).slice(0, 160) }); if (part) part.introuvables++; }
   };
   // T9 : la zone d'un extrait. `preuves_lecture` pour un élément de ce champ ; `constats` pour un extrait sous un champ de constats (cleDeConstat), porté par un
   // objet qui a un titre de constat, ou sans aucun nom de champ au-dessus (zone « racine » : une réponse faite d'une liste de constats) ; toute autre place

@@ -748,12 +748,15 @@ check("TF-3098 BORNE : la tolérance est de 2 lignes, dans les deux sens (l'extr
   for (const l of [6, 7, 8, 9, 10]) { const c = cite(l); ok(c.verifies === 1, `ligne ${l} (écart ${Math.abs(l - 8)}) : ${JSON.stringify(c)}`); }
   for (const l of [5, 11]) { const c = cite(l); ok(c.introuvables.length === 1, `ligne ${l} (écart ${Math.abs(l - 8)}) doit être introuvable : ${JSON.stringify(c)}`); }
 });
-check("TF-3098 ROUGE→VERT : un fichier cité sous son chemin lisible se retrouve par la table de correspondance (TF-3097) ; un fichier de même nom de base, unique, aussi", () => {
+// T10 (revue 20261217a) met à jour ce cas : un chemin cité avec un dossier (`dossier/f0001.py`) ne se vérifie plus sur le fichier de même nom de base ; le repli par
+// le nom de base ne sert qu'à un nom nu (cas T10 de recette-verdicts.mjs). Il devient non vérifiable, la table de correspondance et l'extrait faux restent jugés comme avant.
+check("TF-3098 ROUGE→VERT, mis à jour par T10 : un fichier cité sous son chemin lisible se retrouve par la table de correspondance (TF-3097) ; un chemin avec un dossier qui n'est pas dans la table n'est pas vérifié sur un fichier de même nom de base", () => {
   const f = join(T, "table-extraits.txt"); writeFileSync(f, "f0001.py => app/vues.py\n");
   const json = enJson({ defauts: [{ fichier: "app/vues.py", ligne: 8, extrait: "return sum(valeurs)" }, { fichier: "dossier/f0001.py", ligne: 3, extrait: "def charger(chemin):" }, { fichier: "app/vues.py", ligne: 8, extrait: "return sum(autre)" }] });
   const r = geste("extraits-table", "codex", json, { fichiers: { "f0001.py": VUES_PY }, args: ["--json", "--correspondance", f] });
   const c = r.j.controle_extraits;
-  ok(c && c.verifies === 2 && c.introuvables.length === 1 && c.introuvables[0].chemin === "defauts[2]", JSON.stringify(c));
+  ok(c && c.verifies === 1 && c.introuvables.length === 1 && c.introuvables[0].chemin === "defauts[2]" && c.introuvables[0].verifie_sur === "f0001.py", JSON.stringify(c));
+  ok(c.non_verifiables.length === 1 && c.non_verifiables[0].chemin === "defauts[1]" && c.non_verifiables[0].fichier === "dossier/f0001.py", `dossier/f0001.py non vérifiable : ${JSON.stringify(c.non_verifiables)}`);
   ok(!JSON.stringify(c).includes("CORRESPONDANCE-CHEMINS"), "la table du lanceur n'est pas un fichier cité");
 });
 

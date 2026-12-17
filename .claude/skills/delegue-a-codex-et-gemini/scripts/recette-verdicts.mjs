@@ -777,6 +777,22 @@ check("T9 VERT : un constat titré sous un champ au nom inhabituel (observations
   const liste = relire("codex", enJson([{ fichier: "vues.py", ligne: 8, extrait: "return sum(valeurs)", gravite: "majeur" }]), { fichiers: { "vues.py": VUES_PY } });
   ok(liste.j.verdict === "PASS" && liste.j.controle_extraits.constats.verifies === 1, `${liste.j.verdict} ${JSON.stringify(liste.j.controle_extraits)}`);
 });
+const DOC_T10 = "# Document\n\nUne ligne de référence assez longue pour se comparer.\n";
+const EXTRAIT_T10 = "Une ligne de référence assez longue pour se comparer.";
+const citeDoc = (fichier, extrait = EXTRAIT_T10) => ({ titre: "t", gravite: "majeur", fichier, ligne: 3, extrait });
+check("T10 ROUGE→VERT : un extrait cité sur autre/doc.md n'est pas vérifié sur reel/doc.md (même nom de base) : non vérifiable, PARTIEL, le fichier cité est rendu", () => {
+  const r = relire("codex", enJson({ defauts: [citeDoc("autre/doc.md")] }), { fichiers: { "reel/doc.md": DOC_T10 } });
+  const c = r.j.controle_extraits;
+  ok(r.j.verdict === "PARTIEL" && r.code === 4 && c.verifies === 0 && c.non_verifiables.length === 1 && c.non_verifiables[0].fichier === "autre/doc.md" && !c.chemins_resolus.length, `${r.j.verdict} ${JSON.stringify(c)}`);
+});
+check("T10 ROUGE→VERT : le nom nu doc.md se résout sur le seul reel/doc.md et le chemin vérifié est rendu ; reel/doc.md cité en entier se vérifie sans entrée de chemins_resolus ; un extrait faux dit sur quel fichier il a été cherché", () => {
+  const nu = relire("codex", enJson({ defauts: [citeDoc("doc.md")] }), { fichiers: { "reel/doc.md": DOC_T10 } });
+  ok(nu.j.verdict === "PASS" && nu.j.controle_extraits.verifies === 1 && JSON.stringify(nu.j.controle_extraits.chemins_resolus) === JSON.stringify([{ chemin: "defauts[0]", cite: "doc.md", verifie_sur: "reel/doc.md" }]), `${nu.j.verdict} ${JSON.stringify(nu.j.controle_extraits)}`);
+  const entier = relire("codex", enJson({ defauts: [citeDoc("reel/doc.md")] }), { fichiers: { "reel/doc.md": DOC_T10 } });
+  ok(entier.j.verdict === "PASS" && entier.j.controle_extraits.verifies === 1 && entier.j.controle_extraits.chemins_resolus.length === 0, `${entier.j.verdict} ${JSON.stringify(entier.j.controle_extraits)}`);
+  const faux1 = relire("codex", enJson({ defauts: [citeDoc("reel/doc.md", "Une phrase inventée qui n'existe dans aucun fichier du dossier.")] }), { fichiers: { "reel/doc.md": DOC_T10 } });
+  ok(faux1.j.controle_extraits.introuvables.length === 1 && faux1.j.controle_extraits.introuvables[0].verifie_sur === "reel/doc.md", JSON.stringify(faux1.j.controle_extraits.introuvables));
+});
 
 // ======================================================================================================================================
 // V7 (campagne trio-1.14) — délai atteint (interfaces 2 et 3)

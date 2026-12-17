@@ -77,6 +77,11 @@ options communes : --sortie <f> · --delai <s> · --modele <id> · --effort <niv
   porté par un objet à titre, ou dans une liste sans nom de champ. La preuve de lecture et les seuils de T4 se calculent sur les
   extraits des constats (2 constats faux sur 8 pèsent 2 sur 8, quel que soit le nombre de `preuves_lecture`) ; sans extrait de
   constat, les seuils se calculent sur `preuves_lecture`. Un extrait retrouvé hors d'un constat ne prouve rien.
+- **Chemin cité avec un dossier (T10, revue 20261217a).** Le repli par le nom de base ne sert qu'à un nom nu : un extrait cité sur
+  `autre/doc.md` ne se vérifie pas sur `reel/doc.md` (non vérifiable), un chemin avec un dossier ne se vérifie que sur lui-même
+  (chemin exact, préfixe du dossier retiré, nom d'emprunt de `--correspondance`, ou `projet/<chemin>` de l'annexe). L'entrée passe
+  avant l'annexe. `controle_extraits.chemins_resolus` [{chemin, cite, verifie_sur}] liste les extraits comparés sur un autre chemin
+  que celui cité (nom nu, préfixe retiré, nom d'emprunt), et chaque extrait introuvable porte `verifie_sur`.
 - **Extraits (V6).** Un extrait se compare entier, ou par fragments séparés par « … » ou « ... », dans l'ordre, à la ligne
   citée à 2 lignes près ; moins de 15 caractères comparés le rendent non vérifiable, jamais vérifié. Le repli sur un passage
   entre « » a disparu : un extrait recomposé autour d'une vraie citation est introuvable.
