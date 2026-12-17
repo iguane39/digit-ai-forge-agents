@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// self-test.mjs — la recette du skill intentions : 15 cas nommés (section D du skill).
+// self-test.mjs — la recette du skill intentions : 16 cas nommés (section D du skill).
 //
 //   node self-test.mjs [--json]
 //
-// Exit 0 : les 15 cas PASS. 1 : un cas FAIL. 3 : aucun FAIL mais un cas n'a pas pu se jouer (navigateur de banc
+// Exit 0 : les 16 cas PASS. 1 : un cas FAIL. 3 : aucun FAIL mais un cas n'a pas pu se jouer (navigateur de banc
 // ou table des noms absents du poste), dit cas par cas. Aucun nom réel n'est écrit dans le dépôt ni affiché :
 // le cas des noms lit son nom dans la table du poste à l'exécution, l'écrit dans un dossier jetable, puis l'efface.
 import fs from 'node:fs';
@@ -116,7 +116,7 @@ cas('6. nom de la table refusé à l\'envoi, aucune table de correspondance sous
   const r = node([S('envoi.mjs'), 'controler', '--dossier', paquet, '--consigne', path.join(d, 'consigne.md'), '--journal', path.join(d, 'j.envois.jsonl'), '--agent', 'codex', '--geste', 'relire']);
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* illisible */ }
   fs.rmSync(d, { recursive: true, force: true });
-  if (r.status !== 1 || j?.noms?.verdict !== 'FAIL') return ['FAIL', `contrôle rendu ${r.status}, noms ${j?.noms?.verdict}`];
+  if (r.status !== 1 || j?.lanceur?.controle_noms !== 'REFUS') return ['FAIL', `contrôle rendu ${r.status}, porte des noms du lanceur ${j?.lanceur?.controle_noms}`];
   const produitFactice = jetable('produit');
   fs.mkdirSync(path.join(produitFactice, 'output'));
   const refusSkill = node([S('preparer-dossier.mjs'), '--produit', produitFactice, '--commit', 'HEAD', '--liste', path.join(produitFactice, 'x.txt'), '--dossier', path.join(os.tmpdir(), 'intentions-recette-dossier'), '--table', path.join(SKILLDIR, 'correspondance.json')]);
@@ -126,7 +126,7 @@ cas('6. nom de la table refusé à l\'envoi, aucune table de correspondance sous
   chercher(SKILLDIR); chercher(path.join(produitFactice, 'output'));
   fs.rmSync(produitFactice, { recursive: true, force: true });
   if (refusSkill.status !== 2 || refusOutput.status !== 2) return ['FAIL', `une table de correspondance sous le skill ou sous output\\ n'a pas été refusée (${refusSkill.status}, ${refusOutput.status})`];
-  return trouves.length ? ['FAIL', `${trouves.length} table(s) de correspondance trouvée(s)`] : ['PASS', 'nom de la table refusé (recherche des noms FAIL) ; table de correspondance refusée sous le skill et sous output\\ ; aucune trouvée'];
+  return trouves.length ? ['FAIL', `${trouves.length} table(s) de correspondance trouvée(s)`] : ['PASS', 'nom de la table refusé (porte des noms du lanceur REFUS) ; table de correspondance refusée sous le skill et sous output\\ ; aucune trouvée'];
 });
 cas('7. secret factice refusé à l\'envoi', async () => {
   const d = jetable('secret');
@@ -137,7 +137,7 @@ cas('7. secret factice refusé à l\'envoi', async () => {
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* illisible */ }
   const ligne = fs.existsSync(path.join(d, 'j.envois.jsonl')) ? JSON.parse(fs.readFileSync(path.join(d, 'j.envois.jsonl'), 'utf8').trim().split('\n').pop()) : null;
   fs.rmSync(d, { recursive: true, force: true });
-  return r.status === 1 && j?.secrets?.verdict === 'FAIL' && ligne?.statut === 'refusé' ? ['PASS', 'oracle des secrets FAIL, ligne « refusé » au journal avant tout envoi'] : ['FAIL', `contrôle rendu ${r.status}, secrets ${j?.secrets?.verdict}`];
+  return r.status === 1 && j?.lanceur?.controle_secrets === 'REFUS' && ligne?.statut === 'refusé' ? ['PASS', 'oracle des secrets du lanceur REFUS, ligne « refusé » au journal avant tout envoi'] : ['FAIL', `contrôle rendu ${r.status}, oracle des secrets du lanceur ${j?.lanceur?.controle_secrets}`];
 });
 cas('8. paquet modifié après son contrôle refusé', async () => {
   const d = jetable('modifie');
@@ -306,8 +306,102 @@ cas('15. un arbre de travail lié (.git fichier) n\'est pas un candidat pilot : 
   } finally { fs.rmSync(racine, { recursive: true, force: true }); }
 });
 
+cas('16. envoi : la demande et l\'essai passent au lanceur, l\'agent périmé passe par etat --verifier, noms et secrets restent au lanceur (T18, revue 20261217a)', async () => {
+  const d = jetable('envoi-demande');
+  const faux = path.join(d, 'faux-lanceur.mjs');
+  fs.writeFileSync(faux, [
+    "import fs from 'node:fs';",
+    "const [geste, ...reste] = process.argv.slice(2);",
+    "const note = (o) => fs.appendFileSync(process.env.FAUX_JOURNAL, JSON.stringify(o) + '\\n');",
+    "if (geste === 'etat') {",
+    "  const verifier = reste.includes('--verifier');",
+    "  note({ appel: 'etat', verifier });",
+    "  const ancien = process.env.FAUX_ETAT === 'perime' ? new Date(Date.now() - 48 * 3600e3).toISOString() : new Date().toISOString();",
+    "  const base = { installe: true, connecte: true, disponible: true, dernier_succes: ancien };",
+    "  const verifie = verifier ? { verifie: { ok: process.env.FAUX_SONDE !== 'echec', motif: 'session expirée', le: new Date().toISOString() } } : {};",
+    "  console.log(JSON.stringify({ verdict: 'PRET', geste: 'etat', agents: { codex: { ...base, ...verifie }, antigravity: { ...base, ...verifie } }, disponibles: ['codex', 'antigravity'] }));",
+    "  process.exit(0);",
+    "}",
+    "if (reste.includes('--a-blanc')) {",
+    "  note({ appel: 'a-blanc' });",
+    "  console.log(JSON.stringify({ verdict: 'A_BLANC', geste, controle_noms: { verdict: process.env.FAUX_NOMS || 'PASS' }, controle_secrets: { verdict: process.env.FAUX_SECRETS || 'PASS' } }));",
+    "  process.exit(0);",
+    "}",
+    "note({ appel: 'geste', geste, demande: process.env.AGENT_TIERS_DEMANDE || null, essai: process.env.AGENT_TIERS_ESSAI || null });",
+    "console.log(JSON.stringify({ verdict: 'PASS', geste }));",
+  ].join('\n') + '\n', 'utf8');
+  const paquet = path.join(d, 'paquet'); fs.mkdirSync(paquet);
+  fs.writeFileSync(path.join(paquet, 'page.md'), 'Une page sans nom ni secret.\n', 'utf8');
+  fs.writeFileSync(path.join(d, 'consigne.md'), 'Relis le dossier.\n', 'utf8');
+  const journal = path.join(d, 'j.envois.jsonl');
+  const appels = path.join(d, 'appels.jsonl');
+  const commun = ['--dossier', paquet, '--consigne', path.join(d, 'consigne.md'), '--journal', journal, '--agent', 'codex', '--geste', 'relire'];
+  const jouer = (mode, extra = [], env = {}) => node([S('envoi.mjs'), mode, ...commun, ...extra], { env: { ...process.env, ENVOI_LANCEUR_JS: faux, FAUX_JOURNAL: appels, ...env } });
+  const lignes = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  const vider = () => { fs.rmSync(appels, { force: true }); };
+  const faute = [];
+  try {
+    // 1. Agent frais : ni sonde, ni appel inutile ; la demande et l'essai arrivent au lanceur, et le journal les recopie.
+    const c = jouer('controler', ['--demande', 'abc123def456']);
+    if (c.status !== 0) return ['FAIL', `contrôle rendu ${c.status} : ${String(c.stdout).slice(0, 200)}`];
+    vider();
+    const e1 = jouer('envoyer', ['--demande', 'abc123def456']);
+    const a1 = lignes(appels);
+    const g1 = a1.find((a) => a.appel === 'geste');
+    if (e1.status !== 0 || !g1) faute.push(`envoi d'un agent frais : exit ${e1.status}, geste ${g1 ? 'lancé' : 'jamais lancé'}`);
+    else if (g1.demande !== 'abc123def456' || g1.essai !== '1') faute.push(`le lanceur reçoit demande ${g1.demande} et essai ${g1.essai} (abc123def456 et 1 attendus)`);
+    if (a1.some((a) => a.appel === 'etat' && a.verifier)) faute.push('un agent au dernier succès frais a été sondé');
+    const e1bis = jouer('envoyer', ['--demande', 'abc123def456']);
+    const g1bis = lignes(appels).filter((a) => a.appel === 'geste').pop();
+    if (e1bis.status !== 0 || !g1bis || g1bis.essai !== '2') faute.push(`second envoi de la même demande : essai ${g1bis && g1bis.essai} (2 attendu)`);
+    const lj = lignes(journal);
+    if (!lj.filter((l) => l.etape === 'envoi' || l.etape === 'resultat').every((l) => l.demande === 'abc123def456')) faute.push('une ligne d\'envoi ou de résultat du journal ne porte pas la demande');
+    // 2. Sans --demande : le contrôle en tire une (12 hexadécimaux) que l'envoi reprend.
+    fs.rmSync(journal, { force: true }); vider();
+    jouer('controler');
+    const tiree = lignes(journal).pop().demande;
+    jouer('envoyer');
+    const g2 = lignes(appels).find((a) => a.appel === 'geste');
+    if (!/^[0-9a-f]{12}$/.test(tiree || '') || !g2 || g2.demande !== tiree) faute.push(`demande tirée au contrôle « ${tiree} », reçue par le lanceur « ${g2 && g2.demande} »`);
+    // 3. Une demande qui n'a pas la forme d'un identifiant est refusée avant tout appel.
+    vider();
+    const mauvaise = jouer('envoyer', ['--demande', '../x']);
+    if (mauvaise.status !== 2 || lignes(appels).some((a) => a.appel === 'geste')) faute.push(`demande « ../x » : exit ${mauvaise.status} (2 attendu) ou geste lancé`);
+    // 4. Un agent au dernier succès périmé passe par etat --verifier : sonde en échec, aucun envoi ; sonde réussie, envoi.
+    fs.rmSync(journal, { force: true }); vider();
+    jouer('controler', ['--demande', 'abc123def456'], { FAUX_ETAT: 'perime' });
+    vider();
+    const ko = jouer('envoyer', ['--demande', 'abc123def456'], { FAUX_ETAT: 'perime', FAUX_SONDE: 'echec' });
+    const a4 = lignes(appels);
+    let verdict4 = null; try { verdict4 = JSON.parse(ko.stdout).verdict; } catch { /* illisible */ }
+    if (!a4.some((a) => a.appel === 'etat' && a.verifier)) faute.push('agent périmé : etat --verifier n\'a pas été joué');
+    if (a4.some((a) => a.appel === 'geste') || verdict4 !== 'NON_VERIFIE' || ko.status !== 0) faute.push(`sonde en échec : verdict ${verdict4}, exit ${ko.status}, geste ${a4.some((a) => a.appel === 'geste') ? 'lancé' : 'non lancé'} (NON_VERIFIE, exit 0, aucun geste attendus)`);
+    if (lignes(journal).some((l) => l.etape === 'envoi' && l.statut === 'envoyé')) faute.push('sonde en échec : une ligne « envoyé » a été écrite');
+    vider();
+    const ok = jouer('envoyer', ['--demande', 'abc123def456'], { FAUX_ETAT: 'perime' });
+    const a5 = lignes(appels);
+    if (ok.status !== 0 || !a5.some((a) => a.appel === 'etat' && a.verifier) || !a5.some((a) => a.appel === 'geste')) faute.push(`agent périmé et sonde réussie : exit ${ok.status}, sonde ${a5.some((a) => a.appel === 'etat' && a.verifier)}, geste ${a5.some((a) => a.appel === 'geste')}`);
+    // 5. Noms et secrets : le contrôle les demande au lanceur (--a-blanc) et refuse sur son verdict ; il ne les juge plus lui-même.
+    for (const [cle, valeur, nom] of [['FAUX_NOMS', 'REFUS', 'noms'], ['FAUX_SECRETS', 'REFUS', 'secrets'], ['FAUX_NOMS', 'NON_VERIFIE', 'noms non vérifiés']]) {
+      fs.rmSync(journal, { force: true }); vider();
+      const r = jouer('controler', [], { [cle]: valeur });
+      const ligne = lignes(journal).pop();
+      if (r.status !== 1 || !ligne || ligne.statut !== 'refusé' || !lignes(appels).some((a) => a.appel === 'a-blanc')) faute.push(`${nom} ${valeur} au lanceur : contrôle rendu ${r.status}, ligne ${ligne && ligne.statut} (1 et « refusé » attendus)`);
+    }
+    // 6. La procédure et le SKILL.md prescrivent ce que le script fait : la demande partagée et la sonde d'un agent périmé.
+    for (const f of ['SKILL.md', path.join('references', 'procedure.md')]) {
+      const t = fs.readFileSync(path.join(SKILLDIR, f), 'utf8');
+      if (!/--demande/.test(t) || !/etat --verifier/.test(t)) faute.push(`${f} ne prescrit pas --demande et etat --verifier`);
+    }
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+  return faute.length ? ['FAIL', faute.join(' ; ')] : ['PASS', 'demande (donnée ou tirée au contrôle) et essai posés au lanceur et recopiés au journal ; agent périmé sondé : échec = NON_VERIFIE sans envoi, réussite = envoi ; noms et secrets refusés sur le verdict du lanceur'];
+});
+
 const resultats = [];
+// RECETTE_SEULEMENT=<motif> ne joue que les cas dont le nom le contient (comme les recettes de delegue-a-codex-et-gemini) ; sans lui, tous.
+const SEULEMENT = process.env.RECETTE_SEULEMENT || '';
 for (const [nom, f] of CAS_RECETTE) {
+  if (SEULEMENT && !nom.includes(SEULEMENT)) continue;
   const t0 = Date.now();
   let r;
   try { r = await f(); } catch (e) { r = ['FAIL', `exception : ${String(e.message || e).slice(0, 200)}`]; }

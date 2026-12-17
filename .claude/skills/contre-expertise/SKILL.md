@@ -6,7 +6,7 @@ description: Fournit une contre-expertise de fond d'un livrable fini — résult
 # message suivant). Plus fort qu'un rappel en prose, et sans effet sur son analyse.
 disallowed-tools: Write Edit NotebookEdit
 metadata:
-  version: 1.3.1
+  version: 1.4.0
 ---
 
 # contre-expertise — validation de fond d'un livrable fini
@@ -50,12 +50,16 @@ décision, sinon il est supprimé avant restitution.
   bascule), confrontation à l'état de l'art **sourcé**. Détail :
   [references/angle-contradiction.md](references/angle-contradiction.md).
 - **Contradicteur d'un autre modèle** (D-240 (b), 23/11/2026) : pour un livrable
-  généré par Claude, A3 reçoit en plus l'avis de Codex ou de Gemini, lancé par le
-  geste `relire` de `delegue-a-codex-et-gemini` sur une copie dans un dossier
+  généré par Claude, A3 reçoit en plus l'avis de Codex, de Gemini ou des deux, lancé
+  par le geste `relire` de `delegue-a-codex-et-gemini` sur une copie dans un dossier
   jetable. Ses objections entrent comme constats à recompter à la source, jamais
   comme verdict ; un modèle différent ne partage pas les angles morts de l'auteur.
-  Seulement si `agent-tiers.mjs etat` rend l'agent disponible : sur un poste sans
-  Codex ni Gemini configuré, A3 travaille avec Claude seul, et rien ne le signale
+  Les deux ensemble passent par `trio.mjs relire` (T18, revue 20261217a du Trio :
+  sonde de l'abonnement, copie, relance, demande tracée au journal). Un seul passe
+  par `agent-tiers.mjs etat --verifier`, puis par `relire` lancé avec
+  `AGENT_TIERS_DEMANDE=<12 hexadécimaux>` : jamais le lanceur sans demande, jamais
+  sur un agent que la sonde n'a pas vérifié. Sur un poste sans Codex ni Gemini
+  disponible et vérifié, A3 travaille avec Claude seul, et rien ne le signale
   comme un défaut (consigne du porteur du 23/11/2026).
 
 `forge-agents` n'est **pas** invoqué par défaut : réservé au cas où l'utilisateur
@@ -110,3 +114,4 @@ User : « Contre-expertise de cette architecture : synchro Outlook↔Dropbox
 Fixtures de déclenchement (2 négatives) et fixture de valeur A/B :
 [fixtures/fixtures-declenchement.md](fixtures/fixtures-declenchement.md) ·
 [fixtures/fixture-ab-materialite.md](fixtures/fixture-ab-materialite.md).
+Contrôle du renvoi au Trio : `node {skilldir}/scripts/self-test.mjs`.

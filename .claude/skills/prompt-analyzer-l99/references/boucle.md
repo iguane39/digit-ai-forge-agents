@@ -218,15 +218,20 @@ le reste de l'arbitre.
   pour les 2 agents `general-purpose` qui faisaient la même lecture au pilot. La règle passe donc de
   l'essai au défaut. B18 contrôle le type déclaré, pas la mesure.
 - **Relecteur tiers, Codex ou Gemini** (D-240 (b) et réponse du porteur à D-231, 23/11/2026) : l'un des
-  2 relecteurs d'une passe peut être un autre modèle, lancé par le skill `delegue-a-codex-et-gemini`
-  (`agent-tiers.mjs relire --json`), sur une copie du prompt dans un dossier jetable et avec la même
-  consigne que le relecteur Claude (annexe ci-dessous). Il est aveugle par construction : il ne voit ni
+  2 relecteurs d'une passe peut être un autre modèle, lancé par le skill `delegue-a-codex-et-gemini`,
+  sur une copie du prompt dans un dossier jetable et avec la même
+  consigne que le relecteur Claude (annexe ci-dessous). Le lanceur ne se joue jamais nu (T18, revue
+  20261217a du Trio) : Codex et Gemini lancés ensemble passent par `trio.mjs relire --json` ; un seul
+  tiers passe par `agent-tiers.mjs etat --verifier`, puis par `agent-tiers.mjs relire --json` lancé avec
+  `AGENT_TIERS_DEMANDE=<12 hexadécimaux>` (une demande par relecteur de la passe), que le journal des
+  gestes du lanceur recopie ; un agent que la sonde n'a pas vérifié ne relit pas, et le relecteur est un
+  Claude. Il est aveugle par construction : il ne voit ni
   l'analyse, ni les passes, ni l'auteur. Le journal porte `relecteur.type` : `codex` ou `antigravity`, et
   `relecteur.modele`, le modèle servi ; B18 refuse un relecteur tiers sans modèle. Ses défauts graves se
   recomptent à la source comme ceux d'un relecteur Claude (étape 3). Raison : 2 relecteurs Claude
   partagent les angles morts de leur modèle ; au 2e banc du 23/11/2026, sur la relecture à 5 défauts
   plantés, Codex et Gemini ont trouvé les 5, notés 8 et 9. Le relecteur tiers ne s'emploie que si
-  `agent-tiers.mjs etat` le rend disponible sur le poste ; sinon, les 2 relecteurs sont des Claude, comme
+  `agent-tiers.mjs etat` le rend disponible sur le poste (et `etat --verifier` l'a vérifié) ; sinon, les 2 relecteurs sont des Claude, comme
   avant, et rien ne le signale comme un défaut (consigne du porteur du 23/11/2026).
 - **Vérification de clôture sur le diff** (TF-2242, en essai) : `verification_diff` : `true`. Le
   06/11/2026, les vérificateurs ont relevé 10 défauts créés (dont 3 graves) dans les 2 boucles de
