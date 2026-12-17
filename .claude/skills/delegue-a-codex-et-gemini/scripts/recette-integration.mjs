@@ -127,6 +127,10 @@ const fauxAgent = (role) => [
   "if (mode === 'relire-avert') rendre(JSON.stringify({ note_sur_100: 65, fichiers_lus: ['doc.md'], propositions: [3, 4, 5, 6, 8].map((n) => constat('Constat de la ligne ' + n, 'mineur', n)).concat([{ titre: 'Constat à l\\'extrait inventé', gravite: 'mineur', fichier: 'doc.md', ligne: 10, extrait: 'Cette phrase n\\'existe nulle part dans le document relu.' }]) }));",
   "if (mode === 'aveu' || (mode === 'aveu-puis-ok' && essai === 1)) rendre(JSON.stringify({ defauts: [], erreur: 'je n\\'ai pas pu lire le dossier confié' }));",
   "if (mode === 'aveu-puis-ok') rendre(lu());",
+  "// T8 (revue 20261217a) : une réponse sans JSON (statut « json illisible ») ou, chez Antigravity, une sortie qui n'est pas l'enveloppe attendue",
+  "// (statut « erreur de protocole »), jusqu'à l'essai N compris ; l'essai suivant rend un JSON valide.",
+  "if (mode === 'illisible-jusqu-a') rendre(essai <= Number(param || 1) ? 'Voici mon analyse en prose, sans aucun JSON.' : lu());",
+  "if (mode === 'protocole-jusqu-a') { if (ROLE === 'antigravity' && essai <= Number(param || 1)) { process.stdout.write('ceci n\\'est pas une enveloppe JSON'); process.exit(0); } rendre(lu()); }",
   "if (mode === 'sans-preuve-puis-ok') rendre(essai === 1 ? JSON.stringify({ relecteur: ROLE, note_sur_100: 0, propositions: [] }) : lu());",
   "if (mode === 'vide-puis-ok') rendre(essai === 1 ? JSON.stringify({ note_sur_100: 0, propositions: [] }) : lu());",
   "if (mode === 'modifie-entree') { fs.appendFileSync(path.join(dossier, 'doc.md'), '\\nmodifié par le relecteur\\n'); const j = JSON.parse(lu()); j.erreur = 'j\\'ai dû corriger doc.md pour le lire'; rendre(JSON.stringify(j)); }",
@@ -348,6 +352,34 @@ check("V7 ROUGE→VERT : le résumé recopie tels quels l'avertissement des extr
   const rq = q.trio("relire", RELIRE);
   const y = rq.j.agents && rq.j.agents.codex, sq = q.sortie("codex");
   ok(sq.alerte_noms && y && y.alerte_noms === sq.alerte_noms, `résumé ${JSON.stringify(y)} ; lanceur ${sq.alerte_noms}`);
+});
+
+// ——— T8 (revue 20261217a) : une relecture au JSON illisible ou à l'enveloppe en erreur de protocole se relance une fois ———
+check("T8 ROUGE→VERT : un JSON illisible (statut « json illisible ») au premier essai se relance une fois et rend PASS au 2e essai, la relance dite dans le résumé", () => {
+  const p = poste({ env: { INTEG_CODEX: "illisible-jusqu-a:1" }, agents: ["codex"] });
+  const r = p.trio("relire", RELIRE);
+  const x = r.j.agents && r.j.agents.codex;
+  ok(x && x.verdict === "PASS" && x.essais === 2 && /illisible/.test(x.relance || "") && p.gestes("codex").length === 2, `${resume(r)} ; gestes ${p.gestes("codex").length}`);
+});
+check("T8 ROUGE→VERT : une erreur de protocole d'Antigravity (sortie qui n'est pas l'enveloppe) au premier essai se relance une fois et rend PASS au 2e essai", () => {
+  const p = poste({ env: { INTEG_AGY: "protocole-jusqu-a:1" }, agents: ["antigravity"] });
+  const r = p.trio("relire", RELIRE);
+  const x = r.j.agents && r.j.agents.antigravity;
+  ok(x && x.verdict === "PASS" && x.essais === 2 && /protocole/.test(x.relance || "") && p.gestes("antigravity").length === 2, `${resume(r)} ; gestes ${p.gestes("antigravity").length}`);
+});
+check("T8 : la relance reste unique — un JSON illisible aux 2 essais rend FAIL après 2 gestes, jamais 3", () => {
+  const p = poste({ env: { INTEG_CODEX: "illisible-jusqu-a:9" }, agents: ["codex"] });
+  const r = p.trio("relire", RELIRE);
+  const x = r.j.agents && r.j.agents.codex;
+  ok(x && x.verdict === "FAIL" && x.statut === "json illisible" && x.essais === 2 && p.gestes("codex").length === 2, `${resume(r)} ; gestes ${p.gestes("codex").length}`);
+});
+check("T8 ROUGE→VERT : --relancer remet le compteur de relances à 0 — l'agent relancé à la main garde sa relance automatique (illisible aux essais 1 à 3 : FAIL en 2 essais, puis --relancer : essai 3 illisible, relance automatique, PASS au 4e)", () => {
+  const p = poste({ env: { INTEG_CODEX: "illisible-jusqu-a:3" }, agents: ["codex"] });
+  const r1 = p.trio("relire", RELIRE);
+  ok(r1.j.agents && r1.j.agents.codex.verdict === "FAIL" && r1.j.agents.codex.essais === 2, `1er lancement : ${resume(r1)}`);
+  const r2 = p.trio("relire", [...RELIRE, "--relancer", "codex"]);
+  const x = r2.j.agents && r2.j.agents.codex;
+  ok(x && x.verdict === "PASS" && x.essais === 4 && /illisible/.test(x.relance || "") && p.gestes("codex").length === 4, `${resume(r2)} ; gestes ${p.gestes("codex").length} ; ${r2.err.slice(-200)}`);
 });
 
 // ——— V18 : la commande du Trio vérifie l'abonnement avant de lancer ———

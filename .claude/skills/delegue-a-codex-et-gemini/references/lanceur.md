@@ -276,13 +276,14 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
 - Relaie `--delai`, `--modele` et `--effort` au lanceur (V3) ; ils ne font pas partie de la signature de la demande et peuvent
   changer d'une reprise à l'autre. Pose `AGENT_TIERS_DEMANDE` et `AGENT_TIERS_ESSAI` pour le journal (V25).
 - Lance les agents en parallèle par le lanceur, appelé en sous-processus. Relance une fois un FAIL au délai (`delai_atteint`), à
-  `--delai` égal à 2 × `delai_s`, un PARTIEL de relecture dont `preuve_lecture.ok` est faux, et un FAIL d'aveu (`aveu_erreur`) ;
-  tout autre verdict se rend tel quel, et un PARTIEL au délai garde ses livrables (V7).
+  `--delai` égal à 2 × `delai_s`, un PARTIEL de relecture dont `preuve_lecture.ok` est faux, un FAIL d'aveu (`aveu_erreur`), et, en `relire`, un FAIL au
+  statut `json illisible` ou `erreur de protocole` (T8, revue 20261217a) ; tout autre verdict se rend tel quel, et un PARTIEL au délai garde ses livrables (V7).
 - Garde l'état dans `<travail>/trio-etat.json`, version 2 : `demande`, empreintes de l'entrée et de la consigne, empreinte de
   chaque sortie. `--reprendre` (avec `--travail`) ne relance pas une tâche finie dont la sortie est intacte, relance une tâche
   interrompue ou dont la sortie a disparu ou changé, et refuse une entrée ou une consigne modifiée, un état de version 1, une
   autre demande ou une tâche dont le processus vit encore. `--relancer <agent>` relance un agent fini, en échec ou non, sur le
-  même `--travail`, l'essai suivant gardé dans `sorties/` (V8).
+  même `--travail`, l'essai suivant gardé dans `sorties/` (V8) ; le compteur de relances de cet agent repart à 0, il garde sa relance
+  automatique (T8).
 - Ressort dans `<travail>/livrables/<agent>/` l'union de `fichiers_ecrits`, des noms de `--livrables` et de `--nom` présents et
   non vides, vérifie chaque copie par empreinte, garde chaque essai dans `<travail>/sorties/`, puis retire les seules copies que
   l'exécution a créées, sauf `--garder` ; une copie non vérifiée garde le dossier de l'agent (`copies_non_verifiees`,

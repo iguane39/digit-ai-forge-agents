@@ -265,7 +265,8 @@ process.stderr.write(`trio : dossier de travail ${travail}\n`);
 if (!etat) etat = { version: 2, signature, empreintes, demande: randomBytes(6).toString("hex"), debut: new Date().toISOString(), taches: {}, ...(annexe ? { annexe_commit: annexe.commit } : {}) };
 for (const a of aLancer) {
   const p = etat.taches[a] || {};
-  etat.taches[a] = { etat: "a_faire", essais: p.essais || 0, relances: p.relances || 0, ...(p.copie ? { copie: p.copie } : {}), ...(motifsReprise[a] ? { motif_reprise: motifsReprise[a] } : {}) };
+  // T8 : --relancer remet le compteur de relances de l'agent nommé à 0 : relancé à la main, il garde sa relance automatique.
+  etat.taches[a] = { etat: "a_faire", essais: p.essais || 0, relances: a === relancer ? 0 : p.relances || 0, ...(p.copie ? { copie: p.copie } : {}), ...(motifsReprise[a] ? { motif_reprise: motifsReprise[a] } : {}) };
 }
 const fichierEtat = join(travail, "trio-etat.json");
 // L'état s'écrit à côté puis se renomme : une interruption ne laisse jamais un état à moitié écrit. Un renommage refusé (fichier ouvert
@@ -338,13 +339,17 @@ function lancerAgent(agent, dossierAgent, essai, delaiRelance) {
 
 /** V7 (interface 3) : la relance unique se décide sur les champs du lanceur, jamais sur un contrôle refait ici ; rend { motif, delai } ou null.
  *  Un FAIL au délai se relance à délai doublé ; un PARTIEL au délai garde ses livrables (TF-2856), la relance effacerait la copie. Une clé
- *  `erreur` dans le JSON ne relance rien : seul `aveu_erreur`, posé par le lanceur sur un FAIL d'aveu, le fait. */
+ *  `erreur` dans le JSON ne relance rien : seul `aveu_erreur`, posé par le lanceur sur un FAIL d'aveu, le fait.
+ *  T8 (revue 20261217a) : une relecture dont le JSON est illisible (statut « json illisible ») ou dont l'enveloppe d'Antigravity est en erreur de
+ *  protocole (statut « erreur de protocole ») se relance une fois, comme le prescrit la table des verdicts de SKILL.md. */
 function motifRelance(s) {
   if (!s || typeof s !== "object") return null;
   const delaiS = Number(s.delai_s);
   if (s.verdict === "FAIL" && s.delai_atteint === true && delaiS > 0) return { motif: `délai atteint à ${delaiS} s (delai_atteint du lanceur) : relancé une fois à ${2 * delaiS} s`, delai: 2 * delaiS };
   if (geste === "relire" && s.verdict === "PARTIEL" && s.preuve_lecture && s.preuve_lecture.ok === false) return { motif: "PARTIEL sans preuve de lecture (preuve_lecture.ok faux du lanceur) : relancé une fois" };
   if (s.verdict === "FAIL" && s.aveu_erreur === true) return { motif: "FAIL d'aveu d'erreur (aveu_erreur du lanceur) : relancé une fois" };
+  if (geste === "relire" && s.verdict === "FAIL" && s.statut === "json illisible") return { motif: "JSON illisible (statut « json illisible » du lanceur) : relancé une fois" };
+  if (geste === "relire" && s.verdict === "FAIL" && s.statut === "erreur de protocole") return { motif: "erreur de protocole de l'enveloppe (statut « erreur de protocole » du lanceur) : relancé une fois" };
   return null;
 }
 

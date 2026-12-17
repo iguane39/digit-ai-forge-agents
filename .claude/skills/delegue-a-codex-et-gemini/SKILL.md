@@ -55,7 +55,7 @@ résultat par l'oracle du domaine.
 | du code | le code et ses commits | `relire` du diff copié dans le dossier jetable, en lecture seule |
 
 **La voie par défaut d'une demande au Trio est `trio.mjs` (T13)** : sonde, copie, agents en parallèle, une relance (délai,
-preuve de lecture absente, aveu), reprise (`--reprendre`, `--relancer <agent>`), livrables ressortis. Le Trio compte pour 3
+preuve de lecture absente, aveu, JSON illisible), reprise (`--reprendre`, `--relancer <agent>`), livrables ressortis. Le Trio compte pour 3
 concepteurs ; la restitution dit qui fait quoi.
 
 ```
