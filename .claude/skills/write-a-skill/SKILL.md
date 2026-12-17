@@ -7,7 +7,7 @@ metadata:
   original_author: "Matt Pocock (@mattpocock)"
   original_license: MIT
   voice: "Matt Pocock — direct, concrete, imperative, example-driven"
-  version: 1.2.1
+  version: 1.2.2
 ---
 
 # Writing Skills
@@ -90,7 +90,7 @@ Once it passes, package the deliverable into an installable `.zip` — the scrip
 python scripts/package_skill.py path/to/skill-folder --out path/to/skill-name.zip
 ```
 
-See [references/companion_tooling.md](references/companion_tooling.md) for the script catalogue, cs-skill-author persona agent, and `/cs:write-a-skill` slash command.
+See [references/companion_tooling.md](references/companion_tooling.md) for the script catalogue. The persona agent and slash command it also describes belong to the upstream `claude-skills` repository; the Factory does not install them.
 
 ---
-**Version:** 1.2.1 · **Derived:** Matt Pocock (MIT) + this repo's wrapper
+**Version:** 1.2.2 · **Derived:** Matt Pocock (MIT) + this repo's wrapper

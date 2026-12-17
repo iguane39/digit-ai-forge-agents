@@ -14,7 +14,7 @@ description: >
   commercialement. Ne pas déclencher pour créer ou chiffrer une propale (digit-ai-propale)
   ni pour le rendu PPTX (digit-ai-pptx).
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Digit-AI Propale Review
@@ -29,7 +29,8 @@ forme → `digit-ai-pptx`). Sources : grammaire commerciale, market-proposal, de
 1. **Extraire la propale.**
    - PPTX : `python scripts/extract_propale.py "<fichier>.pptx"` → inventaire Markdown
      slide par slide (titres, corps, notes).
-   - PDF : extraction via le skill `pdf-reading`. Markdown/texte : lecture directe.
+   - PDF : extraction via le skill `digit-ai-pdf` (texte natif, ou OCR page par page pour un
+     scan). Markdown/texte : lecture directe.
 2. **Ingérer le contexte deal** (tout est optionnel, rien n'est bloquant) : transcript ou
    notes de RDV, diagnostic `digit-ai-prospection`, budget annoncé, concurrents, historique.
    Sans transcript, les contrôles « language mirroring » de D2 sont marqués
