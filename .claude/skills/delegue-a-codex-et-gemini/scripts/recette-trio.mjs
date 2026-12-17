@@ -750,6 +750,14 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const k = r.j.consigne || "";
     ok(r.code === 0 && /^[0-9a-f]{40}$/.test(r.j.annexe.commit) && k.includes(`--annexe "${D}" --commit ${r.j.annexe.commit}`) && k.includes(`--etat "${join(c.travail, "trio-etat.json")}"`) && k.includes(`--claude "${REPONSE}"`), `commande : ${k}`);
   });
+  // R2 (reste du lot 1, T3) : les motifs --exclure du lancement ne s'arrêtent pas aux lanceurs, la confrontation les relaie pour juger les extraits de Claude.
+  check("R2 ROUGE→VERT : avec --annexe et --exclure, la commande de confrontation de la consigne relaie chaque motif, dans l'ordre, après --annexe et --commit ; sans --exclure, elle n'en porte aucun", () => {
+    const r = relire(nouveau("r2-exclure"), ANNEXE);
+    const k = r.j.consigne || "";
+    ok(r.code === 0 && k.includes(`--annexe "${D}" --commit ${r.j.annexe.commit} --exclure "*.log" --exclure "docs/**"`), `motifs non relayés à la confrontation : ${k}`);
+    const sans = relire(nouveau("r2-sans"), ["--annexe", D, "--reponse-claude", REPONSE]);
+    ok(sans.code === 0 && /--annexe "/.test(sans.j.consigne || "") && !/--exclure/.test(sans.j.consigne || ""), `sans --exclure, la commande en porte : ${sans.j.consigne}`);
+  });
 }
 
 // ——— TF-3256 — --secrets-acceptes, côté commande du Trio (le lanceur juge les entrées ; recette-lancement.mjs le prouve) : trio.mjs relaie le fichier tel quel aux 2 lanceurs ———

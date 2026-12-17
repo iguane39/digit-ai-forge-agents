@@ -493,7 +493,8 @@ const entreGuillemets = (p) => `"${p}"`;
 const commandeConfronter = [`node ${entreGuillemets(CONFRONTER)} --claude ${sceauClaude ? entreGuillemets(sceauClaude.chemin) : "<reponse-claude.json>"}`,
   ...rendus.filter((a) => existsSync(join(travail, "sorties", `${a}.json`))).map((a) => `--${a} ${entreGuillemets(join(travail, "sorties", `${a}.json`))}`),
   `--dossier ${entreGuillemets(entree)}`, ...(o["--correspondance"] ? [`--correspondance ${entreGuillemets(resolve(o["--correspondance"]))}`] : []),
-  ...(annexe ? [`--annexe ${entreGuillemets(annexe.depot)} --commit ${annexe.commit}`] : []), ...(sceauClaude ? [`--etat ${entreGuillemets(fichierEtat)}`] : []),
+  // R2 : les motifs --exclure du lancement, relayés tels quels : la confrontation écarte des « vérifiés » un extrait de Claude sur un fichier que les tiers n'ont pas reçu.
+  ...(annexe ? [`--annexe ${entreGuillemets(annexe.depot)} --commit ${annexe.commit}`, ...annexe.exclure.map((m) => `--exclure ${entreGuillemets(m)}`)] : []), ...(sceauClaude ? [`--etat ${entreGuillemets(fichierEtat)}`] : []),
   `--md ${entreGuillemets(join(travail, "arbitrage-tableau.md"))} --details ${entreGuillemets(join(travail, "arbitrage-details.md"))} --sortie ${entreGuillemets(join(travail, "confrontation.json"))}`].join(" ");
 // T3 : en conception, la commande qui présente les variantes sous A, B, C : les dossiers de livrables des tiers qui en ont rendu, la sortie sous le dossier de travail.
 const livrablesDesTiers = rendus.filter((a) => (etat.taches[a] && etat.taches[a].livrables || []).length && existsSync(join(travail, "livrables", a)));

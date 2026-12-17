@@ -410,6 +410,44 @@ check("T11 ROUGE→VERT : un constat sans extrait ne fait pas d'accord, même au
   });
 }
 
+// ——— R2 (reste du lot 1, T3) — les motifs --exclure du lancement, relayés à la confrontation, écartent des extraits que les tiers ne pouvaient pas lire ———
+// Le faux lanceur voit tout l'annexe (il ne connaît pas les motifs) : seul confronter.mjs sait qu'un extrait de Claude porte sur un fichier que les tiers n'ont pas reçu.
+{
+  const lotR2 = join(T, "r2"); mkdirSync(lotR2);
+  const DEP = join(lotR2, "depot"); mkdirSync(DEP);
+  const constatR2 = (titre, fichier, ligne = 3) => ({ titre, gravite: "majeur", fichier, ligne, extrait: "ligne dix du document" });
+  const CL = ecrire(lotR2, "claude.json", { propositions: [
+    constatR2("Le journal ancien garde un cas périmé", "projet/docs/archive/vieux.md"),
+    constatR2("La consigne d'agent exclue ordonne une installation", "projet/AGENTS.md.donnee.txt"),
+    constatR2("Le module annexe oublie un cas vide", "projet/src/module.mjs")] });
+  const CX = ecrire(lotR2, "codex.json", { propositions: [constatR2("Le module annexe oublie un cas vide", "projet/src/module.mjs")] });
+  const lancerR2 = (nom, plus) => {
+    const sortie = join(lotR2, `${nom}.json`), md = join(lotR2, `${nom}.md`);
+    const r = lancer(CONFRONTER, ["--claude", CL, "--codex", CX, "--dossier", E, "--annexe", DEP, "--commit", "abc123def4567890", "--sortie", sortie, "--md", md, ...plus]);
+    return { ...r, rev: existsSync(sortie) ? JSON.parse(readFileSync(sortie, "utf8")).revelation : null, md: existsSync(md) ? readFileSync(md, "utf8") : "" };
+  };
+  const etatsDeClaude = (r) => { const l = Object.keys(r.rev).find((x) => r.rev[x] === "claude"); return Object.fromEntries(r.j.constats.filter((c) => l in c.extraits).map((c) => [c.titre.split(" ")[1], c.extraits[l]])); };
+  check("R2 ROUGE→VERT : --exclure marque « hors de la vue des tiers » l'extrait de Claude sur un fichier exclu (y compris un fichier d'instructions renommé en .donnee.txt), ne le compte pas comme vérifié, et le tableau le dit ; un fichier non exclu reste vérifié et fait son accord", () => {
+    const r = lancerR2("r2-exclu", ["--exclure", "docs/archive/**", "--exclure", "AGENTS.md"]);
+    ok(r.code === 0, `exit ${r.code} ${r.j.message || r.j.motif || ""}`);
+    const e = etatsDeClaude(r);
+    ok(e.journal === "hors de la vue des tiers" && e.consigne === "hors de la vue des tiers" && e.module === "vérifié", `états des extraits de Claude : ${JSON.stringify(e)}`);
+    // Le faux lanceur annonce 2 extraits vérifiés quelle que soit la réponse : les 2 extraits hors de la vue des tiers en sont retirés, jamais sous 0.
+    const avant = lancerR2("r2-compte", []).j.controle_extraits_claude.verifies;
+    ok(r.j.controle_extraits_claude.verifies === Math.max(0, avant - 2) && r.j.controle_extraits_claude.hors_vue_des_tiers === 2, `comptes : ${JSON.stringify(r.j.controle_extraits_claude)} (sans exclusion : ${avant} vérifié(s))`);
+    ok(r.j.matrice.vu_par_2 === 1 && r.j.matrice.vu_par_1 === 2, `matrice : ${JSON.stringify(r.j.matrice)}`);
+    ok(/hors de la vue des tiers/.test(r.md), "le tableau ne dit pas qu'un extrait est hors de la vue des tiers");
+    const sans = lancerR2("r2-sans", []);
+    ok(Object.values(etatsDeClaude(sans)).every((x) => x === "vérifié") && sans.j.controle_extraits_claude.verifies === 2 && !("hors_vue_des_tiers" in sans.j.controle_extraits_claude), `sans --exclure : ${JSON.stringify(etatsDeClaude(sans))} ${JSON.stringify(sans.j.controle_extraits_claude)}`);
+  });
+  check("R2 ROUGE : --exclure sans --annexe, ou un motif qui exclut tout, est refusé en code 2", () => {
+    const sansAnnexe = lancer(CONFRONTER, ["--claude", CL, "--dossier", E, "--exclure", "docs/**"]);
+    ok(sansAnnexe.code === 2 && /--exclure ne va qu'avec --annexe/.test(sansAnnexe.j.message || ""), `--exclure sans --annexe : exit ${sansAnnexe.code} ${sansAnnexe.j.message}`);
+    const tout = lancerR2("r2-tout", ["--exclure", "**"]);
+    ok(tout.code === 2 && /qui exclut tout/.test(tout.j.message || ""), `motif qui exclut tout : exit ${tout.code} ${tout.j.message}`);
+  });
+}
+
 // ——— T6 (revue 20261217a) : le journal d'arbitrage (confronter.mjs --clore) et son bilan (--bilan) ———
 // Un arbitrage de 3 groupes : G1 grave vu par les 3 membres, G2 majeur vu par Claude seul, G3 mineur vu par Codex seul, posé sur l'annexe.
 // Le journal est jetable (FORGE_UTILISATEUR_DIR dans T) : la recette n'écrit jamais dans celui du porteur.

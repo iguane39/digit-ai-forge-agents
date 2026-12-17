@@ -17,7 +17,9 @@
  *
  * Usage :
  *   node confronter.mjs --claude <c.json> [--codex <x.json>] [--antigravity <g.json>] --dossier <d> [--correspondance <table>] [--sortie <f>] [--md <f>] [--details <f.md>]
- *        [--etat <trio-etat.json>] [--annexe <dépôt git> --commit <sha>]
+ *        [--etat <trio-etat.json>] [--annexe <dépôt git> --commit <sha> [--exclure <motif>]…]
+ *   --exclure (R2, reste du lot 1) : les motifs --exclure du lancement, répétables, que la commande de trio.mjs relaie (avec --annexe seulement) : un extrait cité sur `projet/<chemin>`
+ *     d'un fichier qu'un motif exclut, que les tiers n'ont donc pas reçu, est « hors de la vue des tiers », jamais « vérifié » : il ne fait aucun accord et sort des vérifiés du contrôle de Claude.
  *   --annexe et --commit (T3, revue 20261217a) : le dépôt de l'annexe projet/ et son commit figé, ensemble : un extrait de Claude cité sur `projet/<chemin>` se
  *     vérifie comme chez les tiers, dans l'annexe lue au commit par git show (jamais l'arbre de travail) ; sans eux, un tel extrait est non vérifiable.
  *   --etat : le trio-etat.json de la demande (T2, revue 20261217a) : la réponse de Claude doit porter l'empreinte SHA-256 que trio.mjs a gardée avant le
@@ -54,8 +56,10 @@ import { join, resolve, dirname, extname, sep } from "node:path";
 import { tmpdir, homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createHash, randomInt } from "node:crypto";
+import { compilerMotifs, DOSSIER_ANNEXE } from "./annexe.mjs";
 
 const ICI = fileURLToPath(import.meta.url);
+const SUFFIXE_DONNEE = ".donnee.txt";   // le suffixe qu'annexe.mjs pose aux fichiers d'instructions d'agent (AGENTS.md, CLAUDE.md…)
 export const lanceur = () => process.env.TRIO_LANCEUR_JS || join(dirname(ICI), "agent-tiers.mjs");
 
 // Mêmes clés que le contrôle des extraits du lanceur (agent-tiers.mjs, TF-3098). Le lanceur s'exécute dès son import : ses listes ne
@@ -256,14 +260,36 @@ export function lireEntree(fichier) {
   return { json: o, controle: null, verdict: null, sortie_lanceur: false };
 }
 
-/** L'état de l'extrait d'un constat d'après le contrôle de sa source (le chemin JSON relie l'un à l'autre). */
-export function etatExtrait(constat, controle) {
+/**
+ * L'état de l'extrait d'un constat d'après le contrôle de sa source (le chemin JSON relie l'un à l'autre).
+ * R2 : `horsVue(fichier)` (creerHorsVue) dit qu'un fichier cité sur l'annexe projet/ est exclu par un motif --exclure du lancement ; un extrait que le contrôle a
+ * trouvé exact, mais sur un tel fichier, que les tiers n'ont pas reçu, n'est pas « vérifié » : il est « hors de la vue des tiers ».
+ */
+export function etatExtrait(constat, controle, horsVue = null) {
   if (!constat.extrait) return "sans extrait";
   if (!controle) return "non contrôlé";
   const vise = (x) => x.chemin === constat.chemin || String(x.chemin).startsWith(constat.chemin + ".") || String(x.chemin).startsWith(constat.chemin + "[");
   if ((controle.introuvables || []).some(vise)) return "introuvable";
   if ((controle.non_verifiables || []).some(vise)) return "non vérifiable";
+  if (horsVue && constat.fichier && horsVue(constat.fichier)) return "hors de la vue des tiers";
   return "vérifié";
+}
+
+/**
+ * R2 (reste du lot 1, T3) : le jugement « ce fichier de l'annexe est hors de la vue des tiers », d'après les motifs --exclure du lancement (compilés par `compilerMotifs` de
+ * annexe.mjs, jamais recopiés). Un chemin cité se lit comme le lanceur le lit : antislash en barre oblique, préfixe du dossier retiré ; il ne vise l'annexe que sous `projet/`
+ * et si l'entrée n'a pas ce chemin ; un fichier d'instructions renommé `<nom>.donnee.txt` se juge aussi sous son nom d'origine. Non jugé : les exclusions que le lanceur applique
+ * de lui-même (references/reglages-annexe.json, par dépôt) ; celles de l'annexe elle-même (output/, dist/, .env…) rendent déjà un extrait non vérifiable.
+ */
+export function creerHorsVue(motifsCompiles, dossier) {
+  const prefixe = resolve(dossier).replace(/\\/g, "/").replace(/\/+$/, "") + "/";
+  return (cite) => {
+    let c = String(cite).trim().replace(/\\/g, "/").replace(/^(\.\/)+/, "");
+    if (c.toLowerCase().startsWith(prefixe.toLowerCase())) c = c.slice(prefixe.length);
+    if (!c.startsWith(`${DOSSIER_ANNEXE}/`) || existsSync(join(dossier, c))) return false;
+    const rel = c.slice(DOSSIER_ANNEXE.length + 1), origine = rel.endsWith(SUFFIXE_DONNEE) ? rel.slice(0, -SUFFIXE_DONNEE.length) : rel;
+    return motifsCompiles.some((x) => x.re.test(rel) || x.re.test(origine));
+  };
 }
 
 /**
@@ -354,9 +380,9 @@ export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation
     `Sources : ${Object.values(etiquette).sort().join(", ")}, tirées au hasard. La correspondance se lit après l'arbitrage, champ \`revelation\` de ${revelation}.`, "",
     `Matrice : vu par 3 : ${mat.vu_par_3} ; vu par 2 : ${mat.vu_par_2} ; vu par 1 : ${mat.vu_par_1}.`, "",
     ...(details ? [`Détail anonyme de chaque constat, par étiquette (titre, lieu, extrait, preuve, proposition) : ${details}.`, ""] : []),
-    ...(annexe ? [`Les extraits cités sur projet/ se vérifient dans l'annexe au commit ${annexe.commit.slice(0, 12)}, lue par git show.`, ""] : []),
+    ...(annexe ? [`Les extraits cités sur projet/ se vérifient dans l'annexe au commit ${annexe.commit.slice(0, 12)}, lue par git show.${annexe.exclure && annexe.exclure.length ? ` ${annexe.exclure.length} motif(s) --exclure relayé(s) du lancement : un extrait sur un fichier qu'ils excluent est « hors de la vue des tiers » (les tiers ne l'ont pas reçu) et ne compte pas comme vérifié.` : ""}`, ""] : []),
     ...(sourcesEcartees.length ? [`Source(s) écartée(s), hors des groupes et de la matrice : ${sourcesEcartees.map((x) => `${x.etiquette} (verdict ${x.verdict} du lanceur)`).join(", ")}.`, ""] : []),
-    `Contrôle des extraits de la réponse de Claude : ${ctlClaude.joue ? `${ctlClaude.verdict} (${ctlClaude.controle_extraits.verifies ?? 0} vérifié(s), ${(ctlClaude.controle_extraits.introuvables || []).length} introuvable(s), ${(ctlClaude.controle_extraits.non_verifiables || []).length} non vérifiable(s))` : `non joué : ${ctlClaude.motif}`}.`, "",
+    `Contrôle des extraits de la réponse de Claude : ${ctlClaude.joue ? `${ctlClaude.verdict} (${ctlClaude.controle_extraits.verifies ?? 0} vérifié(s), ${(ctlClaude.controle_extraits.introuvables || []).length} introuvable(s), ${(ctlClaude.controle_extraits.non_verifiables || []).length} non vérifiable(s)${ctlClaude.controle_extraits.hors_vue_des_tiers ? `, ${ctlClaude.controle_extraits.hors_vue_des_tiers} hors de la vue des tiers` : ""})` : `non joué : ${ctlClaude.motif}`}.`, "",
     "Règles : un constat vu par une seule source se recompte à la source avant d'être retenu. Aucun constat posé sur un extrait introuvable n'est retenu. Un défaut grave écarté remonte au porteur, avec sa preuve. La colonne Preuve cite le fichier et la ligne relus, ou la mesure rejouée.", "",
     ...(groupes.some((g) => g.a_confirmer && g.a_confirmer.length) ? ["Un accord ne se compte qu'entre extraits vérifiés et défauts concordants. Un rapprochement « à confirmer » (même lieu sans titre commun, ou extrait non vérifié) est une proposition : il ne fait pas « vu par 2 » ; l'arbitrage relit les 2 constats à la source, puis les rapproche ou les laisse séparés.", ""] : []),
     "## Défauts graves, majeurs et non classés", "", entete, ...principaux.map(ligne), "");
@@ -580,7 +606,7 @@ function principal() {
   const refus = (message) => { process.stdout.write(JSON.stringify({ verdict: "REFUS", message }, null, 1) + "\n"); process.exit(2); };
   if (args.includes("--clore") || args.includes("--bilan")) principalArbitrage(args, refus);   // T6 : le journal d'arbitrage
   const variantes = args.includes("--variantes");
-  const CONNUES = variantes ? ["--claude", "--codex", "--antigravity", "--sortie", "--revelation"] : ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md", "--details", "--etat", "--annexe", "--commit"];
+  const CONNUES = variantes ? ["--claude", "--codex", "--antigravity", "--sortie", "--revelation"] : ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md", "--details", "--etat", "--annexe", "--commit", "--exclure"];
   for (let i = 0; i < args.length; i += 2) {
     if (args[i] === "--variantes") { i--; continue; }
     if (!CONNUES.includes(args[i])) refus(`option inconnue${variantes ? " avec --variantes" : ""} : ${args[i]} (attendues : ${variantes ? "--variantes, " : ""}${CONNUES.join(", ")})`);
@@ -597,6 +623,12 @@ function principal() {
   if (!!opt("--annexe") !== !!opt("--commit")) refus("--annexe et --commit vont ensemble : le dépôt de l'annexe et le commit figé du lancement (`annexe.commit` de la sortie de trio.mjs)");
   if (opt("--annexe") && !existsSync(opt("--annexe"))) refus(`--annexe : dossier absent (${opt("--annexe")}), le dépôt git de l'annexe`);
   const annexe = opt("--annexe") ? { depot: resolve(opt("--annexe")), commit: opt("--commit") } : null;
+  // R2 : les motifs --exclure du lancement (répétables), relayés par la commande de trio.mjs ; ils ne vont qu'avec l'annexe, comme chez le lanceur.
+  const exclure = args.flatMap((a, i) => (a === "--exclure" ? [args[i + 1]] : []));
+  if (exclure.length && !annexe) refus("--exclure ne va qu'avec --annexe <dépôt git> et --commit : les motifs écartent des fichiers de l'annexe projet/");
+  const motifsExclus = compilerMotifs(exclure);
+  if (motifsExclus.message) refus(motifsExclus.message);
+  const horsVue = exclure.length ? creerHorsVue(motifsExclus, resolve(opt("--dossier"))) : null;
   const entrees = {};
   for (const s of SOURCES) {
     const f = opt(`--${s}`);
@@ -637,7 +669,10 @@ function principal() {
   // une réponse refusée) ne ferait que faire passer un constat de « vu par 1 » à « vu par 2 ». La sortie la nomme par son étiquette.
   const ecartees = sources.filter((s) => ["FAIL", "REFUS"].includes(entrees[s].verdict));
   const retenues = sources.filter((s) => !ecartees.includes(s));
-  const parSource = retenues.map((s) => ({ source: s, constats: extraireConstats(entrees[s].json).map((c) => ({ ...c, etat_extrait: etatExtrait(c, entrees[s].controle) })) }));
+  const parSource = retenues.map((s) => ({ source: s, constats: extraireConstats(entrees[s].json).map((c) => ({ ...c, etat_extrait: etatExtrait(c, entrees[s].controle, horsVue) })) }));
+  // R2 : les extraits de Claude que le contrôle a trouvés exacts, sur un fichier exclu : retirés des « vérifiés » du contrôle, comptés à part.
+  const horsVueClaude = (parSource.find((p) => p.source === "claude") || { constats: [] }).constats.filter((c) => c.etat_extrait === "hors de la vue des tiers").length;
+  if (ctlClaude.joue && horsVueClaude) ctlClaude.controle_extraits = { ...ctlClaude.controle_extraits, verifies: Math.max(0, (ctlClaude.controle_extraits.verifies ?? 0) - horsVueClaude), hors_vue_des_tiers: horsVueClaude };
   const groupes = regrouper(parSource);
   const mat = matrice(groupes, retenues);
   const sortie = resolve(opt("--sortie") || join(tmpdir(), `confronter-${new Date().toISOString().replace(/[:.]/g, "-")}.json`));
@@ -663,11 +698,11 @@ function principal() {
   const corps = {
     verdict: motifs.length ? "PARTIEL" : "PASS", ...(motifs.length ? { motif: motifs.join(" ; ") } : {}),
     sources: Object.values(etiquette).sort(), sources_ecartees: sourcesEcartees.map((x) => x.etiquette), constats: groupes.map(aveugle), matrice: matAveugle,
-    controle_extraits_claude: ctlClaude.joue ? { joue: true, verdict: ctlClaude.verdict, verifies: ctlClaude.controle_extraits.verifies ?? 0, introuvables: (ctlClaude.controle_extraits.introuvables || []).length, non_verifiables: (ctlClaude.controle_extraits.non_verifiables || []).length } : ctlClaude,
+    controle_extraits_claude: ctlClaude.joue ? { joue: true, verdict: ctlClaude.verdict, verifies: ctlClaude.controle_extraits.verifies ?? 0, introuvables: (ctlClaude.controle_extraits.introuvables || []).length, non_verifiables: (ctlClaude.controle_extraits.non_verifiables || []).length, ...(horsVueClaude ? { hors_vue_des_tiers: horsVueClaude } : {}) } : ctlClaude,
     tableau: opt("--md") ? resolve(opt("--md")) : null, details: opt("--details") ? resolve(opt("--details")) : null,
     ...(sceauClaude ? { sceau_claude: sceauClaude } : {}),
   };
-  if (opt("--md")) writeFileSync(opt("--md"), tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation: sortie, sourcesEcartees, details: corps.details, annexe }) + "\n");
+  if (opt("--md")) writeFileSync(opt("--md"), tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation: sortie, sourcesEcartees, details: corps.details, annexe: annexe && { ...annexe, exclure } }) + "\n");
   if (opt("--details")) writeFileSync(opt("--details"), detailMarkdown({ groupes, etiquette }) + "\n");
   writeFileSync(sortie, JSON.stringify({ ...corps, comptes_par_etiquette: comptesParEtiquette, revelation: Object.fromEntries(Object.entries(etiquette).map(([s, l]) => [l, s]).sort()) }, null, 1) + "\n");
   process.stdout.write(JSON.stringify({ ...corps, revelation: { fichier: sortie, consigne: "la correspondance des étiquettes se lit après l'arbitrage, jamais avant" } }, null, 1) + "\n");
