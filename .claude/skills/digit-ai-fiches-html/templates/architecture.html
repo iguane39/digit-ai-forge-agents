@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<!-- TEMPLATE Digit-AI · FICHE ARCHITECTURE · v1
+     Nom de sortie par défaut : "Digit-AI - Architecture {Client} - {Scope} - {YYYYMMDD}a.html"
+     Remplacer tous les {{PLACEHOLDERS}}. Suivre les commentaires DUPLIQUER.
+     Structure : 1 Principe · 2 Schéma en zones · 3 Arbitrages + encadré · 4 Décisions · 5 Risques · 6 Argumentaire. -->
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Digit-AI — Architecture {{SCOPE}} · {{CLIENT}}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;800;900&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --blue:#2563EB; --blue-700:#1d4ed8; --blue-50:#eff6ff; --blue-100:#ffffff;
+    --bg:#FAFBFF; --surface:#ffffff;
+    --ink:#0f172a; --ink-2:#334155; --muted:#475569; --faint:#475569;
+    --line:#e6eaf2; --line-2:#d6def0;
+    --amber:#92400e; --amber-fill:#fffbeb; --amber-line:#fde9c8;
+    --teal:#0f766e;  --teal-fill:#effdfb;  --teal-line:#c7f0ea;
+    --green:#15803d; --green-fill:#f2fcf5; --green-line:#cfeedd;
+    --r:12px; --r-sm:8px;
+    --sans:"DM Sans",system-ui,-apple-system,Segoe UI,sans-serif;
+    --head:"Roboto",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:var(--sans);background:var(--bg);color:var(--ink-2);
+    line-height:1.55;-webkit-font-smoothing:antialiased;padding:40px 24px 64px}
+  .wrap{max-width:1120px;margin:0 auto}
+  header{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;
+    flex-wrap:wrap;padding-bottom:18px;border-bottom:2px solid var(--blue)}
+  .brand{display:flex;align-items:center;gap:11px}
+  .mark{width:30px;height:30px;border-radius:8px;background:var(--blue);position:relative;flex:none}
+  .mark::after{content:"";position:absolute;inset:9px;border-radius:3px;background:#fff;opacity:.92}
+  .brand .name{font-family:var(--head);font-weight:800;font-size:20px;color:var(--ink);letter-spacing:-.02em;line-height:1}
+  .brand .tag{font-size:12px;color:var(--muted);margin-top:3px}
+  .meta{text-align:right;font-size:12.5px;color:var(--muted);line-height:1.5}
+  .meta b{color:var(--ink-2);font-weight:600}
+  .title{margin:30px 0 6px}
+  .title h1{font-family:var(--head);font-weight:800;font-size:27px;color:var(--ink);letter-spacing:-.02em;line-height:1.2}
+  .title h1 span{color:var(--blue)}
+  .lead{font-size:15px;color:var(--muted);max-width:80ch;margin-top:8px}
+  .sec-head{display:flex;align-items:center;gap:12px;margin:38px 0 18px}
+  .sec-head h2{font-family:var(--head);font-weight:700;font-size:16px;color:var(--ink);text-transform:uppercase;letter-spacing:.06em}
+  .sec-head .rule{flex:1;height:1px;background:var(--line-2)}
+  .sec-head .n{font-family:var(--head);font-weight:800;color:var(--blue);font-size:13px;
+    background:var(--blue-50);border:1px solid var(--blue-100);width:24px;height:24px;border-radius:6px;display:grid;place-items:center;flex:none}
+  .principle{display:flex;flex-wrap:wrap;gap:14px}
+  .pchip{flex:1;min-width:230px;background:var(--surface);border:1px solid var(--line-2);
+    border-radius:var(--r);padding:15px 18px}
+  .pchip b{display:block;font-family:var(--head);font-weight:800;font-size:15px;color:var(--blue);margin-bottom:4px}
+  .pchip span{font-size:12.5px;color:var(--muted)}
+  .diagram{margin-top:4px}
+  .zone{border-radius:14px;padding:16px 18px 18px}
+  .z-ws{background:var(--surface);border:1px solid var(--line-2)}
+  .z-gcp{background:linear-gradient(180deg,#f4f8ff,#eef4ff);border:1.5px solid var(--blue-100)}
+  .z-ext{background:#fcfcfd;border:1.5px dashed var(--line-2)}
+  .zlabel{font-family:var(--head);font-weight:700;font-size:11px;letter-spacing:.07em;
+    text-transform:uppercase;color:var(--muted);margin-bottom:12px;display:flex;align-items:center;gap:8px}
+  .zlabel::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--faint)}
+  .z-gcp .zlabel{color:var(--blue-700)} .z-gcp .zlabel::before{background:var(--blue)}
+  .zrow{display:flex;gap:12px;flex-wrap:wrap}
+  .znode{flex:1;min-width:170px;background:var(--surface);border:1px solid var(--line);
+    border-radius:var(--r-sm);padding:11px 14px}
+  .znode b{display:block;font-family:var(--head);font-weight:700;font-size:13.5px;color:var(--ink)}
+  .znode span{font-size:11.5px;color:var(--muted)}
+  .znode.dashed{border-style:dashed;background:var(--green-fill);border-color:var(--green-line)}
+  .znode.dashed b{color:var(--green)}
+  .flowband{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;padding:10px 6px}
+  .fl{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--muted);
+    background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:5px 12px}
+  .fl svg{flex:none}
+  .fl.up{color:var(--teal);border-color:var(--teal-line);background:var(--teal-fill)}
+  .fl.down{color:var(--blue-700);border-color:var(--blue-100);background:var(--blue-50)}
+  .pipe{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .pnode{flex:1;min-width:150px;background:var(--surface);border:1px solid var(--blue-100);
+    border-radius:var(--r-sm);padding:10px 13px}
+  .pnode b{display:block;font-family:var(--head);font-weight:700;font-size:13px;color:var(--ink)}
+  .pnode span{font-size:11px;color:var(--muted)}
+  .pnode.ai{background:var(--blue);border-color:var(--blue)}
+  .pnode.ai b{color:#fff}.pnode.ai span{color:#ffffff}
+  .pnode.human{background:var(--amber-fill);border-color:var(--amber-line)}
+  .pnode.human b{color:var(--amber)}
+  .parr{display:flex;align-items:center;color:var(--faint);flex:none}
+  .parr.bi{color:var(--blue)}
+  .infra{display:flex;gap:8px;flex-wrap:wrap;border-top:1px dashed var(--blue-100);padding-top:12px}
+  .ichip{font-size:11.5px;color:var(--ink-2);background:var(--surface);border:1px solid var(--line);
+    border-radius:6px;padding:6px 10px}
+  .ichip b{font-family:var(--head);font-weight:700;color:var(--ink);font-size:11.5px}
+  .loopwrap{background:var(--teal-fill);border:1.5px dashed var(--teal-line);border-radius:10px;
+    padding:11px 12px 12px;margin-bottom:12px}
+  .loopwrap .pipe{margin-bottom:0}
+  .looplabel{font-family:var(--head);font-weight:700;font-size:10.5px;letter-spacing:.06em;
+    text-transform:uppercase;color:var(--teal);margin-bottom:9px;display:flex;align-items:center;gap:7px}
+  .pnode.learn{border-color:var(--teal-line)}
+  .pnode.learn b{color:var(--teal)}
+  .parr.loopa{color:var(--teal)}
+  .dlegend{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:12px}
+  .dlegend span{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:7px}
+  .dlegend i{width:11px;height:11px;border-radius:3px;display:inline-block}
+  .agrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:16px;align-items:start}
+  .acard{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:18px}
+  .acard .ahead{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .acard .num{font-family:var(--head);font-weight:800;font-size:13px;color:var(--blue);
+    background:var(--blue-50);border:1px solid var(--blue-100);width:26px;height:26px;border-radius:7px;
+    display:grid;place-items:center;flex:none}
+  .acard h3{font-family:var(--head);font-weight:700;font-size:15px;color:var(--ink)}
+  .reco{display:inline-block;font-family:var(--head);font-weight:700;font-size:11px;letter-spacing:.04em;
+    text-transform:uppercase;color:var(--green);background:var(--green-fill);border:1px solid var(--green-line);
+    border-radius:5px;padding:4px 9px;margin-bottom:10px}
+  .acard p{font-size:13px;color:var(--ink-2);line-height:1.5;margin-bottom:9px}
+  .acard .out{font-size:12px;color:var(--muted);border-top:1px dashed var(--line-2);padding-top:9px;line-height:1.5}
+  .acard .out b{font-family:var(--head);font-weight:700;color:var(--ink-2)}
+  .objection{margin-top:16px;background:var(--blue-50);border:1px solid var(--blue-100);
+    border-left:4px solid var(--blue);border-radius:10px;padding:16px 20px}
+  .objection .ot{font-family:var(--head);font-weight:700;font-size:12px;letter-spacing:.05em;
+    text-transform:uppercase;color:var(--blue-700);margin-bottom:7px}
+  .objection p{font-size:13.5px;color:var(--ink-2);line-height:1.6;font-style:italic}
+  .twrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
+  table.dec{width:100%;border-collapse:collapse;min-width:680px}
+  .dec th,.dec td{padding:10px 14px;text-align:left;font-size:12.5px;border-bottom:1px solid var(--line);vertical-align:top}
+  .dec th{font-family:var(--head);font-weight:700;font-size:11px;color:var(--ink);background:var(--bg);
+    text-transform:uppercase;letter-spacing:.05em}
+  .dec tr:last-child td{border-bottom:none}
+  .dec td:first-child{font-family:var(--head);font-weight:600;color:var(--ink);white-space:nowrap}
+  .dec td:nth-child(2){color:var(--blue-700);font-weight:600}
+  .dec td:nth-child(3){color:var(--muted)}
+  .risks{display:flex;flex-direction:column;gap:10px}
+  .risk{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);
+    padding:13px 16px;display:flex;gap:13px;align-items:flex-start}
+  .risk .rn{font-family:var(--head);font-weight:800;font-size:13px;color:var(--amber);
+    background:var(--amber-fill);border:1px solid var(--amber-line);width:26px;height:26px;
+    border-radius:7px;display:grid;place-items:center;flex:none;margin-top:1px}
+  .risk b{font-family:var(--head);font-weight:700;font-size:13.5px;color:var(--ink);display:block;margin-bottom:2px}
+  .risk p{font-size:12.5px;color:var(--ink-2);line-height:1.5}
+  .risk p em{font-style:normal;color:var(--teal);font-weight:600}
+  .pitch{background:var(--surface);border:1px solid var(--line-2);border-left:4px solid var(--blue);
+    border-radius:var(--r);padding:22px 26px}
+  .pitch p{font-size:14.5px;color:var(--ink-2);line-height:1.7}
+  .pitch p + p{margin-top:10px}
+  .pitch b{color:var(--ink);font-weight:600}
+  footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);
+    display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;font-size:11.5px;color:var(--faint)}
+  footer b{color:var(--muted);font-weight:600}
+  @media (max-width:760px){
+    body{padding:28px 14px 48px}
+    .parr{transform:rotate(90deg);align-self:center;width:100%;justify-content:center}
+    .pipe{flex-direction:column}
+  }
+  @media print{
+    body{padding:10mm;background:#fff}
+    .zone,.acard,.risk,.pitch,.twrap{break-inside:avoid}
+  }
+@media(max-width:480px){table{display:block;overflow-x:auto;max-width:100%}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="brand">
+      <div class="mark"></div>
+      <div><div class="name">Digit-AI</div><div class="tag">L'IA à taille humaine</div></div>
+    </div>
+    <div class="meta">
+      <div><b>Prospect</b> · {{CLIENT}}</div>
+      <div>{{SECTEUR}}</div>
+      <div><b>Fiche architecture</b> · {{BRIQUE_OPTIONNELLE}} v1 — {{ANNEE}}</div>
+    </div>
+  </header>
+
+  <div class="title">
+    <h1>Architecture — {{TITRE}}, <span>{{TITRE_ACCENT}}</span></h1>
+    <p class="lead">{{LEAD — périmètre, environnement client, lien avec le schéma fonctionnel et le socle}}</p>
+  </div>
+
+  <!-- ============ 1 · PRINCIPE ============ -->
+  <div class="sec-head"><span class="n">1</span><h2>Le principe directeur</h2><span class="rule"></span></div>
+  <div class="principle">
+    <!-- Toujours exactement 3 piliers -->
+    <div class="pchip"><b>{{PILIER_1}}</b><span>{{1_2_PHRASES}}</span></div>
+    <div class="pchip"><b>{{PILIER_2}}</b><span>{{1_2_PHRASES}}</span></div>
+    <div class="pchip"><b>{{PILIER_3}}</b><span>{{1_2_PHRASES}}</span></div>
+  </div>
+
+  <!-- ============ 2 · SCHÉMA ============ -->
+  <div class="sec-head"><span class="n">2</span><h2>Schéma de l'architecture</h2><span class="rule"></span></div>
+
+  <div class="diagram">
+
+    <div class="zone z-ws">
+      <div class="zlabel">{{ZONE_HAUTE — environnement existant / sources}}</div>
+      <div class="zrow">
+        <!-- DUPLIQUER .znode (2 à 4) ; phase 2 → class "znode dashed" -->
+        <div class="znode"><b>{{SYSTEME}}</b><span>{{DETAIL}}</span></div>
+        <div class="znode dashed"><b>{{SYSTEME_PHASE_2}}</b><span>phase 2 — {{DETAIL}}</span></div>
+      </div>
+    </div>
+
+    <div class="flowband">
+      <!-- .fl down = flux descendant (bleu) · .fl up = flux remontant (teal). DUPLIQUER selon les flux. -->
+      <div class="fl down"><svg width="11" height="13" viewBox="0 0 11 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 1v10"/><path d="m1.5 7.5 4 4 4-4"/></svg>{{LIBELLE_FLUX}}</div>
+    </div>
+
+    <div class="zone z-gcp">
+      <div class="zlabel">{{ZONE_COEUR — ex. Projet GCP au nom du client · région UE — rappeler le socle si brique n>1}}</div>
+
+      <div class="pipe">
+        <!-- Pipeline : pnode neutre · pnode.ai (moteur IA, bleu plein) · pnode.human (validation, ambre).
+             Flèche simple ou .parr.bi pour bidirectionnelle. DUPLIQUER pipes (2-3 max). -->
+        <div class="pnode"><b>{{ETAPE_1}}</b><span>{{DETAIL}}</span></div>
+        <div class="parr"><svg width="22" height="14" viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 7h17"/><path d="m14 2.5 5 4.5-5 4.5"/></svg></div>
+        <div class="pnode ai"><b>{{MOTEUR_IA}}</b><span>{{DETAIL — ex. Vertex AI · Claude}}</span></div>
+        <div class="parr"><svg width="22" height="14" viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 7h17"/><path d="m14 2.5 5 4.5-5 4.5"/></svg></div>
+        <div class="pnode human"><b>{{VALIDATION}}</b><span>{{DETAIL — supervision humaine}}</span></div>
+      </div>
+
+      <!-- OPTIONNEL : boucle d'apprentissage (encart teal pointillé) -->
+      <div class="loopwrap">
+        <div class="looplabel">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+          Boucle d'apprentissage — le système s'améliore, le modèle ne s'entraîne pas sur vos données
+        </div>
+        <div class="pipe">
+          <div class="pnode learn"><b>{{CAPTURE}}</b><span>{{DETAIL}}</span></div>
+          <div class="parr loopa"><svg width="22" height="14" viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 7h17"/><path d="m14 2.5 5 4.5-5 4.5"/></svg></div>
+          <div class="pnode learn"><b>{{DISTILLATION}}</b><span>{{DETAIL}}</span></div>
+        </div>
+      </div>
+
+      <div class="infra">
+        <!-- DUPLIQUER .ichip : composants d'infrastructure transverses -->
+        <span class="ichip"><b>{{COMPOSANT}}</b> · {{ROLE}}</span>
+      </div>
+    </div>
+
+    <div class="flowband">
+      <div class="fl down"><svg width="11" height="13" viewBox="0 0 11 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 1v10"/><path d="m1.5 7.5 4 4 4-4"/></svg>{{LIBELLE_FLUX_SORTANT}}</div>
+    </div>
+
+    <div class="zone z-ext">
+      <div class="zlabel">{{ZONE_BASSE — hors écosystème / restitutions, isolé par adaptateurs}}</div>
+      <div class="zrow">
+        <div class="znode"><b>{{SYSTEME_EXTERNE}}</b><span>{{DETAIL — via adaptateur}}</span></div>
+        <div class="znode dashed"><b>{{EXTENSION}}</b><span>phase 2 — {{DETAIL}}</span></div>
+      </div>
+    </div>
+
+    <div class="dlegend">
+      <span><i style="background:#fffbeb;border:1px solid #fde9c8"></i>{{validation / arbitrage humain}}</span>
+      <span><i style="background:#2563EB"></i>moteur IA</span>
+      <span><i style="background:#effdfb;border:1.5px dashed #c7f0ea"></i>boucle d'apprentissage (si présente)</span>
+      <span><i style="background:#f2fcf5;border:1px dashed #cfeedd"></i>phase 2</span>
+    </div>
+  </div>
+
+  <!-- ============ 3 · ARBITRAGES ============ -->
+  <div class="sec-head"><span class="n">3</span><h2>Les cinq arbitrages structurants</h2><span class="rule"></span></div>
+
+  <div class="agrid">
+    <!-- TOUJOURS 5 arbitrages. DUPLIQUER .acard en incrémentant .num -->
+    <div class="acard">
+      <div class="ahead"><span class="num">1</span><h3>{{SUJET_ARBITRAGE}}</h3></div>
+      <span class="reco">Recommandé : {{OPTION_RETENUE}}</span>
+      <p>{{JUSTIFICATION — critères coût / délai / maintenance / conformité / réversibilité}}</p>
+      <div class="out"><b>Écartés :</b> {{ALTERNATIVES + raison courte chacune}}</div>
+    </div>
+  </div>
+
+  <!-- Encadré quotable : objection anticipée OU question d'ouverture du RDV -->
+  <div class="objection">
+    <div class="ot">{{TITRE_ENCADRE — ex. Réponse à l'objection « … »}}</div>
+    <p>« {{CITATION_PRETE_A_DIRE_EN_RDV — 3 à 5 phrases}} »</p>
+  </div>
+
+  <!-- ============ 4 · TABLEAU ============ -->
+  <div class="sec-head"><span class="n">4</span><h2>Tableau des décisions</h2><span class="rule"></span></div>
+
+  <div class="twrap">
+    <table class="dec">
+      <thead><tr><th>Composant</th><th>Choix</th><th>Alternatives écartées</th><th>Justification clé</th></tr></thead>
+      <tbody>
+        <!-- DUPLIQUER les lignes (8 à 11) — synthèse des arbitrages + composants secondaires -->
+        <tr><td>{{COMPOSANT}}</td><td>{{CHOIX}}</td><td>{{ALTERNATIVES}}</td><td>{{JUSTIFICATION_COURTE}}</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ============ 5 · RISQUES ============ -->
+  <div class="sec-head"><span class="n">5</span><h2>Risques techniques &amp; mitigations</h2><span class="rule"></span></div>
+
+  <div class="risks">
+    <!-- TOUJOURS 5 risques, ordonnés du plus critique au moins critique. DUPLIQUER .risk en incrémentant .rn -->
+    <div class="risk"><span class="rn">1</span><div><b>{{RISQUE — le chemin critique en premier}}</b><p>{{1_PHRASE_DESCRIPTION}}. <em>Mitigation :</em> {{ACTIONS_CONCRETES}}.</p></div></div>
+  </div>
+
+  <!-- ============ 6 · ARGUMENTAIRE ============ -->
+  <div class="sec-head"><span class="n">6</span><h2>Argumentaire — en langage dirigeant</h2><span class="rule"></span></div>
+
+  <div class="pitch">
+    <!-- 3 paragraphes, zéro jargon : 1) le problème + la promesse · 2) rien ne change pour les équipes + contrôle/traçabilité · 3) pas d'enfermement + prochaine étape dérisquée -->
+    <p><b>{{ACCROCHE_1}}</b> : {{SUITE}}.</p>
+    <p><b>{{ACCROCHE_2}}</b> : {{SUITE}}.</p>
+    <p><b>{{ACCROCHE_3}}</b> : {{SUITE}}.</p>
+  </div>
+
+  <footer>
+    <span><b>Digit-AI</b> · L'IA à taille humaine</span>
+    <span>Architecture {{CLIENT}} — {{SCOPE}} · {{ANNEE}}</span>
+  </footer>
+
+</div>
+</body>
+</html>
