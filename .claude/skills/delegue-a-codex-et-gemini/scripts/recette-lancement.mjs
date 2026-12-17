@@ -333,6 +333,62 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
   });
 }
 
+// T22 (revue 20261217a) — les sondes d'`etat --verifier` tournent à l'effort low ; la marque du poste s'écrit par fichier temporaire et renommage.
+{
+  const referentiel = JSON.parse(readFileSync(join(SKILL, "references", "modeles-tiers.json"), "utf8"));
+  check("T22 (revue 20261217a) ROUGE→VERT : la sonde de Codex passe `-c model_reasoning_effort=low` (le modèle reste celui du référentiel), celle d'Antigravity le suffixe -low du modèle et --effort low", () => {
+    const pc = poste({ agy: false }), tc = trace("t22-codex");
+    const a = pc.lancer(["etat", "--verifier"], { env: { RECETTE_TRACE: tc } });
+    const x = lireTrace(tc);
+    ok(a.j.agents && a.j.agents.codex.verifie && a.j.agents.codex.verifie.ok === true, `sonde de Codex : ${JSON.stringify(a.j.agents && a.j.agents.codex)}`);
+    ok(x && x.effort === "low" && x.argv[x.argv.indexOf("-m") + 1] === referentiel.modeles.codex.modele, `Codex : effort ${x && x.effort}, argv ${JSON.stringify(x && x.argv.slice(0, 12))}`);
+    const pa = poste({ codex: false }), ta = trace("t22-agy");
+    const b = pa.lancer(["etat", "--verifier"], { env: { RECETTE_TRACE: ta } });
+    const y = lireTrace(ta);
+    ok(b.j.agents && b.j.agents.antigravity.verifie && b.j.agents.antigravity.verifie.ok === true, `sonde d'Antigravity : ${JSON.stringify(b.j.agents && b.j.agents.antigravity)}`);
+    ok(y && y.argv[y.argv.indexOf("--effort") + 1] === "low" && /-low$/.test(y.argv[y.argv.indexOf("--model") + 1]) && /-high$/.test(referentiel.modeles.antigravity.modele),
+      `Antigravity : argv ${JSON.stringify(y && y.argv)}`);
+    ok(/modèle \S+-low :/.test(b.j.agents.antigravity.verifie.motif || ""), `le motif dit le modèle sondé : ${b.j.agents.antigravity.verifie.motif}`);
+  });
+  check("T22 (revue 20261217a) VERT : un modèle d'Antigravity sans suffixe d'effort se sonde tel quel, sans --effort que l'agent pourrait refuser", () => {
+    const lanceur = copieSkill("t22-sans-suffixe", { referentiel: JSON.stringify({ ...referentiel, modeles: { ...referentiel.modeles, antigravity: { ...referentiel.modeles.antigravity, modele: "modele-fictif-sans-suffixe" } } }) });
+    const p = poste({ codex: false }), t = trace("t22-sans-suffixe");
+    const r = p.lancer(["etat", "--verifier"], { lanceur, env: { RECETTE_TRACE: t } });
+    const x = lireTrace(t);
+    ok(r.j.agents && r.j.agents.antigravity.verifie && r.j.agents.antigravity.verifie.ok === true, `sonde : ${JSON.stringify(r.j.agents && r.j.agents.antigravity)} ${r.erreur.slice(0, 300)}`);
+    ok(x && !x.argv.includes("--effort") && x.argv[x.argv.indexOf("--model") + 1] === "modele-fictif-sans-suffixe", `argv ${JSON.stringify(x && x.argv)}`);
+  });
+  // Un préchargement qui coupe l'écriture de la marque : `ecriture` laisse le fichier à moitié écrit quand le lanceur y écrit en place ; `renommage` refuse tout
+  // renommage vers la marque. Les fichiers temporaires que le lanceur écrit à côté n'ont pas le nom de la marque : ils ne sont pas coupés.
+  const COUPE = join(T, "coupe-marque.js");
+  writeFileSync(COUPE, `const fs = require("fs"), path = require("path"), ecrire = fs.writeFileSync, renommer = fs.renameSync;
+if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || "")) {
+  fs.writeFileSync = function (f, d, ...r) { if (process.env.RECETTE_COUPE === "ecriture" && typeof f === "string" && path.basename(f) === "agents-tiers.json") { ecrire.call(fs, f, String(d).slice(0, Math.floor(String(d).length / 2)), ...r); throw new Error("coupure simulée"); } return ecrire.call(fs, f, d, ...r); };
+  fs.renameSync = function (de, vers) { if (process.env.RECETTE_COUPE === "renommage" && typeof vers === "string" && path.basename(vers) === "agents-tiers.json") throw new Error("renommage refusé (recette)"); return renommer.call(fs, de, vers); };
+}
+`);
+  const marque = (p) => join(p.env.FORGE_UTILISATEUR_DIR, "agents-tiers.json");
+  const posteMarque = () => { const p = poste(); mkdirSync(p.env.FORGE_UTILISATEUR_DIR, { recursive: true }); writeFileSync(marque(p), JSON.stringify({ annonce_faite: "2026-12-01T00:00:00.000Z", manquants: [] }, null, 1) + "\n"); return p; };
+  const avecCoupe = (coupe) => ({ NODE_OPTIONS: `--require "${COUPE.replace(/\\/g, "/")}"`, RECETTE_COUPE: coupe });
+  const temporaires = (p) => readdirSync(p.env.FORGE_UTILISATEUR_DIR).filter((f) => f !== "agents-tiers.json" && f !== "agents-tiers-journal.jsonl");
+  check("T22 (revue 20261217a) ROUGE→VERT : une écriture de la marque coupée en son milieu ne laisse pas un fichier tronqué (la marque reste lisible, avec le dernier succès) ; sans coupure, aucun fichier temporaire ne reste", () => {
+    const p = posteMarque();
+    const r = p.lancer(["etat", "--verifier"], { env: avecCoupe("ecriture") });
+    ok(r.code === 0 && r.j.verdict === "PRET", `etat : exit ${r.code} ${r.sortie.slice(0, 300)}`);
+    let j = null; try { j = JSON.parse(readFileSync(marque(p), "utf8")); } catch { /* jugé ci-dessous */ }
+    ok(j && typeof j.dernier_succes === "object" && typeof j.dernier_succes.codex === "string" && j.annonce_faite === "2026-12-01T00:00:00.000Z", `la marque est tronquée ou n'a pas reçu le dernier succès : ${readFileSync(marque(p), "utf8").slice(0, 200)}`);
+    ok(temporaires(p).length === 0, `fichiers laissés à côté de la marque : ${temporaires(p)}`);
+  });
+  check("T22 (revue 20261217a) ROUGE→VERT : un renommage qui échoue laisse l'ancienne marque telle quelle et ne laisse aucun fichier temporaire ; le geste garde son verdict", () => {
+    const p = posteMarque();
+    const avant = readFileSync(marque(p), "utf8");
+    const r = p.lancer(["etat", "--verifier"], { env: avecCoupe("renommage") });
+    ok(r.code === 0 && r.j.verdict === "PRET", `etat : exit ${r.code} ${r.sortie.slice(0, 300)}`);
+    ok(readFileSync(marque(p), "utf8") === avant, "l'ancienne marque a changé alors que le renommage a échoué");
+    ok(temporaires(p).length === 0, `fichiers laissés à côté de la marque : ${temporaires(p)}`);
+  });
+}
+
 // T9 — la consigne passe par un fichier réservé du dossier jetable ; r.error se recopie dans `erreur`.
 {
   check("T9 ROUGE : une consigne de 40 000 caractères aboutit (PASS) ; l'argument ne porte qu'une invite courte qui nomme CONSIGNE-AGENT.md", () => {

@@ -185,10 +185,35 @@ def forme(texte):
     return " ".join(re.sub(r"[\W_]+", " ", sans_accent).split())
 
 
+# T24 (revue 20261217a) : « Nous validons le budget » et « Nous ne validons pas le budget » se ressemblent à 0,94 ; « 5 000 euros » et « 50 000 euros »
+# à 0,99. Deux répliques qui se contredisent par une négation ou un nombre ne sont jamais le même propos entendu deux fois : les deux sont gardées.
+# Une négation est cherchée sur les mots de `forme` (sans accent, sans ponctuation : « n'est » devient « n est ») ; « plus » et « personne » n'y sont pas,
+# ils s'écrivent aussi sans négation. Les nombres sont les chiffres et les mots de nombre, les groupes de milliers (« 5 000 ») recollés ; « un » et « une »
+# n'y sont pas, ce sont aussi des articles. Dans le doute, les deux sont gardées : « 17 mai » contre « dix sept mai » garde les deux, un doublon se voit.
+MOTS_NEGATION = frozenset("ne n pas non jamais aucun aucune rien ni sans nul nulle".split())
+MOTS_NOMBRE = frozenset("zero deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize vingt vingts trente quarante "
+                        "cinquante soixante cent cents mille million millions milliard milliards virgule".split())
+
+
+def contradiction(forme_a, forme_b):
+    """T24 : vrai quand une négation est dite d'un côté seulement, ou quand les nombres des deux textes diffèrent."""
+    mots_a, mots_b = forme_a.split(), forme_b.split()
+    if bool(MOTS_NEGATION.intersection(mots_a)) != bool(MOTS_NEGATION.intersection(mots_b)):
+        return True
+
+    def nombres(forme_texte):
+        recolle = re.sub(r"(?<=[0-9]) (?=[0-9]{3}(?![0-9]))", "", forme_texte)
+        return sorted(m for m in recolle.split() if m in MOTS_NOMBRE or re.search(r"[0-9]", m))
+    return nombres(forme_a) != nombres(forme_b)
+
+
 def equivalents(a, b):
     """V24 : deux tours (de deux tranches voisines) sont équivalents quand leurs repères absolus sont à REPERE_PROCHE_S au plus l'un de l'autre
-    et que leurs textes ont un rapport de ressemblance d'au moins TEXTE_PROCHE. Rend ce rapport (1.0 pour deux textes identiques), ou None."""
+    et que leurs textes ont un rapport de ressemblance d'au moins TEXTE_PROCHE. Rend ce rapport (1.0 pour deux textes identiques), ou None.
+    T24 (revue 20261217a) : deux textes qui se contredisent par une négation ou un nombre ne sont jamais équivalents."""
     if abs(a["instant"] - b["instant"]) > REPERE_PROCHE_S or not a["forme"] or not b["forme"]:
+        return None
+    if a["forme"] != b["forme"] and contradiction(a["forme"], b["forme"]):
         return None
     rapport = 1.0 if a["forme"] == b["forme"] else difflib.SequenceMatcher(None, a["forme"], b["forme"], autojunk=False).ratio()
     return rapport if rapport >= TEXTE_PROCHE else None

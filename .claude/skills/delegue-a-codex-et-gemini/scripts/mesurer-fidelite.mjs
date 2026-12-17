@@ -19,6 +19,10 @@
  *   mots       taux d'erreur de mots (distance de Levenshtein par mots sur tout le texte, minuscules, sans ponctuation) : substitutions,
  *              omissions (mots de la référence absents), insertions (mots ajoutés), wer = (S + O + I) / mots de la référence.
  *   mots_hors_nombres  le même taux, chiffres et mots de nombre retirés des deux côtés : « dix-sept mai » et « 17 mai » ne diffèrent plus.
+ *   valeurs    (T17, revue 20261217a) fidélité des montants, dates, pourcentages, durées et nombres : chiffres et lettres sont ramenés à une forme
+ *              canonique (« 5000 eur », « 17 mai », « 5 % »), puis les deux suites sont comparées comme des mots : substitutions, omissions, insertions,
+ *              erreurs, taux (erreurs / valeurs de la référence), le détail par catégorie et la liste des écarts. « 5 000 euros » contre « 50 000 euros »
+ *              compte 1 erreur ici et aucune dans mots_hors_nombres. Rendue à côté des deux taux de mots, qu'elle ne modifie pas.
  *   tours      tours de la référence alignés à un tour du transcript (ordre conservé, similarité de mots d'au moins 0,3), tours omis
  *              (sans équivalent) et tours inventés (du transcript sans équivalent).
  *   locuteurs  erreurs de locuteur sur les tours alignés. Les étiquettes « Locuteur N » ne valent que dans une tranche : chaque étiquette du
@@ -102,8 +106,9 @@ const frontieres = (jr.frontieres || []).map((f) => { const s = secondes(f); if 
 const mots = (texte) => (texte.toLowerCase().normalize("NFC").match(/[\p{L}\p{N}]+/gu) || []);
 for (const x of [...ref, ...hyp]) x.mots = mots(x.texte);
 
-/** Distance de Levenshtein par mots, décomposée en substitutions, omissions (mots de a absents de b) et insertions, par retour arrière. */
-function levenshtein(a, b) {
+/** Distance de Levenshtein par mots, décomposée en substitutions, omissions (mots de a absents de b) et insertions, par retour arrière.
+ *  `avecOps` (T17) y ajoute la liste ordonnée des opérations, avec les rangs de a et de b : les compteurs rendus ne changent pas. */
+function levenshtein(a, b, avecOps = false) {
   const n = a.length, m = b.length;
   if (n * m > 50_000_000) refus("--reference : plus de 50 millions de cellules de calcul ; la découper en passages");
   const largeur = m + 1;
@@ -121,13 +126,14 @@ function levenshtein(a, b) {
     [precedent, courant] = [courant, precedent];
   }
   let i = n, j = m, substitutions = 0, omissions = 0, insertions = 0;
+  const ops = [];
   while (i > 0 || j > 0) {
     const pas = trace[i * largeur + j];
-    if (pas === 1) { if (a[i - 1] !== b[j - 1]) substitutions++; i--; j--; }
-    else if (pas === 2) { omissions++; i--; }
-    else { insertions++; j--; }
+    if (pas === 1) { if (a[i - 1] !== b[j - 1]) { substitutions++; ops.push({ type: "substitution", i: i - 1, j: j - 1 }); } i--; j--; }
+    else if (pas === 2) { omissions++; ops.push({ type: "omission", i: i - 1 }); i--; }
+    else { insertions++; ops.push({ type: "insertion", j: j - 1 }); j--; }
   }
-  return { substitutions, omissions, insertions };
+  return { substitutions, omissions, insertions, ...(avecOps ? { ops: ops.reverse() } : {}) };
 }
 
 // Alignement des tours : monotone, à poids (F1 des sacs de mots), un tour de la référence pour un tour du transcript au plus.
@@ -171,6 +177,109 @@ const MOTS_NOMBRE = new Set("zéro deux trois quatre cinq six sept huit neuf dix
 const horsNombres = (liste) => liste.filter((w) => !/\p{N}/u.test(w) && !MOTS_NOMBRE.has(w));
 const refHN = horsNombres(motsRef), hypHN = horsNombres(motsHyp);
 const levHN = levenshtein(refHN, hypHN);
+
+// T17 (revue 20261217a) : le taux hors nombres retire les nombres des deux côtés, donc « 5 000 euros » et « 50 000 euros » y sont identiques, alors que
+// c'est l'erreur qui coûte le plus dans un compte rendu de réunion. Cette mesure LIT les valeurs (montants, dates, pourcentages, durées, nombres), chiffres
+// ou lettres, les ramène à une forme canonique (« 5000 eur », « 17 mai », « 5 % ») et compare les deux suites ; elle se rend à côté des deux taux de mots,
+// qu'elle ne modifie pas. Un nombre en lettres se lit par règles (dix-sept, quatre-vingt-dix-sept, deux cent quarante-sept mille, deux virgule cinq millions) ;
+// « un » et « une » ne comptent que devant une unité ou une échelle (« un an », « un million »). Un nombre sans unité reste un nombre.
+const ATOMES = new Map(Object.entries({ "zéro": 0, un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, neuf: 9, dix: 10, onze: 11, douze: 12, treize: 13,
+  quatorze: 14, quinze: 15, seize: 16, vingt: 20, vingts: 20, trente: 30, quarante: 40, cinquante: 50, soixante: 60, septante: 70, octante: 80, huitante: 80, nonante: 90 }));
+const ECHELLES = new Map(Object.entries({ mille: 1e3, million: 1e6, millions: 1e6, milliard: 1e9, milliards: 1e9 }));
+const MOIS = "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split(" ");
+const UNITES = new Map();
+const unite = (cle, categorie, formes) => { for (const f of formes.split(" ")) UNITES.set(f, [cle, categorie]); };
+unite("eur", "montants", "euro euros € eur"); unite("usd", "montants", "dollar dollars $ usd"); unite("gbp", "montants", "livre livres £");
+unite("%", "pourcentages", "%");
+unite("jour", "durees", "jour jours"); unite("semaine", "durees", "semaine semaines"); unite("mois", "durees", "mois"); unite("an", "durees", "an ans année années");
+unite("heure", "durees", "heure heures"); unite("minute", "durees", "minute minutes"); unite("seconde", "durees", "seconde secondes");
+unite("personne", "nombres", "personne personnes"); unite("utilisateur", "nombres", "utilisateur utilisateurs"); unite("licence", "nombres", "licence licences");
+unite("site", "nombres", "site sites"); unite("poste", "nombres", "poste postes"); unite("ko", "nombres", "ko"); unite("mo", "nombres", "mo"); unite("go", "nombres", "go");
+unite("km", "nombres", "km"); unite("kg", "nombres", "kg");
+for (const m of MOIS) UNITES.set(m, [m, "dates"]);
+const CATEGORIES = ["montants", "pourcentages", "dates", "durees", "nombres"];
+// Un jeton : un nombre en chiffres (« 5 000 », « 1 500,50 », « 5.000 », « 2,5 », « 2026 »), un mot, un signe d'unité, ou une ponctuation qui coupe un nombre.
+const JETON = /\d{1,3}(?:[   .]\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?|\p{L}+|[%€$£.,;:!?()]/gu;
+const nombreChiffres = (s) => {
+  const nu = s.replace(/[   ]/g, "");
+  return Number((/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(nu) ? nu.replace(/\./g, "") : nu).replace(",", "."));
+};
+/** Ajoute le mot `v` à la partie `courant` d'un nombre en lettres si le français le permet (quatre-vingt, dix-sept, soixante et onze) ; sinon null. */
+function ajouterAtome(courant, v) {
+  const r = courant % 100;
+  if (v === 0) return null;
+  if (v === 20 && r === 4 && courant < 10) return courant + 76;
+  if (v < 10) return r === 0 || (r >= 10 && r % 10 === 0) ? courant + v : null;
+  if (v <= 16) return r === 0 || r === 60 || r === 80 ? courant + v : null;
+  return r === 0 ? courant + v : null;
+}
+/** Lit un nombre en lettres à partir du jeton i : { valeur, suivant }, ou null. `sansEchelle` : s'arrête avant mille, million, milliard (partie décimale). */
+function nombreLettres(jetons, i, sansEchelle = false) {
+  let total = 0, courant = 0, echelle = Infinity, fin = i, pris = 0;
+  for (let j = i; j < jetons.length; j++) {
+    const w = jetons[j];
+    if (w === "et" && pris && ATOMES.has(jetons[j + 1])) continue;
+    if (ATOMES.has(w)) {
+      const n = ajouterAtome(courant, ATOMES.get(w));
+      if (n === null) break;
+      courant = n;
+    } else if (w === "cent" || w === "cents") {
+      if (courant >= 10) break;
+      courant = (courant || 1) * 100;
+    } else if (ECHELLES.has(w) && !sansEchelle) {
+      const m = ECHELLES.get(w);
+      if (m >= echelle) break;
+      total += (courant || 1) * m; courant = 0; echelle = m;
+    } else break;
+    fin = j + 1; pris++;
+  }
+  return pris ? { valeur: total + courant, suivant: fin } : null;
+}
+const nombreCanonique = (x) => String(Number(x.toPrecision(12)));
+/** Les valeurs d'un texte, dans l'ordre : [{ categorie, cle }] (« 5000 eur » montants, « 17 mai » dates, « 5 % » pourcentages, « 3 jour » durées, « 12 » nombres). */
+function valeursDe(texte) {
+  const t = texte.toLowerCase().normalize("NFC")
+    .replace(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?!\d)/g, (m, j, mo, a) => (+j >= 1 && +j <= 31 && +mo >= 1 && +mo <= 12 ? `${+j} ${MOIS[+mo - 1]}${a ? ` ${a}` : ""}` : m))
+    .replace(/\bpour ?cents?\b/g, " % ");
+  const jetons = t.match(JETON) || [];
+  const valeurs = [];
+  for (let i = 0; i < jetons.length;) {
+    const w = jetons[i];
+    let valeur = null, suivant = i + 1, avecEchelleApres = false;
+    if (/^\d/.test(w)) { valeur = nombreChiffres(w); avecEchelleApres = true; }
+    else if (w === "zéro" || ATOMES.has(w) || w === "cent" || w === "cents" || ECHELLES.has(w)) {
+      if ((w === "un" || w === "une") && !(ECHELLES.has(jetons[i + 1]) || (UNITES.has(jetons[i + 1]) && UNITES.get(jetons[i + 1])[1] !== "dates"))) { i++; continue; }
+      const lu = w === "zéro" ? { valeur: 0, suivant: i + 1 } : nombreLettres(jetons, i);
+      if (!lu) { i++; continue; }
+      valeur = lu.valeur; suivant = lu.suivant;
+      if (jetons[suivant] === "virgule") {   // « deux virgule cinq » : la partie décimale se lit sans échelle, l'échelle suit
+        let k = suivant + 1, zeros = 0;
+        while (jetons[k] === "zéro") { zeros++; k++; }
+        const dec = nombreLettres(jetons, k, true);
+        if (dec || zeros) { valeur = Number(`${valeur}.${"0".repeat(zeros)}${dec ? dec.valeur : ""}`); suivant = dec ? dec.suivant : k; avecEchelleApres = true; }
+      }
+    } else if (MOIS.includes(w)) { valeurs.push({ categorie: "dates", cle: w }); i++; continue; }   // un mois seul (« en mai »)
+    else { i++; continue; }
+    if (avecEchelleApres && ECHELLES.has(jetons[suivant])) { valeur = Number((valeur * ECHELLES.get(jetons[suivant])).toPrecision(12)); suivant++; }
+    if (/^(er|ère|e|ème|eme)$/.test(jetons[suivant] || "") && /^\d/.test(w)) suivant++;   // « 1er mai »
+    if (jetons[suivant] === "k" && ["€", "euro", "euros", "$"].includes(jetons[suivant + 1])) { valeur *= 1000; suivant++; }
+    if ((jetons[suivant] === "de" || jetons[suivant] === "d") && UNITES.has(jetons[suivant + 1])) suivant++;   // « 2 millions d'euros »
+    const u = UNITES.get(jetons[suivant]);
+    if (u) { valeurs.push({ categorie: u[1], cle: `${nombreCanonique(valeur)} ${u[0]}` }); suivant++; }
+    else valeurs.push({ categorie: "nombres", cle: nombreCanonique(valeur) });
+    i = suivant;
+  }
+  return valeurs;
+}
+const valRef = ref.flatMap((x) => valeursDe(x.texte)), valHyp = hyp.flatMap((x) => valeursDe(x.texte));
+const levV = levenshtein(valRef.map((v) => v.cle), valHyp.map((v) => v.cle), true);
+const erreursValeurs = levV.substitutions + levV.omissions + levV.insertions;
+const parCategorie = Object.fromEntries(CATEGORIES.map((c) => [c, { reference: valRef.filter((v) => v.categorie === c).length, erreurs: 0 }]));
+const ecartsValeurs = levV.ops.map((o) => {
+  const categorie = (o.i !== undefined ? valRef[o.i] : valHyp[o.j]).categorie;
+  parCategorie[categorie].erreurs++;
+  return { categorie, type: o.type, ...(o.i !== undefined ? { reference: valRef[o.i].cle } : {}), ...(o.j !== undefined ? { hypothese: valHyp[o.j].cle } : {}) };
+});
 const paires = aligner(ref, hyp);
 const alignesRef = new Set(paires.map((p) => p[0])), alignesHyp = new Set(paires.map((p) => p[1]));
 
@@ -197,6 +306,8 @@ fin("MESURE", {
   hypothese: { tours: hyp.length, tours_ecartes: lu.ecartes },
   mots: { reference: motsRef.length, hypothese: motsHyp.length, ...lev, wer: motsRef.length ? tauxArrondi((lev.substitutions + lev.omissions + lev.insertions) / motsRef.length) : null },
   mots_hors_nombres: { reference: refHN.length, hypothese: hypHN.length, ...levHN, wer: refHN.length ? tauxArrondi((levHN.substitutions + levHN.omissions + levHN.insertions) / refHN.length) : null },
+  valeurs: { reference: valRef.length, hypothese: valHyp.length, substitutions: levV.substitutions, omissions: levV.omissions, insertions: levV.insertions, erreurs: erreursValeurs,
+    taux: valRef.length ? tauxArrondi(erreursValeurs / valRef.length) : null, par_categorie: parCategorie, ecarts: ecartsValeurs },
   tours: { reference: ref.length, hypothese: hyp.length, alignes: paires.length, omis: ref.length - alignesRef.size, inventes: hyp.length - alignesHyp.size,
     omis_numeros: ref.map((_, i) => i + 1).filter((n) => !alignesRef.has(n - 1)) },
   locuteurs: { evalues: paires.length, erreurs: erreursLocuteur, taux: paires.length ? tauxArrondi(erreursLocuteur / paires.length) : null, correspondance },
@@ -205,5 +316,5 @@ fin("MESURE", {
   silences: { annotes: silences.length, tours_du_transcript_dans_un_silence: dansSilence.length },
   frontieres: { annotees: frontieres.length, fenetre_s: fenetre, tours_reference_proches: prochesFrontiere.length,
     omis: prochesFrontiere.filter(([, i]) => !alignesRef.has(i)).length },
-  limites: "Mesure sur du texte : elle ne dit rien du son. Le rapprochement des locuteurs est le plus favorable au transcript. Un tour scindé ou fusionné compte une omission et une insertion. Aucun seuil n'est posé.",
+  limites: "Mesure sur du texte : elle ne dit rien du son. Le rapprochement des locuteurs est le plus favorable au transcript. Un tour scindé ou fusionné compte une omission et une insertion. Aucun seuil n'est posé. Les valeurs sont lues par règles (chiffres, nombres en lettres, unités et mois usuels) : un nombre sans unité reste un nombre, une unité hors liste n'est pas lue.",
 }, 0);

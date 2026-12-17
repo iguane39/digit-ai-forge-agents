@@ -280,6 +280,13 @@ agent, et rend `agents.<agent>.verifie` {ok, motif, le}. Codex connecté par une
 `~/.digit-ai/agents-tiers.json` (`dernier_succes`), et `etat` sans `--verifier` le rend. Codex et `agy` se cherchent aussi dans le
 PATH quand les chemins par défaut manquent ; `AGENT_TIERS_CODEX_JS` et `AGENT_TIERS_AGY_JS` les remplacent dans les recettes.
 
+La sonde ne demande qu'un « OK » : elle tourne à l'effort `low` (T22 de la revue 20261217a), `-c model_reasoning_effort=low` pour Codex,
+le suffixe `-low` du modèle et `--effort low` pour Antigravity ; un modèle d'Antigravity sans suffixe d'effort se sonde tel quel, sans
+`--effort`. Le motif d'une sonde réussie nomme le modèle sondé. La marque du poste (`agents-tiers.json`) s'écrit dans un fichier
+temporaire du même dossier puis par renommage : deux lanceurs en parallèle ne lisent plus une marque à moitié écrite, qui serait
+« illisible » et garderait l'annonce close. Un renommage qui échoue laisse l'ancienne marque et ne laisse aucun fichier temporaire.
+Non réglé : deux écritures simultanées de clés différentes peuvent encore se perdre l'une l'autre, la dernière gagne.
+
 ## Clé d'API et dépense (T29, D-298 (b))
 
 Le lanceur n'emploie jamais de clé d'API ; seule exception, la transcription après un FAIL mesuré du geste `transcrire` et
@@ -472,6 +479,12 @@ leur motif. Non lus : les oracles joués hors de la passe de fichier, `oracle-a1
 [--tranche-s 1125] [--refaire | --refaire-tranches 2,5] [--parallele 1-3] [--chevauchement-s 0-15] [--delai] [--modele] [--effort]
 [--sortie]`, et `--aide`. Une option inconnue, sans valeur ou un mot isolé refuse en code 2, sans rien découper (T20).
 
+- Avant toute découpe, la chaîne joue `etat --verifier` et juge Antigravity (T21 de la revue 20261217a). Installé et connecté mais en
+  échec, elle rend FAIL en code 1 (`motif_code: sonde_en_echec`, `sonde.motif`) sans rien découper ni écrire ; non installé, non
+  connecté ou sonde illisible, elle continue et `sonde` le dit. Chaque tranche lance le lanceur avec `AGENT_TIERS_DEMANDE` (un
+  identifiant de 12 hexadécimaux par réunion, gardé dans `demande.json` du dossier de travail et rendu à `reunion.demande`) et
+  `AGENT_TIERS_ESSAI` (le rang de l'essai de la tranche) : le journal des gestes relie tous les essais d'une réunion. La sonde de
+  Codex, jouée par le même geste, n'entre pas dans le jugement.
 - `--parallele <n>` (T24, défaut 1, au plus 3) : tranches en parallèle borné, ordre conservé. Le gain sur le quota réel n'est pas
   mesuré : le défaut reste 1 tant qu'un essai sur 2 tranches ne l'a pas établi.
 - À la reprise, `decouper.py` réutilise les tranches intactes (empreinte par tranche dans l'index) au lieu de tout réécrire.
@@ -484,7 +497,10 @@ leur motif. Non lus : les oracles joués hors de la passe de fichier, `oracle-a1
 - `--chevauchement-s <s>` (défaut 0, au plus 15, au plus la moitié d'une tranche) : l'assemblage ne retire un tour de la zone
   recouverte que si la tranche voisine porte un tour équivalent (repère à 5 s au plus, texte ressemblant à 0,8 au moins), et le
   garde une fois, du côté le plus loin de la coupe ; une voisine manquante ne retire rien, un tour à repère illisible n'est jamais
-  retiré. `decouper.py` rend une seule tranche quand la durée tient dans `--tranche-s` (V24).
+  retiré. `decouper.py` rend une seule tranche quand la durée tient dans `--tranche-s` (V24). Deux tours qui se contredisent
+  par une négation (« ne … pas », « non », « jamais », « rien »…) dite d'un côté seulement, ou par un nombre (« 5 000 » contre
+  « 50 000 », « 17 » contre « 27 »), ne sont jamais équivalents, à quelque ressemblance que ce soit : les deux sont gardés (T24 de la
+  revue 20261217a). Dans le doute, le doublon se garde : un nombre écrit en chiffres d'un côté et en lettres de l'autre garde les deux.
 - Chaque essai travaille dans `tNN.essai-K`, qui ne porte que la tranche audio, son `contexte.txt` et la consigne du lanceur ; le
   contexte passe au lanceur par `--fichier-contexte`, jamais en ligne de commande (V23). Un essai PASS ou PARTIEL bascule par
   renommage de dossier : `tNN` devient `tNN.acquis`, l'essai devient `tNN`, puis `tNN.acquis` s'efface ; une coupure entre les 2
@@ -502,7 +518,10 @@ leur motif. Non lus : les oracles joués hors de la passe de fichier, `oracle-a1
   `detail`, le chemin du résultat complet sur disque (V28). Les prénoms entendus (`controle.locuteurs`) y restent.
 - `mesurer-fidelite.mjs` (T30) mesure erreurs de mots, omissions, insertions, erreurs de locuteur et écarts de repère contre une
   référence annotée ; `corpus-transcription/README.md` décrit le format. Le corpus n'est pas constitué : il demande des
-  enregistrements autorisés et une annotation à l'écoute.
+  enregistrements autorisés et une annotation à l'écoute. Sa clé `valeurs` (T17, revue 20261217a) mesure à part les montants, dates,
+  pourcentages, durées et nombres, en chiffres ou en lettres : « 5 000 euros » contre « 50 000 euros » compte 1 erreur de valeur
+  et aucune dans `mots_hors_nombres`, qui reste inchangé. La bascule de la transcription à l'effort `medium` attend une mesure
+  réelle de cette fidélité (D-301 (b)).
 
 ## Variables de réglage et de recette
 
@@ -516,7 +535,7 @@ leur motif. Non lus : les oracles joués hors de la passe de fichier, `oracle-a1
 | `AGENT_TIERS_SONDE_S`, `AGENT_TIERS_MARGE_S` | bornent la sonde d'`etat --verifier` (60 s) et la marge au-delà du délai (30 s) |
 | `TRIO_LANCEUR_JS` | remplace `agent-tiers.mjs` dans `trio.mjs` et `confronter.mjs` (recette) |
 | `AGENT_TIERS_AGY_BRAIN` | remplace le dossier d'artefacts d'Antigravity où se récupère l'image (recettes) |
-| `AGENT_TIERS_DEMANDE`, `AGENT_TIERS_ESSAI` | identifiant de la demande et numéro d'essai que le journal porte ; `trio.mjs` les pose |
+| `AGENT_TIERS_DEMANDE`, `AGENT_TIERS_ESSAI` | identifiant de la demande et numéro d'essai que le journal porte ; `trio.mjs` et `transcrire-reunion.mjs` les posent |
 | `RECETTE_SEULEMENT`, `RECETTE_CHAINE_FILTRE`, `RECETTE_CHAINE_SCRIPTS` | ne jouent que les cas dont le nom satisfait le motif (`recette-lancement.mjs`, `recette-chaine-audio.mjs`), ou rejouent la chaîne contre une version antérieure |
 
 `recette-integration.mjs` (V11) joue `trio.mjs` et `confronter.mjs` contre le vrai lanceur, faux Codex et faux Antigravity, et

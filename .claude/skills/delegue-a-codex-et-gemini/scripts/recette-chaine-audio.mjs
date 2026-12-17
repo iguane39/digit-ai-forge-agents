@@ -75,6 +75,13 @@ function corpsFauxAgent() {
   const fs = require("fs"), path = require("path");
   const cwd = process.cwd();
   const prompt = process.argv[process.argv.indexOf("-p") + 1];
+  // T21 (revue 20261217a) : la sonde de `etat --verifier`, que la chaîne joue avant la découpe, est une invite « Réponds par le seul mot OK » dans un dossier vide.
+  // FAUX_SONDES (un fichier) note ses arguments et si index.json (FAUX_INDEX) existait déjà ; FAUX_SONDE=echec la fait échouer.
+  if (/^Réponds par le seul mot OK/.test(prompt)) {
+    if (process.env.FAUX_SONDES) fs.appendFileSync(process.env.FAUX_SONDES, JSON.stringify({ argv: process.argv.slice(2), index_existait: process.env.FAUX_INDEX ? fs.existsSync(process.env.FAUX_INDEX) : null }) + "\n");
+    const echec = process.env.FAUX_SONDE === "echec";
+    process.stdout.write(JSON.stringify({ status: echec ? "ERROR" : "SUCCESS", response: echec ? "session expirée (recette)" : "OK" })); process.exit(0);
+  }
   const brut = [prompt, ...fs.readdirSync(cwd).filter((f) => /\.(txt|md)$/.test(f)).map((f) => fs.readFileSync(path.join(cwd, f), "utf8"))].join("\n");
   const mp3 = fs.readdirSync(cwd).find((f) => f.endsWith(".mp3"));
   let travail = cwd;
@@ -131,7 +138,9 @@ const poste = (nom) => {
 const chaine = (nom) => {
   const env = poste(nom);
   const travail = join(T, `travail-${nom}`), md = join(T, `${nom}.md`), sortie = join(T, `${nom}-sortie.json`);
-  const argv = ({ contexte = ["--contexte", CONTEXTE_A], audio = AUDIO, trancheS = "30", plus = [], titre = TITRE, participants = PARTICIPANTS, date = "2026-12-10" } = {}) =>
+  const sondes = join(T, `${nom}-sondes.jsonl`), journal = join(env.FORGE_UTILISATEUR_DIR, "agents-tiers-journal.jsonl");
+  Object.assign(env, { FAUX_SONDES: sondes, FAUX_INDEX: join(travail, "index.json") });
+  const argv =({ contexte = ["--contexte", CONTEXTE_A], audio = AUDIO, trancheS = "30", plus = [], titre = TITRE, participants = PARTICIPANTS, date = "2026-12-10" } = {}) =>
     [REUNION, "--audio", audio, "--travail", travail, "--transcript", md, ...contexte, "--titre", titre, "--date", date, "--debut", "09:30",
       "--participants", participants, "--tranche-s", trancheS, "--delai", "40", "--sortie", sortie, ...plus];
   const rendu = (r) => { let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé par le code */ } return { code: r.status, j, stdout: r.stdout || "", stderr: r.stderr || "", sortie }; };
@@ -144,7 +153,7 @@ const chaine = (nom) => {
     enfant.stdout.on("data", (d) => { out += d; }); enfant.stderr.on("data", (d) => { err += d; });
     enfant.on("close", (code) => fini(rendu({ status: code, stdout: out, stderr: err })));
   });
-  return { run, runAsync, travail, md, sortie };
+  return { run, runAsync, travail, md, sortie, sondes, journal };
 };
 const lire = (...chemin) => readFileSync(join(...chemin), "utf8");
 const lireJ = (...chemin) => JSON.parse(lire(...chemin));
@@ -512,8 +521,10 @@ check("V23 ROUGE→VERT : le contexte passe au lanceur par --fichier-contexte, j
   const r1 = c.run({ trancheS: "40", plus: ["--effort", "high"], env: { NODE_OPTIONS: avecPreload(ESPION), ESPION_ARGV: journal } });
   ok(r1.code === 0 && r1.j.verdict === "PASS" && r1.j.decoupe.tranches === 2, `départ : exit ${r1.code}, ${r1.j.motif || r1.j.message || ""}`);
   // Le contexte ne figure dans aucun argument de ligne de commande du lanceur.
-  const lancements = lire(journal).trim().split("\n").map((l) => JSON.parse(l));
-  ok(lancements.length === 2 && lancements.every((a) => a[0] === "transcrire"), `${lancements.length} lancements du lanceur relevés (2 attendus)`);
+  // T21 (revue 20261217a) : le premier lancement du lanceur est la sonde d'etat --verifier, jouée avant la découpe ; viennent ensuite un lancement par tranche.
+  const tous = lire(journal).trim().split("\n").map((l) => JSON.parse(l));
+  ok(tous.length === 3 && tous[0][0] === "etat" && tous[0].includes("--verifier") && tous.slice(1).every((a) => a[0] === "transcrire"), `${tous.length} lancements du lanceur relevés (la sonde, puis 2 tranches attendus) : ${tous.map((a) => a[0]).join()}`);
+  const lancements = tous.slice(1);
   for (const a of lancements) {
     ok(!a.includes("--contexte"), `le lancement porte --contexte : ${a.slice(0, 6).join(" ")}`);
     ok(!a.some((x) => /Quasar-Lumen|feuille de route du produit/.test(x)), "le texte du contexte est dans un argument de ligne de commande");
@@ -562,6 +573,25 @@ check("V24 ROUGE→VERT : sans équivalent (texte différent à la même seconde
   ok(compte(b.md, "Oui, d'accord.") === 2 && b.j.tours_chevauchement === 0, `même texte à 6 s : ${compte(b.md, "Oui, d'accord.")} fois, ${b.stdout}`);
   const c = deuxTranches([tour("01:36", "Oui, d'accord.")], [tour("00:08", "oui d accord"), tour("00:40", "suite")]);   // 96 s et 98 s, ponctuation et casse près
   ok(c.j.tours_chevauchement === 1 && c.j.tours === 2, `même texte à 2 s, à la ponctuation près : chevauchement ${c.j.tours_chevauchement}, tours ${c.j.tours}`);
+});
+// T24 (revue 20261217a) : deux répliques à 0,94 de ressemblance qui se contredisent (négation, nombre) étaient fondues en une ; la zone recouverte les garde toutes deux.
+check("T24 (revue 20261217a) ROUGE→VERT : une négation de différence (« validons » contre « ne validons pas », « oui » contre « non ») empêche la fusion des deux répliques de la zone recouverte ; le même texte est toujours fondu", () => {
+  const sans = "Nous validons le budget de cinq mille euros pour le projet.", avec = "Nous ne validons pas le budget de cinq mille euros pour le projet.";
+  const a = deuxTranches([tour("01:36", sans)], [tour("00:04", avec), tour("00:40", "suite")]);   // 96 s et 94 s : 0,94 de ressemblance
+  ok(a.j.tours_chevauchement === 0 && a.j.tours === 3 && a.md.includes(sans) && a.md.includes(avec), `négation : chevauchement ${a.j.tours_chevauchement}, tours ${a.j.tours}, ${a.stdout}`);
+  const b = deuxTranches([tour("01:36", "Oui, je valide le plan.")], [tour("00:04", "Non, je valide le plan."), tour("00:40", "suite")]);
+  ok(b.j.tours_chevauchement === 0 && b.j.tours === 3, `oui contre non : chevauchement ${b.j.tours_chevauchement}, tours ${b.j.tours}`);
+  const c = deuxTranches([tour("01:36", avec)], [tour("00:04", avec), tour("00:40", "suite")]);
+  ok(c.j.tours_chevauchement === 1 && c.j.tours === 2 && compte(c.md, avec) === 1, `même négation : chevauchement ${c.j.tours_chevauchement}, tours ${c.j.tours}`);
+});
+check("T24 (revue 20261217a) ROUGE→VERT : un nombre de différence (« 5 000 » contre « 50 000 euros », « 17 » contre « 27 mai ») empêche la fusion ; « 5 000 » contre « 5000 » reste une même réplique", () => {
+  const cinq = "Le budget du projet est fixé à 5 000 euros pour cette année.", cinquante = "Le budget du projet est fixé à 50 000 euros pour cette année.";
+  const a = deuxTranches([tour("01:36", cinq)], [tour("00:04", cinquante), tour("00:40", "suite")]);
+  ok(a.j.tours_chevauchement === 0 && a.j.tours === 3 && a.md.includes(cinq) && a.md.includes(cinquante), `montant : chevauchement ${a.j.tours_chevauchement}, tours ${a.j.tours}, ${a.stdout}`);
+  const b = deuxTranches([tour("01:36", "La réunion de cadrage aura lieu le 17 mai prochain à Lyon.")], [tour("00:04", "La réunion de cadrage aura lieu le 27 mai prochain à Lyon."), tour("00:40", "suite")]);
+  ok(b.j.tours_chevauchement === 0 && b.j.tours === 3, `date : chevauchement ${b.j.tours_chevauchement}, tours ${b.j.tours}`);
+  const c = deuxTranches([tour("01:36", cinq)], [tour("00:04", cinq.replace("5 000", "5000")), tour("00:40", "suite")]);
+  ok(c.j.tours_chevauchement === 1 && c.j.tours === 2, `même montant écrit sans espace : chevauchement ${c.j.tours_chevauchement}, tours ${c.j.tours}`);
 });
 check("V24 ROUGE→VERT : decouper.py rend une seule tranche quand la durée totale tient dans --tranche-s, même avec un chevauchement ; la chaîne complète en dit autant", () => {
   const f = join(T, "travail-decouper-une"); mkdirSync(f, { recursive: true });
@@ -672,6 +702,45 @@ check("V28 ROUGE→VERT : les sorties de la chaîne ne recopient pas le motif li
 });
 
 // ---------------------------------------------------------------------------------------------------------------------------------
+// T21 (revue 20261217a) : la sonde d'Antigravity avant la découpe ; la demande et l'essai dans le journal du lanceur.
+// ---------------------------------------------------------------------------------------------------------------------------------
+check("T21 (revue 20261217a) ROUGE→VERT : la sonde d'Antigravity est jouée avant la découpe ; en échec, la chaîne s'arrête en code 1 avec le motif de la sonde, sans rien découper ni écrire ; réussie, elle se dit dans la sortie", () => {
+  const e = chaine("t21-sonde-echec");
+  const r = e.run({ env: { FAUX_SONDE: "echec" } });
+  ok(r.code === 1 && r.j.verdict === "FAIL" && r.j.motif_code === "sonde_en_echec" && r.j.transcript_ecrit === false, `exit ${r.code}, ${r.stdout.slice(0, 400)}`);
+  ok(r.j.sonde && r.j.sonde.agent === "antigravity" && r.j.sonde.jouee === true && r.j.sonde.ok === false && /statut ERROR/.test(r.j.sonde.motif) && /sonde d'Antigravity est en échec/.test(r.j.motif), JSON.stringify(r.j));
+  ok(!existsSync(e.travail) && !existsSync(e.md), "le dossier de travail ou le transcript a été écrit malgré la sonde en échec");
+  for (const [nom, texte] of [["stdout", r.stdout], ["--sortie", lire(e.sortie)]]) for (const interdit of ["Zéphyr-Orion", "Zacharie", "Quasar-Lumen"]) ok(!texte.includes(interdit), `${nom} recopie « ${interdit} »`);
+  const v = chaine("t21-sonde-vert");
+  const rv = v.run();
+  ok(rv.code === 0 && rv.j.verdict === "PASS" && rv.j.sonde && rv.j.sonde.ok === true && rv.j.sonde.jouee === true, `exit ${rv.code}, sonde ${JSON.stringify(rv.j.sonde)}`);
+  const sondes = lire(v.sondes).trim().split("\n").map((l) => JSON.parse(l));
+  ok(sondes.length === 1 && sondes[0].index_existait === false, `la sonde doit être jouée une fois, avant que index.json (la découpe) existe : ${JSON.stringify(sondes)}`);
+});
+check("T21 (revue 20261217a) ROUGE→VERT : Antigravity non connecté : la chaîne ne s'arrête pas sur la sonde, elle découpe et rend ABSENT comme avant", () => {
+  const c = chaine("t21-non-connecte");
+  rmSync(join(T, "poste-t21-non-connecte", ".gemini", "antigravity-cli", "settings.json"));   // le fichier que la connexion pose : Antigravity n'est plus connecté
+  const r = c.run();
+  ok(r.code === 0 && r.j.verdict === "ABSENT" && r.j.decoupe.tranches === 3, `exit ${r.code}, ${r.stdout.slice(0, 300)}`);
+  ok(r.j.sonde && r.j.sonde.jouee === false && r.j.sonde.ok === null && /non connecté/.test(r.j.sonde.motif) && !existsSync(c.sondes), `sonde : ${JSON.stringify(r.j.sonde)}`);
+});
+check("T21 (revue 20261217a) ROUGE→VERT : le journal du lanceur porte, pour chaque tranche, la demande de la réunion (12 hexadécimaux, la même partout, gardée à la reprise) et le numéro d'essai de la tranche", () => {
+  const c = chaine("t21-journal");
+  const lignes = () => lire(c.journal).trim().split("\n").map((l) => JSON.parse(l)).filter((x) => x.geste === "transcrire");
+  const r1 = c.run();
+  ok(r1.code === 0 && r1.j.verdict === "PASS", `départ : exit ${r1.code}, ${r1.j.motif || ""}`);
+  const l1 = lignes();
+  ok(l1.length === 3 && l1.every((x) => /^[0-9a-f]{12}$/.test(x.demande) && x.essai === 1) && new Set(l1.map((x) => x.demande)).size === 1, `journal : ${JSON.stringify(l1.map((x) => [x.demande, x.essai]))}`);
+  ok(r1.j.reunion.demande === l1[0].demande && lireJ(c.travail, "demande.json").demande === l1[0].demande, `la sortie et demande.json doivent porter la demande du journal : ${r1.j.reunion.demande}`);
+  const r2 = c.run({ plus: ["--refaire-tranches", "2"] });
+  ok(r2.code === 0 && r2.j.verdict === "PASS" && r2.j.reunion.demande === l1[0].demande, `reprise : exit ${r2.code}, demande ${r2.j.reunion.demande}`);
+  const l2 = lignes();
+  ok(l2.length === 4 && l2[3].essai === 2 && l2[3].demande === l1[0].demande, `la tranche refaite doit être au journal en essai 2, sous la même demande : ${JSON.stringify(l2.map((x) => [x.demande, x.essai]))}`);
+  const autre = chaine("t21-journal-autre").run();
+  ok(autre.code === 0 && /^[0-9a-f]{12}$/.test(autre.j.reunion.demande) && autre.j.reunion.demande !== l1[0].demande, `une autre réunion doit avoir sa demande : ${autre.j.reunion.demande}`);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------
 // T30 : mesurer-fidelite.mjs sur des textes fictifs, chiffres recomptés à la main.
 // ---------------------------------------------------------------------------------------------------------------------------------
 const REFERENCE = {
@@ -729,6 +798,52 @@ check("B16 ROUGE→VERT : « deux cent quarante-sept mille » contre « 247 000 
   ok(h && h.reference === 10 && h.hypothese === 10 && h.wer === 0, `taux hors nombres : ${JSON.stringify(h)}`);
   const faux = mesurer({ tours: [{ t: "00:00", locuteur: "Alice", texte: "Le budget est de 247 000 dollars, le 17 mai, pour un an." }] }, ref);
   ok(faux.j.mots_hors_nombres.substitutions === 1 && faux.j.mots_hors_nombres.wer === 0.1, `un mot faux hors nombres reste compté : ${JSON.stringify(faux.j.mots_hors_nombres)}`);
+});
+// T17 (revue 20261217a) : le taux hors nombres retire les nombres des deux côtés, donc « 5 000 euros » et « 50 000 euros » y sont identiques. La mesure
+// `valeurs` lit les montants, dates, pourcentages, durées et nombres (chiffres ou lettres) et les compare à côté, sans toucher aux deux taux.
+const un = (texte) => ({ tours: [{ t: "00:00", locuteur: "Alice", texte }] });
+check("T17 (revue 20261217a) ROUGE→VERT : « 5 000 euros » contre « 50 000 euros » : 0 erreur au taux hors nombres, 1 erreur de valeur (1 substitution, un montant) ; les taux de mots ne changent pas de forme", () => {
+  const r = mesurer(un("Le budget est de 50 000 euros."), un("Le budget est de 5 000 euros."));
+  ok(r.code === 0 && r.j.mots_hors_nombres.wer === 0, `taux hors nombres : ${JSON.stringify(r.j.mots_hors_nombres)}`);
+  const v = r.j.valeurs;
+  ok(v && v.reference === 1 && v.hypothese === 1 && v.substitutions === 1 && v.omissions === 0 && v.insertions === 0 && v.erreurs === 1 && v.taux === 1, `valeurs : ${JSON.stringify(v)}`);
+  ok(v.par_categorie.montants.reference === 1 && v.par_categorie.montants.erreurs === 1 && v.par_categorie.dates.erreurs === 0, JSON.stringify(v.par_categorie));
+  ok(JSON.stringify(v.ecarts) === JSON.stringify([{ categorie: "montants", type: "substitution", reference: "5000 eur", hypothese: "50000 eur" }]), JSON.stringify(v.ecarts));
+  ok(Object.keys(r.j.mots).join() === "reference,hypothese,substitutions,omissions,insertions,wer" && Object.keys(r.j.mots_hors_nombres).join() === "reference,hypothese,substitutions,omissions,insertions,wer",
+    `les clés des taux de mots ont changé : ${Object.keys(r.j.mots)} | ${Object.keys(r.j.mots_hors_nombres)}`);
+  const juste = mesurer(un("Le budget est de 5 000 euros."), un("Le budget est de 5 000 euros."));
+  ok(juste.j.valeurs.erreurs === 0 && juste.j.valeurs.taux === 0 && juste.j.valeurs.reference === 1, JSON.stringify(juste.j.valeurs));
+});
+check("T17 (revue 20261217a) ROUGE→VERT : un nombre écrit en lettres d'un côté et en chiffres de l'autre n'est pas une erreur de valeur (montant, date, pourcentage, durée, décimal, date numérique) ; « 5000 » et « 5 000 » non plus", () => {
+  const paires = [
+    ["Le budget est de deux cent quarante-sept mille euros, le dix-sept mai, pour un an.", "Le budget est de 247 000 euros, le 17 mai, pour 1 an.", 3],
+    ["Une remise de cinq pour cent sur quatre-vingt-dix-sept jours.", "Une remise de 5 % sur 97 jours.", 2],
+    ["Nous sommes quatre-vingts, soixante et onze et mille deux cents.", "Nous sommes 80, 71 et 1 200.", 3],
+    ["Un budget de deux virgule cinq millions d'euros.", "Un budget de 2,5 millions d'euros.", 1],
+    ["La réunion aura lieu le 17/05/2026.", "La réunion aura lieu le dix-sept mai deux mille vingt-six.", 2],
+    ["Un budget de 5000 euros.", "Un budget de 5 000 euros.", 1]];
+  for (const [ref, hyp, attendu] of paires) {
+    const r = mesurer(un(hyp), un(ref));
+    ok(r.code === 0 && r.j.valeurs.erreurs === 0 && r.j.valeurs.reference === attendu && r.j.valeurs.hypothese === attendu, `« ${ref} » contre « ${hyp} » : ${JSON.stringify(r.j.valeurs)}`);
+  }
+});
+check("T17 (revue 20261217a) ROUGE→VERT : une date, un pourcentage, une unité ou une durée faux, un nombre omis ou ajouté sont comptés, par catégorie", () => {
+  const date = mesurer(un("La réunion est le 27 mai."), un("La réunion est le 17 mai.")).j.valeurs;
+  ok(date.erreurs === 1 && date.par_categorie.dates.erreurs === 1 && date.par_categorie.dates.reference === 1, `date : ${JSON.stringify(date)}`);
+  const pct = mesurer(un("Une remise de 15 %."), un("Une remise de 5 %.")).j.valeurs;
+  ok(pct.erreurs === 1 && pct.par_categorie.pourcentages.erreurs === 1, `pourcentage : ${JSON.stringify(pct)}`);
+  const unite = mesurer(un("Un budget de 5 000 dollars."), un("Un budget de 5 000 euros.")).j.valeurs;
+  ok(unite.erreurs === 1 && unite.substitutions === 1 && unite.par_categorie.montants.erreurs === 1, `unité : ${JSON.stringify(unite)}`);
+  const duree = mesurer(un("Un délai de 4 semaines."), un("Un délai de 4 jours.")).j.valeurs;
+  ok(duree.erreurs === 1 && duree.par_categorie.durees.erreurs === 1, `durée : ${JSON.stringify(duree)}`);
+  const omis = mesurer(un("Un délai de 3 jours."), un("Un délai de 3 jours et un budget de 5 000 euros.")).j.valeurs;
+  ok(omis.reference === 2 && omis.omissions === 1 && omis.erreurs === 1 && omis.taux === 0.5 && omis.par_categorie.montants.erreurs === 1, `omission : ${JSON.stringify(omis)}`);
+  const ajoute = mesurer(un("Un délai de 3 jours et un budget de 5 000 euros."), un("Un délai de 3 jours.")).j.valeurs;
+  ok(ajoute.insertions === 1 && ajoute.erreurs === 1 && ajoute.taux === 1, `insertion : ${JSON.stringify(ajoute)}`);
+  const aucune = mesurer(un("Bonjour tout le monde."), un("Bonjour tout le monde.")).j.valeurs;
+  ok(aucune.reference === 0 && aucune.erreurs === 0 && aucune.taux === null, `sans valeur : ${JSON.stringify(aucune)}`);
+  const article = mesurer(un("Un ami est là."), un("Un ami est là.")).j.valeurs;
+  ok(article.reference === 0, `« un » article ne compte pas : ${JSON.stringify(article)}`);
 });
 check("T30 ROUGE : une option inconnue, une référence absente ou sans tours, un JSON sans tours et une fenêtre hors bornes sont refusés en code 2", () => {
   const f = join(T, "h-usage.json"); writeFileSync(f, JSON.stringify({ tours: REFERENCE.tours }));

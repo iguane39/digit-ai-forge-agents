@@ -60,6 +60,11 @@
  *   fichier_essai_absent, sortie_lanceur_illisible, agent_en_echec, motif_non_classe ; `motif_codes` quand il y en a plusieurs), ses
  *   comptes (`controle` : tours, mots, couverture…) et `detail`, le fichier du dossier de travail qui porte le résultat complet du lanceur.
  *   Un refus du lanceur rend de même `motif_code` (nom_interdit, option_refusee, audio_absent, dossier_sous_depot, refus_du_lanceur).
+ * Sonde et journal (T21, revue 20261217a) : avant toute découpe, la chaîne joue `etat --verifier` du lanceur et juge Antigravity. Installé et connecté
+ *   mais en échec (session expirée, quota, modèle indisponible), elle s'arrête en code 1 (`motif_code: sonde_en_echec`, `sonde.motif` : celui de la sonde),
+ *   sans rien découper ni écrire. Non installé ou non connecté, ou sonde illisible : elle continue, et `sonde` le dit (`jouee: false`, `motif`). Chaque
+ *   lancement du lanceur porte AGENT_TIERS_DEMANDE (12 hexadécimaux tirés une fois par réunion, gardés dans demande.json du dossier de travail, rendus à
+ *   `reunion.demande`) et AGENT_TIERS_ESSAI (le rang de l'essai de la tranche), que le journal du lanceur recopie : tous les essais d'une réunion se relient.
  * Recette (simulation du geste transcrire) : comme la recette du lanceur, AGENT_TIERS_AGY_JS désigne un script JS qui tient lieu
  *   d'agy.exe, sur un poste factice (USERPROFILE et LOCALAPPDATA vers des dossiers jetables) ; aucun agent réel n'est lancé.
  *   AGENT_TIERS_PYTHON choisit l'interpréteur Python (défaut : python).
@@ -67,7 +72,7 @@
  *   essai, motif_code, detail, controle}], assemblage}
  * Exit : 0 PASS (toutes les tranches PASS, transcript écrit), ou ABSENT (Antigravity non configuré : rien n'est transcrit, ce
  *          n'est pas une erreur, Claude n'écoute pas un audio et le dit)
- *        · 1 FAIL (contextes divergents, aucune trame MPEG lisible, aucune tranche transcrite, assemblage impossible)
+ *        · 1 FAIL (sonde d'Antigravity en échec, contextes divergents, aucune trame MPEG lisible, aucune tranche transcrite, assemblage impossible)
  *        · 2 REFUS d'usage (argument manquant, inconnu ou sans valeur, contexte absent, dossier sous un dépôt ou déjà découpé
  *          autrement, refus du lanceur)
  *        · 3 prérequis absent (Python 3 introuvable)
@@ -75,7 +80,7 @@
  *          repère écarté à l'assemblage : Claude le juge avant usage)
  */
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync, mkdtempSync, statSync, rmSync, renameSync, copyFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -219,6 +224,27 @@ const python = (script, a) => {
   return { code: r.status, j: j || {}, stderr: (r.stderr || "").slice(-1500) };
 };
 
+// 3 ter. T21 (revue 20261217a) : la sonde d'Antigravity AVANT la découpe. Une session Google expirée ou un quota atteint se disait aujourd'hui
+//    tranche par tranche, après une découpe de plusieurs minutes et un dossier de travail écrit pour rien. `etat --verifier` du lanceur (le même
+//    geste que la session joue à la main) juge Antigravity ; installé et connecté mais en échec, la chaîne s'arrête ici (code 1) avec le motif de la
+//    sonde, sans rien découper ni écrire. Non installé ou non connecté : la chaîne continue, et la transcription rend ABSENT comme avant. Une sonde
+//    illisible (le lanceur n'a rien rendu) ne bloque pas non plus : elle se dit dans la sortie, et la première tranche tranchera.
+//    La sonde de Codex, jouée par le même geste, n'entre pas dans le jugement.
+const sondeAntigravity = (() => {
+  const borneS = Number(process.env.AGENT_TIERS_SONDE_S) > 0 ? Number(process.env.AGENT_TIERS_SONDE_S) : 60;
+  const r = spawnSync(process.execPath, [LANCEUR, "etat", "--verifier"], { encoding: "utf8", windowsHide: true, timeout: (borneS + 30) * 1000, maxBuffer: 16 * 1024 * 1024 });
+  let j = null; try { j = JSON.parse(r.stdout); } catch { /* dit plus bas */ }
+  const g = j && j.agents && j.agents.antigravity;
+  if (!g) return { agent: "antigravity", jouee: false, ok: null, motif: `sonde injouable : etat --verifier n'a rien rendu de lisible (code ${r.status})` };
+  if (!g.installe || !g.connecte) return { agent: "antigravity", jouee: false, ok: null, motif: `Antigravity ${g.installe ? "installé mais non connecté" : "non installé"} : rien n'a été sondé` };
+  const v = g.verifie || {};
+  return { agent: "antigravity", jouee: true, ok: v.ok === true, motif: String(v.motif || "sonde sans motif").slice(0, 300) };
+})();
+if (sondeAntigravity.jouee && sondeAntigravity.ok === false) {
+  fin("FAIL", { reunion: { date, debut, contexte_empreinte: contexteEmpreinte }, sonde: sondeAntigravity, motif_code: "sonde_en_echec", transcript_ecrit: false,
+    motif: `la sonde d'Antigravity est en échec : ${sondeAntigravity.motif}. Rien n'est découpé ni écrit ; relancer la chaîne quand Antigravity répond (etat --verifier du lanceur).` }, 1);
+}
+
 // 3 bis. V28 : avant toute découpe, le dossier de travail revient à un état net. La bascule d'un essai (voir `promouvoir`) met tNN de côté
 //    (tNN.acquis) puis renomme le dossier de l'essai en tNN. Une chaîne coupée entre les deux renommages laisse tNN absent : le dossier de
 //    l'essai, complet (la bascule ne commence qu'une fois l'essai complet), prend alors la place, et l'ancien est supprimé ; une chaîne coupée
@@ -255,13 +281,24 @@ const index = lireJson(join(travail, "index.json"));
 const decoupe = { tranches: index.tranches.length, duree_s: index.duree_s, tranche_s: index.tranche_s, chevauchement_s: index.chevauchement_s ?? 0, format: index.format,
   reprise: dec.j.reprise === true, ...(dec.j.reprise === true ? { reutilisees: dec.j.reutilisees, reecrites: dec.j.reecrites } : {}) };
 
+// 4 bis. T21 : l'identifiant de la demande, un par réunion. 12 hexadécimaux tirés au hasard à la première découpe du dossier de travail et gardés dans
+//    demande.json : une reprise le garde, et le journal du lanceur relie ainsi tous les essais de toutes les tranches d'une réunion (V25 : le journal
+//    ne porte aucun nom, aucun chemin, aucun contenu). Le numéro d'essai de chaque tranche passe avec lui, à chaque lancement.
+const demande = (() => {
+  const f = join(travail, "demande.json"), d = lireJson(f);
+  if (d && typeof d.demande === "string" && /^[0-9a-f]{12}$/.test(d.demande)) return d.demande;
+  const neuf = randomBytes(6).toString("hex");
+  writeFileSync(f, JSON.stringify({ demande: neuf, cree: new Date().toISOString() }) + "\n");
+  return neuf;
+})();
+
 // 5. Identification de la réunion. Elle s'écrit d'abord en CANDIDATE : la garde des contextes la lit, et elle ne devient reunion.json
 //    qu'après la garde (T7). Une reprise lancée avec le contexte d'un autre client échoue sans avoir altéré le reunion.json acquis.
 const reunion = { titre, date, debut, participants, source: opt("--source") || null, contexte, audio: index.audio.nom, duree_s: index.duree_s };
 const candidate = join(travail, "reunion.candidate.json");
 writeFileSync(candidate, JSON.stringify(reunion, null, 1) + "\n");
 // T27 : ce que les sorties disent de la réunion : sa date, son début et l'empreinte du contexte, jamais le titre, les participants ni le contexte.
-const resumeReunion = { date, debut, contexte_empreinte: contexteEmpreinte };
+const resumeReunion = { date, debut, contexte_empreinte: contexteEmpreinte, demande };
 
 // 6. Plan : une tranche déjà transcrite est reprise, sauf demande de la refaire ou provenance qui diffère (T24).
 mkdirSync(join(travail, "resultats"), { recursive: true });
@@ -324,9 +361,9 @@ if (garde.code !== 0) fin("FAIL", { reunion: resumeReunion, decoupe, motif: `gar
 renameSync(candidate, join(travail, "reunion.json"));   // la garde est passée : l'identification devient celle de la réunion
 
 // 8. Transcription par le lanceur du skill, au plus `parallele` tranches à la fois. Chaque essai écrit ses propres fichiers.
-/** Un lancement asynchrone : rend {status, stdout, stderr} comme spawnSync, sans bloquer les autres tranches. */
-const lancer = (cmd, argv) => new Promise((fini) => {
-  const enfant = spawn(cmd, argv, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+/** Un lancement asynchrone : rend {status, stdout, stderr} comme spawnSync, sans bloquer les autres tranches. `env` : l'environnement du processus lancé. */
+const lancer = (cmd, argv, env = process.env) => new Promise((fini) => {
+  const enfant = spawn(cmd, argv, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env });
   let out = "", err = "";
   enfant.stdout.setEncoding("utf8"); enfant.stderr.setEncoding("utf8");
   enfant.stdout.on("data", (d) => { out += d; });
@@ -402,7 +439,8 @@ async function transcrireTranche({ t, acquis, ancien, refaitePour }) {
     "--sortie", resultatEssai];
   for (const o of ["--delai", "--modele", "--effort"]) if (opt(o)) a.push(o, opt(o));
   process.stderr.write(`tranche ${t.tranche}/${index.tranches.length} : transcription lancée (${Math.round(t.duree_s)} s d'audio, essai ${k}) à ${heure()}\n`);
-  const r = await lancer(process.execPath, [LANCEUR, ...a]);
+  // T21 : la demande de la réunion et le numéro d'essai de CETTE tranche (V25 : le journal du lanceur les recopie ; ils étaient à null et à 1).
+  const r = await lancer(process.execPath, [LANCEUR, ...a], { ...process.env, AGENT_TIERS_DEMANDE: demande, AGENT_TIERS_ESSAI: String(k) });
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* jugé plus bas */ }
   if (!j) j = { verdict: "FAIL", motif: `sortie du lanceur illisible (code ${r.status}) : ${(r.stderr || r.stdout || "").slice(-500)}` };
   if (!existsSync(resultatEssai)) writeFileSync(resultatEssai, JSON.stringify(j, null, 1) + "\n");   // le détail complet, sur disque, pour tout verdict
@@ -461,7 +499,7 @@ const faites = await file(plan.filter((p) => !p.reprise), parallele, transcrireT
 const arrets = faites.filter((x) => x && x.stop);
 const absent = arrets.find((x) => x.stop === "ABSENT");
 if (absent) {
-  fin("ABSENT", { reunion: resumeReunion, decoupe, annonce: absent.j.annonce || null, procedure: absent.j.procedure || null,
+  fin("ABSENT", { reunion: resumeReunion, decoupe, sonde: sondeAntigravity, annonce: absent.j.annonce || null, procedure: absent.j.procedure || null,
     message: "Antigravity n'est pas configuré sur ce poste : aucune tranche n'est transcrite. Claude n'écoute pas un audio ; ce n'est pas une erreur de la chaîne. La découpe reste dans le dossier de travail pour une reprise." }, 0);
 }
 if (arrets.length) {
@@ -493,7 +531,7 @@ if (!complet) motifs.push("une tranche au moins est PARTIEL ou non transcrite (t
 if (relancesEchouees.length) motifs.push(`la relance de la tranche ${relancesEchouees.join(", ")} a échoué : le transcript acquis, conservé, est celui qui est assemblé.`);
 if (asm.j.motif && asm.code === 4) motifs.push(asm.j.motif);
 fin(complet ? "PASS" : "PARTIEL", {
-  reunion: resumeReunion, transcript, transcript_ecrit: true, decoupe, tranches, assemblage, parallele,
+  reunion: resumeReunion, transcript, transcript_ecrit: true, decoupe, tranches, assemblage, parallele, sonde: sondeAntigravity,
   ...(basculesReparees.length ? { bascules_reparees: basculesReparees } : {}),
   ...(complet ? {} : { motif: motifs.join(" ") }),
 }, complet ? 0 : 4);
