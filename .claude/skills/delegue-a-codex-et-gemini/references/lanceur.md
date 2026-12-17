@@ -305,7 +305,7 @@ l'annexe se lisent au journal d'arbitrage.
 ## trio.mjs (T13)
 
 ```
-node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b]
+node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b]   (`--entree` est facultatif pour `image` : T23, chaque agent reçoit un dossier vide)
      [--pseudonymes <table>] [--correspondance <table>] [--delai <s>] [--modele <id>] [--effort <niveau>]
      [--reponse-claude <fichier>] [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]…] [--secrets-acceptes <f.json>]
      [--travail <dossier hors dépôt>] [--garder] [--reprendre | --relancer codex|antigravity] [--sortie <f>]
@@ -358,7 +358,7 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
   d'extraits ; ils sont dans `<travail>/revelation-trio.json` (par agent : modèle, constats, `controle_extraits`), que `revelation`
   nomme et que Claude lit après l'arbitrage. Les clés `codex` et `antigravity`, les chemins et les verdicts restent : ils servent
   à relancer et à confronter, et n'attribuent aucun constat. `croisement` porte `{vu_par_1, vu_par_2, constats_total, sources}` sur les seules sorties PASS ou PARTIEL, sans compte
-  par agent nommé (V9, V13), ou les livrables (`concevoir`, `image`). `consigne` donne la commande `confronter.mjs` complète
+  par agent nommé (V9, V13), un accord ne comptant qu'entre extraits vérifiés d'après le contrôle du lanceur et défauts concordants (T11), ou les livrables (`concevoir`, `image`). `consigne` donne la commande `confronter.mjs` complète
   et exécutable telle quelle (T3) : chemin absolu, `--dossier` vers l'entrée, les seules sources qui ont rendu une sortie,
   `--correspondance` quand le lancement l'a reçue, `--annexe` et `--commit` (le commit résolu) avec une annexe, `--etat` quand
   `--reponse-claude` a été donnée (T2), `--md`, `--details` et `--sortie` sous le dossier de travail ; le seul emplacement qui
@@ -372,7 +372,7 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
 
 ```
 node confronter.mjs --claude <c.json> [--codex <x.json>] [--antigravity <g.json>] --dossier <d> [--correspondance <table>]
-     [--etat <trio-etat.json>] [--annexe <dépôt git> --commit <sha>] [--sortie <f>] [--md <f>] [--details <f.md>]
+     [--etat <trio-etat.json>] [--annexe <dépôt git> --commit <sha> [--exclure <motif>]…] [--sortie <f>] [--md <f>] [--details <f.md>]
 node confronter.mjs --variantes --claude <dossier> --codex <dossier> --antigravity <dossier> --sortie <dossier> [--revelation <f>]
 node confronter.mjs --clore <arbitrage.json> --confrontation <f.json>      (T6 : une ligne au journal d'arbitrage)
 node confronter.mjs --bilan                                               (T6 : le journal agrégé par geste et par membre)
@@ -383,16 +383,25 @@ aussi par `verifier-extraits`). Une source dont le verdict du lanceur est FAIL o
 matrice : elle est nommée par son étiquette (`sources_ecartees`) et rend PARTIEL (V13). Regroupe les constats par lieu (même
 fichier, lignes à 3 près ; un nom seul ne rapproche que si l'un des 2 chemins n'a pas de dossier) ou par titre proche, un constat
 par source et par groupe ; le couple `fichier`/`ligne` se lit avant toute chaîne « fichier:ligne », jamais dans l'extrait, et les
-listes `fichiers_lus`, `preuves_lecture`, `non_verifie`, `ce_qui_tient`, `constats_ecartes` et `sources` ne sont pas des constats
-(V14). Étiquette les sources A, B, C par un tirage au hasard ; rend la matrice « vu par 1, 2 ou 3 » ; passe la réponse de Claude
+listes `fichiers_lus`, `preuves_lecture`, `non_verifie`, `ce_qui_tient`, `constats_ecartes`, `sources`, `premisses_non_verifiables` et
+`fichiers_consultes` ne sont pas des constats (V14, T23). **Un accord ne se compte qu'entre extraits vérifiés et défauts
+concordants (T11)** : 2 constats ne font « vu par 2 » que si leurs extraits sont tous deux « vérifiés » et leurs titres proches ; un extrait
+introuvable, non vérifiable, absent, non contrôlé ou « hors de la vue des tiers » (R2), ou un rapprochement par le seul lieu
+(même fichier, 3 lignes d'écart, titres sans rapport), laisse chaque constat dans son groupe, vu par ses seules sources d'accord, avec
+`a_confirmer` : [{n, motif}] (le numéro du groupe voisin) et la mention « rapprochement à confirmer » dans le tableau et le détail. Étiquette les sources A, B, C par un tirage au hasard ; rend la matrice « vu par 1, 2 ou 3 » ; passe la réponse de Claude
 par `verifier-extraits` (avec `--correspondance` relayée) ; marque l'extrait de chaque constat. `--annexe <dépôt> --commit <sha>`
 (ensemble, le commit de `annexe.commit` dans la sortie de `trio.mjs`) relaient l'annexe à ce contrôle, pour la réponse de Claude et
-pour une source tierce nue : un extrait cité sur `projet/<chemin>` y est vérifié au commit figé (T3). `--etat` compare, avant tout
+pour une source tierce nue : un extrait cité sur `projet/<chemin>` y est vérifié au commit figé (T3). `--exclure <motif>` (répétable,
+avec `--annexe` seulement ; la commande de `trio.mjs` relaie ceux du lancement, R2) marque « hors de la vue des tiers » l'extrait exact
+cité sur un fichier de l'annexe qu'un motif exclut, que les tiers n'ont pas reçu : il ne fait aucun accord et sort des `verifies` du contrôle
+de Claude (`hors_vue_des_tiers` les compte). `--etat` compare, avant tout
 travail, l'empreinte de la réponse de Claude à celle que `trio.mjs` a gardée avant le lancement (T2) : une réponse modifiée depuis est
 refusée en code 2, rien n'est écrit, et la sortie porte `sceau_claude` quand elle est tenue. `--md` écrit le tableau
 d'arbitrage à remplir ; `--details` écrit, pour chaque groupe et sous chaque étiquette, titre, lieu, extrait, preuve et
 proposition, noms de modèle masqués (V9) ; le titre et le lieu de chaque ligne du tableau et de la sortie standard le sont aussi,
-ainsi que les identifiants de `references/modeles-tiers.json` en entier (T4). Les comptes par étiquette (`comptes_par_etiquette`) et la correspondance des étiquettes
+ainsi que les identifiants de `references/modeles-tiers.json` en entier (T4) ; un nom pris entre 2 caractères de chemin ou d'identifiant
+(lettre, chiffre, tiret, tiret bas, barre oblique, antislash, point), comme `delegue-a-codex-et-gemini/scripts/trio.mjs:200`, n'est pas
+masqué, un nom isolé l'est toujours (R1) ; `--variantes` anonymise tout nom, composé ou non. Les comptes par étiquette (`comptes_par_etiquette`) et la correspondance des étiquettes
 (`revelation`) ne sortent que dans le fichier `--sortie`. Verdict : PASS (0), PARTIEL (4) dès qu'un extrait de Claude est
 introuvable ou non vérifiable, que son contrôle n'a pas pu se jouer ou qu'une source est écartée, REFUS (2) sur un usage faux.
 Une gravité « medium », « moyen » ou « modéré » est rangée en « non classé » (V31). Le regroupement est une proposition :

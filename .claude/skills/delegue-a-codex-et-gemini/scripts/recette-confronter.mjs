@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { extraireConstats, memeFichier, normaliserGravite, masquer, identifiantsModeles } from "./confronter.mjs";
+import { extraireConstats, memeFichier, normaliserGravite, masquer, masquerTiers, identifiantsModeles } from "./confronter.mjs";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
 const CONFRONTER = join(ICI, "confronter.mjs"), VRJ = join(ICI, "verifier-regles-jugees.mjs");
@@ -118,6 +118,15 @@ check("V14 ROUGE→VERT : extraireConstats ignore fichiers_lus, preuves_lecture,
   const c = extraireConstats(json);
   ok(c.length === 1 && c[0].titre === "Le seul constat", `constats lus : ${JSON.stringify(c.map((x) => x.titre))}`);
 });
+check("T23 ROUGE→VERT : extraireConstats ignore aussi premisses_non_verifiables et fichiers_consultes, des listes de service dont un élément porte un titre, un texte ou un nom", () => {
+  const json = { propositions: [{ titre: "Le seul constat", gravite: "grave" }],
+    premisses_non_verifiables: [{ texte: "une prémisse que le relecteur n'a pas vérifiée" }, { description: "une autre prémisse", fichier: "doc.md", ligne: 3 }],
+    fichiers_consultes: [{ nom: "doc.md" }, { titre: "Un fichier consulté qui porte un titre", fichier: "autre.md", ligne: 1 }] };
+  const c = extraireConstats(json);
+  ok(c.length === 1 && c[0].titre === "Le seul constat", `constats lus : ${JSON.stringify(c.map((x) => x.titre))}`);
+  // Le contrôle : une liste de constats d'un autre nom reste lue (la liste de service n'est pas une porte ouverte sur toute clé inconnue).
+  ok(extraireConstats({ defauts: [{ titre: "Un défaut" }], fichiers_consultes: [{ nom: "x.md" }] }).length === 1 && extraireConstats({ observations: [{ titre: "A" }, { titre: "B" }] }).length === 2, "une liste de constats ordinaire n'est plus lue");
+});
 const lotV14 = join(T, "v14"); mkdirSync(lotV14);
 const CL14 = ecrire(lotV14, "claude.json", { propositions: [{ titre: "Défaut de Claude", gravite: "majeur", fichier: "doc.md", ligne: 10, extrait: "ligne dix du document" }] });
 const CX14 = ecrire(lotV14, "codex.json", { propositions: [{ titre: "Défaut de Codex", gravite: "majeur", fichier: "doc.md", ligne: 11, extrait: "citation introuvable du fichier" }] });
@@ -133,7 +142,9 @@ check("V14 ROUGE→VERT : --correspondance est acceptée (fichier absent refusé
   ok(vers[1].json === CX14, `l'entrée tierce nue ne passe pas par verifier-extraits : ${vers[1] && vers[1].json}`);
   const rev = JSON.parse(readFileSync(join(lotV14, "s1.json"), "utf8")).revelation;
   const lettre = Object.keys(rev).find((l) => rev[l] === "codex");
-  ok(r.j.constats[0].extraits[lettre] === "introuvable", `l'extrait introuvable du tiers n'est pas marqué : ${JSON.stringify(r.j.constats[0].extraits)}`);
+  // T11 : l'extrait introuvable du tiers n'entre plus dans le groupe de Claude : son constat est un groupe à part, marqué à confirmer.
+  const duTiers = r.j.constats.find((c) => lettre in c.extraits);
+  ok(duTiers && duTiers.extraits[lettre] === "introuvable", `l'extrait introuvable du tiers n'est pas marqué : ${JSON.stringify(r.j.constats)}`);
   const absent = lancer(CONFRONTER, ["--claude", CL14, "--dossier", E, "--correspondance", join(lotV14, "absente.txt")]);
   ok(absent.code === 2 && absent.j.verdict === "REFUS", `table absente : exit ${absent.code}`);
 });
@@ -159,7 +170,9 @@ check("T3 ROUGE→VERT : --annexe et --commit (T3, revue 20261217a) sont relayé
 
 const lotV13 = join(T, "v13"); mkdirSync(lotV13);
 const CL13 = ecrire(lotV13, "claude.json", { propositions: [{ titre: "Le lanceur accepte un JSON vide", gravite: "grave", fichier: "doc.md", ligne: 10, extrait: "ligne dix du document" }] });
-const sortieLanceur = (verdict, titre) => ({ verdict, geste: "relire", json: { propositions: [{ titre, gravite: "grave", fichier: "doc.md", ligne: 11, extrait: "ligne dix du document" }] } });
+// T11 : une sortie du lanceur porte toujours le contrôle de ses extraits ; sans lui, ses extraits sont « non contrôlés » et ne font pas d'accord.
+const sortieLanceur = (verdict, titre) => ({ verdict, geste: "relire", json: { propositions: [{ titre, gravite: "grave", fichier: "doc.md", ligne: 11, extrait: "ligne dix du document" }] },
+  controle_extraits: { total: 1, verifies: 1, introuvables: [], non_verifiables: [] } });
 const CX13 = ecrire(lotV13, "codex.json", sortieLanceur("PASS", "Le lanceur accepte un JSON vide (Codex)"));
 const confronter13 = (ctl, g = { verdict: "PASS" }) => {
   const sortie = join(lotV13, `sortie-${++n}.json`);
@@ -198,7 +211,7 @@ const CX9 = ecrire(lotV9, "codex.json", { verdict: "PASS", geste: "relire", agen
   { titre: "JSON vide accepté, constat de Codex", gravite: "grave", fichier: "scripts/doc.md", ligne: 12, extrait: "ligne dix du document", preuve: "codex a lu doc.md", correction: "Ajouter une garde" }] },
   controle_extraits: { total: 1, verifies: 1, introuvables: [], non_verifiables: [] } });
 const CG9 = ecrire(lotV9, "agy.json", { relecteur: "gemini", defauts: [
-  { titre: "Garde du JSON vide contournée, vu par gemini", severite: "critique", fichier: "dir-codex/doc.md", ligne: 11, extrait: "ligne dix du document", preuve: "antigravity a rejoué", proposition: "Garde stricte" }] });
+  { titre: "Le lanceur accepte un JSON vide, garde contournée, vu par gemini", severite: "critique", fichier: "codex/doc.md", ligne: 11, extrait: "ligne dix du document", preuve: "antigravity a rejoué", proposition: "Garde stricte" }] });
 const confronter9 = (plus = []) => {
   const sortie = join(lotV9, `sortie-${++n}.json`), md = join(lotV9, `tableau-${n}.md`), details = join(lotV9, `details-${n}.md`);
   const r = lancer(CONFRONTER, ["--claude", CL9, "--codex", CX9, "--antigravity", CG9, "--dossier", E, "--sortie", sortie, "--md", md, "--details", details, ...plus]);
@@ -327,6 +340,111 @@ check("V10 ROUGE : moins de 2 dossiers, dossier absent, sortie déjà peuplée, 
     ok(masquer("modèle gemini-4-neon-high vu") === "modèle [masqué] vu", masquer("modèle gemini-4-neon-high vu"));
     ok(masquer("avec gpt-6.2-sol et Codex") === "avec [masqué] et [masqué]", masquer("avec gpt-6.2-sol et Codex"));
     ok(masquer("Rien à masquer ici.") === "Rien à masquer ici." && masquer(null) === "", "un texte neutre change, ou null ne rend pas une chaîne vide");
+  });
+}
+
+// ——— T11 (revue 20261217a) — un accord ne se compte qu'entre extraits vérifiés et défauts concordants ———
+// Le faux lanceur dit « introuvable » pour ce que FAUX_CTL désigne ; tout autre extrait est vérifié. Titres : le même pour 2 défauts concordants, sans mot commun sinon.
+const lotT11 = join(T, "t11"); mkdirSync(lotT11);
+const constatT11 = (titre, ligne, plus = {}) => ({ titre, gravite: "majeur", fichier: "doc.md", ligne, extrait: "ligne dix du document", ...plus });
+const T11_TITRE = "Le lanceur accepte un JSON vide comme une relecture";
+const confronterT11 = (nom, sources, ctl = {}) => {
+  const d = join(lotT11, nom); mkdirSync(d);
+  const args = ["--dossier", E, "--sortie", join(d, "s.json"), "--md", join(d, "t.md")];
+  for (const [s, propositions] of Object.entries(sources)) args.push(`--${s}`, ecrire(d, `${s}.json`, { propositions }));
+  const r = lancer(CONFRONTER, args, { FAUX_CTL: JSON.stringify(ctl) });
+  return { ...r, md: existsSync(join(d, "t.md")) ? readFileSync(join(d, "t.md"), "utf8") : "", rev: existsSync(join(d, "s.json")) ? JSON.parse(readFileSync(join(d, "s.json"), "utf8")).revelation : null };
+};
+const INTROUVABLE_CODEX = { "codex.json": { verdict: "PARTIEL", introuvables: [{ chemin: "propositions[0]", fichier: "doc.md", ligne: 10 }] } };
+check("T11 ROUGE→VERT : 2 constats au même lieu et au même titre, dont l'un à l'extrait introuvable, ne font pas « vu par 2 » : 2 groupes vus par 1, chacun marqué « à confirmer » avec le numéro de l'autre", () => {
+  const r = confronterT11("introuvable", { claude: [constatT11(T11_TITRE, 10)], codex: [constatT11(T11_TITRE, 10)] }, INTROUVABLE_CODEX);
+  ok(r.code === 0, `exit ${r.code} ${r.j.message || r.j.motif || ""}`);
+  ok(r.j.matrice.vu_par_2 === 0 && r.j.matrice.vu_par_1 === 2 && r.j.constats.length === 2, `un extrait introuvable fait un accord : ${JSON.stringify(r.j.matrice)} ${JSON.stringify(r.j.constats)}`);
+  const lettreCodex = Object.keys(r.rev).find((l) => r.rev[l] === "codex"), lettreClaude = Object.keys(r.rev).find((l) => r.rev[l] === "claude");
+  const duCodex = r.j.constats.find((c) => c.sources.includes(lettreCodex)), duClaude = r.j.constats.find((c) => c.sources.includes(lettreClaude));
+  ok(duCodex.extraits[lettreCodex] === "introuvable" && duCodex.vu_par === 1 && duClaude.vu_par === 1, `groupes : ${JSON.stringify(r.j.constats)}`);
+  ok(JSON.stringify(duCodex.a_confirmer.map((x) => x.n)) === JSON.stringify([duClaude.n]) && JSON.stringify(duClaude.a_confirmer.map((x) => x.n)) === JSON.stringify([duCodex.n]), `renvois à confirmer : ${JSON.stringify(r.j.constats)}`);
+  ok(/à confirmer/.test(r.md) && /rapprochement/i.test(r.md), "le tableau ne marque pas le rapprochement à confirmer");
+});
+check("T11 ROUGE→VERT : 3 lignes d'écart entre 2 défauts aux titres sans rapport, extraits vérifiés : un rapprochement proposé « à confirmer », jamais un accord compté ; le même titre au même lieu, extraits vérifiés, reste « vu par 2 »", () => {
+  const lieuSeul = confronterT11("lieu-seul", { claude: [constatT11(T11_TITRE, 10)], codex: [constatT11("Chiffre faux dans le tableau des durées de la conclusion", 13)] });
+  ok(lieuSeul.j.matrice.vu_par_2 === 0 && lieuSeul.j.matrice.vu_par_1 === 2, `le lieu seul fait un accord : ${JSON.stringify(lieuSeul.j.matrice)}`);
+  ok(lieuSeul.j.constats.every((c) => c.a_confirmer && c.a_confirmer.length === 1), `rapprochement non marqué : ${JSON.stringify(lieuSeul.j.constats)}`);
+  const accord = confronterT11("accord", { claude: [constatT11(T11_TITRE, 10)], codex: [constatT11(`${T11_TITRE} (variante)`, 12)] });
+  ok(accord.j.matrice.vu_par_2 === 1 && accord.j.matrice.vu_par_1 === 0 && accord.j.constats.length === 1 && !("a_confirmer" in accord.j.constats[0]), `un accord sur extraits vérifiés et titres concordants n'est plus compté : ${JSON.stringify(accord.j)}`);
+});
+check("T11 ROUGE→VERT : un constat sans extrait ne fait pas d'accord, même au même lieu et au même titre ; à 3 sources, 2 extraits vérifiés concordants font « vu par 2 » et le troisième, introuvable, reste seul à confirmer", () => {
+  const sansExtrait = confronterT11("sans-extrait", { claude: [constatT11(T11_TITRE, 10)], codex: [constatT11(T11_TITRE, 10, { extrait: undefined })] });
+  ok(sansExtrait.j.matrice.vu_par_2 === 0 && sansExtrait.j.matrice.vu_par_1 === 2, `un constat sans extrait fait un accord : ${JSON.stringify(sansExtrait.j.matrice)}`);
+  const d = join(lotT11, "trois"); mkdirSync(d);
+  const r = lancer(CONFRONTER, ["--claude", ecrire(d, "claude.json", { propositions: [constatT11(T11_TITRE, 10)] }), "--codex", ecrire(d, "codex.json", { propositions: [constatT11(T11_TITRE, 11)] }),
+    "--antigravity", ecrire(d, "antigravity.json", { propositions: [constatT11(T11_TITRE, 10)] }), "--dossier", E, "--sortie", join(d, "s.json")],
+  { FAUX_CTL: JSON.stringify({ "antigravity.json": { verdict: "PARTIEL", introuvables: [{ chemin: "propositions[0]", fichier: "doc.md", ligne: 10 }] } }) });
+  ok(r.j.matrice.vu_par_2 === 1 && r.j.matrice.vu_par_1 === 1 && r.j.matrice.vu_par_3 === 0, `3 sources : ${JSON.stringify(r.j.matrice)}`);
+  const rev = JSON.parse(readFileSync(join(d, "s.json"), "utf8")).revelation, lettreAgy = Object.keys(rev).find((l) => rev[l] === "antigravity");
+  const seul = r.j.constats.find((c) => c.sources.join() === lettreAgy);
+  ok(seul && seul.vu_par === 1 && seul.a_confirmer && seul.a_confirmer.length === 1, `le troisième constat n'est pas marqué à confirmer : ${JSON.stringify(r.j.constats)}`);
+});
+
+// ——— R1 (reste du lot 1, T4) — un nom pris dans un chemin ou un identifiant composé n'est pas masqué ———
+// Le fait : « delegue-a-codex-et-gemini/scripts/trio.mjs:200 », cité par un constat, sortait « delegue-a-[masqué]-et-[masqué]/scripts/trio.mjs:200 ».
+{
+  const CHEMIN = "delegue-a-codex-et-gemini/scripts/trio.mjs:200";
+  check("R1 ROUGE→VERT : masquer et masquerTiers gardent un nom pris entre 2 caractères de chemin ou d'identifiant (lettre, chiffre, tiret, tiret bas, barre oblique, antislash, point), et masquent un nom isolé", () => {
+    for (const s of [CHEMIN, "c:\\dev\\forge\\delegue-a-codex-et-gemini\\scripts\\trio.mjs", ".claude/skills/x/SKILL.md", "sorties/codex.json", "agent_codex_v2", "v2.gemini.json"]) {
+      ok(masquer(s) === s && masquerTiers(s) === s, `un chemin ou un identifiant composé est défiguré : ${s} → ${masquer(s)}`);
+    }
+    ok(masquer("Codex a vu le défaut") === "[masqué] a vu le défaut" && masquer("vu par Codex.") === "vu par [masqué]." && masquer("(Gemini)") === "([masqué])", "un nom isolé n'est plus masqué");
+    ok(masquer("gemini-notes.md") === "[masqué]-notes.md" && masquer("fichier notes-codex") === "fichier notes-[masqué]", "un nom collé d'un seul côté à un tiret n'est plus masqué");
+    ok(masquer("Gemini (par Antigravity) et Claude") === "[masqué] et [masqué]" && masquerTiers("Claude, Codex et gpt-6.2-sol") === "Claude, [masqué] et [masqué]", "les noms d'agent, Claude et l'identifiant en entier ne sortent pas comme avant");
+    ok(masquer(`voir ${CHEMIN} : Codex le dit`) === `voir ${CHEMIN} : [masqué] le dit`, "un chemin et un nom isolé dans la même phrase");
+  });
+  check("R1 ROUGE→VERT : le mode strict de --variantes masque toujours un nom composé (un fichier notes-codex.md trahit son auteur) ; de bout en bout, le lieu d'un constat sur un chemin composé sort intact dans la sortie, le tableau et le détail", () => {
+    ok(masquer("notes-codex.md", "anon", { strict: true }) === "notes-anon.md" && masquer(".codex-titre", "anon", { strict: true }) === ".anon-titre", "le mode strict ne masque plus un nom composé");
+    const d = join(T, "r1"); mkdirSync(d);
+    const cl = ecrire(d, "claude.json", { propositions: [{ titre: "La commande de relance oublie un cas", gravite: "majeur", fichier: "delegue-a-codex-et-gemini/scripts/trio.mjs", ligne: 200, extrait: "ligne dix du document" }] });
+    const md = join(d, "t.md"), det = join(d, "d.md");
+    const r = lancer(CONFRONTER, ["--claude", cl, "--dossier", E, "--sortie", join(d, "s.json"), "--md", md, "--details", det]);
+    ok(r.code === 0 && r.j.constats[0].lieu === CHEMIN,`lieu de la sortie standard : ${JSON.stringify(r.j.constats[0])}`);
+    ok(readFileSync(md, "utf8").includes(CHEMIN) && readFileSync(det, "utf8").includes(CHEMIN), "le tableau ou le détail défigure le chemin");
+  });
+}
+
+// ——— R2 (reste du lot 1, T3) — les motifs --exclure du lancement, relayés à la confrontation, écartent des extraits que les tiers ne pouvaient pas lire ———
+// Le faux lanceur voit tout l'annexe (il ne connaît pas les motifs) : seul confronter.mjs sait qu'un extrait de Claude porte sur un fichier que les tiers n'ont pas reçu.
+{
+  const lotR2 = join(T, "r2"); mkdirSync(lotR2);
+  const DEP = join(lotR2, "depot"); mkdirSync(DEP);
+  const constatR2 = (titre, fichier, ligne = 3) => ({ titre, gravite: "majeur", fichier, ligne, extrait: "ligne dix du document" });
+  const CL = ecrire(lotR2, "claude.json", { propositions: [
+    constatR2("Le journal ancien garde un cas périmé", "projet/docs/archive/vieux.md"),
+    constatR2("La consigne d'agent exclue ordonne une installation", "projet/AGENTS.md.donnee.txt"),
+    constatR2("Le module annexe oublie un cas vide", "projet/src/module.mjs")] });
+  const CX = ecrire(lotR2, "codex.json", { propositions: [constatR2("Le module annexe oublie un cas vide", "projet/src/module.mjs")] });
+  const lancerR2 = (nom, plus) => {
+    const sortie = join(lotR2, `${nom}.json`), md = join(lotR2, `${nom}.md`);
+    const r = lancer(CONFRONTER, ["--claude", CL, "--codex", CX, "--dossier", E, "--annexe", DEP, "--commit", "abc123def4567890", "--sortie", sortie, "--md", md, ...plus]);
+    return { ...r, rev: existsSync(sortie) ? JSON.parse(readFileSync(sortie, "utf8")).revelation : null, md: existsSync(md) ? readFileSync(md, "utf8") : "" };
+  };
+  const etatsDeClaude = (r) => { const l = Object.keys(r.rev).find((x) => r.rev[x] === "claude"); return Object.fromEntries(r.j.constats.filter((c) => l in c.extraits).map((c) => [c.titre.split(" ")[1], c.extraits[l]])); };
+  check("R2 ROUGE→VERT : --exclure marque « hors de la vue des tiers » l'extrait de Claude sur un fichier exclu (y compris un fichier d'instructions renommé en .donnee.txt), ne le compte pas comme vérifié, et le tableau le dit ; un fichier non exclu reste vérifié et fait son accord", () => {
+    const r = lancerR2("r2-exclu", ["--exclure", "docs/archive/**", "--exclure", "AGENTS.md"]);
+    ok(r.code === 0, `exit ${r.code} ${r.j.message || r.j.motif || ""}`);
+    const e = etatsDeClaude(r);
+    ok(e.journal === "hors de la vue des tiers" && e.consigne === "hors de la vue des tiers" && e.module === "vérifié", `états des extraits de Claude : ${JSON.stringify(e)}`);
+    // Le faux lanceur annonce 2 extraits vérifiés quelle que soit la réponse : les 2 extraits hors de la vue des tiers en sont retirés, jamais sous 0.
+    const avant = lancerR2("r2-compte", []).j.controle_extraits_claude.verifies;
+    ok(r.j.controle_extraits_claude.verifies === Math.max(0, avant - 2) && r.j.controle_extraits_claude.hors_vue_des_tiers === 2, `comptes : ${JSON.stringify(r.j.controle_extraits_claude)} (sans exclusion : ${avant} vérifié(s))`);
+    ok(r.j.matrice.vu_par_2 === 1 && r.j.matrice.vu_par_1 === 2, `matrice : ${JSON.stringify(r.j.matrice)}`);
+    ok(/hors de la vue des tiers/.test(r.md), "le tableau ne dit pas qu'un extrait est hors de la vue des tiers");
+    const sans = lancerR2("r2-sans", []);
+    ok(Object.values(etatsDeClaude(sans)).every((x) => x === "vérifié") && sans.j.controle_extraits_claude.verifies === 2 && !("hors_vue_des_tiers" in sans.j.controle_extraits_claude), `sans --exclure : ${JSON.stringify(etatsDeClaude(sans))} ${JSON.stringify(sans.j.controle_extraits_claude)}`);
+  });
+  check("R2 ROUGE : --exclure sans --annexe, ou un motif qui exclut tout, est refusé en code 2", () => {
+    const sansAnnexe = lancer(CONFRONTER, ["--claude", CL, "--dossier", E, "--exclure", "docs/**"]);
+    ok(sansAnnexe.code === 2 && /--exclure ne va qu'avec --annexe/.test(sansAnnexe.j.message || ""), `--exclure sans --annexe : exit ${sansAnnexe.code} ${sansAnnexe.j.message}`);
+    const tout = lancerR2("r2-tout", ["--exclure", "**"]);
+    ok(tout.code === 2 && /qui exclut tout/.test(tout.j.message || ""), `motif qui exclut tout : exit ${tout.code} ${tout.j.message}`);
   });
 }
 

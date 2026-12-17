@@ -402,7 +402,9 @@ check("V13 ROUGE→VERT : le croisement ne compte que les sorties en PASS ou PAR
   ok(r.j.croisement.sources === 1 && r.j.croisement.vu_par_2 === 0 && r.j.croisement.vu_par_1 === 2 && r.j.croisement.constats_total === 2, JSON.stringify(r.j.croisement));
   const p = nouveau("v13-partiel");
   const rp = relire(p, [], { FAUX_ANTIGRAVITY: "partiel-avert" });
-  ok(rp.j.croisement.sources === 2 && rp.j.croisement.vu_par_2 === 1, `un PARTIEL n'est pas compté : ${JSON.stringify(rp.j.croisement)}`);
+  // T11 : un PARTIEL est une source du croisement (sources === 2), mais son constat commun a l'extrait que le contrôle du lanceur déclare introuvable :
+  // il ne fait plus « vu par 2 » (4 constats vus chacun par 1). Le même constat aux extraits vérifiés fait « vu par 2 » (cas V9 ci-dessus).
+  ok(rp.j.croisement.sources === 2 && rp.j.croisement.vu_par_2 === 0 && rp.j.croisement.vu_par_1 === 4 && rp.j.croisement.constats_total === 4, `un PARTIEL est compté comme source, son extrait introuvable ne fait pas d'accord : ${JSON.stringify(rp.j.croisement)}`);
 });
 check("V18 ROUGE→VERT : un agent sans dernier succès, ou au succès de plus de 24 h, passe par etat --verifier ; non vérifié, il n'est pas lancé et sa part revient à Claude, dite dans la sortie", () => {
   const c = nouveau("v18-echec");
@@ -449,6 +451,21 @@ check("V1 ROUGE→VERT : la commande ressort l'union de fichiers_ecrits, des nom
   const ri = lancer(TRIO, ["image", "--entree", E, "--prompt", "un phare", "--nom", "phare.png", "--travail", i.travail], { FAUX_JOURNAL: i.journal, FAUX_CODEX: "sans-liste", FAUX_DISPONIBLES: "codex" });
   ok(ri.j.agents && (ri.j.agents.codex.livrables || []).join() === "livrables/codex/phare.png" && existsSync(join(i.travail, "livrables", "codex", "phare.png")), JSON.stringify(ri.j.agents && ri.j.agents.codex));
 });
+check("T23 ROUGE→VERT : image se lance sans --entree : chaque agent reçoit un dossier vide, l'image sort dans livrables/, la reprise sans --entree ne relance pas l'agent fini ; relire et concevoir exigent toujours --entree", () => {
+  const c = nouveau("t23-image");
+  const args = ["image", "--prompt", "un phare", "--nom", "phare.png", "--travail", c.travail];
+  const env = { FAUX_JOURNAL: c.journal, FAUX_CODEX: "sans-liste", FAUX_DISPONIBLES: "codex" };
+  const r = lancer(TRIO, args, env);
+  ok(r.code === 0 && r.j.verdict === "PASS", `image sans --entree : exit ${r.code} ${r.j.verdict} ${r.j.message || ""}`);
+  ok((r.j.agents.codex.livrables || []).join() === "livrables/codex/phare.png" && existsSync(join(c.travail, "livrables", "codex", "phare.png")), JSON.stringify(r.j.agents && r.j.agents.codex));
+  ok(appelsDe(c, "codex").length === 1 && appelsDe(c, "codex")[0].contenu.length === 0, `l'agent n'a pas reçu un dossier vide : ${JSON.stringify(appelsDe(c, "codex").map((l) => l.contenu))}`);
+  const reprise = lancer(TRIO, [...args, "--reprendre"], env);
+  ok(reprise.code === 0 && reprise.j.verdict === "PASS" && appelsDe(c, "codex").length === 1, `reprise sans --entree : exit ${reprise.code} ${reprise.j.message || ""} ; appels ${appelsDe(c, "codex").length}`);
+  for (const [geste, plus] of [["relire", ["--consigne", C]], ["concevoir", ["--consigne", C]]]) {
+    const x = lancer(TRIO, [geste, ...plus, "--travail", join(T, `t23-refus-${geste}`)], env);
+    ok(x.code === 2 && x.j.verdict === "REFUS" && /--entree attendu/.test(x.j.message || ""), `${geste} sans --entree : exit ${x.code} ${x.j.message}`);
+  }
+});
 check("V1 ROUGE→VERT : une copie de livrable qui ne se vérifie pas garde le dossier de l'agent, et la sortie le dit", () => {
   const c = nouveau("v1-piege");
   const r = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--travail", c.travail], { FAUX_JOURNAL: c.journal, FAUX_CODEX: "piege-copie", FAUX_DISPONIBLES: "codex" });
@@ -467,17 +484,19 @@ check("ROUGE→VERT : la consigne de relire donne la commande confronter.mjs exa
 // ——— T8 — la confrontation à l'aveugle ———
 const F8 = join(T, "t8"); mkdirSync(F8);
 const ecrire = (nom, o) => { const f = join(F8, nom); writeFileSync(f, JSON.stringify(o)); return f; };
+// T11 (revue 20261217a) : un accord ne se compte qu'entre extraits VÉRIFIÉS. Le constat commun (JSON vide) et le constat « consigne » portent donc chacun un extrait
+// vérifié chez les 3 sources ; le constat « sans rapport » de Codex porte l'extrait que son contrôle déclare introuvable (marqué dans le tableau, seul de son groupe).
 const CL = ecrire("claude.json", { relecteur: "claude", propositions: [
   { titre: "Le lanceur accepte un JSON vide comme une relecture", gravite: "grave", fichier: "doc.md", ligne: 10, extrait: "ligne dix" },
-  { titre: "La consigne passe par la ligne de commande", gravite: "majeur" },
+  { titre: "La consigne passe par la ligne de commande", gravite: "majeur", fichier: "doc.md", ligne: 30, extrait: "la consigne passe par la ligne de commande" },
   { titre: "Un défaut que seul ce relecteur voit dans la conclusion", gravite: "mineur", fichier: "doc.md", ligne: 80 }] });
 const CX = ecrire("codex.json", { verdict: "PASS", geste: "relire", agent: "codex", json: { propositions: [
-  { titre: "JSON vide accepté", gravite: "grave", fichier: "scripts/doc.md", ligne: 12, extrait: "citation recomposée" },
-  { titre: "La consigne passe encore par la ligne de commande Windows", gravite: "majeur" },
-  { titre: "Titre sans rapport aucun", gravite: "majeur", fichier: "autre.md", ligne: 10 }] },
-  controle_extraits: { total: 1, verifies: 0, introuvables: [{ chemin: "propositions[0]", fichier: "scripts/doc.md", ligne: 12 }], non_verifiables: [] } });
+  { titre: "JSON vide accepté", gravite: "grave", fichier: "scripts/doc.md", ligne: 12, extrait: "ligne dix" },
+  { titre: "La consigne passe encore par la ligne de commande Windows", gravite: "majeur", fichier: "doc.md", ligne: 55, extrait: "la consigne passe encore par la ligne de commande" },
+  { titre: "Titre sans rapport aucun", gravite: "majeur", fichier: "autre.md", ligne: 10, extrait: "citation recomposée" }] },
+  controle_extraits: { total: 3, verifies: 2, introuvables: [{ chemin: "propositions[2]", fichier: "autre.md", ligne: 10 }], non_verifiables: [] } });
 const CG = ecrire("agy.json", { defauts: [
-  { titre: "Garde du JSON vide contournée", severite: "critique", fichier: "doc.md", ligne: 11 },
+  { titre: "Garde du JSON vide contournée", severite: "critique", fichier: "doc.md", ligne: 11, extrait: "ligne dix" },
   { titre: "Chiffre faux dans le tableau des durées", severite: "majeur", fichier: "doc.md", ligne: 20 }] });
 const confronter = (plus = [], env = {}) => {
   const journal = join(F8, `journal-${++n}.jsonl`), sortie = join(F8, `sortie-${n}.json`), md = join(F8, `tableau-${n}.md`);
@@ -523,7 +542,8 @@ check("T8 VERT : une sortie du lanceur se lit par son champ json, et un extrait 
   const r = confronter();
   const rev = JSON.parse(readFileSync(r.sortie, "utf8")).revelation;
   const lettreCodex = Object.keys(rev).find((l) => rev[l] === "codex");
-  ok(r.j.constats[0].extraits[lettreCodex] === "introuvable", JSON.stringify(r.j.constats[0].extraits));
+  // T11 : le constat à l'extrait introuvable de Codex (« sans rapport ») est seul de son groupe ; on le cherche par l'étiquette, il n'est plus en tête.
+  ok(r.j.constats.some((c) => c.extraits[lettreCodex] === "introuvable"), JSON.stringify(r.j.constats.map((c) => c.extraits)));
   ok(readFileSync(r.md, "utf8").includes(`${lettreCodex} introuvable`), "le tableau ne marque pas l'extrait introuvable");
 });
 check("T8 VERT : le tableau d'arbitrage porte les colonnes Retenu ou écarté et Preuve, la règle du défaut grave écarté remonté au porteur, et sépare les mineurs", () => {
@@ -729,6 +749,14 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const r = relire(c, ANNEXE);
     const k = r.j.consigne || "";
     ok(r.code === 0 && /^[0-9a-f]{40}$/.test(r.j.annexe.commit) && k.includes(`--annexe "${D}" --commit ${r.j.annexe.commit}`) && k.includes(`--etat "${join(c.travail, "trio-etat.json")}"`) && k.includes(`--claude "${REPONSE}"`), `commande : ${k}`);
+  });
+  // R2 (reste du lot 1, T3) : les motifs --exclure du lancement ne s'arrêtent pas aux lanceurs, la confrontation les relaie pour juger les extraits de Claude.
+  check("R2 ROUGE→VERT : avec --annexe et --exclure, la commande de confrontation de la consigne relaie chaque motif, dans l'ordre, après --annexe et --commit ; sans --exclure, elle n'en porte aucun", () => {
+    const r = relire(nouveau("r2-exclure"), ANNEXE);
+    const k = r.j.consigne || "";
+    ok(r.code === 0 && k.includes(`--annexe "${D}" --commit ${r.j.annexe.commit} --exclure "*.log" --exclure "docs/**"`), `motifs non relayés à la confrontation : ${k}`);
+    const sans = relire(nouveau("r2-sans"), ["--annexe", D, "--reponse-claude", REPONSE]);
+    ok(sans.code === 0 && /--annexe "/.test(sans.j.consigne || "") && !/--exclure/.test(sans.j.consigne || ""), `sans --exclure, la commande en porte : ${sans.j.consigne}`);
   });
 }
 

@@ -9,7 +9,7 @@
  *
  * CE QUE FAIT LE SCRIPT. Il lit la réponse de Claude, écrite et scellée avant de lire les 2 autres, et les sorties de Codex et de
  * Gemini : un JSON de constats, ou la sortie du lanceur, dont il lit le champ `json` et le `controle_extraits`. Il regroupe les
- * constats qui parlent du même endroit (même fichier, lignes à 3 près) ou dont les titres se ressemblent, étiquette les sources
+ * constats dont les extraits sont vérifiés et dont les titres se ressemblent (T11 : le lieu seul propose, il ne compte pas), étiquette les sources
  * A, B et C au hasard, rend la matrice « vu par 1, 2 ou 3 », passe la réponse de Claude au contrôle des extraits du lanceur
  * (`agent-tiers.mjs verifier-extraits`, appelé et jamais recopié) et écrit un tableau d'arbitrage à remplir : constat, sources,
  * retenu ou écarté, preuve. La correspondance des étiquettes ne sort jamais sur la sortie standard : elle vit dans le fichier
@@ -17,7 +17,9 @@
  *
  * Usage :
  *   node confronter.mjs --claude <c.json> [--codex <x.json>] [--antigravity <g.json>] --dossier <d> [--correspondance <table>] [--sortie <f>] [--md <f>] [--details <f.md>]
- *        [--etat <trio-etat.json>] [--annexe <dépôt git> --commit <sha>]
+ *        [--etat <trio-etat.json>] [--annexe <dépôt git> --commit <sha> [--exclure <motif>]…]
+ *   --exclure (R2, reste du lot 1) : les motifs --exclure du lancement, répétables, que la commande de trio.mjs relaie (avec --annexe seulement) : un extrait cité sur `projet/<chemin>`
+ *     d'un fichier qu'un motif exclut, que les tiers n'ont donc pas reçu, est « hors de la vue des tiers », jamais « vérifié » : il ne fait aucun accord et sort des vérifiés du contrôle de Claude.
  *   --annexe et --commit (T3, revue 20261217a) : le dépôt de l'annexe projet/ et son commit figé, ensemble : un extrait de Claude cité sur `projet/<chemin>` se
  *     vérifie comme chez les tiers, dans l'annexe lue au commit par git show (jamais l'arbre de travail) ; sans eux, un tel extrait est non vérifiable.
  *   --etat : le trio-etat.json de la demande (T2, revue 20261217a) : la réponse de Claude doit porter l'empreinte SHA-256 que trio.mjs a gardée avant le
@@ -39,8 +41,11 @@
  *   tableau, details, revelation: {fichier, consigne}} ; les comptes par étiquette ne sont que dans le fichier --sortie (champ `comptes_par_etiquette`).
  * Exit : 0 PASS · 4 PARTIEL (un extrait de Claude introuvable ou non vérifiable dès le premier, une source écartée pour son verdict FAIL ou REFUS,
  *   ou contrôle non joué : motif dit) · 2 usage refusé.
- * Non jugé : le sens d'un constat. Le regroupement est une proposition : deux constats distincts sur une même ligne se
- * regroupent, deux paraphrases sans lieu commun peuvent rester séparées ; l'arbitrage corrige le tableau, il ne le recopie pas.
+ * T11 (revue 20261217a) : un accord ne se compte qu'entre extraits VÉRIFIÉS et défauts concordants (titres proches). Un constat à l'extrait introuvable, non vérifiable, absent ou non
+ *   contrôlé, ou un rapprochement par le lieu seul (même fichier, lignes à 3 près, titres sans rapport), ne fait pas « vu par 2 » : chaque constat reste dans son groupe, marqué
+ *   `a_confirmer` avec le numéro du voisin, et le tableau le dit. La matrice et le croisement de trio.mjs comptent la même règle.
+ * Non jugé : le sens d'un constat. Le regroupement est une proposition : deux paraphrases sans lieu commun peuvent rester séparées, et deux défauts distincts aux titres
+ * proches, extraits vérifiés, se regroupent ; l'arbitrage corrige le tableau, il ne le recopie pas.
  * --variantes ne juge ni ce que montre une image (un logo, une capture qui écrit un nom de modèle), ni les octets d'un fichier non texte codé
  * autrement qu'en ASCII ou en latin1 : seuls les noms de fichier, le texte des fichiers texte et les octets ASCII des autres fichiers sont lus.
  * L'aveugle de V9 tient entre les sources : Claude reconnaît ses propres titres, et un compte par étiquette se refait en comptant les lignes du tableau.
@@ -51,8 +56,10 @@ import { join, resolve, dirname, extname, sep } from "node:path";
 import { tmpdir, homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createHash, randomInt } from "node:crypto";
+import { compilerMotifs, DOSSIER_ANNEXE } from "./annexe.mjs";
 
 const ICI = fileURLToPath(import.meta.url);
+const SUFFIXE_DONNEE = ".donnee.txt";   // le suffixe qu'annexe.mjs pose aux fichiers d'instructions d'agent (AGENTS.md, CLAUDE.md…)
 export const lanceur = () => process.env.TRIO_LANCEUR_JS || join(dirname(ICI), "agent-tiers.mjs");
 
 // Mêmes clés que le contrôle des extraits du lanceur (agent-tiers.mjs, TF-3098). Le lanceur s'exécute dès son import : ses listes ne
@@ -73,7 +80,8 @@ export const SOURCES = ["claude", "codex", "antigravity"];
 const ORDRE_GRAVITE = { grave: 0, majeur: 1, "non classé": 2, mineur: 3 };
 // V14 : les listes d'un JSON de relecture qui ne sont pas des constats (preuve de lecture, ce que le relecteur écarte, ses sources) : un objet
 // `{nom}` de `fichiers_lus` n'est pas un constat, même quand sa clé `nom` ou `texte` ressemble à un titre.
-const LISTES_HORS_CONSTATS = new Set(["fichiers_lus", "preuves_lecture", "non_verifie", "ce_qui_tient", "constats_ecartes", "sources"]);
+// T23 (revue 20261217a) : premisses_non_verifiables et fichiers_consultes sont des listes de service du même ordre (ce que le relecteur n'a pas pu établir, ce qu'il a ouvert).
+const LISTES_HORS_CONSTATS = new Set(["fichiers_lus", "preuves_lecture", "non_verifie", "ce_qui_tient", "constats_ecartes", "sources", "premisses_non_verifiables", "fichiers_consultes"]);
 
 const premiereChaine = (n, cles) => { for (const k of cles) if (typeof n[k] === "string" && n[k].trim()) return n[k].trim(); return ""; };
 
@@ -178,18 +186,41 @@ export function proximite(c, m) {
   return t >= SEUIL_TITRE ? t : 0;
 }
 
-/** Regroupe les constats de chaque source ; un groupe porte au plus un constat par source. parSource : [{ source, constats }]. */
+/**
+ * T11 (revue 20261217a) : ce qui rapproche 2 constats, et si cela vaut accord. « lieu seul » : même lieu (fichier, lignes à ECART_LIGNES près) mais titres sans mot
+ * commun suffisant ; « lieu et titre » ou « titre » : défauts concordants. Un accord ne se compte qu'entre défauts concordants ET extraits tous deux vérifiés ;
+ * le reste est un rapprochement proposé, « à confirmer » à l'arbitrage, jamais un accord compté. Rend { accord, motif } ou null (rien ne les rapproche).
+ */
+export function rapprochement(c, m) {
+  if (!proximite(c, m)) return null;
+  const concordants = dice(mots(c.titre), mots(m.titre)) >= SEUIL_TITRE;
+  if (!concordants) return { accord: false, motif: "même lieu, titres sans rapport" };
+  if (c.etat_extrait !== "vérifié" || m.etat_extrait !== "vérifié") return { accord: false, motif: "titres concordants, extrait non vérifié" };
+  return { accord: true, motif: null };
+}
+
+/**
+ * Regroupe les constats de chaque source ; un groupe porte au plus un constat par source. parSource : [{ source, constats }], chaque constat avec son `etat_extrait`
+ * (etatExtrait ; absent, il vaut « non vérifié »). T11 : un constat ne rejoint un groupe que par un accord (`rapprochement`) ; un rapprochement qui n'en est pas un
+ * laisse le constat dans son propre groupe et pose, des 2 côtés, `a_confirmer` : [{ n, motif }], les numéros du tableau (rang dans le tri + 1).
+ */
 export function regrouper(parSource) {
-  const groupes = [];
+  const groupes = [], propositions = [];
   for (const { source, constats } of parSource) for (const c of constats) {
-    let meilleur = null, score = 0;
+    let meilleur = null, score = 0, voisin = null, scoreVoisin = 0, motifVoisin = null;
     for (const g of groupes) {
       if (g.membres.some((m) => m.source === source)) continue;
-      const s = Math.max(...g.membres.map((m) => proximite(c, m)));
-      if (s > score) { score = s; meilleur = g; }
+      for (const m of g.membres) {
+        const s = proximite(c, m);
+        if (!s) continue;
+        const r = rapprochement(c, m);
+        if (r.accord) { if (s > score) { score = s; meilleur = g; } }
+        else if (s > scoreVoisin) { scoreVoisin = s; voisin = g; motifVoisin = r.motif; }
+      }
     }
     const membre = { source, ...c };
-    if (meilleur) meilleur.membres.push(membre); else groupes.push({ membres: [membre] });
+    if (meilleur) meilleur.membres.push(membre);
+    else { const g = { membres: [membre] }; groupes.push(g); if (voisin) propositions.push({ a: g, b: voisin, motif: motifVoisin }); }
   }
   for (const g of groupes) {
     g.sources = [...new Set(g.membres.map((m) => m.source))];
@@ -198,7 +229,15 @@ export function regrouper(parSource) {
     g.lieu = lieu ? `${lieu.fichier}${lieu.ligne !== null ? `:${lieu.ligne}` : ""}` : null;
     g.titre = g.membres.find((m) => m.gravite === g.gravite).titre;
   }
-  return groupes.sort((x, y) => ORDRE_GRAVITE[x.gravite] - ORDRE_GRAVITE[y.gravite] || y.sources.length - x.sources.length);
+  groupes.sort((x, y) => ORDRE_GRAVITE[x.gravite] - ORDRE_GRAVITE[y.gravite] || y.sources.length - x.sources.length);
+  // T11 : les rapprochements proposés se disent par numéro de groupe, après le tri (le numéro du tableau est le rang + 1), des 2 côtés, un seul renvoi par groupe voisin.
+  for (const g of groupes) g.a_confirmer = [];
+  for (const { a, b, motif } of propositions) {
+    if (!a.a_confirmer.some((x) => x.groupe === b)) a.a_confirmer.push({ groupe: b, motif });
+    if (!b.a_confirmer.some((x) => x.groupe === a)) b.a_confirmer.push({ groupe: a, motif });
+  }
+  for (const g of groupes) g.a_confirmer = g.a_confirmer.map((x) => ({ n: groupes.indexOf(x.groupe) + 1, motif: x.motif })).sort((x, y) => x.n - y.n);
+  return groupes;
 }
 
 /** La matrice « vu par 1, 2 ou 3 » et, par source, le nombre de groupes qu'elle porte et de ceux qu'elle porte seule. */
@@ -221,14 +260,36 @@ export function lireEntree(fichier) {
   return { json: o, controle: null, verdict: null, sortie_lanceur: false };
 }
 
-/** L'état de l'extrait d'un constat d'après le contrôle de sa source (le chemin JSON relie l'un à l'autre). */
-export function etatExtrait(constat, controle) {
+/**
+ * L'état de l'extrait d'un constat d'après le contrôle de sa source (le chemin JSON relie l'un à l'autre).
+ * R2 : `horsVue(fichier)` (creerHorsVue) dit qu'un fichier cité sur l'annexe projet/ est exclu par un motif --exclure du lancement ; un extrait que le contrôle a
+ * trouvé exact, mais sur un tel fichier, que les tiers n'ont pas reçu, n'est pas « vérifié » : il est « hors de la vue des tiers ».
+ */
+export function etatExtrait(constat, controle, horsVue = null) {
   if (!constat.extrait) return "sans extrait";
   if (!controle) return "non contrôlé";
   const vise = (x) => x.chemin === constat.chemin || String(x.chemin).startsWith(constat.chemin + ".") || String(x.chemin).startsWith(constat.chemin + "[");
   if ((controle.introuvables || []).some(vise)) return "introuvable";
   if ((controle.non_verifiables || []).some(vise)) return "non vérifiable";
+  if (horsVue && constat.fichier && horsVue(constat.fichier)) return "hors de la vue des tiers";
   return "vérifié";
+}
+
+/**
+ * R2 (reste du lot 1, T3) : le jugement « ce fichier de l'annexe est hors de la vue des tiers », d'après les motifs --exclure du lancement (compilés par `compilerMotifs` de
+ * annexe.mjs, jamais recopiés). Un chemin cité se lit comme le lanceur le lit : antislash en barre oblique, préfixe du dossier retiré ; il ne vise l'annexe que sous `projet/`
+ * et si l'entrée n'a pas ce chemin ; un fichier d'instructions renommé `<nom>.donnee.txt` se juge aussi sous son nom d'origine. Non jugé : les exclusions que le lanceur applique
+ * de lui-même (references/reglages-annexe.json, par dépôt) ; celles de l'annexe elle-même (output/, dist/, .env…) rendent déjà un extrait non vérifiable.
+ */
+export function creerHorsVue(motifsCompiles, dossier) {
+  const prefixe = resolve(dossier).replace(/\\/g, "/").replace(/\/+$/, "") + "/";
+  return (cite) => {
+    let c = String(cite).trim().replace(/\\/g, "/").replace(/^(\.\/)+/, "");
+    if (c.toLowerCase().startsWith(prefixe.toLowerCase())) c = c.slice(prefixe.length);
+    if (!c.startsWith(`${DOSSIER_ANNEXE}/`) || existsSync(join(dossier, c))) return false;
+    const rel = c.slice(DOSSIER_ANNEXE.length + 1), origine = rel.endsWith(SUFFIXE_DONNEE) ? rel.slice(0, -SUFFIXE_DONNEE.length) : rel;
+    return motifsCompiles.some((x) => x.re.test(rel) || x.re.test(origine));
+  };
 }
 
 /**
@@ -269,9 +330,22 @@ const motifModeles = (avecClaude = true) => {
   if (!motifsMasquage[cle]) motifsMasquage[cle] = new RegExp([...identifiantsModeles().sort((a, b) => b.length - a.length).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), avecClaude ? MOTS_MODELE.source : MOTS_TIERS].join("|"), "gi");
   return motifsMasquage[cle];
 };
-export const masquer = (s, par = "[masqué]") => String(s ?? "").replace(motifModeles(true), par);
+// R1 (reste du lot 1, T4) : un nom pris entre 2 caractères de chemin ou d'identifiant (lettre, chiffre, tiret, tiret bas, barre oblique, antislash, point) fait partie d'un chemin
+// ou d'un identifiant composé (« delegue-a-codex-et-gemini/scripts/trio.mjs:200 ») : il ne se masque pas ; un nom isolé, ou collé d'un seul côté, se masque toujours.
+// `strict` (le mode --variantes, où un fichier « notes-codex.md » trahit son auteur) masque tout nom, composé ou non.
+// Non jugé : un nom composé qui trahit sa source (« dir-codex/doc.md ») passe, comme tout chemin ou identifiant de ce genre.
+const CARACTERE_DE_CHEMIN = /[\p{L}\p{N}_\-./\\]/u;
+function masquerPar(texte, motif, par, strict) {
+  const t = String(texte ?? "");
+  if (strict) return t.replace(motif, par);
+  return t.replace(motif, (nom, debut) => {
+    const avant = t[debut - 1], apres = t[debut + nom.length];
+    return avant !== undefined && apres !== undefined && CARACTERE_DE_CHEMIN.test(avant) && CARACTERE_DE_CHEMIN.test(apres) ? nom : par;
+  });
+}
+export const masquer = (s, par = "[masqué]", { strict = false } = {}) => masquerPar(s, motifModeles(true), par, strict);
 /** T4 : masque Codex, Gemini, Antigravity, GPT et les identifiants du référentiel, jamais Claude : le lanceur parle à Claude, qui n'est pas un tiers. */
-export const masquerTiers = (s, par = "[masqué]") => String(s ?? "").replace(motifModeles(false), par);
+export const masquerTiers = (s, par = "[masqué]", { strict = false } = {}) => masquerPar(s, motifModeles(false), par, strict);
 
 /**
  * V9 : le détail anonyme. Pour chaque groupe du tableau (même numéro), sous chaque étiquette : titre, lieu, extrait, preuve et proposition de la
@@ -284,6 +358,7 @@ export function detailMarkdown({ groupes, etiquette }) {
     "Un groupe par constat du tableau d'arbitrage, sous le même numéro ; sous chaque étiquette, ce que la source a écrit. Les mots qui nomment une source sont masqués. La correspondance des étiquettes se lit après l'arbitrage.", ""];
   groupes.forEach((g, i) => {
     out.push(`## Constat ${i + 1} (${g.gravite}) : ${v(g.titre)}`, "");
+    if (g.a_confirmer && g.a_confirmer.length) out.push(`Rapprochement à confirmer, sans accord compté : ${g.a_confirmer.map((x) => `constat n° ${x.n} (${x.motif})`).join(" ; ")}.`, "");
     for (const m of [...g.membres].sort((a, b) => etiquette[a.source].localeCompare(etiquette[b.source])))
       out.push(`### ${etiquette[m.source]}`, "", `- Titre : ${v(m.titre)}`, `- Lieu : ${v(lieu(m))}`, `- Extrait : ${v(m.extrait)}`, `- Preuve : ${v(m.preuve)}`, `- Proposition : ${v(m.correction)}`, "");
   });
@@ -296,17 +371,20 @@ export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation
   const lettres = (g) => g.sources.map((s) => etiquette[s]).sort().join(", ");
   const extraits = (g) => g.membres.map((m) => `${etiquette[m.source]} ${m.etat_extrait}`).sort().join(" ; ");
   // T4 : le titre et le lieu sont des textes de la source ; les noms de modèle et d'agent s'y masquent comme dans le détail anonyme.
-  const ligne = (g, i) => `| ${i + 1} | ${g.gravite} | ${cellule(masquer(g.titre))} | ${cellule(masquer(g.lieu || "—"))} | ${lettres(g)} | ${g.sources.length} | ${cellule(extraits(g))} |  |  |`;
+  // T11 : un rapprochement proposé qui n'est pas un accord se dit dans la cellule « Vu par » : le groupe est vu par ses seules sources d'accord, le voisin est à confirmer.
+  const vuPar = (g) => `${g.sources.length}${g.a_confirmer && g.a_confirmer.length ? ` (rapprochement à confirmer avec le n° ${g.a_confirmer.map((x) => x.n).join(", ")})` : ""}`;
+  const ligne = (g, i) => `| ${i + 1} | ${g.gravite} | ${cellule(masquer(g.titre))} | ${cellule(masquer(g.lieu || "—"))} | ${lettres(g)} | ${vuPar(g)} | ${cellule(extraits(g))} |  |  |`;
   const entete = "| N° | Gravité | Constat | Lieu | Sources | Vu par | Extraits | Retenu ou écarté | Preuve |\n|---|---|---|---|---|---|---|---|---|";
   const principaux = groupes.filter((g) => g.gravite !== "mineur"), mineurs = groupes.filter((g) => g.gravite === "mineur");
   lignes.push("# Arbitrage à l'aveugle du Trio", "",
     `Sources : ${Object.values(etiquette).sort().join(", ")}, tirées au hasard. La correspondance se lit après l'arbitrage, champ \`revelation\` de ${revelation}.`, "",
     `Matrice : vu par 3 : ${mat.vu_par_3} ; vu par 2 : ${mat.vu_par_2} ; vu par 1 : ${mat.vu_par_1}.`, "",
     ...(details ? [`Détail anonyme de chaque constat, par étiquette (titre, lieu, extrait, preuve, proposition) : ${details}.`, ""] : []),
-    ...(annexe ? [`Les extraits cités sur projet/ se vérifient dans l'annexe au commit ${annexe.commit.slice(0, 12)}, lue par git show.`, ""] : []),
+    ...(annexe ? [`Les extraits cités sur projet/ se vérifient dans l'annexe au commit ${annexe.commit.slice(0, 12)}, lue par git show.${annexe.exclure && annexe.exclure.length ? ` ${annexe.exclure.length} motif(s) --exclure relayé(s) du lancement : un extrait sur un fichier qu'ils excluent est « hors de la vue des tiers » (les tiers ne l'ont pas reçu) et ne compte pas comme vérifié.` : ""}`, ""] : []),
     ...(sourcesEcartees.length ? [`Source(s) écartée(s), hors des groupes et de la matrice : ${sourcesEcartees.map((x) => `${x.etiquette} (verdict ${x.verdict} du lanceur)`).join(", ")}.`, ""] : []),
-    `Contrôle des extraits de la réponse de Claude : ${ctlClaude.joue ? `${ctlClaude.verdict} (${ctlClaude.controle_extraits.verifies ?? 0} vérifié(s), ${(ctlClaude.controle_extraits.introuvables || []).length} introuvable(s), ${(ctlClaude.controle_extraits.non_verifiables || []).length} non vérifiable(s))` : `non joué : ${ctlClaude.motif}`}.`, "",
+    `Contrôle des extraits de la réponse de Claude : ${ctlClaude.joue ? `${ctlClaude.verdict} (${ctlClaude.controle_extraits.verifies ?? 0} vérifié(s), ${(ctlClaude.controle_extraits.introuvables || []).length} introuvable(s), ${(ctlClaude.controle_extraits.non_verifiables || []).length} non vérifiable(s)${ctlClaude.controle_extraits.hors_vue_des_tiers ? `, ${ctlClaude.controle_extraits.hors_vue_des_tiers} hors de la vue des tiers` : ""})` : `non joué : ${ctlClaude.motif}`}.`, "",
     "Règles : un constat vu par une seule source se recompte à la source avant d'être retenu. Aucun constat posé sur un extrait introuvable n'est retenu. Un défaut grave écarté remonte au porteur, avec sa preuve. La colonne Preuve cite le fichier et la ligne relus, ou la mesure rejouée.", "",
+    ...(groupes.some((g) => g.a_confirmer && g.a_confirmer.length) ? ["Un accord ne se compte qu'entre extraits vérifiés et défauts concordants. Un rapprochement « à confirmer » (même lieu sans titre commun, ou extrait non vérifié) est une proposition : il ne fait pas « vu par 2 » ; l'arbitrage relit les 2 constats à la source, puis les rapproche ou les laisse séparés.", ""] : []),
     "## Défauts graves, majeurs et non classés", "", entete, ...principaux.map(ligne), "");
   if (mineurs.length) lignes.push("## Défauts mineurs", "", entete, ...mineurs.map((g, i) => ligne(g, principaux.length + i)), "");
   return lignes.join("\n");
@@ -326,7 +404,7 @@ const MODELE_DANS_OCTETS = new RegExp(motifModeles(true).source, "i");
 
 /**
  * V10 : copie un dossier de livrables de conception vers `dest`, sans fichier ni texte qui nomme un modèle : un nom de fichier ou de dossier, et
- * le contenu des fichiers texte, passent par `masquer(…, "anon")`, le même mot partout, de sorte que les liens d'une page (feuille de style,
+ * le contenu des fichiers texte, passent par `masquer(…, "anon", { strict: true })` (R1 : le mode strict masque aussi un nom collé de part et d'autre à des caractères de chemin), le même mot partout, de sorte que les liens d'une page (feuille de style,
  * image) se résolvent encore. Ni `.git`, ni `node_modules`, ni `.env` ni `.env.*` (à toute profondeur). Rend { fichiers, binaires } : `binaires`
  * liste les fichiers non texte dont les octets portent encore un nom de modèle (métadonnées d'image, police) : ils se copient intacts et se signalent.
  */
@@ -337,14 +415,14 @@ export function copierAnonyme(source, dest) {
     const pris = new Set();
     for (const e of readdirSync(src, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       if (IGNORES_COPIE(e.name)) continue;
-      const nom = masquer(e.name, "anon");
+      const nom = masquer(e.name, "anon", { strict: true });
       if (pris.has(nom.toLowerCase())) throw new Error(`deux fichiers deviennent « ${nom} » une fois anonymisés, sous « ${rel || "." } »`);
       pris.add(nom.toLowerCase());
       const s = join(src, e.name), d = join(dst, nom), r = rel ? `${rel}/${nom}` : nom;
       if (e.isDirectory()) { marche(s, d, r); continue; }
       if (!e.isFile()) continue;
       fichiers++;
-      if (EXT_TEXTE.has(extname(e.name).toLowerCase())) writeFileSync(d, masquer(readFileSync(s, "utf8"), "anon"));
+      if (EXT_TEXTE.has(extname(e.name).toLowerCase())) writeFileSync(d, masquer(readFileSync(s, "utf8"), "anon", { strict: true }));
       else { copyFileSync(s, d); if (MODELE_DANS_OCTETS.test(readFileSync(s).toString("latin1"))) binaires.push(r); }
     }
   };
@@ -528,7 +606,7 @@ function principal() {
   const refus = (message) => { process.stdout.write(JSON.stringify({ verdict: "REFUS", message }, null, 1) + "\n"); process.exit(2); };
   if (args.includes("--clore") || args.includes("--bilan")) principalArbitrage(args, refus);   // T6 : le journal d'arbitrage
   const variantes = args.includes("--variantes");
-  const CONNUES = variantes ? ["--claude", "--codex", "--antigravity", "--sortie", "--revelation"] : ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md", "--details", "--etat", "--annexe", "--commit"];
+  const CONNUES = variantes ? ["--claude", "--codex", "--antigravity", "--sortie", "--revelation"] : ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md", "--details", "--etat", "--annexe", "--commit", "--exclure"];
   for (let i = 0; i < args.length; i += 2) {
     if (args[i] === "--variantes") { i--; continue; }
     if (!CONNUES.includes(args[i])) refus(`option inconnue${variantes ? " avec --variantes" : ""} : ${args[i]} (attendues : ${variantes ? "--variantes, " : ""}${CONNUES.join(", ")})`);
@@ -545,6 +623,12 @@ function principal() {
   if (!!opt("--annexe") !== !!opt("--commit")) refus("--annexe et --commit vont ensemble : le dépôt de l'annexe et le commit figé du lancement (`annexe.commit` de la sortie de trio.mjs)");
   if (opt("--annexe") && !existsSync(opt("--annexe"))) refus(`--annexe : dossier absent (${opt("--annexe")}), le dépôt git de l'annexe`);
   const annexe = opt("--annexe") ? { depot: resolve(opt("--annexe")), commit: opt("--commit") } : null;
+  // R2 : les motifs --exclure du lancement (répétables), relayés par la commande de trio.mjs ; ils ne vont qu'avec l'annexe, comme chez le lanceur.
+  const exclure = args.flatMap((a, i) => (a === "--exclure" ? [args[i + 1]] : []));
+  if (exclure.length && !annexe) refus("--exclure ne va qu'avec --annexe <dépôt git> et --commit : les motifs écartent des fichiers de l'annexe projet/");
+  const motifsExclus = compilerMotifs(exclure);
+  if (motifsExclus.message) refus(motifsExclus.message);
+  const horsVue = exclure.length ? creerHorsVue(motifsExclus, resolve(opt("--dossier"))) : null;
   const entrees = {};
   for (const s of SOURCES) {
     const f = opt(`--${s}`);
@@ -585,13 +669,16 @@ function principal() {
   // une réponse refusée) ne ferait que faire passer un constat de « vu par 1 » à « vu par 2 ». La sortie la nomme par son étiquette.
   const ecartees = sources.filter((s) => ["FAIL", "REFUS"].includes(entrees[s].verdict));
   const retenues = sources.filter((s) => !ecartees.includes(s));
-  const parSource = retenues.map((s) => ({ source: s, constats: extraireConstats(entrees[s].json).map((c) => ({ ...c, etat_extrait: etatExtrait(c, entrees[s].controle) })) }));
+  const parSource = retenues.map((s) => ({ source: s, constats: extraireConstats(entrees[s].json).map((c) => ({ ...c, etat_extrait: etatExtrait(c, entrees[s].controle, horsVue) })) }));
+  // R2 : les extraits de Claude que le contrôle a trouvés exacts, sur un fichier exclu : retirés des « vérifiés » du contrôle, comptés à part.
+  const horsVueClaude = (parSource.find((p) => p.source === "claude") || { constats: [] }).constats.filter((c) => c.etat_extrait === "hors de la vue des tiers").length;
+  if (ctlClaude.joue && horsVueClaude) ctlClaude.controle_extraits = { ...ctlClaude.controle_extraits, verifies: Math.max(0, (ctlClaude.controle_extraits.verifies ?? 0) - horsVueClaude), hors_vue_des_tiers: horsVueClaude };
   const groupes = regrouper(parSource);
   const mat = matrice(groupes, retenues);
   const sortie = resolve(opt("--sortie") || join(tmpdir(), `confronter-${new Date().toISOString().replace(/[:.]/g, "-")}.json`));
   // T4 : titre et lieu masqués sur la sortie standard aussi (et dans le fichier --sortie, qui en reprend le corps) ; seuls `revelation` et les comptes y nomment les sources.
   const aveugle = (g, i) => ({ n: i + 1, gravite: g.gravite, titre: masquer(g.titre), lieu: g.lieu === null ? null : masquer(g.lieu), sources: g.sources.map((s) => etiquette[s]).sort(), vu_par: g.sources.length,
-    extraits: Object.fromEntries(g.membres.map((m) => [etiquette[m.source], m.etat_extrait])) });
+    extraits: Object.fromEntries(g.membres.map((m) => [etiquette[m.source], m.etat_extrait])), ...(g.a_confirmer.length ? { a_confirmer: g.a_confirmer } : {}) });
   // V9 (interface 9) : ni la sortie standard ni le tableau ne portent de compte par étiquette (le compte de Claude le désigne) ; ils vont au seul
   // fichier --sortie, à côté de la révélation.
   const { par_source: parSourceMat, ...matAveugle } = mat;
@@ -611,11 +698,11 @@ function principal() {
   const corps = {
     verdict: motifs.length ? "PARTIEL" : "PASS", ...(motifs.length ? { motif: motifs.join(" ; ") } : {}),
     sources: Object.values(etiquette).sort(), sources_ecartees: sourcesEcartees.map((x) => x.etiquette), constats: groupes.map(aveugle), matrice: matAveugle,
-    controle_extraits_claude: ctlClaude.joue ? { joue: true, verdict: ctlClaude.verdict, verifies: ctlClaude.controle_extraits.verifies ?? 0, introuvables: (ctlClaude.controle_extraits.introuvables || []).length, non_verifiables: (ctlClaude.controle_extraits.non_verifiables || []).length } : ctlClaude,
+    controle_extraits_claude: ctlClaude.joue ? { joue: true, verdict: ctlClaude.verdict, verifies: ctlClaude.controle_extraits.verifies ?? 0, introuvables: (ctlClaude.controle_extraits.introuvables || []).length, non_verifiables: (ctlClaude.controle_extraits.non_verifiables || []).length, ...(horsVueClaude ? { hors_vue_des_tiers: horsVueClaude } : {}) } : ctlClaude,
     tableau: opt("--md") ? resolve(opt("--md")) : null, details: opt("--details") ? resolve(opt("--details")) : null,
     ...(sceauClaude ? { sceau_claude: sceauClaude } : {}),
   };
-  if (opt("--md")) writeFileSync(opt("--md"), tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation: sortie, sourcesEcartees, details: corps.details, annexe }) + "\n");
+  if (opt("--md")) writeFileSync(opt("--md"), tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation: sortie, sourcesEcartees, details: corps.details, annexe: annexe && { ...annexe, exclure } }) + "\n");
   if (opt("--details")) writeFileSync(opt("--details"), detailMarkdown({ groupes, etiquette }) + "\n");
   writeFileSync(sortie, JSON.stringify({ ...corps, comptes_par_etiquette: comptesParEtiquette, revelation: Object.fromEntries(Object.entries(etiquette).map(([s, l]) => [l, s]).sort()) }, null, 1) + "\n");
   process.stdout.write(JSON.stringify({ ...corps, revelation: { fichier: sortie, consigne: "la correspondance des étiquettes se lit après l'arbitrage, jamais avant" } }, null, 1) + "\n");

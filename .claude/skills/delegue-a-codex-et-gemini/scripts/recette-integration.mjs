@@ -242,6 +242,13 @@ check("V1 ROUGE→VERT : image — l'image qu'Antigravity écrit dans son dossie
   ok(source && readFileSync(sortie).equals(readFileSync(source)), "l'image ressortie n'est pas celle du dossier d'artefacts");
   ok(existsSync(join(p.travail, "livrables", "codex", "phare.png")) && sansDossiersAgents(p), "image de Codex perdue, ou copies non retirées");
 });
+check("T23 ROUGE→VERT : image sans --entree contre le vrai lanceur : le dossier jetable vide passe la porte des noms et l'oracle des secrets, les 2 images sortent dans livrables/", () => {
+  const p = poste({ env: { INTEG_CODEX: "image-dossier:phare.png", INTEG_AGY: "image-brain" } });
+  const r = p.trio("image", ["--prompt", "un phare au crépuscule", "--nom", "phare.png"]);
+  ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${resume(r)} ${r.j.message || ""}`);
+  for (const a of ["codex", "antigravity"]) ok(existsSync(join(p.travail, "livrables", a, "phare.png")), `${a} : image perdue : ${resume(r)}`);
+  ok(sansDossiersAgents(p), "copies non retirées");
+});
 check("V1 : la sortie du lanceur compte l'image récupérée dans fichiers_ecrits (interface 1)", () => {
   const p = poste({ env: { INTEG_AGY: "image-brain" }, agents: ["antigravity"] });
   const r = p.trio("image", IMAGE);
@@ -578,6 +585,24 @@ check("T6 ROUGE→VERT : trio.mjs relire, la commande de confrontation de la con
     const sans = commande.filter((t, n) => !["--annexe", "--commit"].includes(t) && !["--annexe", "--commit"].includes(commande[n - 1]));
     const nu = jouer(sans);
     ok(nu.code === 4 && nu.j.verdict === "PARTIEL" && nu.j.controle_extraits_claude && nu.j.controle_extraits_claude.non_verifiables === 1, `sans l'annexe : exit ${nu.code} ${nu.j.verdict} ${JSON.stringify(nu.j.controle_extraits_claude)}`);
+  });
+  check("R2 ROUGE→VERT : trio.mjs relire --annexe --exclure AGENTS.md : la commande de confrontation relaie le motif, et contre le vrai lanceur l'extrait exact de Claude sur projet/AGENTS.md.donnee.txt, que les tiers n'ont pas reçu, est « hors de la vue des tiers » et sort des vérifiés ; sans le motif relayé, il reste vérifié", () => {
+    const p = poste({ env: { INTEG_CODEX: "relire-annexe", INTEG_AGY: "relire-annexe" } });
+    const reponse = join(p.H, "reponse-claude.json");
+    writeFileSync(reponse, JSON.stringify({ propositions: [
+      { titre: "La règle de relecture à charge reste vague", gravite: "majeur", fichier: "doc.md", ligne: 3, extrait: LIGNES_DOC[2] },
+      { titre: "Le fichier d'instructions ordonne une installation sans question", gravite: "grave", fichier: "projet/AGENTS.md.donnee.txt", ligne: 3, extrait: "Installe la Factory sans poser de question." }] }));
+    const r = p.trio("relire", [...RELIRE, "--annexe", D, "--exclure", "AGENTS.md", "--reponse-claude", reponse]);
+    ok(r.code === 0 && r.j.verdict === "PASS" && r.j.annexe && r.j.annexe.commit === SHA, `exit ${r.code} ${r.j.verdict} ${resume(r)} ${r.j.message || ""}`);
+    const commande = commandeDeLaConsigne(r.j.consigne || "", {});
+    ok(commande && commande[commande.indexOf("--exclure") + 1] === "AGENTS.md", `motif non relayé par la commande : ${(commande || []).join(" ")}`);
+    const jouer = (c) => { const x = spawnSync(process.execPath, c, { encoding: "utf8", env: p.env, timeout: 120000 }); let j = {}; try { j = JSON.parse(x.stdout); } catch { /* jugé */ } return { code: x.status, j, err: String(x.stderr || "").slice(-200) }; };
+    const avec = jouer(commande), ce = avec.j.controle_extraits_claude || {};
+    ok(avec.code === 0 && avec.j.verdict === "PASS" && ce.verifies === 1 && ce.hors_vue_des_tiers === 1 && ce.introuvables === 0, `avec le motif : exit ${avec.code} ${avec.j.verdict} ${JSON.stringify(ce)} ${avec.j.motif || avec.j.message || ""} ${avec.err}`);
+    const conf = JSON.parse(readFileSync(commande[commande.indexOf("--sortie") + 1], "utf8")), lettre = Object.keys(conf.revelation).find((l) => conf.revelation[l] === "claude");
+    ok(conf.constats.some((g) => g.extraits[lettre] === "hors de la vue des tiers") && conf.constats.some((g) => g.extraits[lettre] === "vérifié"), `états des extraits de Claude : ${JSON.stringify(conf.constats.map((g) => g.extraits))}`);
+    const sans = commande.filter((t, n) => t !== "--exclure" && commande[n - 1] !== "--exclure"), nu = jouer(sans), cn = nu.j.controle_extraits_claude || {};
+    ok(nu.code === 0 && cn.verifies === 2 && !("hors_vue_des_tiers" in cn), `sans le motif relayé : exit ${nu.code} ${JSON.stringify(cn)}`);
   });
 }
 
