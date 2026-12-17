@@ -12,5 +12,18 @@
    "choix": "150 s, soit 1,6 fois le plus grand excès apparié (95 s). Le cas à 603 s sur 698 passerait à 603 s sur 848 (71 %), le cas à 320 s sur 410 à 320 s sur 560 (57 %).",
    "non_mesure": "Une annexe d'une autre taille que 1 600 fichiers environ (le forfait est fixe, il ne suit pas le nombre de fichiers) ; une entrée de plus de 1 189 Ko avec annexe ; l'effet de l'annexe sur un délai explicite. À remesurer avec le journal quand 10 gestes à annexe de tailles différentes y figurent."
   }
+ },
+ "depots": {
+  "_commentaire": "Exclusions d'annexe par dépôt (T7 de la revue 20261217a). La clé est le nom du dossier du dépôt principal (le dossier qui porte .git, même quand l'annexe est tirée d'un arbre de travail lié). Chaque entrée : exclure (motifs de --exclure, qui s'ajoutent à ceux de la ligne de commande), date et source. Un motif sans effet est signalé dans annexe.exclusions_depot.sans_effet : la liste est périmée.",
+  "digit-ai-forge-agents": {
+   "exclure": [
+    ".claude/skills/quality-oracles/fixtures/secrets-red.txt",
+    ".claude/skills/quality-oracles/scripts/oracle-secrets.mjs",
+    ".claude/skills/quality-oracles/references/registre-oracles.md",
+    ".claude/skills/make-it-better/scripts/recette-reelle.mjs"
+   ],
+   "date": "2026-12-17",
+   "source": "Constats bloquants de oracle-secrets.mjs (quality-oracles 2.59.0) sur l'annexe de digit-ai-forge-agents au commit 7396365, relevés le 17/12/2026 : 6 constats dans 4 fichiers, tous des faux positifs lus un par un (la fixture rouge de l'oracle, ses propres expressions, un exemple de sa documentation, une valeur d'essai d'une recette de skill, lue dans son contexte). Ce sont les 4 --exclure que le lancement de la revue 20261217a a dû poser ; la note 20261216c du pilot en avait posé 5 sur le même dépôt."
+  }
  }
 }

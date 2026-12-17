@@ -1231,6 +1231,88 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
     ok(sansValeur(r), "la sortie répète la valeur");
   });
 
+  // T7 (revue 20261217a) — un refus de l'oracle des secrets se lit et se corrige sans rejouer l'oracle à la main ; l'annexe écarte ce que l'oracle ne lit pas.
+  const depotT7 = (nom, fichiers) => {
+    const r = join(T, `depot-${nom}`); mkdirSync(r, { recursive: true });
+    gitF(r, "init", "-q");
+    for (const [f, c] of Object.entries(fichiers)) { mkdirSync(dirname(join(r, f)), { recursive: true }); writeFileSync(join(r, f), c); }
+    gitF(r, "add", "-A", "-f"); gitF(r, "commit", "-q", "-m", "fixture de T7");
+    return r;
+  };
+  check("T7 ROUGE→VERT : un refus de l'oracle des secrets donne, pour chaque constat bloquant, fichier, ligne, règle et acceptabilité (controle_secrets.detail), jamais la valeur ; le message les cite et son remède nomme --secrets-acceptes avec la forme exacte et --exclure ; le remède proposé, rejoué avec son motif, fait passer", () => {
+    const p = poste();
+    const d = dossier("t7-detail", { ...CONF, "jeton.txt": `# jeton\ncle ${GHP}\n` });
+    const r = blanc(p, d, null);
+    const c = r.j.controle_secrets || {}, det = Array.isArray(c.detail) ? c.detail : [];
+    ok(r.code === 2 && c.verdict === "REFUS" && c.constats === 2 && det.length === 2, `exit ${r.code} ${JSON.stringify(c)}`);
+    const a = det.find((x) => x.fichier === "config.txt"), b = det.find((x) => x.fichier === "jeton.txt");
+    ok(a && a.ligne === 3 && a.regle === "affectation-en-clair" && a.acceptable === true, `config.txt : ${JSON.stringify(a)}`);
+    ok(b && b.ligne === 2 && b.regle === null && b.acceptable === false, `jeton.txt : ${JSON.stringify(b)}`);
+    const m = r.j.message || "";
+    ok(/config\.txt:3 \(affectation-en-clair, acceptable\)/.test(m) && /jeton\.txt:2 \(règle non nommée, non acceptable\)/.test(m), `message sans ligne ni règle : ${m}`);
+    ok(/--secrets-acceptes/.test(m) && m.includes('{"fichier":"config.txt","ligne":3,"regle":"affectation-en-clair","motif":"') && /--exclure/.test(m), `remède sans la forme exacte de --secrets-acceptes ni --exclure : ${m}`);
+    ok(sansValeur(r), "la sortie répète la valeur");
+    // Le remède se joue tel quel : l'entrée proposée, le motif écrit, sur le dossier qui ne porte que ce constat.
+    const d2 = dossier("t7-rejeu", CONF);
+    const refus = blanc(p, d2, null);
+    const proposes = (refus.j.controle_secrets || {}).acceptes_proposes || [];
+    ok(proposes.length === 1 && proposes[0].fichier === "config.txt" && proposes[0].ligne === 3 && proposes[0].regle === "affectation-en-clair", `entrée proposée : ${JSON.stringify(proposes)}`);
+    const rejeu = blanc(p, d2, acceptes("t7-rejeu", proposes.map((e) => ({ ...e, motif: MOTIF }))));
+    ok(rejeu.code === 0 && rejeu.j.controle_secrets.verdict === "PASS" && rejeu.j.controle_secrets.acceptes.length === 1, `rejeu du remède : exit ${rejeu.code} ${JSON.stringify(rejeu.j.controle_secrets)} ${rejeu.j.message || ""}`);
+  });
+  check("T7 ROUGE→VERT : le gabarit de motif que propose le refus (« <à écrire : …> »), recopié tel quel dans --secrets-acceptes, est refusé en code 2 : un emplacement entre chevrons ne dit pas pourquoi la valeur est factice", () => {
+    const p = poste();
+    const d = dossier("t7-chevrons", CONF);
+    const r = blanc(p, d, acceptes("t7-chevrons", [E("config.txt", 3, "affectation-en-clair", "<à écrire : pourquoi la valeur est factice>")]));
+    ok(r.code === 2 && /entre chevrons/.test(r.j.message || "") && /l'entrée n°1/.test(r.j.message || ""), `exit ${r.code} ${r.j.message}`);
+  });
+  check("T7 ROUGE→VERT : un constat de l'annexe se rend avec son chemin projet/…, et son remède --exclure donne le motif exact (le chemin du dépôt, sans projet/) ; le rejouer passe, l'exclusion comptée dans annexe.motifs ; un fichier de l'entrée n'a pas de --exclure à proposer", () => {
+    const D = depotT7("t7-annexe", { "config/cle.txt": `# c\n# d\npassword = "${MDP}"\n`, "src/a.mjs": "export const a = 1;\n" });
+    const p = poste();
+    const r = relire(p, dossier("t7-annexe", { "note.md": "x\n" }), ["--a-blanc", "--annexe", D], sansGitleaks);
+    const det = (r.j.controle_secrets && r.j.controle_secrets.detail) || [];
+    ok(r.code === 2 && det.length === 1 && det[0].fichier === "projet/config/cle.txt" && det[0].ligne === 3 && det[0].regle === "affectation-en-clair" && det[0].exclure === "config/cle.txt", `exit ${r.code} ${JSON.stringify(r.j.controle_secrets)}`);
+    ok((r.j.message || "").includes('--exclure "config/cle.txt"') && sansValeur(r), `message : ${r.j.message}`);
+    const e = relire(p, dossier("t7-annexe-rejeu", { "note.md": "x\n" }), ["--a-blanc", "--annexe", D, "--exclure", "config/cle.txt"], sansGitleaks);
+    ok(e.code === 0 && e.j.controle_secrets.verdict === "PASS" && e.j.annexe.motifs["config/cle.txt"] === 1, `rejeu de --exclure : exit ${e.code} ${JSON.stringify(e.j.annexe)} ${e.j.message || ""}`);
+    const dossierSale = blanc(p, dossier("t7-entree", CONF), null);
+    ok(dossierSale.j.controle_secrets.detail[0] && !("exclure" in dossierSale.j.controle_secrets.detail[0]), `un fichier de l'entrée porte un exclure : ${JSON.stringify(dossierSale.j.controle_secrets.detail)}`);
+  });
+  check("T7 ROUGE→VERT : l'annexe écarte dist/, build/ et .venv/ à toute profondeur, que l'oracle des secrets ne lit pas, chacun compté à part (exclus.dist, exclus.build, exclus.venv) ; un fichier dont le nom seul ressemble (docs/build.md) reste", () => {
+    const D = depotT7("t7-dist", { "dist/a.js": "export const a = 1;\n", "build/b.js": "export const b = 1;\n", ".venv/lib/c.py": "c = 1\n", "src/dist/d.js": "export const d = 1;\n", "src/ok.mjs": "export const ok = 1;\n", "docs/build.md": "# Construire\n" });
+    const p = poste();
+    const d = dossier("t7-dist", { "note.md": "x\n" });
+    const r = relire(p, d, ["--annexe", D]);
+    const e = (r.j.annexe && r.j.annexe.exclus) || {};
+    ok(r.code === 0 && e.dist === 2 && e.build === 1 && e.venv === 1 && r.j.annexe.fichiers === 2, `exit ${r.code} exclus ${JSON.stringify(e)} fichiers ${r.j.annexe && r.j.annexe.fichiers} ${r.j.message || ""}`);
+    ok(existsSync(join(d, "projet", "src", "ok.mjs")) && existsSync(join(d, "projet", "docs", "build.md")) && !existsSync(join(d, "projet", "dist")) && !existsSync(join(d, "projet", "build")) && !existsSync(join(d, "projet", ".venv")) && !existsSync(join(d, "projet", "src", "dist")), "dist/, build/ ou .venv/ est entré dans l'annexe, ou un fichier à garder en est sorti");
+  });
+  check("T7 ROUGE→VERT : la liste d'exclusions d'un dépôt est une donnée datée et sourcée (references/reglages-annexe.json, depots), lue par le lanceur : motifs appliqués et dits (annexe.exclusions_depot), motif sans effet signalé, --exclure en plus ; un arbre de travail lié retrouve la liste de son dépôt ; un dépôt absent de la liste n'a rien d'écarté", () => {
+    const reel = JSON.parse(readFileSync(join(SKILL_REEL, "references", "reglages-annexe.json"), "utf8"));
+    const fa = reel.depots && reel.depots["digit-ai-forge-agents"];
+    ok(fa && Array.isArray(fa.exclure) && fa.exclure.length > 0 && fa.exclure.every((m) => typeof m === "string" && m.trim()) && typeof fa.date === "string" && typeof fa.source === "string" && fa.source.length > 40, `entrée de forge-agents absente ou sans date ni source : ${JSON.stringify(fa)}`);
+    const D = depotT7("t7-liste", { "docs/exemple.md": "# Exemple\n", "src/a.mjs": "export const a = 1;\n", "fixtures/f.txt": "une fixture\n", "src/b.mjs": "export const b = 1;\n" });
+    const reglages = join(T, "reglages-t7-liste.json");
+    writeFileSync(reglages, JSON.stringify({ ...reel, depots: { "depot-t7-liste": { exclure: ["fixtures/", "docs/exemple.md", "inutile/**"], date: "2026-12-17", source: "recette de T7" } } }));
+    const p = poste();
+    const env = { AGENT_TIERS_REGLAGES_ANNEXE: reglages };
+    const d = dossier("t7-liste", { "note.md": "x\n" });
+    const r = relire(p, d, ["--annexe", D, "--exclure", "src/b.mjs"], { env });
+    const a = r.j.annexe || {};
+    ok(r.code === 0 && a.fichiers === 1 && existsSync(join(d, "projet", "src", "a.mjs")) && !existsSync(join(d, "projet", "fixtures")) && !existsSync(join(d, "projet", "docs", "exemple.md")) && !existsSync(join(d, "projet", "src", "b.mjs")), `exit ${r.code} annexe ${JSON.stringify(a)} ${r.j.message || ""}`);
+    ok(a.exclus.motifs === 3 && a.exclusions_depot && a.exclusions_depot.depot === "depot-t7-liste" && a.exclusions_depot.motifs.join() === "fixtures/,docs/exemple.md,inutile/**" && a.exclusions_depot.date === "2026-12-17" && a.exclusions_depot.sans_effet.join() === "inutile/**", `exclusions du dépôt : ${JSON.stringify(a.exclusions_depot)}, exclus ${JSON.stringify(a.exclus)}`);
+    const lie = join(T, "wt-t7-liste");
+    gitF(D, "worktree", "add", "-q", lie, "-b", "autre-t7");
+    const w = relire(p, dossier("t7-lie", { "note.md": "x\n" }), ["--a-blanc", "--annexe", lie], { env });
+    ok(w.code === 0 && w.j.annexe.exclusions_depot && w.j.annexe.exclusions_depot.depot === "depot-t7-liste" && w.j.annexe.fichiers === 2, `arbre lié : exit ${w.code} ${JSON.stringify(w.j.annexe)} ${w.j.message || ""}`);
+    const autre = depotT7("t7-autre", { "docs/exemple.md": "# Exemple\n", "src/a.mjs": "export const a = 1;\n" });
+    const s = relire(p, dossier("t7-autre", { "note.md": "x\n" }), ["--a-blanc", "--annexe", autre], { env });
+    ok(s.code === 0 && s.j.annexe.fichiers === 2 && !s.j.annexe.exclusions_depot, `dépôt hors liste : ${JSON.stringify(s.j.annexe)}`);
+    const bad = join(T, "reglages-t7-mauvais.json");
+    writeFileSync(bad, JSON.stringify({ ...reel, depots: { x: { exclure: "fixtures/", date: "2026-12-17", source: "recette de T7" } } }));
+    const m = relire(p, dossier("t7-mauvais", { "note.md": "x\n" }), ["--a-blanc", "--annexe", autre], { env: { AGENT_TIERS_REGLAGES_ANNEXE: bad } });
+    ok(m.code === 2 && /depots\.x/.test(m.j.message || "") && /réglages de l'annexe/.test(m.j.message || ""), `liste mal formée : exit ${m.code} ${m.j.message}`);
+  });
   check("TF-3256 ROUGE→VERT : une entrée dont le fichier, la ligne ou la règle est faux ne fait rien passer : REFUS (code 2), constat toujours compté, l'entrée rendue dans `acceptes_inutiles` avec sa raison", () => {
     const p = poste();
     const d = dossier("acc-fausse", CONF);

@@ -126,7 +126,15 @@ gardent leur forme, et la règle des fichiers de test de l'oracle s'applique com
 - Verdict autre que PASS, code de sortie incohérent, oracle absent ou sortie illisible : `REFUS`, code 2, sans voie
   `NON_VERIFIE`. Le message dit le nombre de constats bloquants et les fichiers (`la consigne posée` pour la consigne), jamais
   la valeur ni le libellé de l'oracle.
-- La sortie porte `controle_secrets` {verdict, fichiers, constats, fichiers_en_cause, duree_ms, duree_copie_ms} ; `duree_ms`
+- **Un refus se lit et se corrige sans rejouer l'oracle (T7, revue 20261217a).** Le message liste chaque constat bloquant, dix au
+  plus, par fichier, ligne et règle, avec son acceptabilité (`config.txt:3 (affectation-en-clair, acceptable)`, ou `règle non
+  nommée, non acceptable` pour un format de jeton), puis les remèdes : `--secrets-acceptes <f.json>` avec la forme exacte de
+  l'entrée (`[{"fichier":"config.txt","ligne":3,"regle":"affectation-en-clair","motif":"<à écrire : …>"}]`), et pour un fichier de
+  l'annexe `--exclure "<chemin du dépôt>"`, sans `projet/`. `controle_secrets.detail` porte tous les constats, 200 au plus
+  (`detail_tronque` dit le reste) : {fichier, ligne, regle, acceptable, exclure pour l'annexe}, jamais la valeur ;
+  `controle_secrets.acceptes_proposes` donne les entrées acceptables, motif vide, à remplir. Un motif resté en chevrons est refusé
+  en code 2 : le gabarit que le refus propose ne dit pas pourquoi la valeur est factice.
+- La sortie porte `controle_secrets` {verdict, fichiers, constats, fichiers_en_cause, detail, duree_ms, duree_copie_ms} ; `duree_ms`
   mesure l'oracle seul.
 - Non jugé : ce que l'oracle ne lit pas, ses dossiers `node_modules`, `.git`, `.venv`, `dist` et `build`, et les binaires.
 - **Trois faux bloquants levés par l'oracle (TF-3256, quality-oracles 2.59.0).** Un en-tête de clé privée n'est bloquant que suivi
@@ -176,10 +184,19 @@ ajoute, consultable et non à relire.
   appel, la sortie découpée sur les tailles. Jamais l'arbre de travail : un fichier non suivi, ou modifié sans commit, n'entre pas
   tel qu'il est sur le disque. Mesuré sur forge-agents : 5,2 s pour 1 623 fichiers, contre 73 s estimées à un appel par fichier.
 - **Exclusions**, chacune comptée dans `annexe.exclus`, un fichier dans une seule catégorie, dans cet ordre : `git` (un segment
-  `.git`), `output` (`output/` à la racine), `node_modules` (à toute profondeur), `env` (`.env` et `.env.*`), `motifs` (détail par
+  `.git`), `output` (`output/` à la racine), `node_modules`, `dist`, `build` et `venv` (`.venv/`), chacun à toute profondeur
+  (T7 : l'oracle des secrets ne lit pas `dist/`, `build/` ni `.venv/`, ce qu'il ne lit pas ne part pas sans contrôle), `env` (`.env` et `.env.*`), `motifs` (détail par
   motif dans `annexe.motifs`), `liens` (liens symboliques), `sous_modules`, `reserves` (`INDEX-ANNEXE.txt` à la racine), `taille`
   (plus de 5 Mo), `binaires` (octet nul dans les 8 premiers Ko), `collisions` (2 chemins qui ne diffèrent que par la casse),
   `ecriture_impossible` (nom refusé par le système de fichiers).
+- **Liste d'exclusions par dépôt (T7, revue 20261217a).** `references/reglages-annexe.json`, clé `depots`, donnée datée et
+  sourcée (loi 4) : le nom du dossier du dépôt principal (celui qui porte `.git`, même quand l'annexe est tirée d'un arbre de
+  travail lié) donne une liste de motifs qui s'ajoute à `--exclure`. La sortie dit ce qui a été appliqué, `annexe.exclusions_depot`
+  {depot, motifs, date, sans_effet} ; un motif sans effet est une liste périmée. Entrée de `digit-ai-forge-agents` au 17/12/2026 :
+  4 fichiers, tous des faux positifs de l'oracle des secrets (sa fixture rouge, ses expressions, un exemple de sa documentation,
+  une valeur d'essai de recette), relevés sur l'annexe au commit `7396365` : 6 constats bloquants avant la liste, aucun après
+  (mesuré par `--a-blanc --annexe`, 1 658 fichiers). Un dépôt absent de la liste n'a rien d'écarté. Un fichier qui contient un vrai
+  secret ne s'y range jamais : il se retire du dépôt.
 - **Fichiers d'instructions.** `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md` et `GEMINI.md`, à toute profondeur et sans égard à
   la casse, deviennent `<nom>.donnee.txt` (`annexe.renommes`) : un agent lit `AGENTS.md` comme une consigne.
 - **Index et consigne.** `projet/INDEX-ANNEXE.txt` liste chaque fichier de l'annexe, sa taille et ses lignes, pour Gemini qui ne

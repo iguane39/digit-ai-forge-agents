@@ -15,7 +15,7 @@
  * (un `git show` par fichier coûtait 42 ms, 73 s pour les 1 747 fichiers de forge-agents ; par lots, quelques appels). Jamais l'arbre de
  * travail : un fichier non suivi, ou modifié sans commit, n'entre pas tel qu'il est sur le disque.
  * Exclusions, chacune comptée (`exclus`), dans cet ordre, un fichier compté une fois : `.git` (un segment du chemin), `output/` à la
- * racine, `node_modules/` à toute profondeur, `.env` et `.env.*`, les motifs de --exclure, les liens symboliques (mode 120000), les
+ * racine, `node_modules/`, `dist/`, `build/` et `.venv/` à toute profondeur (T7 : l'oracle des secrets ne lit pas ces 3 derniers), `.env` et `.env.*`, les motifs de --exclure, les liens symboliques (mode 120000), les
  * sous-modules (160000), le nom réservé `INDEX-ANNEXE.txt` à la racine, plus de 5 Mo, binaire (octet nul dans les 8 premiers Ko), deux
  * chemins qui ne diffèrent que par la casse (le second ; Windows les confond), un nom que le système de fichiers refuse.
  * `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md` et `GEMINI.md`, à toute profondeur et sans égard à la casse, deviennent
@@ -28,13 +28,13 @@
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join, dirname, resolve } from "node:path";
+import { join, dirname, resolve, basename } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const DOSSIER_ANNEXE = "projet";
 export const INDEX_ANNEXE = "INDEX-ANNEXE.txt";
 export const TAILLE_MAX_ANNEXE = 5 * 1024 * 1024;
-export const CATEGORIES_EXCLUS = ["git", "output", "node_modules", "env", "motifs", "liens", "sous_modules", "reserves", "taille", "binaires", "collisions", "ecriture_impossible"];
+export const CATEGORIES_EXCLUS = ["git", "output", "node_modules", "dist", "build", "venv", "env", "motifs", "liens", "sous_modules", "reserves", "taille", "binaires", "collisions", "ecriture_impossible"];
 const INSTRUCTIONS = /^(?:agents|agents\.override|claude|gemini)\.md$/i;
 const SUFFIXE_DONNEE = ".donnee.txt";
 // Le skill intentions, frère de ce skill : son extraction depuis un commit figé est importée, jamais recopiée (consigne du lot, point 2).
@@ -42,7 +42,7 @@ const PREPARER_DOSSIER = join(dirname(dirname(dirname(fileURLToPath(import.meta.
 // Un lot de `git show` : la ligne de commande de Windows plafonne à 32 767 caractères, et la sortie se lit en mémoire.
 const LOT_CARACTERES = 24000, LOT_OCTETS = 64 * 1024 * 1024, LOT_FICHIERS = 400;
 
-const LIBELLES_EXCLUS = { git: ".git", output: "output/", node_modules: "node_modules/", env: ".env et .env.*", motifs: "motifs de --exclure", liens: "liens symboliques",
+const LIBELLES_EXCLUS = { git: ".git", output: "output/", node_modules: "node_modules/", dist: "dist/", build: "build/", venv: ".venv/", env: ".env et .env.*", motifs: "motifs de --exclure", liens: "liens symboliques",
   sous_modules: "sous-modules", reserves: "nom réservé INDEX-ANNEXE.txt", taille: "plus de 5 Mo", binaires: "binaires", collisions: "chemins qui ne diffèrent que par la casse",
   ecriture_impossible: "noms refusés par le système de fichiers" };
 /** Les exclusions non nulles, en clair : « output/ 1, binaires 2 », ou « aucun ». */
@@ -80,6 +80,19 @@ export function resoudreAnnexe(depot, commit) {
 }
 
 /**
+ * T7 (revue 20261217a) : le nom sous lequel les réglages de l'annexe (references/reglages-annexe.json, `depots`) connaissent un dépôt : le nom du dossier du
+ * dépôt PRINCIPAL, celui qui porte `.git`, même quand `depot` est un arbre de travail lié (`_wt-…`) dont le dossier porte un autre nom. Repli : le nom du
+ * dossier de `depot`. Rend une chaîne.
+ */
+export function identifiantDepot(depot) {
+  const c = git(depot, ["rev-parse", "--git-common-dir"], { encoding: "utf8" });
+  const brut = c.status === 0 ? String(c.stdout || "").trim() : "";
+  const commun = brut ? resolve(depot, brut) : null;
+  const principal = commun ? (basename(commun) === ".git" ? dirname(commun) : commun) : resolve(depot);
+  return basename(principal);
+}
+
+/**
  * Les motifs de --exclure, compilés : `*` dans un segment, `**` à travers les segments, `?` un caractère, sans égard à la casse. Un motif sans
  * « / » vise un nom de fichier ou de dossier à toute profondeur (`*.log`, `fixtures`) ; avec « / », un chemin depuis la racine du dépôt
  * (`docs/archive/**`, `scripts/*.py`) ; un « / » final vise un dossier et tout ce qu'il contient. Rend [{ motif, re }] ou { message }.
@@ -110,6 +123,12 @@ function exclusionAvantLecture(rel, mode, taille, motifs) {
   if (segments.includes(".git")) return { cat: "git" };
   if (segments[0] === "output" && segments.length > 1) return { cat: "output" };
   if (segments.slice(0, -1).includes("node_modules")) return { cat: "node_modules" };
+  // T7 (revue 20261217a) : dist/, build/ et .venv/, à toute profondeur, ne sont pas lus par l'oracle des secrets (sa liste de dossiers écartés) : un fichier
+  // qu'il ne lit pas ne part pas chez un tiers sans contrôle. Même règle de dossier que node_modules, nom exact et casse comprise, comme l'oracle.
+  const dossiers = segments.slice(0, -1);
+  if (dossiers.includes("dist")) return { cat: "dist" };
+  if (dossiers.includes("build")) return { cat: "build" };
+  if (dossiers.includes(".venv")) return { cat: "venv" };
   if (/^\.env(\..*)?$/i.test(base)) return { cat: "env" };
   const m = motifs.find((x) => x.re.test(rel));
   if (m) return { cat: "motifs", motif: m.motif };

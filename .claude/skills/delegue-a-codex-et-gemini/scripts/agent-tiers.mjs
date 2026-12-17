@@ -105,6 +105,10 @@
  *   si une entrée le nomme exactement par fichier, ligne et règle ; seules `generic-api-key` (gitleaks) et `affectation-en-clair` (scanner intégré) sont
  *   acceptables, toute autre règle reste un REFUS, même nommée. Une entrée qui ne correspond à aucun constat ne bloque pas : `controle_secrets.acceptes_inutiles`.
  *   La sortie porte `controle_secrets.acceptes` (fichier, ligne, règle, motif, jamais la valeur) ; le journal ajoute le seul nombre `secrets_acceptes`.
+ *   T7 (revue 20261217a) : un REFUS de l'oracle des secrets dit chaque constat (`controle_secrets.detail` {fichier, ligne, regle, acceptable, exclure pour l'annexe},
+ *   jamais la valeur ; le message en cite dix) et ses remèdes avec la forme exacte : --secrets-acceptes (`acceptes_proposes`, motif à écrire : un motif resté
+ *   en chevrons est refusé) et --exclure. L'annexe écarte aussi dist/, build/ et .venv/ (que l'oracle ne lit pas) à toute profondeur, et applique la liste
+ *   d'exclusions du dépôt tenue dans references/reglages-annexe.json (`depots`, donnée datée et sourcée ; `annexe.exclusions_depot`).
  *   --a-blanc rend la commande construite sans rien lancer ni rien écrire dans le dossier (voie des recettes).
  *   --livrables <a,b> (concevoir) : les fichiers que le brief demande, relatifs au dossier ; sans cette
  *   option, les fichiers écrits pendant le geste tiennent lieu de livrables.
@@ -464,10 +468,15 @@ if (reste.includes("--annexe")) {
   try { moduleAnnexe = await import(new URL("./annexe.mjs", import.meta.url).href); } catch { refus("module de l'annexe absent (scripts/annexe.mjs à côté du lanceur) : --annexe ne peut pas se jouer"); }
   const r = moduleAnnexe.resoudreAnnexe(opt("--annexe"), opt("--commit"));
   if (r.message) refus(r.message);
-  annexe = await moduleAnnexe.extraireAnnexe({ depot: r.depot, commit: r.commit, motifs: valeurs("--exclure"), zone });
+  // T7 (revue 20261217a) : la liste d'exclusions du dépôt (donnée datée et sourcée, reglages-annexe.json) s'ajoute à celle de la ligne de commande ;
+  // un motif de la liste qui n'écarte plus rien est dit (`sans_effet`) : la liste est périmée.
+  const idDepot = moduleAnnexe.identifiantDepot(r.depot);
+  const duDepot = reglagesAnnexe.depots.get(idDepot.toLowerCase()) || null;
+  annexe = await moduleAnnexe.extraireAnnexe({ depot: r.depot, commit: r.commit, motifs: [...(duDepot ? duDepot.exclure : []), ...valeurs("--exclure")], zone });
   if (annexe.message) refus(annexe.message);
+  const exclusionsDepot = duDepot ? { depot: idDepot, motifs: duDepot.exclure, date: duDepot.date, sans_effet: moduleAnnexe.compilerMotifs(duDepot.exclure).map((x) => x.motif).filter((m) => !annexe.motifs[m]) } : null;
   annexeSortie = { depot: annexe.depot, commit: annexe.commit, fichiers: annexe.fichiers, ko: Math.ceil(annexe.octets / 1024), exclus: annexe.exclus,
-    ...(Object.keys(annexe.motifs).length ? { motifs: annexe.motifs } : {}), renommes: annexe.renommes, index: INDEX_ANNEXE };
+    ...(Object.keys(annexe.motifs).length ? { motifs: annexe.motifs } : {}), ...(exclusionsDepot ? { exclusions_depot: exclusionsDepot } : {}), renommes: annexe.renommes, index: INDEX_ANNEXE };
 }
 // La vue : les fichiers tels que l'agent les verra, { rel, chemin }. Les fichiers réservés que le lanceur va (ré)écrire n'en font pas partie.
 const reserve = (rel) => rel === FICHIER_CONSIGNE || (entreesCorrespondance !== null && rel === FICHIER_CORRESPONDANCE);
@@ -1233,8 +1242,8 @@ function controlerSecrets(vueSecrets, texteFinal) {
   const base = { fichiers: vueSecrets.length + 1 };
   let dureeCopie = 0, dureeOracle = 0;
   const remede = "Retirer le secret du dossier jetable ou de la consigne, puis relancer ; la valeur n'est pas répétée ici.";
-  const fermer = (motif, plus = {}, avecRemede = false) => ({ controle: { verdict: "REFUS", ...base, ...plus, motif, duree_ms: dureeOracle, duree_copie_ms: dureeCopie },
-    message: `${motif} : l'envoi à ${NOMS[agent]} est refusé.${avecRemede ? ` ${remede}` : ""}` });
+  const fermer = (motif, plus = {}, avecRemede = false, details = "") => ({ controle: { verdict: "REFUS", ...base, ...plus, motif, duree_ms: dureeOracle, duree_copie_ms: dureeCopie },
+    message: `${motif}${details} : l'envoi à ${NOMS[agent]} est refusé.${avecRemede ? ` ${typeof avecRemede === "string" ? avecRemede : remede}` : ""}` });
   if (!existsSync(ORACLE_SECRETS)) return fermer(`oracle des secrets absent (${ORACLE_SECRETS}) : le skill quality-oracles est attendu à côté de ce skill`);
   const racine = join(zone, "secrets");
   try {
@@ -1302,8 +1311,30 @@ function controlerSecrets(vueSecrets, texteFinal) {
     } : {};
     if (!restants.length) return { controle: { verdict: "PASS", ...base, ...acceptation, duree_ms: dureeOracle, duree_copie_ms: dureeCopie } };
     const enCause = [...new Set(restants.map((x) => situer(x.where)))];
+    // T7 (revue 20261217a) : chaque constat restant se dit par fichier, ligne et règle, avec son acceptabilité et, dans l'annexe, le motif --exclure exact ;
+    // jamais la valeur ni le libellé de l'oracle (sa règle ne se recopie que si elle a la forme d'un identifiant). Au plus 200 constats dans la sortie.
+    const detailComplet = restants.map((x) => {
+      const rel = relatif(x.where), ligne = ligneDe(x);
+      const regle = typeof x.regle === "string" && /^[A-Za-z0-9._-]{1,60}$/.test(x.regle) ? x.regle : null;
+      const dansAnnexe = rel !== null && rel.startsWith(`${DOSSIER_ANNEXE}/`);
+      return { fichier: rel, ligne, regle, acceptable: regleAcceptable(x) !== null, ...(dansAnnexe ? { exclure: rel.slice(DOSSIER_ANNEXE.length + 1) } : {}) };
+    });
+    const detail = detailComplet.slice(0, 200);
+    const lieu = (d) => `${d.fichier === null ? "un emplacement que l'oracle ne situe pas" : d.fichier === FICHIER_CONSIGNE ? "la consigne posée" : d.fichier}${d.ligne ? `:${d.ligne}` : ""}`;
+    const dit = (d) => `${lieu(d)} (${d.regle || "règle non nommée"}, ${d.acceptable ? "acceptable" : "non acceptable"})`;
+    const acceptables = detailComplet.filter((d) => d.acceptable && d.fichier !== null && d.ligne);
+    const proposes = acceptables.slice(0, 200).map((d) => ({ fichier: d.fichier, ligne: d.ligne, regle: d.regle, motif: "" }));
+    const exclusables = detailComplet.filter((d) => d.exclure);
+    const exemple = acceptables.length ? JSON.stringify([{ fichier: acceptables[0].fichier, ligne: acceptables[0].ligne, regle: acceptables[0].regle, motif: "<à écrire : pourquoi la valeur est factice>" }]) : null;
+    const remedes = [
+      acceptables.length ? `valeur factice sur une règle acceptable (${acceptables.length} constat(s)) : --secrets-acceptes <f.json>, un tableau JSON de la forme ${exemple}, dont le motif (${MOTIF_ACCEPTATION_MIN} caractères au moins, jamais laissé en chevrons) dit pourquoi la valeur est factice ; controle_secrets.acceptes_proposes en donne toutes les entrées, motif à écrire` : "",
+      exclusables.length ? `fichier de l'annexe qui n'a pas à partir (${exclusables.length} constat(s)) : --exclure avec le chemin du dépôt, sans ${DOSSIER_ANNEXE}/, par exemple --exclure "${exclusables[0].exclure}" ; une exclusion qui revient à chaque lancement se tient dans references/reglages-annexe.json` : `--exclure <motif> n'écarte que des fichiers de l'annexe ${DOSSIER_ANNEXE}/ (avec --annexe) : aucun constat n'y est, ceux du dossier jetable ou de la consigne se retirent à la source`,
+      "dans les autres cas : retirer le secret du dossier jetable ou de la consigne, puis relancer",
+    ].filter(Boolean);
+    const liste = detailComplet.slice(0, 10).map(dit).join(", ") + (detailComplet.length > 10 ? ` (+${detailComplet.length - 10}, controle_secrets.detail)` : "");
     return fermer(`oracle des secrets : ${restants.length} constat(s) bloquant(s) dans ${enCause.slice(0, 10).join(", ")}${enCause.length > 10 ? ` (+${enCause.length - 10})` : ""}${utilisees.size ? ` ; ${bloquants.length - restants.length} autre(s) accepté(s) par --secrets-acceptes` : ""}`,
-      { constats: restants.length, fichiers_en_cause: enCause, ...acceptation }, true);
+      { constats: restants.length, fichiers_en_cause: enCause, detail, ...(detailComplet.length > detail.length ? { detail_tronque: detailComplet.length - detail.length } : {}), ...(proposes.length ? { acceptes_proposes: proposes } : {}), ...acceptation },
+      `Remèdes, par constat : ${remedes.join(" ; ")}. La valeur n'est pas répétée ici.`, ` ; constats : ${liste}`);
   } finally { try { rmSync(racine, { recursive: true, force: true }); } catch { /* zone temporaire, que fin() retire aussi */ } }
 }
 
@@ -1587,7 +1618,17 @@ function lireReglagesAnnexe() {
   const d = j && j.delai_relire;
   if (!d || typeof d !== "object") incomplet("delai_relire manque");
   if (!Number.isInteger(d.forfait_annexe_s) || d.forfait_annexe_s < 0 || d.forfait_annexe_s > 1800) incomplet("delai_relire.forfait_annexe_s manque ou n'est pas un nombre entier de secondes de 0 à 1 800");
-  return { forfaitDelaiS: d.forfait_annexe_s };
+  // T7 : la liste d'exclusions par dépôt. Une clé qui commence par « _ » est un commentaire. Le nom du dépôt se cherche sans égard à la casse.
+  if (!j.depots || typeof j.depots !== "object" || Array.isArray(j.depots)) incomplet("depots manque ou n'est pas un objet {nom du dépôt: {exclure, date, source}}");
+  const depots = new Map();
+  for (const [nom, e] of Object.entries(j.depots)) {
+    if (nom.startsWith("_")) continue;
+    if (!e || typeof e !== "object" || Array.isArray(e)) incomplet(`depots.${nom} n'est pas un objet {exclure, date, source}`);
+    if (!Array.isArray(e.exclure) || !e.exclure.length || e.exclure.some((m) => typeof m !== "string" || !m.trim())) incomplet(`depots.${nom}.exclure manque ou n'est pas une liste non vide de motifs`);
+    for (const k of ["date", "source"]) if (typeof e[k] !== "string" || !e[k].trim()) incomplet(`depots.${nom}.${k} manque ou n'est pas un texte`);
+    depots.set(nom.toLowerCase(), { nom, exclure: e.exclure.map((m) => m.trim()), date: e.date.trim() });
+  }
+  return { forfaitDelaiS: d.forfait_annexe_s, depots };
 }
 
 /** T15 : le premier fichier que `candidats(dossier)` désigne, dossier par dossier du PATH ; null sinon. */
@@ -2071,6 +2112,8 @@ function lireSecretsAcceptes(texte) {
     if (!Number.isInteger(e.ligne) || e.ligne < 1) return { message: `${rang} : \`ligne\` attendue, un entier à partir de 1` };
     if (typeof e.regle !== "string" || !e.regle.trim()) return { message: `${rang} : \`regle\` attendue, le nom de la règle du constat` };
     if (typeof e.motif !== "string" || e.motif.trim().length < MOTIF_ACCEPTATION_MIN) return { message: `${rang} : \`motif\` de ${MOTIF_ACCEPTATION_MIN} caractères au moins attendu, qui dit pourquoi la valeur est factice` };
+    // T7 : le gabarit que le refus propose (« <à écrire : …> ») recopié tel quel dépasse la longueur sans rien dire ; il ne vaut pas motif.
+    if (/^<[^>]*>$/.test(e.motif.trim())) return { message: `${rang} : \`motif\` est resté un emplacement entre chevrons ; écrire pourquoi la valeur est factice` };
     entrees.push({ fichier: cheminNorm(e.fichier), ligne: e.ligne, regle: e.regle.trim(), motif: e.motif.trim() });
   }
   return { entrees };
