@@ -674,6 +674,34 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
     const o = jouer({ AGENT_TIERS_RENDER_PAGE: rp, FORGE_ROOT: join(T, "parc-vide"), AGENT_TIERS_ORACLES_BORNE_S: "2", AGENT_TIERS_ORACLES_DESIGN: null }, d, ["maquette.html"]);
     ok(o.joue && o.resultats[0].verdict === "FAIL" && /borne de 2 s dépassée/.test(o.resultats[0].oracles.render_page.motif || "") && Date.now() - debut < 20000, `${JSON.stringify(o)} en ${Date.now() - debut} ms`);
   });
+  // T12 (revue 20261217a) : une page dont un oracle n'a pas jugé faute de temps, ou dont le couple code-verdict est incohérent, n'est plus rangée en SKIP.
+  check("T12 ROUGE→VERT : la borne par page épuisée avant run-oracles-design.mjs rend la page FAIL d'exécution (plante, motif de borne), jamais SKIP et PASS ; un run-oracles-design joué dans la borne reste PASS", () => {
+    ok(src, "jouerOraclesDesign absente du lanceur");
+    runOracles("PASS", 0, 0);
+    const lent = render("lent", `setTimeout(() => { process.stdout.write(JSON.stringify({ verdict: "PASS", breakpoints: { "1280": { blocking: 0 } } })); process.exit(0); }, 1500);\n`);
+    const o = jouer({ AGENT_TIERS_RENDER_PAGE: lent, FORGE_ROOT: racine, AGENT_TIERS_ORACLES_BORNE_S: "6", AGENT_TIERS_ORACLES_DESIGN: null }, d, ["maquette.html"]);
+    const p = o.resultats[0], run = p.oracles.run_oracles_design;
+    ok(p.verdict === "FAIL" && p.plante === true && run.verdict === "FAIL" && run.plante === true && /borne de 6 s par page atteinte/.test(run.motif || ""), JSON.stringify(p));
+    ok(p.oracles.render_page.verdict === "PASS", `render_page : ${JSON.stringify(p.oracles.render_page)}`);
+    const large = jouer({ AGENT_TIERS_RENDER_PAGE: lent, FORGE_ROOT: racine, AGENT_TIERS_ORACLES_BORNE_S: "60", AGENT_TIERS_ORACLES_DESIGN: null }, d, ["maquette.html"]);
+    ok(large.resultats[0].verdict === "PASS" && large.resultats[0].oracles.run_oracles_design.verdict === "PASS" && !large.resultats[0].plante, JSON.stringify(large.resultats[0]));
+  });
+  check("T12 ROUGE→VERT : un oracle qui sort en code 2 avec un JSON PASS ou FAIL est incohérent : page FAIL d'exécution ; en code 2 sans verdict, ou avec un verdict SKIP, il reste sauté", () => {
+    ok(src, "jouerOraclesDesign absente du lanceur");
+    const rp = render("pass-t12", `process.stdout.write(JSON.stringify({ verdict: "PASS", breakpoints: { "1280": { blocking: 0 } } })); process.exit(0);\n`);
+    const env = { AGENT_TIERS_RENDER_PAGE: rp, FORGE_ROOT: racine, AGENT_TIERS_ORACLES_DESIGN: null };
+    for (const verdict of ["FAIL", "PASS"]) {
+      runOracles(verdict, verdict === "FAIL" ? 2 : 0, 2);
+      const o = jouer(env, d, ["maquette.html"]), p = o.resultats[0];
+      ok(p.verdict === "FAIL" && p.plante === true && p.oracles.run_oracles_design.plante === true && /incohérents/.test(p.oracles.run_oracles_design.motif || ""), `${verdict} en code 2 : ${JSON.stringify(p)}`);
+    }
+    writeFileSync(join(racine, "digit-ai-forge-design", "oracles", "run-oracles-design.mjs"), "process.exit(2);\n");
+    const sansVerdict = jouer(env, d, ["maquette.html"]).resultats[0];
+    ok(sansVerdict.verdict === "PASS" && sansVerdict.oracles.run_oracles_design.verdict === "SKIP" && !sansVerdict.plante, `code 2 sans verdict : ${JSON.stringify(sansVerdict)}`);
+    runOracles("SKIP", 0, 2);
+    const saute = jouer(env, d, ["maquette.html"]).resultats[0];
+    ok(saute.verdict === "PASS" && saute.oracles.run_oracles_design.verdict === "SKIP" && !saute.plante, `verdict SKIP en code 2 : ${JSON.stringify(saute)}`);
+  });
   check("T18 VERT : AGENT_TIERS_ORACLES_DESIGN=0, aucun oracle sur le poste, ou aucune page HTML : joue false, avec son motif", () => {
     ok(src, "jouerOraclesDesign absente du lanceur");
     const a = jouer({ AGENT_TIERS_ORACLES_DESIGN: "0" }, d, ["maquette.html"]);

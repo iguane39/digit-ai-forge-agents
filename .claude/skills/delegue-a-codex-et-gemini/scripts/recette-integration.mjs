@@ -185,6 +185,8 @@ writeFileSync(join(PARC, "digit-ai-forge-design", "oracles", "run-oracles-design
   "import { join } from 'node:path';",
   "const j = process.env.INTEG_APPELS;",
   "if (j) { mkdirSync(j, { recursive: true }); appendFileSync(join(j, 'run-oracles-design.jsonl'), JSON.stringify({ page: process.argv[2] }) + '\\n'); }",
+  "// T12 (revue 20261217a) : INTEG_RUN=code2-fail rend un JSON FAIL en code 2, hors du contrat de code de l'oracle (PASS 0, FAIL 1, SKIP 2).",
+  "if (process.env.INTEG_RUN === 'code2-fail') { process.stdout.write(JSON.stringify({ verdict: 'FAIL', oracles: [{ oracle: 'fictif', findings: [{ sev: 'bloquant' }] }] })); process.exit(2); }",
   "process.stdout.write(JSON.stringify({ verdict: 'PASS', oracles: [{ oracle: 'fictif', findings: [] }] }));",
   "process.exit(0);",
   "",
@@ -311,6 +313,17 @@ if (avecPython) {
     ok(p.appels("render_page").length === 1, "le faux render_page.py n'a pas été joué");
     ok(x && x.verdict === "PARTIEL" && /oracle/i.test(x.motif || ""), resume(r));
   }, { apres: "l1a" });
+  check("T12 ROUGE→VERT : un run-oracles-design.mjs qui sort en code 2 avec un JSON FAIL (hors de son contrat de code) rend la page FAIL d'exécution et concevoir PARTIEL, jamais PASS ; le Trio le dit, la page réécrite sort dans livrables/", () => {
+    const p = poste({ env: { ...ORACLES, INTEG_RUN: "code2-fail", INTEG_CODEX: "concevoir-reecrit" }, agents: ["codex"] });
+    const r = p.trio("concevoir", [...CONCEVOIR, "--livrables", "maquette.html"]);
+    const x = r.j.agents && r.j.agents.codex, s = p.sortie("codex");
+    ok(p.appels("run-oracles-design").length === 1, `le faux run-oracles-design.mjs n'a pas été joué : ${p.appels("run-oracles-design").length} appel(s)`);
+    ok(r.code === 4 && x && x.verdict === "PARTIEL" && /incohérents/.test(x.motif || "") && /planté/.test(x.motif || ""), `${r.code} ${resume(r)}`);
+    const page = s.oracles_design && s.oracles_design.resultats[0];
+    ok(page && page.verdict === "FAIL" && page.plante === true && page.oracles.run_oracles_design.plante === true, JSON.stringify(s.oracles_design));
+    ok(/planté/.test((s.controle || {}).oracles_design || "") && !/aucun FAIL/.test((s.controle || {}).oracles_design || ""), JSON.stringify(s.controle));
+    ok(existsSync(join(p.travail, "livrables", "codex", "maquette.html")), "la page jugée n'est pas ressortie");
+  });
 } else console.log(`  [NON JOUÉ] V5 : ${PYTHON} introuvable, le faux render_page.py ne peut pas être joué (ni compté PASS, ni compté FAIL)`);
 
 // ——— V7 : un échec dit sa cause, et le délai atteint se relance une fois ———

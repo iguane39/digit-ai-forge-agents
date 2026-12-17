@@ -85,6 +85,9 @@ options communes : --sortie <f> · --delai <s> · --modele <id> · --effort <niv
   non prouvé, contredit, non concluant, ou à confirmer par la lecture de `tentatives.txt`.
 - **Oracles de design (T18, V5, V20).** Un oracle qui plante ou rend une sortie illisible donne une page FAIL d'exécution
   (`plante`) et un `concevoir` PARTIEL ; le résumé de `controle.oracles_design` dit les oracles joués, sautés et plantés.
+  Un oracle sort en code 2 pour dire qu'il n'a pas pu juger : sans verdict, ou au verdict SKIP, il est sauté ; avec un verdict PASS ou FAIL,
+  le couple est incohérent et l'oracle est planté. La borne par page épuisée avant `run-oracles-design.mjs` le plante aussi : la page
+  n'est pas jugée, elle n'est plus rendue en SKIP et PASS (T12, revue 20261217a).
   `run-oracles-design.mjs` se trouve sans `FORGE_ROOT`, par la racine déduite du skill, comme dans `verifier-regles-jugees.mjs`.
 - **Image (T3, V26).** Le PNG se lit bloc par bloc jusqu'à `IEND`, 64 Mo au plus : un fichier tronqué après l'en-tête est
   refusé. Les CRC et la décompression ne sont pas jugés.
@@ -241,7 +244,7 @@ ajoute, consultable et non à relire.
 | `PARTIEL` (4) | `concevoir` | délai atteint, livrables écrits (TF-2856) | `livrables`, `motif` |
 | `FAIL` ou `PARTIEL` | `concevoir` | un livrable déclaré par `--livrables` manque, ou est resté identique à l'entrée : FAIL, ou PARTIEL si d'autres sont exploitables (T3, V2) | `livrables_manquants`, `livrables_inchanges` |
 | `PARTIEL` (4) | `concevoir` | emplacement de gabarit non rempli, erreur JavaScript au chargement, ou banc de chargement en panne, rendu comme erreur de chargement et non plus comme « non vérifié » (TF-2916, T5) | `livrables_suspects`, `emplacements_non_remplis`, `erreurs_chargement` |
-| `PARTIEL` (4) | `concevoir` | une page FAIL à `render_page.py` ou à `run-oracles-design.mjs`, joués par le lanceur après le contrôle des livrables, ou un oracle planté (T18, V5) | `oracles_design` {joue, motif, resultats: [{page, verdict, bloquants, plante, oracles}]} ; `controle.oracles_design` résume joués, sautés et plantés ; oracles absents : PASS, et `controle` le dit |
+| `PARTIEL` (4) | `concevoir` | une page FAIL à `render_page.py` ou à `run-oracles-design.mjs`, joués par le lanceur après le contrôle des livrables, ou un oracle planté, y compris par un code 2 au verdict PASS ou FAIL ou par la borne par page épuisée (T18, V5, T12) | `oracles_design` {joue, motif, resultats: [{page, verdict, bloquants, plante, oracles}]} ; `controle.oracles_design` résume joués, sautés et plantés ; oracles absents : PASS, et `controle` le dit |
 | `FAIL` (1) | `image` | fichier demandé absent, vide, sans signature PNG ou tronqué avant `IEND` ; un PNG valide donne ses dimensions, lues dans l'en-tête (T3, V26) | `motif` |
 | `PARTIEL` (4) | `transcrire` | horodatages en recul ou illisibles, couverture hors de 85 à 105 % de `--duree`, tours invalides (T11) | `controle` ; aucun tour valide : FAIL |
 
