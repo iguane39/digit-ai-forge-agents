@@ -62,6 +62,7 @@
  *   croisement (relire --json) : {vu_par_1, vu_par_2, constats_total, sources} ; (concevoir, image) : {livrables}.
  *   agents.<agent> : verdict, statut, motif, erreur_fin, message, avertissement, alerte_noms, essais, relance, reprise, livrables,
  *   copies_non_verifiees… ; NON_VERIFIE : agent qui n'a pas passé `etat --verifier`, avec le motif de sa sonde.
+ *   R3 (lot trio-l2g) : avec --annexe, agents.<agent>.reglages_annexe porte forfait_delai_s (T5) et exclusions_depot (T7) du lanceur, noms de modèle masqués.
  * Exit : 0 PASS ou CLAUDE_SEUL (aucun agent prêt ni vérifié : Claude fait le geste seul, ce n'est pas une erreur) · 1 FAIL (tous les
  *   agents lancés ont échoué) · 2 REFUS (usage, dossier sous un dépôt git, --travail non vide, porte des noms, état incompatible,
  *   entrée ou consigne modifiée) · 3 lanceur absent · 4 PARTIEL (un agent au moins n'a pas rendu PASS).
@@ -437,6 +438,14 @@ for (const a of AGENTS) if (!resultats[a]) resultats[a] = sansAgent(a);
 // agent ne sortent plus ici : ils vont au fichier de révélation (revelation-trio.json), à lire après l'arbitrage. Les clés `codex` et `antigravity`, les chemins
 // (`sortie`, `dossier_garde`) et les verdicts restent : ils servent à relancer et à confronter, et n'attribuent aucun constat.
 const masque = (x) => (typeof x === "string" ? masquerTiers(x) : x);
+// R3 (lot trio-l2g) : le forfait de délai (T5) et les exclusions du dépôt (T7) que le lanceur pose dans `annexe`, relayés par agent ; les textes passent
+// par le masque comme le reste (un motif peut nommer un dossier d'agent).
+const masqueProfond = (x) => (typeof x === "string" ? masquerTiers(x) : Array.isArray(x) ? x.map(masqueProfond) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, masqueProfond(v)])) : x);
+const reglagesAnnexe = (s) => {
+  const a = s && s.annexe && typeof s.annexe === "object" ? s.annexe : null;
+  if (!a || (!("forfait_delai_s" in a) && !("exclusions_depot" in a))) return null;
+  return { ...("forfait_delai_s" in a ? { forfait_delai_s: a.forfait_delai_s } : {}), ...("exclusions_depot" in a ? { exclusions_depot: masqueProfond(a.exclusions_depot) } : {}) };
+};
 const resume = (a) => {
   const s = resultats[a], t = etat.taches[a] || {};
   if (s.verdict === "ABSENT") return { verdict: "ABSENT", message: masque(s.message) };
@@ -447,7 +456,7 @@ const resume = (a) => {
   return { verdict: s.verdict, statut: masque(s.statut ?? null), motif, ...(motif === null && erreur && s.verdict !== "PASS" ? { erreur_fin: erreur.slice(-300) } : {}),
     ...(s.message ? { message: masque(s.message) } : {}), ...(s.avertissement ? { avertissement: masque(s.avertissement) } : {}), ...(s.alerte_noms ? { alerte_noms: masque(s.alerte_noms) } : {}),
     duree_s: s.duree_s ?? null, essais: t.essais ?? null, relance: masque(t.motif_relance || null), ...(t.motif_reprise ? { reprise: masque(t.motif_reprise) } : {}),
-    sortie: `sorties/${a}.json`, livrables: t.livrables || [],
+    sortie: `sorties/${a}.json`, livrables: t.livrables || [], ...(reglagesAnnexe(s) ? { reglages_annexe: reglagesAnnexe(s) } : {}),
     ...(nonVerifiees.length ? { copies_non_verifiees: nonVerifiees, dossier_garde: join(travail, a) } : {}), fichiers_ecrits: (s.fichiers_ecrits || []).length,
     controle_noms: s.controle_noms ? s.controle_noms.verdict : null, controle_secrets: s.controle_secrets ? s.controle_secrets.verdict : null };
 };

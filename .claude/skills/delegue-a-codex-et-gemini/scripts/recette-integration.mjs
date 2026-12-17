@@ -561,6 +561,24 @@ check("T6 ROUGE→VERT : trio.mjs relire, la commande de confrontation de la con
     const l = p.journal().filter((x) => x.geste === "relire");
     ok(l.length === 2 && l.every((x) => x.annexe_cites === 1 && x.annexe_fichiers === 2 && x.nb_fichiers === 1), `journal : ${JSON.stringify(l.map((x) => ({ f: x.annexe_fichiers, k: x.annexe_ko, c: x.annexe_cites, n: x.nb_fichiers })))}`);
   });
+  // R3 (lot trio-l2g) : ce que le vrai lanceur pose dans annexe (forfait de délai, exclusions du dépôt) ressort par agent dans la sortie du Trio.
+  check("R3 ROUGE→VERT : trio.mjs relire --annexe contre le vrai lanceur relaye par agent annexe.forfait_delai_s (réglage du poste) et annexe.exclusions_depot (liste du dépôt, motif sans effet compris), sans nom de modèle", () => {
+    const reglages = join(T, "reglages-annexe-r3.json");
+    writeFileSync(reglages, JSON.stringify({ role: "Réglages de recette", date: "2026-12-17", source: "recette", delai_relire: { forfait_annexe_s: 90 },
+      depots: { "depot-annexe": { exclure: ["*.log", "docs/**"], date: "2026-12-17", source: "recette-integration R3" } } }));
+    const p = poste({ env: { INTEG_CODEX: "relire-annexe", INTEG_AGY: "relire-annexe", AGENT_TIERS_REGLAGES_ANNEXE: reglages } });
+    const reponse = join(p.H, "reponse-claude.json"); writeFileSync(reponse, JSON.stringify({ propositions: [] }));
+    const r = p.trio("relire", [...RELIRE, "--annexe", D, "--reponse-claude", reponse]);
+    ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${resume(r)}`);
+    for (const ag of ["codex", "antigravity"]) {
+      const x = r.j.agents[ag].reglages_annexe, s = p.sortie(ag).annexe;
+      ok(s.forfait_delai_s === 90 && s.exclusions_depot, `${ag} : le lanceur ne porte pas les réglages : ${JSON.stringify(s)}`);
+      ok(x && x.forfait_delai_s === 90 && x.exclusions_depot.depot === "depot-annexe" && x.exclusions_depot.motifs.join() === "*.log,docs/**" && x.exclusions_depot.sans_effet.join() === "*.log,docs/**", `${ag} : ${JSON.stringify(x)}`);
+    }
+    const delai = poste({ env: { INTEG_CODEX: "relire-annexe", INTEG_AGY: "relire-annexe", AGENT_TIERS_REGLAGES_ANNEXE: reglages }, agents: ["codex"] });
+    const d = delai.trio("relire", [...RELIRE, "--annexe", D, "--reponse-claude", reponse, "--delai", "60"]);
+    ok(d.j.agents && d.j.agents.codex.reglages_annexe && d.j.agents.codex.reglages_annexe.forfait_delai_s === 0, `avec --delai : ${JSON.stringify(d.j.agents && d.j.agents.codex.reglages_annexe)} ${resume(d)}`);
+  });
   check("T3 ROUGE→VERT : la commande de confrontation de relire --annexe se joue telle quelle contre le vrai lanceur : un extrait exact de la réponse de Claude sur projet/src/module.mjs est vérifié au commit figé, la confrontation rend PASS ; la même commande sans --annexe ni --commit laisse cet extrait non vérifiable (PARTIEL)", () => {
     const p = poste({ env: { INTEG_CODEX: "relire-annexe", INTEG_AGY: "relire-annexe" } });
     const reponse = join(p.H, "reponse-claude.json");

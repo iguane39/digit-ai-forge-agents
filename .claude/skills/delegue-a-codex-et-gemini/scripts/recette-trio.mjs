@@ -95,7 +95,10 @@ const failDelai = { ...base, verdict: "FAIL", statut: "delai depasse", json: nul
 const reussi = () => {
   if (geste === "concevoir") { fs.writeFileSync(path.join(dossier, "maquette.html"), "<html>variante</html>"); return { ...base, verdict: "PASS", statut: "ok", fichiers_ecrits: ["maquette.html"], json: null }; }
   if (geste === "image") { const n = opt("--nom"); fs.writeFileSync(path.join(dossier, n), Buffer.from([0x89, 0x50, 0x4e, 0x47])); return { ...base, verdict: "PASS", statut: "ok", fichiers_ecrits: [n], json: null }; }
-  return { ...base, verdict: "PASS", statut: "ok", json: constats(agent === "codex" ? "Contraste insuffisant du bandeau" : "Horodatage absent du journal"), controle_extraits: { total: 2, verifies: 2, introuvables: [], non_verifiables: [] }, controle_noms: { verdict: "PASS", fichiers: contenu.length } };
+  // R3 (lot trio-l2g) : avec --annexe, le lanceur pose dans annexe le forfait de délai (0 avec un --delai explicite) et les exclusions du dépôt (T5 et T7).
+  const annexe = a.includes("--annexe") ? { annexe: { depot: opt("--annexe"), commit: opt("--commit"), fichiers: 3, ko: 1, exclus: { git: 0 }, renommes: 0, forfait_delai_s: a.includes("--delai") ? 0 : 150,
+    exclusions_depot: { depot: "depot-fictif", motifs: [".codex/cache/**", "docs/**"], date: "2026-12-17", sans_effet: ["docs/**"] } } } : {};
+  return { ...base, verdict: "PASS", statut: "ok", json: constats(agent === "codex" ? "Contraste insuffisant du bandeau" : "Horodatage absent du journal"), controle_extraits: { total: 2, verifies: 2, introuvables: [], non_verifiables: [] }, controle_noms: { verdict: "PASS", fichiers: contenu.length }, ...annexe };
 };
 let s, code;
 if (mode === "pass") [s, code] = [reussi(), 0];
@@ -730,6 +733,24 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const k = r.j.consigne || "";
     ok(r.code === 0 && /^[0-9a-f]{40}$/.test(r.j.annexe.commit) && k.includes(`--annexe "${D}" --commit ${r.j.annexe.commit}`) && k.includes(`--etat "${join(c.travail, "trio-etat.json")}"`) && k.includes(`--claude "${REPONSE}"`), `commande : ${k}`);
   });
+  // R3 (lot trio-l2g) : annexe.forfait_delai_s (T5) et annexe.exclusions_depot (T7) restent dans sorties/<agent>.json ; le Trio les relaye par agent, noms de modèle masqués (T4).
+  check("R3 ROUGE→VERT : trio.mjs relire --annexe relaye par agent le forfait de délai et les exclusions du dépôt (motifs, date, motifs sans effet) du lanceur, le nom d'un agent dans un motif masqué ; --delai explicite : forfait 0 ; sans annexe, aucune clé", () => {
+    const c = nouveau("r3-annexe");
+    const r = relire(c, ANNEXE);
+    ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${r.j.message || ""}`);
+    for (const a of ["codex", "antigravity"]) {
+      const x = r.j.agents[a].reglages_annexe, s = JSON.parse(readFileSync(join(c.travail, "sorties", `${a}.json`), "utf8")).annexe;
+      ok(s && s.forfait_delai_s === 150 && s.exclusions_depot.motifs.includes(".codex/cache/**"), `${a} : le lanceur ne porte pas ce que la recette attend : ${JSON.stringify(s)}`);
+      ok(x && x.forfait_delai_s === 150 && x.exclusions_depot && x.exclusions_depot.depot === "depot-fictif" && x.exclusions_depot.date === "2026-12-17"
+        && x.exclusions_depot.motifs.join() === `${masquerTiers(".codex/cache/**")},docs/**` && x.exclusions_depot.sans_effet.join() === "docs/**", `${a} : reglages_annexe ${JSON.stringify(x)}`);
+    }
+    const relayes = JSON.stringify(["codex", "antigravity"].map((a) => r.j.agents[a].reglages_annexe));
+    ok(!/codex|gemini|antigravity/i.test(relayes), `un nom d'agent reste dans les réglages relayés : ${(relayes.match(/.{0,30}(codex|gemini|antigravity).{0,20}/i) || [""])[0]}`);
+    const d = relire(nouveau("r3-delai"), [...ANNEXE, "--delai", "40"]);
+    ok(d.j.agents.codex.reglages_annexe && d.j.agents.codex.reglages_annexe.forfait_delai_s === 0, `avec --delai : ${JSON.stringify(d.j.agents.codex.reglages_annexe)}`);
+    const n = relire(nouveau("r3-sans"));
+    ok(n.code === 0 && !("reglages_annexe" in n.j.agents.codex) && !("reglages_annexe" in n.j.agents.antigravity), "sans annexe, le résumé porte reglages_annexe");
+  });
 }
 
 // ——— TF-3256 — --secrets-acceptes, côté commande du Trio (le lanceur juge les entrées ; recette-lancement.mjs le prouve) : trio.mjs relaie le fichier tel quel aux 2 lanceurs ———
@@ -885,6 +906,30 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const rev = JSON.parse(readFileSync(r.j.revelation.fichier, "utf8"));
     ok(rev.agents.codex.modele === "faux" && rev.agents.codex.controle_extraits.total === 6 && rev.agents.codex.controle_extraits.verifies === 3 && rev.agents.codex.controle_extraits.introuvables === 3 && rev.agents.codex.constats === 2, `comptes de la révélation : ${JSON.stringify(rev.agents.codex)}`);
     ok(!/"(total|verifies|introuvables|non_verifiables)"\s*:/.test(r.brut) && !r.brut.includes('"faux"'), "la sortie standard porte un compte ou le modèle d'un agent");
+  });
+}
+
+// ——— R5 (lot trio-l2g) — la commande de clôture de l'arbitrage et l'identifiant de demande, dans un champ à part de la sortie de relire ———
+{
+  const jetons = (commande) => { const i = commande.indexOf("node "); return [...commande.slice(i + 5).matchAll(/"([^"]*)"|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1] : m[2])); };
+  check("R5 ROUGE→VERT : trio.mjs relire donne `cloture` (champ à part : commande confronter.mjs --clore, arbitrage et confrontation préremplis sous le dossier de travail, identifiant de demande de trio-etat.json) ; la commande de `consigne` n'en porte rien ; concevoir et image n'ont pas ce champ", () => {
+    const c = nouveau("r5-relire");
+    const r = relire(c);
+    const etat = JSON.parse(readFileSync(join(c.travail, "trio-etat.json"), "utf8"));
+    const k = r.j.cloture;
+    ok(r.code === 0 && k && typeof k.commande === "string", `pas de champ cloture : ${JSON.stringify(k)} ; clés ${Object.keys(r.j)}`);
+    const t = jetons(k.commande), valeur = (o) => t[t.indexOf(o) + 1];
+    ok(t[0].endsWith("confronter.mjs") && valeur("--clore") === join(c.travail, "arbitrage.json") && valeur("--confrontation") === join(c.travail, "confrontation.json") && valeur("--demande") === etat.demande,
+      `commande de clôture : ${k.commande}`);
+    ok(k.arbitrage === join(c.travail, "arbitrage.json") && k.confrontation === join(c.travail, "confrontation.json") && k.demande === etat.demande && /^[0-9a-f]{12}$/.test(k.demande), `champs : ${JSON.stringify(k)}`);
+    // La confrontation que la clôture lit est celle que la commande de `consigne` écrit.
+    const conf = jetons(r.j.consigne), sortie = conf[conf.indexOf("--sortie") + 1];
+    ok(sortie === valeur("--confrontation") && !/--clore|--demande/.test(r.j.consigne), `la commande de consigne : ${r.j.consigne}`);
+    const g = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--travail", nouveau("r5-concevoir").travail]);
+    const i = lancer(TRIO, ["image", "--entree", E, "--prompt", "un phare", "--nom", "phare.png", "--travail", nouveau("r5-image").travail]);
+    ok(g.code === 0 && i.code === 0 && !("cloture" in g.j) && !("cloture" in i.j), "concevoir ou image porte cloture");
+    const seul = relire(nouveau("r5-claude-seul"), [], { FAUX_DISPONIBLES: "" });
+    ok(seul.j.verdict === "CLAUDE_SEUL" && !("cloture" in seul.j), "sans agent, la sortie porte cloture");
   });
 }
 

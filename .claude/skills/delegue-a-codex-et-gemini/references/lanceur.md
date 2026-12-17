@@ -333,7 +333,9 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
   masqués (T4) : rien de ce que Claude lit avant d'arbitrer ne nomme un modèle. Le résumé ne porte ni `modele` ni compte
   d'extraits ; ils sont dans `<travail>/revelation-trio.json` (par agent : modèle, constats, `controle_extraits`), que `revelation`
   nomme et que Claude lit après l'arbitrage. Les clés `codex` et `antigravity`, les chemins et les verdicts restent : ils servent
-  à relancer et à confronter, et n'attribuent aucun constat. `croisement` porte `{vu_par_1, vu_par_2, constats_total, sources}` sur les seules sorties PASS ou PARTIEL, sans compte
+  à relancer et à confronter, et n'attribuent aucun constat. Avec `--annexe`, le résumé de chaque agent porte `reglages_annexe`
+  (R3) : le `forfait_delai_s` (T5, 0 avec `--delai`) et les `exclusions_depot` (T7 : dépôt, motifs, date, motifs `sans_effet`) que
+  le lanceur a posés dans `annexe`, noms de modèle masqués comme le reste ; ils restent aussi dans `sorties/<agent>.json`. `croisement` porte `{vu_par_1, vu_par_2, constats_total, sources}` sur les seules sorties PASS ou PARTIEL, sans compte
   par agent nommé (V9, V13), ou les livrables (`concevoir`, `image`). `consigne` donne la commande `confronter.mjs` complète
   et exécutable telle quelle (T3) : chemin absolu, `--dossier` vers l'entrée, les seules sources qui ont rendu une sortie,
   `--correspondance` quand le lancement l'a reçue, `--annexe` et `--commit` (le commit résolu) avec une annexe, `--etat` quand
