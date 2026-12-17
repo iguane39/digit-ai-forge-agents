@@ -804,7 +804,14 @@ if (aveuErreur) {
   // V7 (interface 3 de la campagne trio-1.14) : `aveu_erreur` dit au Trio que ce FAIL est un aveu ; il relance sur ce seul champ, jamais sur une clé `erreur`.
   fin("FAIL", { ...corps, aveu_erreur: true, motif: `${NOMS[agent]} déclare une erreur dans son JSON, sans aucun constat substantiel à côté (ni défaut, ni proposition, ni note supérieure à 0, ni extrait vérifié) : « ${aveuErreur} ». Ce n'est pas une relecture sans défaut : rien n'a été lu. Relance le geste une fois après avoir vérifié la consigne d'outil et que le dossier contient le fichier à relire, ou fais la relecture par Claude.` }, 1);
 }
-if (statut === "ok" && json !== null && jsonSansValeur(json)) {
+if (statut === "ok" && json !== null && geste === "concevoir" && jsonSansValeur(json)) {
+  // R4 (reste du premier lot de la revue 20261217a, TF-3047) : en conception, la réponse JSON est un compte rendu, jamais le livrable (T1) : un compte
+  // rendu valide mais vide (`{"livrables":[],"notes":""}`) n'est pas la trace d'une relecture qui n'a rien lu, et son motif (« n'a probablement lu aucun
+  // fichier ») est celui de relire. Il ne saute plus le contrôle des livrables ni les oracles de design ; un avertissement le dit.
+  corps.json_vide = true;
+  corps.avertissement = `${NOMS[agent]} : le JSON demandé par --json est un compte rendu valide mais vide (aucune valeur renseignée) : en conception le verdict tient aux fichiers écrits, jugés par le contrôle des livrables et les oracles de design.`;
+}
+if (statut === "ok" && json !== null && geste !== "concevoir" && jsonSansValeur(json)) {
   // TF-3047 : un JSON au schéma dont aucune valeur n'est renseignée est la trace d'une relecture qui n'a rien lu, pas une relecture sans défaut :
   // une relecture à charge sans défaut porte au moins une note ou une preuve de ce qu'elle a lu. Il n'est ni PASS ni FAIL : PARTIEL, le JSON reste
   // dans la sortie, Claude décide de relancer une fois ou de faire la relecture seul.

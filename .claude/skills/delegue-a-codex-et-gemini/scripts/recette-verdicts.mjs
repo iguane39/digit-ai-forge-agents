@@ -672,10 +672,10 @@ check("T23 PARTIEL : image et transcrire, enveloppe illisible mais fichier valid
 // ======================================================================================================================================
 // T18 (côté lanceur) — les oracles de design se jouent côté pilote dans la branche PASS de concevoir
 // ======================================================================================================================================
-const avecOracles = (nom, reponse, { env = {}, ecrits = { "maquette.html": PAGE_OK, "DIRECTION.md": "# Direction" }, livrables = "maquette.html,DIRECTION.md" } = {}) => {
+const avecOracles = (nom, reponse, { env = {}, ecrits = { "maquette.html": PAGE_OK, "DIRECTION.md": "# Direction" }, livrables = "maquette.html,DIRECTION.md", plus = [], rendu = "ok" } = {}) => {
   const rep = join(T, `oracles-${nom}.json`); writeFileSync(rep, typeof reponse === "string" ? reponse : JSON.stringify(reponse));   // une chaîne s'écrit telle quelle : le double plante à la lecture
   const journal = join(T, `oracles-${nom}.log`);
-  const r = geste("codex", "concevoir", { ecrits, args: ["--livrables", livrables], script: copieLanceur(`oracles-${nom}`, { oracles: true }),
+  const r = geste("codex", "concevoir", { rendu, ecrits, args: ["--livrables", livrables, ...plus], script: copieLanceur(`oracles-${nom}`, { oracles: true }),
     env: { ...SANS_BANC, AGENT_TIERS_ORACLES_DESIGN: "1", RECETTE_ORACLES_REPONSE: rep, RECETTE_ORACLES_LOG: journal, ...env } });
   return { ...r, appels: existsSync(journal) ? readFileSync(journal, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [] };
 };
@@ -701,6 +701,28 @@ check("T18, mis à jour par V5 : les oracles ne sont pas appelés quand le contr
   ok(b.j.verdict === "PASS" && b.appels.length === 0, `${b.j.verdict} appels ${b.appels.length}`);
   const c = avecOracles("plante", "pas un objet {", { ecrits: { "maquette.html": PAGE_OK, "DIRECTION.md": "# D" } });
   ok(c.j.verdict === "PARTIEL" && c.code === 4 && /planté/.test(c.j.motif || "") && /non joués : les oracles de design ont planté/.test(c.j.controle.oracles_design), `${c.j.verdict} ${c.j.motif} ${JSON.stringify(c.j.controle)}`);
+});
+
+// R4 (reste du premier lot de la revue 20261217a, TF-3047) : en conception, un compte rendu JSON valide mais vide n'est pas la trace d'une relecture
+// qui n'a rien lu ; il ne saute ni le contrôle des livrables ni les oracles de design, et un avertissement le dit.
+const COMPTE_RENDU_VIDE = JSON.stringify({ livrables: [], notes: "" });
+check("R4 ROUGE→VERT : concevoir --json, compte rendu {livrables: [], notes: \"\"} et une page écrite : plus de PARTIEL « n'a probablement lu aucun fichier » ; PASS, json_vide et un avertissement qui dit que le verdict tient aux fichiers", () => {
+  const r = concevoir({ ecrits: { "maquette.html": PAGE_OK }, rendu: COMPTE_RENDU_VIDE, args: ["--json", "--livrables", "maquette.html"] });
+  ok(r.j.verdict === "PASS" && r.code === 0 && r.j.json_vide === true, `${r.j.verdict} exit ${r.code} ${r.j.motif || ""}`);
+  ok(/compte rendu/.test(r.j.avertissement || "") && /vide/.test(r.j.avertissement || "") && !/probablement lu/.test(JSON.stringify(r.j)), `avertissement : ${r.j.avertissement}`);
+});
+check("R4 ROUGE→VERT : le compte rendu vide laisse jouer le contrôle des livrables (emplacement de gabarit non rempli : PARTIEL qui le nomme) et les oracles de design (page FAIL : PARTIEL, oracles_design rendu)", () => {
+  const gabarit = avecOracles("r4-suspect", { joue: true, resultats: [] }, { rendu: COMPTE_RENDU_VIDE, plus: ["--json"], ecrits: { "maquette.html": PAGE_OK + "<style>/*__CHARTE_CSS__*/</style>", "DIRECTION.md": "# D" } });
+  ok(gabarit.j.verdict === "PARTIEL" && Object.keys(gabarit.j.emplacements_non_remplis || {}).join() === "maquette.html" && /emplacement/i.test(gabarit.j.motif || "") && !/probablement lu/.test(gabarit.j.motif || ""), `${gabarit.j.verdict} ${gabarit.j.motif}`);
+  const design = avecOracles("r4-design", { joue: true, resultats: [{ page: "maquette.html", verdict: "FAIL", bloquants: 3 }] }, { rendu: COMPTE_RENDU_VIDE, plus: ["--json"] });
+  ok(design.j.verdict === "PARTIEL" && design.code === 4 && design.appels.length === 1 && design.j.oracles_design && design.j.oracles_design.resultats[0].bloquants === 3 && /oracles de design/.test(design.j.motif || ""), `${design.j.verdict} appels ${design.appels.length} ${design.j.motif}`);
+  ok(/vide/.test(design.j.avertissement || ""), `l'avertissement manque à côté du PARTIEL des oracles : ${design.j.avertissement}`);
+});
+check("R4 VERT : le compte rendu vide sans aucun fichier écrit reste un FAIL (aucun fichier écrit), l'avertissement dit le JSON vide ; relire garde son PARTIEL « JSON vide »", () => {
+  const sans = concevoir({ rendu: COMPTE_RENDU_VIDE, args: ["--json"] });
+  ok(sans.j.verdict === "FAIL" && sans.code === 1 && /aucun fichier/.test(sans.j.motif || "") && /vide/.test(sans.j.avertissement || ""), `${sans.j.verdict} ${sans.j.motif} | ${sans.j.avertissement}`);
+  const lecture = relire("codex", COMPTE_RENDU_VIDE, { fichiers: { "note.md": NOTE_MD } });
+  ok(lecture.j.verdict === "PARTIEL" && lecture.code === 4 && /probablement lu/.test(lecture.j.motif || ""), `relire : ${lecture.j.verdict} ${lecture.j.motif}`);
 });
 
 // ======================================================================================================================================
