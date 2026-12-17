@@ -17,6 +17,9 @@
  *
  * Usage :
  *   node confronter.mjs --claude <c.json> [--codex <x.json>] [--antigravity <g.json>] --dossier <d> [--correspondance <table>] [--sortie <f>] [--md <f>] [--details <f.md>]
+ *        [--etat <trio-etat.json>]
+ *   --etat : le trio-etat.json de la demande (T2, revue 20261217a) : la réponse de Claude doit porter l'empreinte SHA-256 que trio.mjs a gardée avant le
+ *     lancement des agents (`reponse_claude`) ; sinon REFUS (code 2) et rien n'est écrit. La sortie porte alors `sceau_claude` {verifie, scelle_le, empreinte}.
  *   --dossier : le dossier où se lisent les fichiers que cite la réponse de Claude (l'entrée du Trio).
  *   --correspondance : la table « nom d'emprunt => chemin lisible » du lanceur, relayée à verifier-extraits (V14).
  *   --details : le détail anonyme de chaque groupe, sous chaque étiquette : titre, lieu, extrait, preuve, proposition (V9).
@@ -40,7 +43,7 @@ import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync, mkdirSync
 import { join, resolve, dirname, extname, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 
 const ICI = fileURLToPath(import.meta.url);
 export const lanceur = () => process.env.TRIO_LANCEUR_JS || join(dirname(ICI), "agent-tiers.mjs");
@@ -373,7 +376,7 @@ function principal() {
   const args = process.argv.slice(2);
   const refus = (message) => { process.stdout.write(JSON.stringify({ verdict: "REFUS", message }, null, 1) + "\n"); process.exit(2); };
   const variantes = args.includes("--variantes");
-  const CONNUES = variantes ? ["--claude", "--codex", "--antigravity", "--sortie", "--revelation"] : ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md", "--details"];
+  const CONNUES = variantes ? ["--claude", "--codex", "--antigravity", "--sortie", "--revelation"] : ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md", "--details", "--etat"];
   for (let i = 0; i < args.length; i += 2) {
     if (args[i] === "--variantes") { i--; continue; }
     if (!CONNUES.includes(args[i])) refus(`option inconnue${variantes ? " avec --variantes" : ""} : ${args[i]} (attendues : ${variantes ? "--variantes, " : ""}${CONNUES.join(", ")})`);
@@ -391,6 +394,19 @@ function principal() {
     if (!f) continue;
     if (!existsSync(f)) refus(`--${s} : fichier absent (${f})`);
     try { entrees[s] = lireEntree(f); } catch { refus(`--${s} : JSON illisible (${f})`); }
+  }
+  // T2 (revue 20261217a) : --etat <trio-etat.json> : la réponse de Claude se compare, avant tout travail, à l'empreinte que trio.mjs a gardée avant le
+  // lancement des agents ; une réponse modifiée depuis, donc écrite après avoir lu les tiers, est refusée. Rien n'est écrit tant que le sceau n'est pas tenu.
+  let sceauClaude = null;
+  if (opt("--etat")) {
+    const fichierEtat = resolve(opt("--etat"));
+    if (!existsSync(fichierEtat)) refus(`--etat : fichier absent (${fichierEtat}), le trio-etat.json que trio.mjs a écrit dans son dossier de travail`);
+    let etat = null; try { etat = JSON.parse(readFileSync(fichierEtat, "utf8")); } catch { refus(`--etat : JSON illisible (${fichierEtat})`); }
+    const sceau = etat && etat.reponse_claude;
+    if (!sceau || typeof sceau.empreinte !== "string") refus(`--etat : l'état du Trio ne garde aucune empreinte de la réponse de Claude (${fichierEtat}) : le lancement n'a pas reçu --reponse-claude, il n'y a rien à contrôler ; relancer la confrontation sans --etat`);
+    const relevee = createHash("sha256").update(readFileSync(resolve(opt("--claude")))).digest("hex");
+    if (relevee !== sceau.empreinte) refus(`la réponse de Claude (${resolve(opt("--claude"))}) a changé depuis son scellement du ${sceau.scelle_le} : empreinte gardée ${sceau.empreinte.slice(0, 12)}…, empreinte relevée ${relevee.slice(0, 12)}…. Une réponse écrite ou corrigée après la lecture des tiers n'est pas aveugle : rien n'est écrit, Claude reprend sa réponse scellée ou relance le Trio avec une nouvelle réponse`);
+    sceauClaude = { verifie: true, scelle_le: sceau.scelle_le, empreinte: sceau.empreinte.slice(0, 12) };
   }
   const sources = Object.keys(entrees);
   const etiquette = tirerEtiquettes(sources);
@@ -439,6 +455,7 @@ function principal() {
     sources: Object.values(etiquette).sort(), sources_ecartees: sourcesEcartees.map((x) => x.etiquette), constats: groupes.map(aveugle), matrice: matAveugle,
     controle_extraits_claude: ctlClaude.joue ? { joue: true, verdict: ctlClaude.verdict, verifies: ctlClaude.controle_extraits.verifies ?? 0, introuvables: (ctlClaude.controle_extraits.introuvables || []).length, non_verifiables: (ctlClaude.controle_extraits.non_verifiables || []).length } : ctlClaude,
     tableau: opt("--md") ? resolve(opt("--md")) : null, details: opt("--details") ? resolve(opt("--details")) : null,
+    ...(sceauClaude ? { sceau_claude: sceauClaude } : {}),
   };
   if (opt("--md")) writeFileSync(opt("--md"), tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation: sortie, sourcesEcartees, details: corps.details }) + "\n");
   if (opt("--details")) writeFileSync(opt("--details"), detailMarkdown({ groupes, etiquette }) + "\n");

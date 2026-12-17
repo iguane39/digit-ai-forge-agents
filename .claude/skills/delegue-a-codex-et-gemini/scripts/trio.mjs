@@ -120,7 +120,9 @@ for (const k of [...A_VALEUR, ...DRAPEAUX]) {
 for (const k of REQUISES[geste]) if (!o[k]) refus(`${geste} : ${k} attendu`);
 if (o["--nom"] && (/[\\/]/.test(o["--nom"]) || !/\.png$/i.test(o["--nom"]))) refus("--nom : un nom de fichier .png, sans chemin");
 for (const k of ["--consigne", "--pseudonymes", "--correspondance", "--reponse-claude", "--secrets-acceptes"]) if (o[k] && !existsSync(o[k])) refus(`${k} : fichier absent (${o[k]})`);
-if (!o["--annexe"] && (o["--commit"] || o["--exclure"] || o["--reponse-claude"])) refus("--commit, --exclure et --reponse-claude ne vont qu'avec --annexe <dépôt git> (relire)");
+// T2 (revue 20261217a) : --reponse-claude s'admet avec toute relecture arbitrée ; --annexe l'exige toujours, --commit et --exclure ne vont qu'avec --annexe.
+if (!o["--annexe"] && (o["--commit"] || o["--exclure"])) refus("--commit et --exclure ne vont qu'avec --annexe <dépôt git> (relire)");
+if (o["--reponse-claude"] && !statSync(o["--reponse-claude"]).isFile()) refus(`--reponse-claude : un fichier est attendu (${o["--reponse-claude"]})`);
 if (!o["--entree"]) refus("--entree attendu : le dossier à confier aux agents (document à relire, brief)");
 const entree = resolve(o["--entree"]);
 if (!existsSync(entree) || !statSync(entree).isDirectory()) refus(`--entree : dossier absent (${entree})`);
@@ -132,6 +134,9 @@ if (reprise && !o["--travail"]) refus(`${o["--relancer"] ? "--relancer" : "--rep
 const sousDepot = (d) => { for (let x = d; ; x = dirname(x)) { if (existsSync(join(x, ".git"))) return x; if (dirname(x) === x) return null; } };
 const dedans = (enfant, parent) => (enfant + sep).toLowerCase().startsWith((parent + sep).toLowerCase());
 let travail = o["--travail"] ? resolve(o["--travail"]) : null;
+// T2 : la réponse de Claude ne se range jamais dans --entree, que la copie confie aux 2 agents.
+const reponseClaude = o["--reponse-claude"] ? resolve(o["--reponse-claude"]) : null;
+if (reponseClaude && dedans(reponseClaude, entree)) refus(`aveugle de l'auteur : la réponse de Claude (${reponseClaude}) est dans --entree (${entree}), que la copie confie aux 2 agents ; elle vit hors de ce dossier`);
 // TF-3253 : l'annexe projet/ du geste relire. Le commit se résout une fois, ici, et les 2 lanceurs reçoivent le même. Point 9 de la consigne du lot,
 // l'aveugle de l'auteur : le dépôt de l'annexe ne contient ni le dossier de travail (les sorties des agents, ou le dossier temporaire du poste où il
 // naîtra) ni la réponse de Claude, sinon un commit peut les porter jusqu'aux tiers. Ce contrôle passe avant celui d'un --travail sous git.
@@ -194,10 +199,14 @@ function empreinteEntree(d) {
 const signature = { geste, entree, consigne: o["--consigne"] ? resolve(o["--consigne"]) : null, prompt: o["--prompt"] || null, nom: o["--nom"] || null, json: !!o["--json"],
   livrables: o["--livrables"] || null, pseudonymes: o["--pseudonymes"] ? resolve(o["--pseudonymes"]) : null, correspondance: o["--correspondance"] ? resolve(o["--correspondance"]) : null,
   // TF-3253 : l'annexe fait partie de la demande (dépôt, commit tel que demandé, motifs, réponse de Claude) ; sans annexe, la signature reste celle d'avant.
-  ...(annexe ? { annexe: annexe.depot, commit: o["--commit"] || null, exclure: annexe.exclure, reponse_claude: resolve(o["--reponse-claude"]) } : {}),
+  // T2 : la réponse de Claude en fait partie aussi sans annexe, par son chemin ; sans --reponse-claude, la signature reste celle d'avant.
+  ...(annexe ? { annexe: annexe.depot, commit: o["--commit"] || null, exclure: annexe.exclure } : {}),
+  ...(reponseClaude ? { reponse_claude: reponseClaude } : {}),
   // TF-3256 : les constats de l'oracle des secrets acceptés par appel font partie de la demande ; sans l'option, la signature reste celle d'avant.
   ...(o["--secrets-acceptes"] ? { secrets_acceptes: resolve(o["--secrets-acceptes"]) } : {}) };
 const empreintes = { entree: empreinteEntree(entree), consigne: signature.consigne ? empreinte(signature.consigne) : null };
+// T2 : le sceau de la réponse de Claude, relevé ici, écrit dans l'état avant le lancement du premier agent ; confronter.mjs --etat le contrôle.
+const sceauClaude = reponseClaude ? { chemin: reponseClaude, empreinte: empreinte(reponseClaude), scelle_le: new Date().toISOString() } : null;
 let etat = null;
 if (travail && existsSync(join(travail, "trio-etat.json"))) {
   if (!reprise) refus(`un état du Trio existe déjà dans ${travail} : --reprendre pour le reprendre, --relancer <agent> pour relancer un agent, ou un autre --travail`);
@@ -207,6 +216,11 @@ if (travail && existsSync(join(travail, "trio-etat.json"))) {
   // V8 : la reprise compare des contenus, pas des chemins : une entrée ou une consigne réécrite au même chemin est une autre demande.
   if (!etat.empreintes || etat.empreintes.entree !== empreintes.entree) refus(`l'entrée a été modifiée depuis le premier lancement (${entree}, d'après l'empreinte de son contenu) : la reprise ne mêle pas deux entrées, un --travail neuf est attendu`);
   if (etat.empreintes.consigne !== empreintes.consigne) refus(`la consigne a été modifiée au même chemin depuis le premier lancement (${signature.consigne}, d'après son empreinte) : la reprise ne mêle pas deux consignes, un --travail neuf est attendu`);
+  // T2 : la réponse de Claude se compare par son contenu à celle que le premier lancement a scellée.
+  if (sceauClaude) {
+    if (!etat.reponse_claude || typeof etat.reponse_claude.empreinte !== "string") refus("l'état de --travail ne garde aucune empreinte de la réponse de Claude (premier lancement antérieur à son scellement) : la reprise exige un --travail neuf");
+    if (etat.reponse_claude.empreinte !== sceauClaude.empreinte) refus(`la réponse de Claude a été modifiée depuis le premier lancement (${reponseClaude}, d'après l'empreinte gardée dans trio-etat.json le ${etat.reponse_claude.scelle_le}) : la reprise ne mêle pas deux réponses, un --travail neuf est attendu`);
+  }
   const vivant = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
   for (const [a, t] of Object.entries(etat.taches)) if (t.etat === "en_cours" && t.pid && vivant(t.pid))
     refus(`la tâche ${a} tourne encore (PID ${t.pid}) : attends sa fin, ou arrête-la par ce PID, puis reprends`);
@@ -262,7 +276,7 @@ mkdirSync(join(travail, "sorties"), { recursive: true });
 // V7 : le chemin du dossier de travail se dit dès sa création : une commande interrompue a déjà nommé l'état à reprendre.
 process.stderr.write(`trio : dossier de travail ${travail}\n`);
 // V25 : l'identifiant de la demande se tire une fois et se garde : une reprise le conserve, le journal du lanceur le recopie.
-if (!etat) etat = { version: 2, signature, empreintes, demande: randomBytes(6).toString("hex"), debut: new Date().toISOString(), taches: {}, ...(annexe ? { annexe_commit: annexe.commit } : {}) };
+if (!etat) etat = { version: 2, signature, empreintes, demande: randomBytes(6).toString("hex"), debut: new Date().toISOString(), taches: {}, ...(annexe ? { annexe_commit: annexe.commit } : {}), ...(sceauClaude ? { reponse_claude: sceauClaude } : {}) };
 for (const a of aLancer) {
   const p = etat.taches[a] || {};
   etat.taches[a] = { etat: "a_faire", essais: p.essais || 0, relances: p.relances || 0, ...(p.copie ? { copie: p.copie } : {}), ...(motifsReprise[a] ? { motif_reprise: motifsReprise[a] } : {}) };
@@ -443,14 +457,15 @@ const remede = verdict === "REFUS" && rendus.some((a) => resultats[a].controle_n
   ? "la porte des noms a refusé l'envoi : relance avec --pseudonymes <table « nom réel => nom d'emprunt »> (remède par défaut), sur un --travail neuf" : null;
 // La commande de confrontation se donne entière : chemin absolu du script, --dossier vers l'entrée, les seules sources qui ont rendu une sortie.
 const entreGuillemets = (p) => `"${p}"`;
-const commandeConfronter = [`node ${entreGuillemets(CONFRONTER)} --claude <reponse-claude.json>`,
+// T2 : avec --reponse-claude, le chemin de la réponse et l'état du Trio sont préremplis, et confronter.mjs refuse une réponse dont l'empreinte a changé.
+const commandeConfronter = [`node ${entreGuillemets(CONFRONTER)} --claude ${sceauClaude ? entreGuillemets(sceauClaude.chemin) : "<reponse-claude.json>"}`,
   ...rendus.filter((a) => existsSync(join(travail, "sorties", `${a}.json`))).map((a) => `--${a} ${entreGuillemets(join(travail, "sorties", `${a}.json`))}`),
-  `--dossier ${entreGuillemets(entree)} --md <tableau.md> --sortie <confrontation.json>`].join(" ");
+  `--dossier ${entreGuillemets(entree)}`, ...(sceauClaude ? [`--etat ${entreGuillemets(fichierEtat)}`] : []), "--md <tableau.md> --sortie <confrontation.json>"].join(" ");
 // TF-3253 : l'annexe dans la sortie, le commit d'abord (« sans --commit, HEAD, écrit dans la sortie »), puis les comptes du premier lanceur qui l'a
 // posée (les 2 lisent le même commit avec les mêmes motifs) ; jamais les fichiers cités par agent, qui restent dans sorties/<agent>.json.
 const posee = rendus.map((a) => resultats[a] && resultats[a].annexe).find((x) => x && typeof x === "object");
 const annexeSortie = annexe ? { ...annexe, ...(posee ? { fichiers: posee.fichiers, ko: posee.ko, exclus: posee.exclus, renommes: posee.renommes, ...(posee.motifs ? { motifs: posee.motifs } : {}) } : {}) } : null;
-fin(verdict, { travail, ...(annexeSortie ? { annexe: annexeSortie } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}),
+fin(verdict, { travail, ...(etat.reponse_claude ? { reponse_claude: etat.reponse_claude } : {}), ...(annexeSortie ? { annexe: annexeSortie } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}),
   consigne: geste === "relire"
     ? `Claude scelle sa propre réponse avant de lire les sorties, puis les confronte à l'aveugle, ses 3 fichiers à la place des emplacements entre chevrons : ${commandeConfronter}`
     : "Les variantes se présentent sous les étiquettes A, B, C, tirées au hasard ; les auteurs se révèlent après la notation." }, code);

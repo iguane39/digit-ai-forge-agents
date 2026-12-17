@@ -41,7 +41,9 @@ const [geste, ...a] = process.argv.slice(2);
 const opt = (n) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : null; };
 const J = process.env.FAUX_JOURNAL;
 const lire = () => (J && fs.existsSync(J) ? fs.readFileSync(J, "utf8").split("\\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
-const noter = (o) => { if (J) fs.appendFileSync(J, JSON.stringify(o) + "\\n"); };
+// T2 (revue 20261217a) : le sceau de la réponse de Claude que trio-etat.json garde au moment où l'agent est lancé, noté avec chaque appel.
+const sceauVu = () => { try { const e = JSON.parse(fs.readFileSync(path.join(path.dirname(opt("--dossier")), "trio-etat.json"), "utf8")); return e.reponse_claude || null; } catch { return null; } };
+const noter = (o) => { if (J) fs.appendFileSync(J, JSON.stringify(Object.assign({ sceau_vu: sceauVu() }, o)) + "\\n"); };
 const dormir = (ms) => { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 const rendre = (o, code) => { process.stdout.write(JSON.stringify(o)); process.exit(code); };
 if (geste === "etat") {
@@ -750,6 +752,73 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     ok(e.signature && e.signature.secrets_acceptes === ACCEPTES && !("secrets_acceptes" in JSON.parse(readFileSync(join(sans.travail, "trio-etat.json"), "utf8")).signature), "la signature de la demande ne porte pas (ou porte à tort) le fichier");
     const reprise = relire(c, ["--reprendre"]);
     ok(reprise.code === 2 && /une autre demande/.test(reprise.j.message || ""), `reprise sans l'option : exit ${reprise.code} ${reprise.j.message}`);
+  });
+}
+
+// ——— T2 (revue 20261217a) — le sceau de la réponse de Claude : gardé par trio.mjs avant le lancement, contrôlé par confronter.mjs ———
+{
+  const CONSTAT_CLAUDE = { titre: "Le défaut commun aux deux relecteurs", gravite: "grave", fichier: "doc.md", ligne: 3, extrait: "ligne trois du document" };
+  const reponse = (nom, plus = []) => { const f = join(T, nom); writeFileSync(f, JSON.stringify({ propositions: [CONSTAT_CLAUDE, ...plus] })); return f; };
+  check("T2 ROUGE→VERT : --reponse-claude admis sans --annexe ; l'empreinte SHA-256 et l'heure sont dans trio-etat.json AVANT le lancement des 2 agents (le faux lanceur les lit à son appel), la réponse ne part jamais aux agents ; une autre réponse donne une autre empreinte", () => {
+    const REP = reponse("reponse-t2.json"), c = nouveau("t2-sceau");
+    const r = relire(c, ["--reponse-claude", REP]);
+    ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${r.j.message || ""}`);
+    const s = JSON.parse(readFileSync(join(c.travail, "trio-etat.json"), "utf8")).reponse_claude;
+    ok(s && /^[0-9a-f]{64}$/.test(s.empreinte) && s.chemin === REP && !Number.isNaN(Date.parse(s.scelle_le)), `sceau de l'état : ${JSON.stringify(s)}`);
+    const lances = appels(c.journal).filter((l) => l.agent);
+    ok(lances.length === 2 && lances.every((l) => l.sceau_vu && l.sceau_vu.empreinte === s.empreinte), `le sceau n'était pas dans l'état au lancement : ${JSON.stringify(lances.map((l) => l.sceau_vu))}`);
+    ok(lances.every((l) => !l.argv.join(" ").includes(REP)), "la réponse de Claude est passée au lanceur");
+    ok(r.j.reponse_claude && r.j.reponse_claude.empreinte === s.empreinte, `la sortie ne dit pas le sceau : ${JSON.stringify(r.j.reponse_claude)}`);
+    const k = nouveau("t2-autre");
+    relire(k, ["--reponse-claude", reponse("reponse-t2-autre.json", [{ titre: "Un autre défaut", gravite: "mineur" }])]);
+    ok(JSON.parse(readFileSync(join(k.travail, "trio-etat.json"), "utf8")).reponse_claude.empreinte !== s.empreinte, "deux réponses différentes ont la même empreinte");
+  });
+  check("T2 ROUGE→VERT : une réponse de Claude rangée dans --entree est refusée (code 2), rien n'est lancé ni créé ; --reponse-claude est refusé pour concevoir et image", () => {
+    const dedans = join(E, "reponse-dans-entree.json"); writeFileSync(dedans, JSON.stringify({ propositions: [] }));
+    try {
+      const c = nouveau("t2-dedans");
+      const r = relire(c, ["--reponse-claude", dedans]);
+      ok(r.code === 2 && /aveugle de l'auteur/.test(r.j.message || "") && /--entree/.test(r.j.message || "") && !appels(c.journal).length && !existsSync(c.travail), `exit ${r.code} ${r.j.message}`);
+    } finally { rmSync(dedans, { force: true }); }
+    const REP = reponse("reponse-t2-gestes.json");
+    const g = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--reponse-claude", REP, "--travail", nouveau("t2-concevoir").travail]);
+    ok(g.code === 2 && /--reponse-claude : option refusée pour le geste concevoir/.test(g.j.message || ""), `concevoir : exit ${g.code} ${g.j.message}`);
+  });
+  check("T2 ROUGE→VERT : une reprise refuse une réponse de Claude modifiée depuis le premier lancement (empreinte), et reprend quand elle est intacte", () => {
+    const REP = reponse("reponse-t2-reprise.json"), c = nouveau("t2-reprise");
+    const r1 = relire(c, ["--reponse-claude", REP], { FAUX_ANTIGRAVITY: "tue-parent" });
+    ok(r1.code !== 0 && !r1.j.verdict, `la commande n'a pas été interrompue : exit ${r1.code} ${r1.j.verdict}`);
+    attendreMort(JSON.parse(readFileSync(join(c.travail, "trio-etat.json"), "utf8")).taches.antigravity.pid);
+    const avant = readFileSync(REP, "utf8");
+    writeFileSync(REP, avant.replace("grave", "mineur"));
+    const r2 = relire(c, ["--reponse-claude", REP, "--reprendre"]);
+    ok(r2.code === 2 && /réponse de Claude/.test(r2.j.message || "") && /modifi/.test(r2.j.message || ""), `réponse modifiée : exit ${r2.code} ${r2.j.message}`);
+    writeFileSync(REP, avant);
+    const r3 = relire(c, ["--reponse-claude", REP, "--reprendre"]);
+    ok(r3.code === 0 && r3.j.verdict === "PASS", `réponse rétablie : exit ${r3.code} ${r3.j.message || ""}`);
+  });
+  check("T2 ROUGE→VERT : confronter.mjs --etat refuse (code 2, ni tableau ni sortie écrits) une réponse de Claude dont l'empreinte a changé depuis le lancement, et accepte la réponse intacte ; un état sans sceau est refusé", () => {
+    const REP = reponse("reponse-t2-confronter.json"), c = nouveau("t2-confronter");
+    const r = relire(c, ["--reponse-claude", REP]);
+    ok(r.code === 0, `lancement : exit ${r.code} ${r.j.message || ""}`);
+    const etat = join(c.travail, "trio-etat.json");
+    const conf = (nom, plus = []) => {
+      const sortie = join(c.travail, `${nom}.json`), md = join(c.travail, `${nom}.md`);
+      return { ...lancer(CONFRONTER, ["--claude", REP, "--codex", join(c.travail, "sorties", "codex.json"), "--dossier", E, "--etat", etat, "--sortie", sortie, "--md", md, ...plus], { FAUX_JOURNAL: c.journal }), sortie, md };
+    };
+    const bon = conf("intacte");
+    ok(bon.code === 0 && bon.j.sceau_claude && bon.j.sceau_claude.verifie === true && existsSync(bon.sortie), `réponse intacte : exit ${bon.code} ${JSON.stringify(bon.j.sceau_claude)} ${bon.j.message || bon.j.motif || ""}`);
+    const avant = readFileSync(REP, "utf8");
+    writeFileSync(REP, avant.replace("grave", "mineur"));
+    const mauvais = conf("modifiee");
+    ok(mauvais.code === 2 && mauvais.j.verdict === "REFUS" && /empreinte/.test(mauvais.j.message || "") && /scell/.test(mauvais.j.message || "") && !existsSync(mauvais.sortie) && !existsSync(mauvais.md), `réponse modifiée : exit ${mauvais.code} ${mauvais.j.message}`);
+    writeFileSync(REP, avant);
+    const sans = nouveau("t2-sans-sceau");
+    relire(sans);
+    const s = lancer(CONFRONTER, ["--claude", REP, "--dossier", E, "--etat", join(sans.travail, "trio-etat.json")], { FAUX_JOURNAL: sans.journal });
+    ok(s.code === 2 && /aucune empreinte/.test(s.j.message || ""), `état sans sceau : exit ${s.code} ${s.j.message}`);
+    const absent = lancer(CONFRONTER, ["--claude", REP, "--dossier", E, "--etat", join(c.travail, "absent.json")]);
+    ok(absent.code === 2 && /--etat/.test(absent.j.message || ""), `état absent : exit ${absent.code} ${absent.j.message}`);
   });
 }
 

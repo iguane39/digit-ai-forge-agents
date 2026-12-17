@@ -252,9 +252,17 @@ membre ; la part des constats que Claude retient se lit dans les tableaux d'arbi
 ```
 node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b]
      [--pseudonymes <table>] [--correspondance <table>] [--delai <s>] [--modele <id>] [--effort <niveau>]
-     [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]… --reponse-claude <fichier>] [--secrets-acceptes <f.json>]
+     [--reponse-claude <fichier>] [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]…] [--secrets-acceptes <f.json>]
      [--travail <dossier hors dépôt>] [--garder] [--reprendre | --relancer codex|antigravity] [--sortie <f>]
 ```
+
+- **Sceau de la réponse de Claude (T2, `relire` seulement).** `--reponse-claude <fichier>` s'admet avec toute relecture arbitrée,
+  avec ou sans `--annexe` (qui l'exige toujours). Le fichier ne part jamais aux agents : un fichier rangé dans `--entree` est refusé
+  en code 2 (il partirait aux 2 tiers). `trio.mjs` relève son empreinte SHA-256 et l'heure, les écrit dans `trio-etat.json`
+  (`reponse_claude` : `chemin`, `empreinte`, `scelle_le`) avant de lancer le premier agent, et les rend dans sa sortie. La réponse
+  entre dans la demande : une reprise refuse un fichier dont l'empreinte a changé. La commande de `consigne` porte alors le chemin de
+  la réponse et `--etat <trio-etat.json>` : `confronter.mjs` refuse (code 2, rien d'écrit) une réponse dont l'empreinte n'est plus
+  celle d'avant le lancement, et un état sans sceau.
 
 - **Secrets acceptés (TF-3256).** `--secrets-acceptes <f.json>` va aux 3 gestes, en chemin absolu, aux 2 lanceurs ; un fichier absent est
   refusé en code 2. Il fait partie de la demande : une reprise (`--reprendre`) exige la même option.
@@ -263,7 +271,7 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
   `--commit <sha>` et chaque `--exclure` aux 2 lanceurs ; `trio-etat.json` garde ce commit (`annexe_commit`), et une reprise relance
   sur lui même si HEAD a bougé. Aveugle de l'auteur : un dépôt d'annexe qui contient le dossier de travail (ou le dossier
   temporaire du poste, sans `--travail`) ou la réponse de Claude est refusé en code 2 ; `--reponse-claude <fichier>`, la réponse
-  écrite et scellée avant le lancement, est donc exigé avec `--annexe`, et ne part jamais au lanceur. La sortie porte `annexe`
+  écrite et scellée avant le lancement (sceau ci-dessus), est donc exigé avec `--annexe`, et ne part jamais au lanceur. La sortie porte `annexe`
   {depot, commit, exclure, puis fichiers, ko, exclus, renommes, motifs du lanceur}, jamais un compte de fichiers cités par agent ;
   le résumé de chaque agent porte `controle_secrets`.
 
@@ -299,7 +307,7 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
 
 ```
 node confronter.mjs --claude <c.json> [--codex <x.json>] [--antigravity <g.json>] --dossier <d> [--correspondance <table>]
-     [--sortie <f>] [--md <f>] [--details <f.md>]
+     [--etat <trio-etat.json>] [--sortie <f>] [--md <f>] [--details <f.md>]
 node confronter.mjs --variantes --claude <dossier> --codex <dossier> --antigravity <dossier> --sortie <dossier> [--revelation <f>]
 ```
 
@@ -310,7 +318,9 @@ fichier, lignes à 3 près ; un nom seul ne rapproche que si l'un des 2 chemins 
 par source et par groupe ; le couple `fichier`/`ligne` se lit avant toute chaîne « fichier:ligne », jamais dans l'extrait, et les
 listes `fichiers_lus`, `preuves_lecture`, `non_verifie`, `ce_qui_tient`, `constats_ecartes` et `sources` ne sont pas des constats
 (V14). Étiquette les sources A, B, C par un tirage au hasard ; rend la matrice « vu par 1, 2 ou 3 » ; passe la réponse de Claude
-par `verifier-extraits` (avec `--correspondance` relayée) ; marque l'extrait de chaque constat. `--md` écrit le tableau
+par `verifier-extraits` (avec `--correspondance` relayée) ; marque l'extrait de chaque constat. `--etat` compare, avant tout
+travail, l'empreinte de la réponse de Claude à celle que `trio.mjs` a gardée avant le lancement (T2) : une réponse modifiée depuis est
+refusée en code 2, rien n'est écrit, et la sortie porte `sceau_claude` quand elle est tenue. `--md` écrit le tableau
 d'arbitrage à remplir ; `--details` écrit, pour chaque groupe et sous chaque étiquette, titre, lieu, extrait, preuve et
 proposition, noms de modèle masqués (V9). Les comptes par étiquette (`comptes_par_etiquette`) et la correspondance des étiquettes
 (`revelation`) ne sortent que dans le fichier `--sortie`. Verdict : PASS (0), PARTIEL (4) dès qu'un extrait de Claude est

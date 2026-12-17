@@ -390,6 +390,32 @@ check("ROUGE→VERT : la commande confronter.mjs que donne la consigne de relire
   ok(!/codex|antigravity|gemini/i.test(JSON.stringify({ c: j.constats, m: j.matrice, s: j.sources })), "la sortie standard de la confrontation nomme une source");
 });
 
+/** Les jetons de la commande `node …` que donne le champ `consigne` de trio.mjs ; un emplacement entre chevrons se remplit par `valeurs[option précédente]`. */
+const commandeDeLaConsigne = (consigne, valeurs) => {
+  const i = String(consigne).indexOf("node ");
+  if (i < 0) return null;
+  const jetons = [...consigne.slice(i + 5).matchAll(/"([^"]*)"|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1] : m[2]));
+  return jetons.map((t, n) => (/^<.*>$/.test(t) ? valeurs[jetons[n - 1]] || `emplacement inattendu ${t}` : t));
+};
+check("T2 ROUGE→VERT : --reponse-claude sans annexe : la commande de confrontation de la consigne porte la réponse et --etat, se joue telle quelle contre le vrai lanceur (sceau vérifié), et refuse en code 2, sans rien écrire, la même réponse modifiée après le lancement", () => {
+  const p = poste();
+  const reponse = join(p.H, "reponse-claude.json");
+  const claude = (extrait) => JSON.stringify({ propositions: [{ titre: "La règle de relecture à charge reste vague", gravite: "majeur", fichier: "doc.md", ligne: 3, extrait }] });
+  writeFileSync(reponse, claude(LIGNES_DOC[2]));
+  const r = p.trio("relire", [...RELIRE, "--reponse-claude", reponse]);
+  ok(r.code === 0 && r.j.verdict === "PASS" && r.j.reponse_claude && /^[0-9a-f]{64}$/.test(r.j.reponse_claude.empreinte), `exit ${r.code} ${r.j.verdict} ${resume(r)} ${r.j.message || ""}`);
+  const md = join(p.H, "tableau.md"), conf = join(p.H, "confrontation.json");
+  const commande = commandeDeLaConsigne(r.j.consigne || "", { "--md": md, "--sortie": conf });
+  ok(commande && !commande.some((t) => /emplacement inattendu|<|>/.test(t)) && commande.includes(reponse) && commande.includes("--etat"), `commande non jouable telle quelle : ${(commande || []).join(" ")}`);
+  const jouer = () => { const c = spawnSync(process.execPath, commande, { encoding: "utf8", env: p.env, timeout: 120000 }); let j = {}; try { j = JSON.parse(c.stdout); } catch { /* jugé */ } return { code: c.status, j, err: String(c.stderr || "").slice(-200) }; };
+  const bon = jouer();
+  ok(bon.code === 0 && bon.j.verdict === "PASS" && bon.j.sceau_claude && bon.j.sceau_claude.verifie === true && existsSync(conf), `réponse intacte : exit ${bon.code} ${bon.j.verdict} ${bon.j.message || bon.j.motif || ""} ${bon.err}`);
+  rmSync(conf, { force: true }); rmSync(md, { force: true });
+  writeFileSync(reponse, claude(`${LIGNES_DOC[2]} (corrigée après la lecture des tiers)`));
+  const mauvais = jouer();
+  ok(mauvais.code === 2 && mauvais.j.verdict === "REFUS" && /empreinte/.test(mauvais.j.message || "") && !existsSync(conf) && !existsSync(md), `réponse modifiée : exit ${mauvais.code} ${mauvais.j.message || ""}`);
+});
+
 // ——— TF-3253 : l'annexe projet/ traverse trio.mjs et le vrai lanceur jusqu'à l'agent, puis revient par le contrôle des extraits et le journal ———
 {
   const gitF = (cwd, ...a) => spawnSync("git", ["-c", "user.name=recette", "-c", "user.email=recette@exemple.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...a], { cwd, encoding: "utf8" });
