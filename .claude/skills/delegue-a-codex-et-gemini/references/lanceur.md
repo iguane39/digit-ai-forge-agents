@@ -52,7 +52,7 @@ options communes : --sortie <f> · --delai <s> · --modele <id> · --effort <niv
   de contenu relevées juste avant le lancement, après les écritures du lanceur : une page de l'entrée réécrite en place
   compte comme écrite. Un livrable déclaré resté identique à l'entrée ne valide pas `concevoir` (`livrables_inchanges`).
 - **Délai (T21, V3, V7).** Défaut : 600 s pour `concevoir`, 900 s pour `transcrire`, 400 s pour `image`, et pour `relire`
-  400 s plus 1 s par 4 Ko du dossier, 1 800 s au plus ; `--delai` explicite prime. Au délai, plus une marge, le lanceur arrête
+  400 s plus 1 s par 4 Ko du dossier, plus un forfait de 150 s avec `--annexe` (T5), 1 800 s au plus ; `--delai` explicite prime. Au délai, plus une marge, le lanceur arrête
   l'arbre de processus de l'agent. La sortie porte toujours `delai_s` ; un délai atteint, quel que soit le geste et même quand
   Antigravity s'arrête lui-même par `print_timeout`, porte `delai_atteint: true`, le statut `delai depasse` et un motif qui
   donne le remède, `--delai` doublé.

@@ -585,7 +585,7 @@ const preuveDemandee = geste === "relire" && reste.includes("--json")
 // T1 (revue 20261217a) : en conception, --json demande un COMPTE RENDU, jamais le livrable. Le lanceur le dit à l'agent, qui sinon répond en prose et
 // laisse croire que son travail tient dans cette réponse ; les fichiers écrits dans le dossier restent ce qui est jugé.
 const compteRendu = geste === "concevoir" && reste.includes("--json")
-  ? "\n\nCompte rendu (--json), posé par le lanceur : ta réponse finale est un compte rendu, un objet JSON seul (sans prose autour, sans bloc de code) de la forme {\"livrables\": [\"chemin relatif\", …], \"notes\": \"ce que Claude doit savoir avant de juger tes fichiers\"}. Il ne remplace pas tes livrables : ce sont les fichiers écrits dans le dossier courant qui sont jugés, écris-les d'abord."
+  ? "\n\nCompte rendu (--json), posé par le lanceur : ta réponse finale est un compte rendu, un objet JSON seul (sans prose autour, sans bloc de code), dans la forme que la consigne ci-dessus demande ; à défaut, de la forme {\"livrables\": [\"chemin relatif\", …], \"notes\": \"ce que Claude doit savoir avant de juger tes fichiers\"}. Il ne remplace pas tes livrables : ce sont les fichiers écrits dans le dossier courant qui sont jugés, écris-les d'abord."
   : "";
 const texte = `${prealable}${lecture}\n\n${consigne}${regles}${borne}${compteRendu}${premisses}${annexeTexte}${inventaire}${preuveDemandee}${rappelOutil}`;
 // T9 : la consigne complète part dans FICHIER_CONSIGNE du dossier jetable ; l'argument ne porte que cette invite, qui le nomme.
