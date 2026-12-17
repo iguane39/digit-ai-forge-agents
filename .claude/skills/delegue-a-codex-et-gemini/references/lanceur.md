@@ -149,10 +149,10 @@ gardent leur forme, et la règle des fichiers de test de l'oracle s'applique com
 - **Un refus se lit et se corrige sans rejouer l'oracle (T7, revue 20261217a).** Le message liste chaque constat bloquant, dix au
   plus, par fichier, ligne et règle, avec son acceptabilité (`config.txt:3 (affectation-en-clair, acceptable)`, ou `règle non
   nommée, non acceptable` pour un format de jeton), puis les remèdes : `--secrets-acceptes <f.json>` avec la forme exacte de
-  l'entrée (`[{"fichier":"config.txt","ligne":3,"regle":"affectation-en-clair","motif":"<à écrire : …>"}]`), et pour un fichier de
+  l'entrée (`[{"fichier":"config.txt","ligne":3,"regle":"affectation-en-clair","motif":"<à écrire : …>","empreinte":"<16 hexadécimaux>"}]`), et pour un fichier de
   l'annexe `--exclure "<chemin du dépôt>"`, sans `projet/`. `controle_secrets.detail` porte tous les constats, 200 au plus
   (`detail_tronque` dit le reste) : {fichier, ligne, regle, acceptable, exclure pour l'annexe}, jamais la valeur ;
-  `controle_secrets.acceptes_proposes` donne les entrées acceptables, motif vide, à remplir. Un motif resté en chevrons est refusé
+  `controle_secrets.acceptes_proposes` donne les entrées acceptables, motif vide à remplir, empreinte comprise. Un motif resté en chevrons est refusé
   en code 2 : le gabarit que le refus propose ne dit pas pourquoi la valeur est factice.
 - La sortie porte `controle_secrets` {verdict, fichiers, constats, fichiers_en_cause, detail, duree_ms, duree_copie_ms} ; `duree_ms`
   mesure l'oracle seul.
@@ -167,17 +167,24 @@ gardent leur forme, et la règle des fichiers de test de l'oracle s'applique com
 
 Relecture du commit `90c64d7` le 16/12/2026 : 6 constats bloquants sur l'entrée, tous faux (note 20261216c du pilot). Quand le
 refus vient d'une valeur factice qu'on sait telle, l'appelant la nomme au lieu de la retirer ou d'exclure le fichier. Le fichier
-est un tableau JSON non vide d'entrées `{fichier, ligne, regle, motif}` :
+est un tableau JSON non vide d'entrées `{fichier, ligne, regle, motif, empreinte}` :
 
 - `fichier` : le chemin relatif au dossier jetable, annexe comprise (`projet/src/a.mjs`), avec `/` ou `\`.
 - `ligne` : un entier à partir de 1. `regle` : `generic-api-key` (gitleaks) ou `affectation-en-clair` (scanner intégré),
   les 2 seules règles acceptables. `motif` : 20 caractères au moins, qui disent pourquoi la valeur est factice.
-- Une entrée mal formée (motif court, ligne à 0, clé absente, fichier illisible ou vide) refuse l'appel en code 2 avant tout
+- `empreinte` (T14, revue 20261217a) : celle de la ligne acceptée, le SHA-256 de la ligne sans fin de ligne (`\r` et `\n`), 16 premiers
+  caractères hexadécimaux (majuscules admises), calculé sur la copie que l'oracle a lue. `controle_secrets.acceptes_proposes` la donne :
+  reprendre l'entrée proposée et y écrire le motif suffit. Elle ne porte pas la valeur, mais une valeur factice courte se retrouve par
+  essai : on n'accepte jamais une valeur réelle.
+- Une entrée mal formée (motif court, ligne à 0, clé ou empreinte absente ou mal formée, fichier illisible ou vide) refuse l'appel en code 2 avant tout
   lancement ; le message nomme le rang et la clé, jamais le contenu.
-- Un constat bloquant passe seulement si une entrée le nomme exactement par fichier, ligne et règle. Un format de jeton, une clé
+- Un constat bloquant passe seulement si une entrée le nomme exactement par fichier, ligne et règle, avec l'empreinte de sa ligne.
+  Une ligne modifiée à la même place sous la même règle n'hérite plus de l'acceptation : le constat reste bloquant, l'entrée est rendue à
+  `acceptes_inutiles` avec la raison « la ligne a changé depuis l'acceptation », et le remède du refus dit de relire la ligne puis de
+  reprendre l'entrée de `acceptes_proposes` (empreinte à jour). Un format de jeton, une clé
   privée avec corps, une autre règle de gitleaks restent un `REFUS`, même nommés : leur constat ne porte pas de règle acceptable.
   Les entrées rendent la ligne à `acceptes_inutiles`, sans bloquer, quand elles ne correspondent à rien.
-- La sortie porte, avec l'option seulement, `controle_secrets.acceptes` (fichier, ligne, règle, motif, jamais la valeur) et
+- La sortie porte, avec l'option seulement, `controle_secrets.acceptes` (fichier, ligne, règle, motif, empreinte, jamais la valeur) et
   `controle_secrets.acceptes_inutiles` (les mêmes champs et une `raison` : « aucun constat bloquant à ce fichier, cette ligne et
   cette règle », ou « règle non acceptable »). Verdict `PASS` quand tous les constats bloquants sont acceptés ; sinon `REFUS` avec
   les constats restants comptés et « N autre(s) accepté(s) » dans le message.

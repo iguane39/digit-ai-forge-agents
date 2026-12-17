@@ -101,10 +101,11 @@
  *   que l'agent le verra, consigne posée comprise, copié dans la zone du lanceur ; un verdict autre que PASS, un oracle absent ou une sortie
  *   illisible rendent REFUS (code 2, `controle_secrets`), le message dit le nombre de constats et les fichiers, jamais la valeur.
  *   --secrets-acceptes <f.json> (relire, concevoir, image ; TF-3256, note 20261216c du pilot) : un tableau d'entrées { fichier (relatif au dossier jetable,
- *   annexe projet/ comprise), ligne, regle, motif (20 caractères au moins : pourquoi la valeur est factice) }. Un constat BLOQUANT de l'oracle passe seulement
- *   si une entrée le nomme exactement par fichier, ligne et règle ; seules `generic-api-key` (gitleaks) et `affectation-en-clair` (scanner intégré) sont
+ *   annexe projet/ comprise), ligne, regle, motif (20 caractères au moins : pourquoi la valeur est factice), empreinte (T14 : celle de la ligne acceptée, SHA-256 de
+ *   la ligne sans fin de ligne, 16 caractères hexadécimaux) }. Un constat BLOQUANT de l'oracle passe seulement si une entrée le nomme exactement par fichier, ligne,
+ *   règle et empreinte (une ligne modifiée n'hérite pas de l'acceptation) ; seules `generic-api-key` (gitleaks) et `affectation-en-clair` (scanner intégré) sont
  *   acceptables, toute autre règle reste un REFUS, même nommée. Une entrée qui ne correspond à aucun constat ne bloque pas : `controle_secrets.acceptes_inutiles`.
- *   La sortie porte `controle_secrets.acceptes` (fichier, ligne, règle, motif, jamais la valeur) ; le journal ajoute le seul nombre `secrets_acceptes`.
+ *   La sortie porte `controle_secrets.acceptes` (fichier, ligne, règle, motif, empreinte, jamais la valeur) ; le journal ajoute le seul nombre `secrets_acceptes`.
  *   T7 (revue 20261217a) : un REFUS de l'oracle des secrets dit chaque constat (`controle_secrets.detail` {fichier, ligne, regle, acceptable, exclure pour l'annexe},
  *   jamais la valeur ; le message en cite dix) et ses remèdes avec la forme exacte : --secrets-acceptes (`acceptes_proposes`, motif à écrire : un motif resté
  *   en chevrons est refusé) et --exclure. L'annexe écarte aussi dist/, build/ et .venv/ (que l'oracle ne lit pas) à toute profondeur, et applique la liste
@@ -227,10 +228,14 @@ const GESTES_AGENTS = ["relire", "concevoir", "image", "transcrire"];
 // lancement de ces 3 gestes ; l'annexe projet/ du geste relire et son index.
 const ORACLE_SECRETS = join(dirname(DOSSIER_SKILL), "quality-oracles", "scripts", "oracle-secrets.mjs");
 const GESTES_SECRETS = ["relire", "concevoir", "image"];
-// TF-3256 (note 20261216c) : --secrets-acceptes <f.json>, un tableau d'entrées { fichier, ligne, regle, motif }. Un constat BLOQUANT de l'oracle passe seulement
+// TF-3256 (note 20261216c) : --secrets-acceptes <f.json>, un tableau d'entrées { fichier, ligne, regle, motif, empreinte } (T14 : l'empreinte de la ligne acceptée). Un constat BLOQUANT de l'oracle passe seulement
 // si une entrée le nomme exactement par fichier (relatif au dossier jetable, annexe projet/ comprise), ligne et règle ; seules 2 règles sont acceptables
 // (la règle est le champ `regle` du constat, que l'oracle pose sur ces 2 familles seulement) : toute autre reste un REFUS, même nommée.
+// T14 (revue 20261217a) : l'entrée porte aussi l'EMPREINTE de la ligne acceptée, celle de la copie que l'oracle a lue : une ligne modifiée à la même place sous la même
+// règle n'hérite plus de l'acceptation. L'empreinte est le SHA-256 de la ligne sans fin de ligne (\r et \n), 16 premiers caractères hexadécimaux ; ni elle ni le motif ne
+// portent la valeur, mais une valeur factice courte se retrouve par essai : on n'accepte jamais une valeur réelle.
 const REGLES_ACCEPTABLES = ["generic-api-key", "affectation-en-clair"];
+const empreinteDeLigne = (ligne) => createHash("sha256").update(ligne, "utf8").digest("hex").slice(0, 16);
 const MOTIF_ACCEPTATION_MIN = 20;
 const DOSSIER_ANNEXE = "projet";
 const INDEX_ANNEXE = `${DOSSIER_ANNEXE}/INDEX-ANNEXE.txt`;
@@ -450,7 +455,7 @@ if (reste.includes("--correspondance")) {
 let secretsAcceptes = null;
 if (reste.includes("--secrets-acceptes")) {
   const f = opt("--secrets-acceptes");
-  if (!f || f.startsWith("--") || !existsSync(f)) refus("--secrets-acceptes attendu : le fichier JSON des constats de l'oracle des secrets acceptés (un tableau de { fichier, ligne, regle, motif })");
+  if (!f || f.startsWith("--") || !existsSync(f)) refus("--secrets-acceptes attendu : le fichier JSON des constats de l'oracle des secrets acceptés (un tableau de { fichier, ligne, regle, motif, empreinte })");
   const lu = lireSecretsAcceptes(readFileSync(f, "utf8"));
   if (lu.message) refus(lu.message);
   secretsAcceptes = lu.entrees;
@@ -1316,18 +1321,30 @@ function controlerSecrets(vueSecrets, texteFinal) {
     if (codeAttendu === undefined || codeAttendu !== r.status) return fermer(`l'oracle des secrets a rendu un verdict incohérent (« ${String(j.verdict).slice(0, 20)} », code ${r.status})`);
     // TF-3256 : sans entrée acceptée, la sortie garde ses clés d'avant ; avec --secrets-acceptes, `acceptes` (une entrée par constat qu'elle a fait passer) et
     // `acceptes_inutiles` (une entrée qui ne correspond à aucun constat bloquant : elle ne bloque pas) s'ajoutent, jamais la valeur.
-    const vueEntree = (e) => ({ fichier: e.fichier, ligne: e.ligne, regle: e.regle, motif: e.motif });
+    const vueEntree = (e) => ({ fichier: e.fichier, ligne: e.ligne, regle: e.regle, motif: e.motif, empreinte: e.empreinte });
     if (j.verdict === "PASS") return { controle: { verdict: "PASS", ...base, ...(secretsAcceptes ? { acceptes: [], acceptes_inutiles: secretsAcceptes.map((e) => ({ ...vueEntree(e), raison: "aucun constat bloquant dans le dossier" })) } : {}), duree_ms: dureeOracle, duree_copie_ms: dureeCopie } };
     if (j.verdict === "SKIP") return fermer("l'oracle des secrets n'a pas jugé le dossier (SKIP)");
     const bloquants = (Array.isArray(j.findings) ? j.findings : []).filter((x) => x && x.sev === "bloquant");
     if (!bloquants.length) return fermer("l'oracle des secrets rend FAIL sans constat bloquant lisible");
     const racineN = `${racine.replace(/\\/g, "/").toLowerCase()}/`;
     // Le chemin relatif au dossier jetable (sans la couche `cN` de la copie), ou null quand l'oracle ne le situe pas.
-    const relatif = (ou) => {
+    const enCoucheDe = (ou) => {
       const brut = String(ou || "").replace(/\\/g, "/").replace(/:\d+$/, "");
-      const enCouche = brut.toLowerCase().startsWith(racineN) ? brut.slice(racineN.length)
+      return brut.toLowerCase().startsWith(racineN) ? brut.slice(racineN.length)
         : !/^([A-Za-z]:)?\//.test(brut) && brut && existsSync(join(racine, ...brut.split("/"))) ? brut : null;
+    };
+    const relatif = (ou) => {
+      const enCouche = enCoucheDe(ou);
       return enCouche === null || !/^c\d+\//.test(enCouche) ? null : enCouche.replace(/^c\d+\//, "");
+    };
+    // T14 : l'empreinte de la ligne que l'oracle a jugée, lue dans la copie qu'il a lue (jamais dans l'entrée d'origine) ; null quand le fichier ou la ligne ne se lit pas.
+    const lignesDe = new Map();
+    const empreinteDe = (x, ligne) => {
+      const enCouche = enCoucheDe(x.where);
+      if (enCouche === null || !ligne) return null;
+      let lignes = lignesDe.get(enCouche);
+      if (lignes === undefined) { try { lignes = readFileSync(join(racine, ...enCouche.split("/")), "utf8").split("\n"); } catch { lignes = null; } lignesDe.set(enCouche, lignes); }
+      return lignes && ligne <= lignes.length ? empreinteDeLigne(lignes[ligne - 1].replace(/\r$/, "")) : null;
     };
     const situer = (ou) => {
       const rel = relatif(ou);
@@ -1338,17 +1355,23 @@ function controlerSecrets(vueSecrets, texteFinal) {
     const deGitleaks = (x) => /^gitleaks /.test(String(x.msg));
     const regleAcceptable = (x) => (typeof x.regle === "string" && REGLES_ACCEPTABLES.includes(x.regle) && deGitleaks(x) === (x.regle === "generic-api-key") ? x.regle : null);
     const ligneDe = (x) => (Number.isInteger(x.ligne) ? x.ligne : Number((/:(\d+)$/.exec(String(x.where || "")) || [])[1]) || null);
-    const utilisees = new Set();
+    // T14 : une entrée accepte un constat quand elle le nomme par fichier, ligne et règle ET que son empreinte est celle de la ligne que l'oracle a jugée. Même fichier, ligne et
+    // règle avec une autre empreinte : la ligne a changé depuis l'acceptation, l'entrée est périmée (`perimees`), le constat reste bloquant.
+    const utilisees = new Set(), perimees = new Set();
     const restants = secretsAcceptes ? bloquants.filter((x) => {
       const regle = regleAcceptable(x), rel = relatif(x.where), ligne = ligneDe(x);
       if (!regle || rel === null || !ligne) return true;
-      const noms = secretsAcceptes.flatMap((e, i) => (e.fichier === rel && e.ligne === ligne && e.regle === regle ? [i] : []));
+      const memes = secretsAcceptes.flatMap((e, i) => (e.fichier === rel && e.ligne === ligne && e.regle === regle ? [i] : []));
+      const empreinte = memes.length ? empreinteDe(x, ligne) : null;
+      const noms = empreinte === null ? [] : memes.filter((i) => secretsAcceptes[i].empreinte === empreinte);
       noms.forEach((i) => utilisees.add(i));
+      if (!noms.length && empreinte !== null) memes.forEach((i) => perimees.add(i));
       return !noms.length;
     }) : bloquants;
     const acceptation = secretsAcceptes ? {
       acceptes: [...utilisees].sort((a, b) => a - b).map((i) => vueEntree(secretsAcceptes[i])),
-      acceptes_inutiles: secretsAcceptes.flatMap((e, i) => (utilisees.has(i) ? [] : [{ ...vueEntree(e), raison: REGLES_ACCEPTABLES.includes(e.regle) ? "aucun constat bloquant à ce fichier, cette ligne et cette règle" : `règle non acceptable (seules ${REGLES_ACCEPTABLES.join(" et ")} le sont)` }])),
+      acceptes_inutiles: secretsAcceptes.flatMap((e, i) => (utilisees.has(i) ? [] : [{ ...vueEntree(e), raison: perimees.has(i) ? "la ligne a changé depuis l'acceptation : l'empreinte ne correspond plus à celle de la ligne que l'oracle a jugée"
+        : REGLES_ACCEPTABLES.includes(e.regle) ? "aucun constat bloquant à ce fichier, cette ligne et cette règle" : `règle non acceptable (seules ${REGLES_ACCEPTABLES.join(" et ")} le sont)` }])),
     } : {};
     if (!restants.length) return { controle: { verdict: "PASS", ...base, ...acceptation, duree_ms: dureeOracle, duree_copie_ms: dureeCopie } };
     const enCause = [...new Set(restants.map((x) => situer(x.where)))];
@@ -1358,17 +1381,19 @@ function controlerSecrets(vueSecrets, texteFinal) {
       const rel = relatif(x.where), ligne = ligneDe(x);
       const regle = typeof x.regle === "string" && /^[A-Za-z0-9._-]{1,60}$/.test(x.regle) ? x.regle : null;
       const dansAnnexe = rel !== null && rel.startsWith(`${DOSSIER_ANNEXE}/`);
-      return { fichier: rel, ligne, regle, acceptable: regleAcceptable(x) !== null, ...(dansAnnexe ? { exclure: rel.slice(DOSSIER_ANNEXE.length + 1) } : {}) };
+      const empreinte = regleAcceptable(x) !== null ? empreinteDe(x, ligne) : null;   // T14 : jamais la valeur ; une ligne illisible ne s'accepte pas
+      return { fichier: rel, ligne, regle, acceptable: regleAcceptable(x) !== null && empreinte !== null, ...(empreinte !== null ? { empreinte } : {}), ...(dansAnnexe ? { exclure: rel.slice(DOSSIER_ANNEXE.length + 1) } : {}) };
     });
     const detail = detailComplet.slice(0, 200);
     const lieu = (d) => `${d.fichier === null ? "un emplacement que l'oracle ne situe pas" : d.fichier === FICHIER_CONSIGNE ? "la consigne posée" : d.fichier}${d.ligne ? `:${d.ligne}` : ""}`;
     const dit = (d) => `${lieu(d)} (${d.regle || "règle non nommée"}, ${d.acceptable ? "acceptable" : "non acceptable"})`;
     const acceptables = detailComplet.filter((d) => d.acceptable && d.fichier !== null && d.ligne);
-    const proposes = acceptables.slice(0, 200).map((d) => ({ fichier: d.fichier, ligne: d.ligne, regle: d.regle, motif: "" }));
+    const proposes = acceptables.slice(0, 200).map((d) => ({ fichier: d.fichier, ligne: d.ligne, regle: d.regle, motif: "", empreinte: d.empreinte }));
     const exclusables = detailComplet.filter((d) => d.exclure);
-    const exemple = acceptables.length ? JSON.stringify([{ fichier: acceptables[0].fichier, ligne: acceptables[0].ligne, regle: acceptables[0].regle, motif: "<à écrire : pourquoi la valeur est factice>" }]) : null;
+    const exemple = acceptables.length ? JSON.stringify([{ fichier: acceptables[0].fichier, ligne: acceptables[0].ligne, regle: acceptables[0].regle, motif: "<à écrire : pourquoi la valeur est factice>", empreinte: acceptables[0].empreinte }]) : null;
     const remedes = [
-      acceptables.length ? `valeur factice sur une règle acceptable (${acceptables.length} constat(s)) : --secrets-acceptes <f.json>, un tableau JSON de la forme ${exemple}, dont le motif (${MOTIF_ACCEPTATION_MIN} caractères au moins, jamais laissé en chevrons) dit pourquoi la valeur est factice ; controle_secrets.acceptes_proposes en donne toutes les entrées, motif à écrire` : "",
+      acceptables.length ? `valeur factice sur une règle acceptable (${acceptables.length} constat(s)) : --secrets-acceptes <f.json>, un tableau JSON de la forme ${exemple}, dont le motif (${MOTIF_ACCEPTATION_MIN} caractères au moins, jamais laissé en chevrons) dit pourquoi la valeur est factice et l'empreinte lie l'acceptation à la ligne jugée ; controle_secrets.acceptes_proposes en donne toutes les entrées, motif à écrire` : "",
+      perimees.size ? `${perimees.size} entrée(s) de --secrets-acceptes ne tiennent plus : la ligne a changé depuis l'acceptation (l'empreinte ne correspond plus). Relire la ligne ; si la valeur reste factice, reprendre l'entrée de controle_secrets.acceptes_proposes (empreinte à jour) avec un motif, sinon retirer le secret` : "",
       exclusables.length ? `fichier de l'annexe qui n'a pas à partir (${exclusables.length} constat(s)) : --exclure avec le chemin du dépôt, sans ${DOSSIER_ANNEXE}/, par exemple --exclure "${exclusables[0].exclure}" ; une exclusion qui revient à chaque lancement se tient dans references/reglages-annexe.json` : `--exclure <motif> n'écarte que des fichiers de l'annexe ${DOSSIER_ANNEXE}/ (avec --annexe) : aucun constat n'y est, ceux du dossier jetable ou de la consigne se retirent à la source`,
       "dans les autres cas : retirer le secret du dossier jetable ou de la consigne, puis relancer",
     ].filter(Boolean);
@@ -2136,26 +2161,28 @@ function sansBom(s) { return s.charCodeAt(0) === 0xFEFF ? s.slice(1) : s; }
 function cheminNorm(c) { return String(c).trim().replace(/\\/g, "/").replace(/^(\.\/)+/, ""); }
 
 /**
- * TF-3256 : lit le fichier de --secrets-acceptes, un tableau JSON d'entrées { fichier, ligne, regle, motif } : `fichier` relatif au dossier jetable
+ * TF-3256 : lit le fichier de --secrets-acceptes, un tableau JSON d'entrées { fichier, ligne, regle, motif, empreinte } : `fichier` relatif au dossier jetable
  * (annexe projet/ comprise, `/` ou `\`), `ligne` un entier à partir de 1, `regle` un nom de règle, `motif` d'au moins MOTIF_ACCEPTATION_MIN caractères
- * qui dit pourquoi la valeur est factice. Rend { entrees } ou { message } (refus, code 2) : le message nomme le rang de l'entrée et la clé fautive,
+ * qui dit pourquoi la valeur est factice, `empreinte` (T14) celle de la ligne acceptée. Rend { entrees } ou { message } (refus, code 2) : le message nomme le rang de l'entrée et la clé fautive,
  * jamais son contenu. Un tableau vide est un refus (une option sans entrée n'accepte rien et se trompe d'appel).
  */
 function lireSecretsAcceptes(texte) {
   let t = null;
   try { t = JSON.parse(sansBom(texte)); } catch { return { message: "--secrets-acceptes : le fichier n'est pas un JSON lisible" }; }
-  if (!Array.isArray(t) || !t.length) return { message: "--secrets-acceptes : un tableau JSON non vide de { fichier, ligne, regle, motif } est attendu" };
+  if (!Array.isArray(t) || !t.length) return { message: "--secrets-acceptes : un tableau JSON non vide de { fichier, ligne, regle, motif, empreinte } est attendu" };
   const entrees = [];
   for (const [i, e] of t.entries()) {
     const rang = `--secrets-acceptes : l'entrée n°${i + 1}`;
-    if (e === null || typeof e !== "object" || Array.isArray(e)) return { message: `${rang} n'est pas un objet { fichier, ligne, regle, motif }` };
+    if (e === null || typeof e !== "object" || Array.isArray(e)) return { message: `${rang} n'est pas un objet { fichier, ligne, regle, motif, empreinte }` };
     if (typeof e.fichier !== "string" || !cheminNorm(e.fichier)) return { message: `${rang} : \`fichier\` attendu, le chemin relatif au dossier jetable` };
     if (!Number.isInteger(e.ligne) || e.ligne < 1) return { message: `${rang} : \`ligne\` attendue, un entier à partir de 1` };
     if (typeof e.regle !== "string" || !e.regle.trim()) return { message: `${rang} : \`regle\` attendue, le nom de la règle du constat` };
     if (typeof e.motif !== "string" || e.motif.trim().length < MOTIF_ACCEPTATION_MIN) return { message: `${rang} : \`motif\` de ${MOTIF_ACCEPTATION_MIN} caractères au moins attendu, qui dit pourquoi la valeur est factice` };
     // T7 : le gabarit que le refus propose (« <à écrire : …> ») recopié tel quel dépasse la longueur sans rien dire ; il ne vaut pas motif.
     if (/^<[^>]*>$/.test(e.motif.trim())) return { message: `${rang} : \`motif\` est resté un emplacement entre chevrons ; écrire pourquoi la valeur est factice` };
-    entrees.push({ fichier: cheminNorm(e.fichier), ligne: e.ligne, regle: e.regle.trim(), motif: e.motif.trim() });
+    // T14 : l'acceptation est liée à la ligne acceptée par son empreinte (16 caractères hexadécimaux, majuscules admises), jamais à sa valeur.
+    if (typeof e.empreinte !== "string" || !/^[0-9a-fA-F]{16}$/.test(e.empreinte.trim())) return { message: `${rang} : \`empreinte\` attendue, 16 caractères hexadécimaux : celle de la ligne acceptée (controle_secrets.acceptes_proposes du refus la donne, ou SHA-256 de la ligne sans fin de ligne, 16 premiers caractères)` };
+    entrees.push({ fichier: cheminNorm(e.fichier), ligne: e.ligne, regle: e.regle.trim(), motif: e.motif.trim(), empreinte: e.empreinte.trim().toLowerCase() });
   }
   return { entrees };
 }

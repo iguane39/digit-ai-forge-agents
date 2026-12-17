@@ -13,6 +13,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync
 import { tmpdir } from "node:os";
 import { join, dirname, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
@@ -105,9 +106,16 @@ const poste = ({ codex = true, agy = true, env = {} } = {}) => {
   };
   return { H, env: e, lancer };
 };
+// T14 : l'empreinte d'une ligne acceptée par --secrets-acceptes (SHA-256 de la ligne sans fin de ligne, 16 premiers caractères hexadécimaux) ; chaque dossier posé
+// retient celle de ses lignes, par fichier et numéro, pour que `E` nomme l'entrée d'une ligne que la recette a écrite.
+const empreinteDeLigne = (ligne) => createHash("sha256").update(ligne, "utf8").digest("hex").slice(0, 16);
+const EMPREINTES_POSEES = new Map();
 const dossier = (nom, fichiers = {}) => {
   const d = join(T, `d-${nom}`); mkdirSync(d, { recursive: true });
-  for (const [f, c] of Object.entries(fichiers)) { mkdirSync(dirname(join(d, f)), { recursive: true }); writeFileSync(join(d, f), c); }
+  for (const [f, c] of Object.entries(fichiers)) {
+    mkdirSync(dirname(join(d, f)), { recursive: true }); writeFileSync(join(d, f), c);
+    if (typeof c === "string") c.split("\n").forEach((l, i) => EMPREINTES_POSEES.set(`${f}\0${i + 1}`, empreinteDeLigne(l.replace(/\r$/, ""))));
+  }
   return d;
 };
 const consigne = (nom, texte = "Relis le fichier note.md et rends un JSON.") => { const f = join(T, `consigne-${nom}.md`); writeFileSync(f, texte); return f; };
@@ -1253,7 +1261,8 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
   const GHP = "gh" + "p_" + Array.from({ length: 36 }, (_, i) => "aB3dE5gH7jK9mN1pQ2rS4tU6vW8yZ0"[i % 30]).join("");
   const MOTIF = "valeur factice d'un self-test, sans service";
   const acceptes = (nom, contenu) => { const f = join(T, `acceptes-${nom}.json`); writeFileSync(f, typeof contenu === "string" ? contenu : JSON.stringify(contenu)); return f; };
-  const E = (fichier, ligne, regle, motif = MOTIF) => ({ fichier, ligne, regle, motif });
+  // T14 : une entrée porte l'empreinte de la ligne qu'elle accepte ; par défaut, celle de la ligne que `dossier` a écrite sous ce nom (0000… quand la ligne n'existe pas).
+  const E = (fichier, ligne, regle, motif = MOTIF, empreinte = EMPREINTES_POSEES.get(`${fichier}\0${ligne}`) || "0".repeat(16)) => ({ fichier, ligne, regle, motif, empreinte });
   const sansValeur = (r) => !(r.sortie + r.erreur).includes(MDP) && !(r.sortie + r.erreur).includes(GHP);
   const CONF = { "config.txt": `# configuration\n# de recette\npassword = "${MDP}"\n` };
   const blanc = (p, d, fichier, o = {}) => relire(p, d, ["--a-blanc", ...(fichier ? ["--secrets-acceptes", fichier] : [])], { ...sansGitleaks, ...o });
@@ -1381,6 +1390,58 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
     const e = relire(p, dossier("t15-annexe-rejeu", { "note.md": "x\n" }), ["--annexe", D, "--exclure", "docs/avis.md"]);
     ok(e.code === 0 && e.j.controle_noms.verdict === "PASS" && e.j.annexe.motifs["docs/avis.md"] === 1, `rejeu de --exclure : exit ${e.code} ${JSON.stringify(e.j.controle_noms)} ${e.j.message || ""}`);
   });
+  // T14 (revue 20261217a) — une acceptation se reconnaissait par fichier, ligne et règle : un contenu changé à la même ligne sous la même règle en héritait. Elle est liée à
+  // l'EMPREINTE de la ligne acceptée (SHA-256 de la ligne sans fin de ligne, 16 premiers caractères hexadécimaux), jamais à sa valeur : le refus la propose, une ligne modifiée ne
+  // l'a plus, et le remède dit de relire la ligne puis de reprendre l'empreinte proposée.
+  const MDP2 = "Hn4wR7cB" + "2xYs6Qd1";
+  const sansLesValeurs = (r) => sansValeur(r) && !(r.sortie + r.erreur).includes(MDP2);
+  check("T14 ROUGE→VERT : l'entrée passe sur la ligne qu'elle accepte ; la MÊME entrée sur une ligne modifiée (même fichier, même ligne, même règle) rend REFUS : constat compté, entrée rendue périmée (`acceptes_inutiles`, « la ligne a changé »), sans la valeur", () => {
+    const p = poste();
+    const entree = E("config.txt", 3, "affectation-en-clair", MOTIF, empreinteDeLigne(`password = "${MDP}"`));
+    const f = acceptes("t14-defaut", [entree]);
+    const bon = blanc(p, dossier("t14-defaut-v1", CONF), f);
+    ok(bon.code === 0 && bon.j.controle_secrets.verdict === "PASS" && bon.j.controle_secrets.acceptes.length === 1, `ligne acceptée : exit ${bon.code} ${JSON.stringify(bon.j.controle_secrets)} ${bon.j.message || ""}`);
+    const modifie = blanc(p, dossier("t14-defaut-v2", { "config.txt": `# configuration\n# de recette\npassword = "${MDP2}"\n` }), f);
+    const c = modifie.j.controle_secrets || {};
+    ok(modifie.code === 2 && c.verdict === "REFUS" && c.constats === 1 && c.acceptes.length === 0 && c.acceptes_inutiles.length === 1 && /la ligne a changé/.test(c.acceptes_inutiles[0].raison || "") && sansLesValeurs(modifie), `ligne modifiée : exit ${modifie.code} ${JSON.stringify(c)}`);
+  });
+  check("T14 ROUGE→VERT : le refus propose l'entrée avec l'empreinte de la ligne (jamais la valeur) ; sur une ligne modifiée il dit le remède (relire la ligne, reprendre l'empreinte proposée) ; le remède joué passe ; la fin de ligne CRLF ne change pas l'empreinte", () => {
+    const p = poste();
+    const d1 = dossier("t14-v1", CONF);
+    const refus = blanc(p, d1, null);
+    const proposes = (refus.j.controle_secrets || {}).acceptes_proposes || [];
+    ok(proposes.length === 1 && proposes[0].empreinte === empreinteDeLigne(`password = "${MDP}"`), `entrée proposée : ${JSON.stringify(proposes)}`);
+    ok(/"empreinte":"[0-9a-f]{16}"/.test(refus.j.message || "") && sansLesValeurs(refus), `le remède ne donne pas la forme de l'empreinte, ou la sortie répète la valeur : ${refus.j.message}`);
+    const f1 = acceptes("t14", proposes.map((e) => ({ ...e, motif: MOTIF })));
+    ok(!readFileSync(f1, "utf8").includes(MDP), "le fichier d'acceptation porte la valeur");
+    const bon = blanc(p, d1, f1);
+    ok(bon.code === 0 && bon.j.controle_secrets.verdict === "PASS" && bon.j.controle_secrets.acceptes.length === 1 && bon.j.controle_secrets.acceptes[0].empreinte === proposes[0].empreinte, `ligne acceptée : exit ${bon.code} ${JSON.stringify(bon.j.controle_secrets)} ${bon.j.message || ""}`);
+    const d2 = dossier("t14-v2", { "config.txt": `# configuration\n# de recette\npassword = "${MDP2}"\n` });
+    const modifie = blanc(p, d2, f1);
+    const c = modifie.j.controle_secrets || {};
+    ok(modifie.code === 2 && c.verdict === "REFUS" && c.constats === 1 && c.acceptes.length === 0 && c.acceptes_inutiles.length === 1 && /la ligne a changé/.test(c.acceptes_inutiles[0].raison || ""), `ligne modifiée : exit ${modifie.code} ${JSON.stringify(c)}`);
+    ok(/l'empreinte ne correspond plus/.test(modifie.j.message || "") && /relire la ligne/i.test(modifie.j.message || "") && sansLesValeurs(modifie), `remède de l'empreinte périmée : ${modifie.j.message}`);
+    const nouvelle = (c.acceptes_proposes || [])[0];
+    ok(nouvelle && nouvelle.empreinte === empreinteDeLigne(`password = "${MDP2}"`) && nouvelle.empreinte !== proposes[0].empreinte, `nouvelle entrée proposée : ${JSON.stringify(c.acceptes_proposes)}`);
+    const rejeu = blanc(p, d2, acceptes("t14-rejeu", [{ ...nouvelle, motif: MOTIF }]));
+    ok(rejeu.code === 0 && rejeu.j.controle_secrets.verdict === "PASS" && rejeu.j.controle_secrets.acceptes.length === 1, `remède joué : exit ${rejeu.code} ${JSON.stringify(rejeu.j.controle_secrets)} ${rejeu.j.message || ""}`);
+    const crlf = blanc(p, dossier("t14-crlf", { "config.txt": `# configuration\r\n# de recette\r\npassword = "${MDP}"\r\n` }), f1);
+    ok(crlf.code === 0 && crlf.j.controle_secrets.verdict === "PASS" && crlf.j.controle_secrets.acceptes.length === 1, `fin de ligne CRLF : exit ${crlf.code} ${JSON.stringify(crlf.j.controle_secrets)} ${crlf.j.message || ""}`);
+  });
+  check("T14 ROUGE→VERT : une entrée sans empreinte, ou dont l'empreinte n'est pas de 16 caractères hexadécimaux, refuse l'appel (code 2, rang et clé nommés, avant tout lancement) ; des majuscules passent", () => {
+    const p = poste();
+    const d = dossier("t14-forme", CONF);
+    const t = trace("t14-forme");
+    const bonne = E("config.txt", 3, "affectation-en-clair");
+    const { empreinte: _, ...sans } = bonne;
+    for (const [nom, entree] of [["absente", sans], ["vide", { ...bonne, empreinte: "" }], ["en texte libre", { ...bonne, empreinte: "la ligne trois" }], ["trop courte", { ...bonne, empreinte: bonne.empreinte.slice(0, 15) }],
+      ["trop longue", { ...bonne, empreinte: `${bonne.empreinte}0` }], ["non hexadécimale", { ...bonne, empreinte: "g".repeat(16) }], ["en nombre", { ...bonne, empreinte: 1234567890123456 }]]) {
+      const r = relire(p, d, ["--secrets-acceptes", acceptes("t14-forme", [entree])], { ...sansGitleaks, env: { ...sansGitleaks.env, RECETTE_TRACE: t } });
+      ok(r.code === 2 && r.j.verdict === "REFUS" && /l'entrée n°1 : `empreinte`/.test(r.j.message || "") && !existsSync(t) && sansValeur(r), `${nom} : exit ${r.code} ${r.j.message}`);
+    }
+    const maj = blanc(p, d, acceptes("t14-majuscules", [{ ...bonne, empreinte: bonne.empreinte.toUpperCase() }]));
+    ok(maj.code === 0 && maj.j.controle_secrets.verdict === "PASS" && maj.j.controle_secrets.acceptes.length === 1, `majuscules : exit ${maj.code} ${JSON.stringify(maj.j.controle_secrets)} ${maj.j.message || ""}`);
+  });
   check("T7 ROUGE→VERT : le gabarit de motif que propose le refus (« <à écrire : …> »), recopié tel quel dans --secrets-acceptes, est refusé en code 2 : un emplacement entre chevrons ne dit pas pourquoi la valeur est factice", () => {
     const p = poste();
     const d = dossier("t7-chevrons", CONF);
@@ -1500,8 +1561,9 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
   });
   check("TF-3256 ROUGE→VERT : l'option va aux gestes relire, concevoir et image, et à eux seuls (transcrire et etat la refusent en code 2) ; concevoir et image acceptent aussi", () => {
     const p = poste();
+    const dConcevoir = dossier("acc-concevoir", { "brief.md": `# brief\n# de recette\npassword = "${MDP}"\n` });   // T14 : l'entrée suit la ligne écrite, le dossier se pose d'abord
     const f = acceptes("gestes", [E("brief.md", 3, "affectation-en-clair")]);
-    const c = p.lancer(["concevoir", "--agent", "codex", "--dossier", dossier("acc-concevoir", { "brief.md": `# brief\n# de recette\npassword = "${MDP}"\n` }), "--consigne", consigne("acc-concevoir"), "--secrets-acceptes", f, "--a-blanc"], sansGitleaks);
+    const c = p.lancer(["concevoir", "--agent", "codex", "--dossier", dConcevoir, "--consigne", consigne("acc-concevoir"), "--secrets-acceptes", f, "--a-blanc"], sansGitleaks);
     ok(c.code === 0 && c.j.controle_secrets.verdict === "PASS" && c.j.controle_secrets.acceptes.length === 1, `concevoir : exit ${c.code} ${JSON.stringify(c.j.controle_secrets)} ${c.j.message || ""}`);
     const i = p.lancer(["image", "--agent", "codex", "--dossier", dossier("acc-image", { "ref.txt": `# réf\n# de recette\npassword = "${MDP}"\n` }), "--prompt", "un phare", "--nom", "phare.png", "--secrets-acceptes", acceptes("image", [E("ref.txt", 3, "affectation-en-clair")]), "--a-blanc"], sansGitleaks);
     ok(i.code === 0 && i.j.controle_secrets.verdict === "PASS" && i.j.controle_secrets.acceptes.length === 1, `image : exit ${i.code} ${JSON.stringify(i.j.controle_secrets)} ${i.j.message || ""}`);
@@ -1552,7 +1614,7 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
       gitF(r0, "init", "-q"); writeFileSync(join(r0, "src", "conf.txt"), "# configuration de recette\nrien a signaler\n"); gitF(r0, "add", "-A"); gitF(r0, "commit", "-q", "-m", "fixture");
       const p = poste();
       const g = simule("annexe", [G("generic-api-key", "projet/src/conf.txt", 2)]);
-      const bon = relire(p, dossier("acc-annexe", { "note.md": "x\n" }), ["--a-blanc", "--annexe", r0, "--secrets-acceptes", acceptes("annexe", [E("projet/src/conf.txt", 2, "generic-api-key")])], g);
+      const bon = relire(p, dossier("acc-annexe", { "note.md": "x\n" }), ["--a-blanc", "--annexe", r0, "--secrets-acceptes", acceptes("annexe", [E("projet/src/conf.txt", 2, "generic-api-key", MOTIF, empreinteDeLigne("rien a signaler"))])], g);
       ok(bon.code === 0 && bon.j.controle_secrets.verdict === "PASS" && bon.j.controle_secrets.acceptes[0].fichier === "projet/src/conf.txt", `exit ${bon.code} ${JSON.stringify(bon.j.controle_secrets)} ${bon.j.message || ""}`);
       const mauvais = relire(p, dossier("acc-annexe-faux", { "note.md": "x\n" }), ["--a-blanc", "--annexe", r0, "--secrets-acceptes", acceptes("annexe-faux", [E("src/conf.txt", 2, "generic-api-key")])], g);
       ok(mauvais.code === 2 && mauvais.j.controle_secrets.constats === 1 && /projet\/src\/conf\.txt/.test(mauvais.j.message || ""), `exit ${mauvais.code} ${JSON.stringify(mauvais.j.controle_secrets)} ${mauvais.j.message}`);

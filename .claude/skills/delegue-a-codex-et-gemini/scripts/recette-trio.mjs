@@ -735,7 +735,7 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
 // ——— TF-3256 — --secrets-acceptes, côté commande du Trio (le lanceur juge les entrées ; recette-lancement.mjs le prouve) : trio.mjs relaie le fichier tel quel aux 2 lanceurs ———
 {
   const ACCEPTES = join(T, "secrets-acceptes.json");
-  writeFileSync(ACCEPTES, JSON.stringify([{ fichier: "doc.md", ligne: 3, regle: "generic-api-key", motif: "valeur factice d'une fixture, sans service" }]));
+  writeFileSync(ACCEPTES, JSON.stringify([{ fichier: "doc.md", ligne: 3, regle: "generic-api-key", motif: "valeur factice d'une fixture, sans service", empreinte: "0123456789abcdef" }]));
   check("TF-3256 ROUGE→VERT : trio.mjs relire, concevoir et image passent --secrets-acceptes (chemin absolu, tel quel) aux 2 lanceurs ; un fichier absent est refusé en code 2, rien n'est lancé ; l'option entre dans la demande (une reprise exige la même)", () => {
     const c = nouveau("secrets-relire");
     const r = relire(c, ["--secrets-acceptes", ACCEPTES]);
