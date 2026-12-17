@@ -51,11 +51,16 @@ export function resumeExclus(exclus) {
   return l.length ? l.join(", ") : "aucun";
 }
 
-/** git sans les variables qui le dirigeraient vers un autre dépôt que celui de l'annexe. */
+// T25 (revue 20261217a) : l'environnement git nettoyé est UNE fonction, celle du skill intentions (lib.mjs) que `lireAuCommit` emploie aussi : importée ici, jamais
+// recopiée. Absente (skill intentions absent ou plus ancien), `resoudreAnnexe` le dit et `git` échoue sans rien lancer.
+const LIB_INTENTIONS = join(dirname(PREPARER_DOSSIER), "lib.mjs");
+let envGitNettoye = null;
+try { ({ envGitNettoye } = await import(pathToFileURL(LIB_INTENTIONS).href)); } catch { /* jugé par resoudreAnnexe */ }
+
+/** git sans les variables qui le dirigeraient vers un autre dépôt que celui de l'annexe (`envGitNettoye` du skill intentions). */
 function git(racine, args, options = {}) {
-  const env = { ...process.env };
-  for (const k of ["GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"]) delete env[k];
-  return spawnSync("git", ["-C", racine, ...args], { env, windowsHide: true, maxBuffer: 256 * 1024 * 1024, ...options });
+  if (typeof envGitNettoye !== "function") return { status: null, error: new Error("envGitNettoye du skill intentions est absent"), stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
+  return spawnSync("git", ["-C", racine, ...args], { env: envGitNettoye(), windowsHide: true, maxBuffer: 256 * 1024 * 1024, ...options });
 }
 const memeChemin = (a, b) => {
   const n = (p) => resolve(p).replace(/\\/g, "/").replace(/\/+$/, "");
@@ -67,6 +72,7 @@ const memeChemin = (a, b) => {
  * élargirait l'annexe à tout le dépôt sans le dire) ; `commit` absent : HEAD. Rend { depot, commit } ou { message }.
  */
 export function resoudreAnnexe(depot, commit) {
+  if (typeof envGitNettoye !== "function") return { message: `--annexe : l'environnement git nettoyé du skill intentions est absent (${LIB_INTENTIONS}) ; ce skill le porte et ce module ne le recopie pas` };
   const d = resolve(depot);
   const haut = git(d, ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
   if (haut.status !== 0) return { message: `--annexe : ${d} n'est pas l'arbre de travail d'un dépôt git (git rev-parse --show-toplevel en échec)` };

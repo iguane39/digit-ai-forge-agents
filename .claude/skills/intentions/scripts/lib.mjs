@@ -7,6 +7,15 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
+/** T25 (revue 20261217a) : l'environnement d'un appel à git qui vise un dépôt par son chemin (`git -C`) : sans les variables que git pose dans un hameçon
+ *  (GIT_DIR, GIT_INDEX_FILE, GIT_WORK_TREE, GIT_COMMON_DIR), qui dirigeraient la commande vers un autre dépôt que celui qu'on lui nomme. Source unique :
+ *  `lireAuCommit` (preparer-dossier.mjs) et l'annexe du Trio (delegue-a-codex-et-gemini, scripts/annexe.mjs) l'importent, aucun ne la recopie. */
+export function envGitNettoye(env = process.env) {
+  const e = { ...env };
+  for (const k of ['GIT_INDEX_FILE', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR']) delete e[k];
+  return e;
+}
+
 export const ICI = path.dirname(fileURLToPath(import.meta.url));
 export const SKILLDIR = path.resolve(ICI, '..');
 export const SKILLSROOT = path.resolve(SKILLDIR, '..');

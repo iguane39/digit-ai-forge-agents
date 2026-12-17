@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { options, dansUnDepot, resoudrePilot, SKILLDIR } from './lib.mjs';
+import { options, dansUnDepot, resoudrePilot, envGitNettoye, SKILLDIR } from './lib.mjs';
 
 const refus = (m) => { console.error(`REFUS : ${m}`); process.exit(2); };
 const bordé = (nom) => new RegExp(`(?<![\\p{L}\\p{N}_])${nom.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'giu');
@@ -59,7 +59,7 @@ export function fabriquePseudonymiseur(anonymiser, nomsProduit) {
  *  les contenus des chemins mis bout à bout sans séparateur, ou null quand git refuse (un chemin absent au commit fait échouer l'appel entier).
  *  Exporté pour l'annexe du Trio (delegue-a-codex-et-gemini, TF-3253), qui lit plusieurs chemins par appel et découpe la sortie sur leurs tailles. */
 export function lireAuCommit(racine, commit, chemins) {
-  const r = spawnSync('git', ['-C', racine, 'show', ...chemins.map((c) => `${commit}:${c}`)], { maxBuffer: 128e6 });
+  const r = spawnSync('git', ['-C', racine, 'show', ...chemins.map((c) => `${commit}:${c}`)], { maxBuffer: 128e6, env: envGitNettoye() });
   return r.status === 0 ? r.stdout : null;
 }
 

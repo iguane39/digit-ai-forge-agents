@@ -1295,6 +1295,34 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
     const rejeu = blanc(p, d2, acceptes("t7-rejeu", proposes.map((e) => ({ ...e, motif: MOTIF }))));
     ok(rejeu.code === 0 && rejeu.j.controle_secrets.verdict === "PASS" && rejeu.j.controle_secrets.acceptes.length === 1, `rejeu du remède : exit ${rejeu.code} ${JSON.stringify(rejeu.j.controle_secrets)} ${rejeu.j.message || ""}`);
   });
+  // T25 (revue 20261217a) — `lireAuCommit` (skill intentions) lance `git show` avec l'environnement intact, quand l'annexe retire GIT_DIR et ses voisines pour ses autres appels
+  // git : lancée depuis un hameçon git, qui pose GIT_DIR vers un autre dépôt, la lecture au commit échouait. Une seule fonction d'environnement git nettoyé, partagée.
+  check("T25 ROUGE→VERT : GIT_DIR posé vers un autre dépôt, la lecture au commit réussit : directement par lireAuCommit (skill intentions) et par relire --annexe (annexe projet/ posée, fichiers lus au commit) ; sans le skill intentions, l'annexe le dit au lieu de se tromper de cause", () => {
+    const D = depotT7("t25-annexe", { "src/a.mjs": "export const a = 1;\n", "docs/b.md": "# B\n" });
+    const autre = depotT7("t25-autre", { "autre.txt": "un autre dépôt\n" });
+    const sha = gitF(D, "rev-parse", "HEAD").stdout.trim();
+    const lecteur = join(T, "t25-lire-au-commit.mjs");
+    writeFileSync(lecteur, ['import { pathToFileURL } from "node:url";', 'const { lireAuCommit } = await import(pathToFileURL(process.argv[2]).href);',
+      'const r = lireAuCommit(process.argv[3], process.argv[4], [process.argv[5]]);', 'process.stdout.write(r === null ? "NULL" : r.toString("utf8"));', ""].join("\n"));
+    const lire = (env) => spawnSync(process.execPath, [lecteur, join(dirname(SKILL_REEL), "intentions", "scripts", "preparer-dossier.mjs"), D, sha, "src/a.mjs"], { encoding: "utf8", env });
+    const propre = { ...BASE_ENV }; for (const k of Object.keys(propre)) if (/^GIT_/.test(k)) delete propre[k];
+    const sans = lire(propre);
+    ok(sans.status === 0 && sans.stdout === "export const a = 1;\n", `sans GIT_DIR : exit ${sans.status} ${JSON.stringify(sans.stdout)} ${String(sans.stderr).slice(0, 200)}`);
+    const avec = lire({ ...propre, GIT_DIR: join(autre, ".git") });
+    ok(avec.status === 0 && avec.stdout === "export const a = 1;\n", `GIT_DIR vers un autre dépôt : exit ${avec.status} ${JSON.stringify(avec.stdout)} ${String(avec.stderr).slice(0, 200)}`);
+    const p = poste();
+    const d = dossier("t25-annexe", { "note.md": "x\n" });
+    const r = relire(p, d, ["--annexe", D], { env: { GIT_DIR: join(autre, ".git") } });
+    ok(r.code === 0 && r.j.annexe && r.j.annexe.fichiers === 2 && r.j.annexe.commit === sha && existsSync(join(d, "projet", "src", "a.mjs")), `relire --annexe sous GIT_DIR : exit ${r.code} ${JSON.stringify(r.j.annexe)} ${r.j.message || ""}`);
+    // Sans le skill intentions à côté, l'annexe nomme ce skill (la fonction d'environnement git nettoyé y vit) : elle ne se trompe pas en « pas un dépôt git ».
+    const seul = join(T, "t25-sans-intentions", "delegue-a-codex-et-gemini", "scripts"); mkdirSync(seul, { recursive: true });
+    copyFileSync(join(SKILL_REEL, "scripts", "annexe.mjs"), join(seul, "annexe.mjs"));
+    const sonde = join(T, "t25-sonde.mjs");
+    writeFileSync(sonde, ['import { pathToFileURL } from "node:url";', 'const m = await import(pathToFileURL(process.argv[2]).href);', 'process.stdout.write(JSON.stringify(m.resoudreAnnexe(process.argv[3])));', ""].join("\n"));
+    const absent = spawnSync(process.execPath, [sonde, join(seul, "annexe.mjs"), D], { encoding: "utf8", env: propre });
+    let m = {}; try { m = JSON.parse(absent.stdout); } catch { /* jugé ci-dessous */ }
+    ok(absent.status === 0 && /intentions/.test(m.message || "") && !/n'est pas l'arbre de travail/.test(m.message || ""), `sans le skill intentions : exit ${absent.status} ${absent.stdout} ${String(absent.stderr).slice(0, 200)}`);
+  });
   check("T7 ROUGE→VERT : le gabarit de motif que propose le refus (« <à écrire : …> »), recopié tel quel dans --secrets-acceptes, est refusé en code 2 : un emplacement entre chevrons ne dit pas pourquoi la valeur est factice", () => {
     const p = poste();
     const d = dossier("t7-chevrons", CONF);
