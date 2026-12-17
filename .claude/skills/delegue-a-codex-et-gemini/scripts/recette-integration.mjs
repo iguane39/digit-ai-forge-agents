@@ -132,6 +132,12 @@ const fauxAgent = (role) => [
   "if (mode === 'modifie-entree') { fs.appendFileSync(path.join(dossier, 'doc.md'), '\\nmodifié par le relecteur\\n'); const j = JSON.parse(lu()); j.erreur = 'j\\'ai dû corriger doc.md pour le lire'; rendre(JSON.stringify(j)); }",
   "if (mode === 'concevoir-reecrit') { fs.writeFileSync(path.join(dossier, 'maquette.html'), '<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\"><title>Variante</title></head><body><h1>Variante de ' + ROLE + '</h1></body></html>\\n'); rendre('maquette.html réécrite'); }",
   "if (mode === 'concevoir-intact') rendre('rien écrit');",
+  "// T1 (revue 20261217a) : l'agent écrit sa page, garde la consigne reçue à portée de la recette, puis répond en PROSE (jamais un JSON) ; `concevoir-prose-vide` n'écrit rien.",
+  "if (mode === 'concevoir-prose' || mode === 'concevoir-prose-vide') {",
+  "  if (J) { fs.mkdirSync(J, { recursive: true }); fs.copyFileSync(path.join(dossier, 'CONSIGNE-AGENT.md'), path.join(J, 'consigne-' + ROLE + '.md')); }",
+  "  if (mode === 'concevoir-prose') fs.writeFileSync(path.join(dossier, 'maquette.html'), '<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\"><title>Variante</title></head><body><h1>Variante de ' + ROLE + '</h1></body></html>\\n');",
+  "  rendre('Voilà, la page est refaite ; tout est dans maquette.html, rien d\\'autre à signaler.');",
+  "}",
   "if (mode === 'image-dossier') { fs.writeFileSync(path.join(dossier, param || 'phare.png'), png(64, 32)); rendre((param || 'phare.png') + ', 64x32'); }",
   "if (mode === 'image-brain') {",
   "  const conv = path.join(env.AGENT_TIERS_AGY_BRAIN, 'conv-' + Date.now()); fs.mkdirSync(conv, { recursive: true });",
@@ -370,6 +376,35 @@ check("V25 : le journal des gestes porte la demande de trio-etat.json et le num�
   p.lancer(join(ICI, "confronter.mjs"), ["--claude", claude, "--dossier", E_RELIRE, "--sortie", join(p.H, "conf.json")]);
   ok(!p.journal().some((x) => x.geste === "verifier-extraits"), "le geste local verifier-extraits est journalisé");
 }, { apres: "l1b" });
+
+// ——— T1 (revue 20261217a) : en conception, la réponse JSON est un compte rendu, jamais le livrable ———
+check("T1 ROUGE→VERT : concevoir --json, les 2 agents écrivent maquette.html puis répondent en prose : ni FAIL ni « json illisible », la maquette sort dans livrables/<agent>/, un avertissement dit que le JSON est illisible, la consigne posée rappelle le JSON attendu", () => {
+  const p = poste({ env: { INTEG_CODEX: "concevoir-prose", INTEG_AGY: "concevoir-prose" } });
+  const r = p.trio("concevoir", [...CONCEVOIR, "--json", "--livrables", "maquette.html"]);
+  ok(r.j.verdict === "PASS" || r.j.verdict === "PARTIEL", `verdict ${r.j.verdict}, exit ${r.code} ${resume(r)}`);
+  for (const a of ["codex", "antigravity"]) {
+    const x = r.j.agents && r.j.agents[a];
+    ok(x && (x.verdict === "PASS" || x.verdict === "PARTIEL") && x.statut !== "json illisible", `${a} : ${JSON.stringify(x)}`);
+    const f = join(p.travail, "livrables", a, "maquette.html");
+    ok(existsSync(f) && readFileSync(f, "utf8").includes(`Variante de ${a}`), `${a} : maquette perdue : ${resume(r)}`);
+    ok(/JSON/.test(`${x.avertissement || ""} ${x.motif || ""}`) && /illisible/.test(`${x.avertissement || ""} ${x.motif || ""}`), `${a} : ni avertissement ni motif sur le JSON illisible : ${JSON.stringify(x)}`);
+    const consigne = readFileSync(join(p.env.INTEG_APPELS, `consigne-${a}.md`), "utf8");
+    ok(/--json/.test(consigne) && /compte rendu/.test(consigne), `${a} : la consigne posée ne rappelle pas le JSON attendu`);
+  }
+});
+check("T1 ROUGE→VERT : concevoir --json sans livrable écrit et réponse en prose : FAIL, avec un motif qui nomme le JSON illisible et l'absence de fichier écrit", () => {
+  const p = poste({ env: { INTEG_AGY: "concevoir-prose-vide" }, agents: ["antigravity"] });
+  const r = p.trio("concevoir", [...CONCEVOIR, "--json"]);
+  const x = r.j.agents && r.j.agents.antigravity;
+  ok(r.code === 1 && x && x.verdict === "FAIL", resume(r));
+  ok(typeof x.motif === "string" && /JSON/.test(x.motif) && /aucun fichier/.test(x.motif), `motif : ${x.motif}`);
+});
+check("T1 VERT : relire --json garde son comportement, une réponse en prose reste un FAIL « json illisible »", () => {
+  const p = poste({ env: { INTEG_CODEX: "concevoir-prose-vide" }, agents: ["codex"] });
+  const r = p.trio("relire", RELIRE);
+  const x = r.j.agents && r.j.agents.codex;
+  ok(x && x.verdict === "FAIL" && x.statut === "json illisible", resume(r));
+});
 
 // ——— La confrontation : la commande que donne le Trio se joue telle quelle ———
 check("ROUGE→VERT : la commande confronter.mjs que donne la consigne de relire se joue telle quelle contre le vrai lanceur : PASS, 3 sources A, B, C, le constat commun vu par 3, aucune source nommée", () => {

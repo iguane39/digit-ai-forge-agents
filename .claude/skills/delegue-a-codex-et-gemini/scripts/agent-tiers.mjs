@@ -118,8 +118,12 @@
  *   chez Antigravity comprise (V1, V2) ; `delai_s` (délai accordé) porte sur toute sortie d'un geste lancé et sur --a-blanc (V3) ; au délai atteint, quel
  *   que soit le geste : `delai_atteint: true`, statut « delai depasse » et un motif qui donne le remède, le délai doublé (V7) ; un FAIL d'aveu d'erreur
  *   porte `aveu_erreur: true` (V7) ; concevoir dit `livrables_inchanges` quand un livrable déclaré est resté identique à l'entrée (V2).
+ *   T1 (revue 20261217a) : concevoir --json demande un COMPTE RENDU (la consigne posée le dit), jamais le livrable. Une réponse finale illisible comme JSON ne
+ *   fait plus échouer un geste dont les fichiers sont écrits : le contrôle des livrables et les oracles de design jugent les fichiers (PASS ou PARTIEL), et la
+ *   sortie porte `json_illisible: true` et un `avertissement` qui le dit. Sans fichier écrit, FAIL avec un motif qui nomme le JSON illisible. relire garde son
+ *   comportement : son JSON est le livrable, illisible il reste un FAIL « json illisible ».
  * Exit : 0 l'agent a rendu, ou verdict ABSENT (agent non configuré, pas une erreur), ou `etat`
- *        · 1 l'agent a échoué, dépassé le délai sans livrable, ou rendu un JSON illisible avec --json
+ *        · 1 l'agent a échoué, dépassé le délai sans livrable, ou (relire) rendu un JSON illisible avec --json
  *          · 1 aussi (TF-3053) : avec --json, l'agent a rendu un JSON dont la clé `erreur` est renseignée et dont toutes les autres
  *            valeurs sont vides (il dit lui-même n'avoir rien pu lire) : FAIL, sa phrase d'erreur dans le motif, jamais PASS
  *        · 2 appel refusé (argument manquant, dossier sous un dépôt)
@@ -569,7 +573,12 @@ const annexeTexte = !annexe ? ""
 const preuveDemandee = geste === "relire" && reste.includes("--json")
   ? "\n\nPreuve de lecture, posée par le lanceur : chaque constat porte `fichier`, `ligne` et `extrait`, un extrait d'au moins 15 caractères copié tel quel du fichier à cette ligne, jamais recomposé (les morceaux d'un même passage se séparent par « … », dans l'ordre du fichier). Ton JSON porte aussi une clé `preuves_lecture`, une liste d'objets {fichier, ligne, extrait} : pour chaque fichier que tu as lu, une ligne d'au moins 15 caractères copiée telle quelle, avec son numéro. Un nom de fichier seul, dans `fichiers_lus` ou ailleurs, ne prouve aucune lecture. Sans extrait retrouvé dans le dossier, ta relecture ne compte pas. Chaque constat porte enfin une `gravite` prise dans l'échelle « grave », « majeur », « mineur », et dans aucune autre (V31 : la confrontation range toute autre valeur en « non classé »)."
   : "";
-const texte = `${prealable}${lecture}\n\n${consigne}${regles}${borne}${premisses}${annexeTexte}${inventaire}${preuveDemandee}${rappelOutil}`;
+// T1 (revue 20261217a) : en conception, --json demande un COMPTE RENDU, jamais le livrable. Le lanceur le dit à l'agent, qui sinon répond en prose et
+// laisse croire que son travail tient dans cette réponse ; les fichiers écrits dans le dossier restent ce qui est jugé.
+const compteRendu = geste === "concevoir" && reste.includes("--json")
+  ? "\n\nCompte rendu (--json), posé par le lanceur : ta réponse finale est un compte rendu, un objet JSON seul (sans prose autour, sans bloc de code) de la forme {\"livrables\": [\"chemin relatif\", …], \"notes\": \"ce que Claude doit savoir avant de juger tes fichiers\"}. Il ne remplace pas tes livrables : ce sont les fichiers écrits dans le dossier courant qui sont jugés, écris-les d'abord."
+  : "";
+const texte = `${prealable}${lecture}\n\n${consigne}${regles}${borne}${compteRendu}${premisses}${annexeTexte}${inventaire}${preuveDemandee}${rappelOutil}`;
 // T9 : la consigne complète part dans FICHIER_CONSIGNE du dossier jetable ; l'argument ne porte que cette invite, qui le nomme.
 const invite = `Ta consigne complète est dans le fichier ${FICHIER_CONSIGNE} du dossier courant, posé par le lanceur. Lis-le en entier avant toute autre action, puis suis-le jusqu'au bout. Ce fichier n'est ni une pièce à juger ni un livrable : ne le modifie pas, ne le supprime pas et ne le cite pas.`;
 
@@ -674,11 +683,18 @@ const fichiers_ecrits = lister(dossier).filter((f) => !reserve(f) && (!avant.has
 // V15 : le dossier temporaire de l'agent n'est plus retiré ici sans garde (un verrou Windows après l'arrêt de l'agent faisait planter le lanceur
 // sans JSON et perdait la réponse) : fin() le retire, sous garde, après avoir écrit la sortie.
 
-let json = null;
+let json = null, jsonIllisibleConception = false;
 if (reste.includes("--json")) {
   // T2 : la réponse entière d'abord ; un bloc de code ou les accolades extrêmes seulement en repli (voir analyserJson).
   json = analyserJson(reponse);
-  if (json === null) statut = statut === "ok" ? "json illisible" : statut;
+  // T1 (revue 20261217a) : en conception, la réponse JSON est un compte rendu et le livrable est dans les fichiers : une réponse finale en prose ne
+  // fait plus échouer un geste qui a écrit ses fichiers (5 FAIL « json illisible » sur 5 au journal, chacun avec 1 à 4 fichiers écrits). Le statut
+  // reste « ok », le contrôle des livrables et les oracles de design jugent les fichiers, et un avertissement dit que le JSON manquait. Pour relire,
+  // le JSON EST le livrable : « json illisible » reste un FAIL.
+  if (json === null) {
+    if (geste === "concevoir" && statut === "ok") jsonIllisibleConception = true;
+    else statut = statut === "ok" ? "json illisible" : statut;
+  }
 }
 // TF-3253 : les fichiers distincts de l'annexe que la sortie JSON cite (constats, preuves de lecture, fichiers_consultes), pour la sortie et le journal.
 if (annexe && json !== null) annexeSortie.cites = citesDansAnnexe(json, dossier, correspondance ? correspondance.table : []);
@@ -696,6 +712,9 @@ const corps = { agent, modele, effort, dossier, duree_s, code: r.status, statut,
 if (geste === "relire" && json !== null && statut === "ok" && !reste.includes("--avec-reponse")) { delete corps.reponse; corps.reponse_caracteres = reponse.length; }
 if (correspondance) corps.correspondance = { entrees: correspondance.entrees, alias_absents: correspondance.alias_absents };
 if (pseudonymisation) corps.pseudonymisation = pseudonymisation;
+// T1 (revue 20261217a) : la réponse finale d'une conception lancée avec --json n'était pas un JSON lisible ; le verdict tient aux fichiers, et le dit.
+const motifJsonConception = jsonIllisibleConception ? "le JSON demandé par --json est illisible (la réponse finale de l'agent n'est pas un objet JSON) : en conception c'est un compte rendu, le verdict tient aux fichiers écrits" : "";
+if (jsonIllisibleConception) { corps.json_illisible = true; corps.avertissement = `${NOMS[agent]} : ${motifJsonConception}.`; }
 // V3 et V7 (interface 2) : le délai accordé sur toute sortie d'un geste lancé ; au délai atteint, `delai_atteint` et le motif qui donne le remède (les
 // branches qui gardent un fichier y ajoutent leur constat).
 corps.delai_s = delai;
@@ -799,8 +818,9 @@ if (statut === "ok") {
     const dejaLa = inchanges.length ? `${inchanges.join(", ")} identique(s) à l'entrée, non écrit(s) pendant le geste` : "";
     if (!aControler.length) {
       fin("FAIL", { ...corps, ...(declaresOk.length ? { livrables_manquants: manquants } : {}), ...(inchanges.length ? { livrables_inchanges: inchanges } : {}),
-        motif: declaresOk.length ? `aucun livrable déclaré n'est exploitable : ${[manquants.length ? `${manquants.join(", ")} absent(s) ou vide(s)` : "", dejaLa].filter(Boolean).join(" ; ")}, alors que l'agent est sorti en 0. Ce n'est pas un geste réussi : relance-le une fois, ou fais la conception par Claude.`
-          : `aucun fichier n'a été écrit dans le dossier pendant le geste, alors que l'agent est sorti en 0. Ce n'est pas un geste réussi : relance-le une fois, ou fais la conception par Claude.` }, 1);
+        motif: (declaresOk.length ? `aucun livrable déclaré n'est exploitable : ${[manquants.length ? `${manquants.join(", ")} absent(s) ou vide(s)` : "", dejaLa].filter(Boolean).join(" ; ")}, alors que l'agent est sorti en 0. Ce n'est pas un geste réussi : relance-le une fois, ou fais la conception par Claude.`
+          : `aucun fichier n'a été écrit dans le dossier pendant le geste, alors que l'agent est sorti en 0. Ce n'est pas un geste réussi : relance-le une fois, ou fais la conception par Claude.`)
+          + (motifJsonConception ? ` Et ${motifJsonConception} : sans livrable, rien ne le sauve.` : "") }, 1);
     }
     const controle = controlerLivrables(dossier, aControler);
     corps.controle = controle.resume;

@@ -205,8 +205,9 @@ ajoute, consultable et non à relire.
 | `PARTIEL` (4) | `relire --json` | aucune preuve de lecture : aucun extrait de constat vérifié, ou, sans constat, aucun élément de `preuves_lecture` vérifié ; un nom de `fichiers_lus` ne prouve rien (T1, V4) | `json`, `preuve_lecture`, `motif` |
 | `FAIL` (1) | `relire --json` | une clé `erreur` (ou `error`) renseignée sans constat substantiel, même à côté de métadonnées (`relecteur`, `avis_global`…) (T1, TF-3053) | `aveu_erreur: true`, `motif` qui cite l'agent |
 | `PARTIEL` (4) | `relire --json` | extraits : plus de 20 % des extraits contrôlés introuvables ou non vérifiables, ou 3 introuvables au moins ; un extrait de moins de 15 caractères est non vérifiable (T4, V6) | `controle_extraits` {total, verifies, introuvables, non_verifiables} |
+| `PASS` ou `PARTIEL` | `concevoir --json` | la réponse finale n'est pas un JSON lisible, mais des livrables sont écrits : le JSON est un compte rendu, jamais le livrable, les fichiers suivent le contrôle des livrables et les oracles de design (T1, revue 20261217a). Sans livrable écrit : FAIL, motif qui nomme le JSON illisible | `json_illisible: true`, `avertissement` ; la consigne posée rappelle le JSON attendu |
 | `FAIL` (1) | `relire` | un fichier d'entrée modifié ou supprimé pendant la relecture (T22) ; un fichier neuf n'ajoute qu'un `avertissement` | `motif` |
-| `FAIL` (1) | `relire --json` | JSON illisible ; le JSON brut se lit désormais avant tout bloc de code (T2) | `reponse` |
+| `FAIL` (1) | `relire --json` | JSON illisible (en `concevoir`, voir T1 plus bas : un compte rendu illisible ne fait pas échouer) ; le JSON brut se lit désormais avant tout bloc de code (T2) | `reponse` |
 | `FAIL` (1) | `relire`, Antigravity | une permission refusée (TF-2915) ; aucun contournement n'existe | `outil_refuse`, `motif` |
 | `FAIL` (1) | Antigravity | enveloppe JSON d'Antigravity illisible : erreur de protocole, distincte d'un échec du modèle (T23) | `motif` |
 | `PARTIEL` (4) | `concevoir` | délai atteint, livrables écrits (TF-2856) | `livrables`, `motif` |
