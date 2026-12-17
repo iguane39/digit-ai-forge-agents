@@ -82,9 +82,12 @@ const FACTICE_ENTIER = /^(?:changeme|example|redacted|placeholder|todo|x{3,}|\*{
 const FACTICE_BORNE = /(?<![A-Za-z0-9])(?:changeme|example|redacted|placeholder|todo|x{3,})(?![A-Za-z0-9])|\*{3,}/i;
 const REFERENCE_ENV = /^(?:process\.env|os\.environ|getenv|env[:.])/i;
 const GABARIT = /\$\{[^}]*\}|\{\{[^}]*\}\}|<[^>]+>/g;
+// TF-3265 (annexe du pilot refusée le 17/12/2026) : « do-not-use », « do-not-log »… sont des consignes écrites pour être lues, pas des secrets.
+// Liste FERMÉE d'un seul mot (revue du Trio du 17/12/2026) : « do-not-forget-me » est une phrase de passe possible, elle reste jugée.
+const FACTICE_INTERDIT = /^do-not-(?:use|log|commit|share|ship|store)$/;
 function estFactice(val) {
   const v = val.trim();
-  if (FACTICE_ENTIER.test(v) || REFERENCE_ENV.test(v)) return true;
+  if (FACTICE_ENTIER.test(v) || REFERENCE_ENV.test(v) || FACTICE_INTERDIT.test(v)) return true;
   const sansGabarit = v.replace(GABARIT, '');
   if (sansGabarit !== v) return !RESSEMBLE_A_UN_SECRET.test(sansGabarit);
   return FACTICE_BORNE.test(v) && !RESSEMBLE_A_UN_SECRET.test(v);
@@ -108,6 +111,10 @@ const LIBELLE = /^[\p{L}'’.,!?:\-]+(?:\s+[\p{L}'’.,!?:\-]+)+$/u;
 // chiffre et lettre) reste bloquante dans tous les cas : un vrai jeton collé derrière « premier token » est une fuite.
 const UNITE_DE_MESURE = /(?:premier|premiers|dernier|prochain|suivant|précédent|precedent|first|last|next|previous|chaque|each|par|per|nombre\s+de|(?:coût|cout|prix)\s+(?:du|d'un|d’un)|\d+(?:er|e|ème|eme|ᵉ)?)\s+$/i;
 const RESSEMBLE_A_UN_SECRET = /^(?=.*\d)(?=.*[A-Za-z])\S{12,}$/;
+// TF-3265 (annexe du pilot refusée le 17/12/2026, 2 constats sur `"… pas PASS : " + JSON.stringify(f)`) : l'expression ASSIGN est insensible à la casse,
+// et le verdict PASS suivi de « : » puis de la fin d'une chaîne s'y lit comme une affectation. La « valeur » capturée est alors le CODE entre 2 chaînes :
+// elle commence par un opérateur ou une ponctuation suivie d'une espace (` + JSON…`, `), x`). Un mot de passe réel ne s'écrit pas ainsi.
+const CODE_ENTRE_CHAINES = /^\s*[+),;]\s/;
 const ligneAvant = (txt, i) => txt.slice(txt.lastIndexOf('\n', i - 1) + 1, i);
 function scanText(txt, file, findings) {
   // TF-3256 : chaque constat du scanner intégré porte `ligne` (numéro à partir de 1) ; `where` garde sa forme (le fichier seul).
@@ -127,6 +134,9 @@ function scanText(txt, file, findings) {
   while ((m = ASSIGN.exec(txt))) {
     const val = m[2], ligne = ligneDe(m.index);
     if (estFactice(val) || /^(true|false|null|none|)$/i.test(val)) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » à valeur non réelle (placeholder/env) — OK', where: file, ligne });
+    // La capture a pu courir jusqu'au guillemet OUVRANT d'une vraie affectation qui suit (revue du Trio du 17/12/2026, grave) : la recherche reprend
+    // juste après le mot-clé, et la zone capturée est jugée à son tour.
+    else if (CODE_ENTRE_CHAINES.test(val)) { findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » : la valeur capturée est du CODE entre 2 chaînes (elle commence par un opérateur), pas une valeur — rétrogradée (TF-3265)', where: file, ligne }); ASSIGN.lastIndex = m.index + m[1].length; }
     else if (LIBELLE.test(val.trim())) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » à un LIBELLÉ (mots séparés par des espaces), pas à un secret — rétrogradée (TF-1349)', where: file, ligne });
     else if (/^token$/i.test(m[1]) && UNITE_DE_MESURE.test(ligneAvant(txt, m.index)) && !RESSEMBLE_A_UN_SECRET.test(val.trim())) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » : le mot désigne ici l\'UNITÉ DE MESURE d\'un modèle de langage (« premier token », « par token »), pas un jeton d\'accès — rétrogradée (TF-2988)', where: file, ligne });
     else if (deTest) findings.push({ sev: 'warn', msg: 'valeur en clair dans un fichier de TEST : affectation « ' + m[1] + ' » — rétrogradée en avertissement (TF-1349) ; vérifier qu\'elle n\'ouvre aucun service réel', where: file, ligne });

@@ -5061,6 +5061,48 @@ else {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
+// TF-3265 (annexe du pilot refusée le 17/12/2026 : 5 constats bloquants, aucun secret) — 2 FAUSSES ALERTES LEVÉES À LEUR CAUSE. 1) Le verdict PASS
+// suivi de « : » et de la fin d'une chaîne (`"… pas PASS : " + JSON.stringify(f)`) se lisait comme une affectation de mot de passe : la « valeur »
+// capturée est le code entre 2 chaînes, elle commence par un opérateur suivi d'une espace ; avertissement, et la recherche reprend après le mot-clé.
+// 2) « do-not-use », « do-not-log »… (liste fermée) : valeur factice. La revue du Trio du 17/12/2026 a retenu 3 graves sur la première version :
+// une vraie affectation qui suit le code capturé n'était plus vue, une phrase de passe en tirets passait pour factice, et un UUID perdait son
+// caractère bloquant ; les 2 premiers ont leur cas rouge ici, le 3e est retiré de l'oracle (un UUID s'accepte par appel). Sens ROUGE : l'oracle de
+// 932360e rend FAIL sur le vert ; la première version (466b9ff) rend PASS sur le rouge. Valeurs assemblées ici.
+{
+  const SECRETS = path.join(SKILLDIR, 'scripts', 'oracle-secrets.mjs');
+  const jouer = (cible, env) => {
+    const r = spawnSync(process.execPath, [SECRETS, cible], { encoding: 'utf8', timeout: 120000, env: env || process.env });
+    try { return JSON.parse(r.stdout); } catch { return null; }
+  };
+  const sansPath = e => { const c = { ...process.env, ...e }; for (const k of Object.keys(c)) if (k.toLowerCase() === 'path') delete c[k]; return c; };
+  const sys32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+  const sansGitleaks = { ...sansPath({}), PATH: process.platform === 'win32' ? sys32 : '/usr/bin:/bin' };
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-secrets-3265-'));
+  const ecrire = (dossier, nom, contenu) => { fs.mkdirSync(path.dirname(path.join(dossier, nom)), { recursive: true }); fs.writeFileSync(path.join(dossier, nom), contenu); };
+  const de = (j, nom) => ((j && j.findings) || []).filter(f => path.basename(String(f.where).replace(/:\d+$/, '')) === nom);
+  try {
+    const MOT = 'PA' + 'SS', VRAI = 'Zq8xK2mP' + '9vLw3Tn7';
+    const vert = path.join(tmp, 'vert');
+    ecrire(vert, 'verdict.mjs', `const x = 1;\nif (v !== "${MOT}") casse.push("pas ${MOT} : " + JSON.stringify(f));\nif (w !== "${MOT}") throw new Error("rend ${MOT} : " + w + "!");\n`);
+    ecrire(vert, 'retour.md', `| RX-6 | test | \`password: '${'do-' + 'not-log'}'\` dans une fixture |\n`);
+    const jv = jouer(vert, sansGitleaks);
+    const v1 = de(jv, 'verdict.mjs'), v2 = de(jv, 'retour.md');
+    !jv ? ko('TF-3265 sens vert : sortie illisible')
+      : jv.verdict !== 'PASS' || v1.length !== 2 || !v1.every(f => f.sev === 'warn' && /CODE entre 2 chaînes/.test(f.msg)) || v1.map(f => f.ligne).join() !== '2,3'
+        || v2.length !== 1 || v2[0].sev !== 'warn' || !/non réelle/.test(v2[0].msg)
+        ? ko(`TF-3265 sens vert : verdict ${jv.verdict}, verdict.mjs ${JSON.stringify(v1.map(f => [f.sev, f.ligne]))}, retour.md ${JSON.stringify(v2.map(f => f.sev))}`)
+        : ok('TF-3265 sens vert : le verdict PASS suivi du code entre 2 chaînes est un avertissement à sa ligne (2 cas), et « do-not-log » est une valeur factice');
+    const rouge = path.join(tmp, 'rouge');
+    ecrire(rouge, 'conf.mjs', `const ${MOT} = "${VRAI}";\nconst password = "${'do-' + 'not-' + VRAI}";\nconst token = "+${VRAI}";\nconst phrase = { password: "${'do-' + 'not-forget-me'}" };\n`);
+    ecrire(rouge, 'apres-code.mjs', `log("pas ${MOT} : " + f);\nconst password = "${VRAI}";\nmsg("rend ${MOT} : " + g); const secret = "${VRAI}";\n`);
+    const jr = jouer(rouge, sansGitleaks), r1 = de(jr, 'conf.mjs').filter(f => f.sev === 'bloquant'), r2 = de(jr, 'apres-code.mjs').filter(f => f.sev === 'bloquant');
+    !jr ? ko('TF-3265 sens rouge : sortie illisible')
+      : jr.verdict !== 'FAIL' || r1.map(f => f.ligne).join() !== '1,2,3,4' || r2.map(f => f.ligne).join() !== '2,3' || JSON.stringify(jr).includes(VRAI)
+        ? ko(`TF-3265 sens rouge : verdict ${jr.verdict}, lignes bloquantes conf.mjs ${r1.map(f => f.ligne).join()} (attendu 1,2,3,4), apres-code.mjs ${r2.map(f => f.ligne).join()} (attendu 2,3), sans répéter la valeur`)
+        : ok('TF-3265 sens rouge : une vraie valeur affectée au mot PASS, « do-not- » suivi d\'une vraie valeur, une phrase de passe en tirets, une valeur qui commence par « + » sans espace, et une vraie affectation qui suit le code capturé (même ligne ou suivante) restent bloquantes');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
 // TF-3005 (lot Produit-82 20261201m, RT-109, récidive de TF-1056 à 1061) — G10 SUR LE DOM APRÈS EXÉCUTION. Joué sur la page telle que
 // le navigateur la rend, oracle-filtres-tableau voyait le panneau que le composant table-filters pose dans l'en-tête de chaque colonne
 // (input.tf-search, cases input.tf-opt) comme un second contrôle de filtre : « 2 contrôles pour une seule colonne ». La recette ne disait

@@ -139,9 +139,9 @@
       "source": "frontmatter SKILL.md"
     },
     "quality-oracles": {
-      "version": "2.59.0",
+      "version": "2.60.0",
       "source": "frontmatter SKILL.md",
-      "registre": "2.80.0"
+      "registre": "2.81.0"
     },
     "todo": {
       "version": "1.0.2",

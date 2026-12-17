@@ -1,6 +1,6 @@
 # Registre des oracles de qualité par domaine
 
-> **Vue humaine** (v2.80.0, alignée sur le JSON le 16/12/2026). Source machine (orchestrateur `scripts/run-oracles.mjs`) : `registre-oracles.json`.
+> **Vue humaine** (v2.81.0, alignée sur le JSON le 17/12/2026). Source machine (orchestrateur `scripts/run-oracles.mjs`) : `registre-oracles.json`.
 > Un oracle = un contrôle **déterministe, exécuté, à verdict PASS/FAIL** (standard §3 du SKILL).
 > Ce registre **grandit** : tout domaine sans oracle reçoit un oracle (standard §3) **remonté ici** (règle §4).
 >
@@ -973,3 +973,21 @@ méthode n'a encore été exercée par aucune mission réelle, et ses fixtures s
   accepte un constat par fichier, ligne et règle (`--secrets-acceptes` du skill `delegue-a-codex-et-gemini`, 1.17.0) les lit.
 - **Preuve.** Bloc TF-3256 de la recette : 6 contrôles (10 vraies formes de clé restent bloquantes, 3 formes sans corps sont des avertissements,
   `ligne` et `regle`, gitleaks simulé dans `tests/`, `fixtures/` et hors d'un fichier de test), tous en défaut sur `d948af2`.
+
+## Correction du 17/12/2026 — oracle-secrets : le verdict PASS et « do-not-use » ne sont plus des secrets (TF-3265, v2.81.0)
+
+- **Le fait.** Le 17/12/2026, l'annexe du pilot au commit `3615836b`, passée au Trio par `delegue-a-codex-et-gemini` 1.17.0, a été refusée :
+  5 constats bloquants, aucun secret. 2 affectations « PASS » dans du code (`"… pas PASS : " + JSON.stringify(f)`), une valeur
+  d'interdiction « do-not-log » citée dans un lot de retours archivé, un UUID de permission Microsoft Graph lu par `generic-api-key`, et une
+  clé AWS de fixture écrite en clair dans le self-test du pilot (corrigée chez lui).
+- **Ce qui change.** L'expression des affectations est insensible à la casse : le mot PASS, suivi de « : » et de la fin d'une chaîne,
+  capturait le code entre 2 chaînes. Une valeur qui commence par un opérateur ou une ponctuation suivie d'une espace (`+`, `)`, `,`, `;`)
+  est désormais un avertissement qui le dit, et la recherche reprend juste après le mot-clé : une vraie affectation que la capture
+  avait atteinte est jugée à son tour. « do-not-use », « do-not-log », « do-not-commit », « do-not-share », « do-not-ship » et
+  « do-not-store » sont des valeurs factices ; une autre suite de mots reste jugée.
+- **Ce qui ne change pas.** Une vraie valeur affectée au mot PASS, une phrase de passe en tirets, une valeur qui commence par `+` sans
+  espace restent bloquantes ; `generic-api-key` sur un UUID aussi : un fournisseur peut émettre une clé à ce format sans règle nommée
+  chez gitleaks. L'appelant qui sait l'UUID public l'accepte par appel (`--secrets-acceptes` de `delegue-a-codex-et-gemini`).
+- **Revue.** La première version (`466b9ff`, non publiée) a été relue par le Trio le 17/12/2026 : 3 graves retenus. Une vraie affectation
+  qui suivait le code capturé n'était plus vue, une phrase de passe en tirets passait pour factice, un UUID perdait son caractère bloquant.
+- **Preuve.** Bloc TF-3265 de la recette : sens vert en défaut sur l'oracle de `932360e`, sens rouge en défaut sur `466b9ff`.
