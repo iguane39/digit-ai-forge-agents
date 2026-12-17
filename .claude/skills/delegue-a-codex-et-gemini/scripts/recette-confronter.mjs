@@ -518,6 +518,26 @@ check("T6 ROUGE : un arbitrage qui laisse un groupe sans décision, nomme un gro
   ok(lancer(CONFRONTER, ["--bilan", "--clore", "x"], ENV6).code === 2, "--bilan avec --clore accepté");
   ok(journal6().length === avant, `le journal a grandi malgré les refus : ${avant} → ${journal6().length}`);
 });
+// R5 (lot trio-l2g) : la commande de clôture que donne trio.mjs porte --demande <identifiant de trio-etat.json> : la ligne du journal d'arbitrage se relie ainsi,
+// sans que Claude recopie l'identifiant dans son fichier d'arbitrage, au journal des gestes qui porte la même demande.
+check("R5 ROUGE→VERT : --clore --demande <id> inscrit la demande dans la ligne du journal quand l'arbitrage n'en porte pas ; la même demande dans l'arbitrage passe ; une autre demande, ou un identifiant invalide, refuse en code 2 sans rien écrire ; sans --demande, l'arbitrage seul décide", () => {
+  const tout = (plus = {}) => ({ ...plus, groupes: conf6.j.constats.map((c) => ({ n: c.n, decision: "retenu" })) });
+  const avec = (arbitrage, demande) => lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-${++n}.json`, arbitrage), "--confrontation", CONF6, ...(demande === undefined ? [] : ["--demande", demande])], ENV6);
+  const avant = journal6().length;
+  const a = avec(tout(), "a1b2c3d4e5f6");
+  ok(a.code === 0 && a.j.verdict === "PASS" && a.j.ligne.demande === "a1b2c3d4e5f6" && journal6().length === avant + 1 && journal6()[avant].demande === "a1b2c3d4e5f6", `--demande seul : exit ${a.code} ${a.brut.slice(0, 300)}`);
+  const b = avec(tout({ demande: "a1b2c3d4e5f6" }), "a1b2c3d4e5f6");
+  ok(b.code === 0 && b.j.ligne.demande === "a1b2c3d4e5f6", `même demande : exit ${b.code} ${b.brut.slice(0, 300)}`);
+  const apres = journal6().length;
+  const autre = avec(tout({ demande: "ffffffffffff" }), "a1b2c3d4e5f6");
+  ok(autre.code === 2 && autre.j.verdict === "REFUS" && /demande/.test(autre.j.message || "") && /autre|diff/.test(autre.j.message || ""), `autre demande : exit ${autre.code} ${autre.brut.slice(0, 300)}`);
+  const chemin = avec(tout(), "C:\\Users\\x\\travail");
+  ok(chemin.code === 2 && chemin.j.verdict === "REFUS" && /demande/.test(chemin.j.message || ""), `demande invalide : exit ${chemin.code} ${chemin.brut.slice(0, 300)}`);
+  const sans = avec(tout({ demande: "0123456789ab" }));
+  ok(sans.code === 0 && sans.j.ligne.demande === "0123456789ab", `sans --demande : exit ${sans.code} ${sans.brut.slice(0, 200)}`);
+  ok(journal6().length === apres + 1, `le journal compte ${journal6().length - apres} ligne(s) de plus que prévu après les 3 cas (1 attendue : le cas sans --demande)`);
+  ok(lancer(CONFRONTER, ["--bilan", "--demande", "x"], ENV6).code === 2, "--bilan avec --demande accepté");
+});
 check("T6 : AGENT_TIERS_JOURNAL=0 coupe le journal d'arbitrage comme celui des gestes — la clôture passe, la ligne est rendue, rien n'est écrit ; sans journal, le bilan est vide et le dit", () => {
   const avant = journal6().length;
   const r = clore6({ groupes: conf6.j.constats.map((c) => ({ n: c.n, decision: "retenu" })) }, { AGENT_TIERS_JOURNAL: "0" });

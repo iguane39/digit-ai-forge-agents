@@ -75,6 +75,14 @@ const mode = process.env["FAUX_" + String(agent).toUpperCase()] || "pass";
 const essai = lire().filter((x) => x.agent === agent && x.geste === geste).length + 1;
 const lister = (d, p = "") => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? lister(path.join(d, e.name), p + e.name + "/") : [p + e.name]));
 const debut = Date.now(), contenu = lister(dossier);
+// T16 (lot trio-l2g) : à blanc, le lanceur rend l'empreinte de la base et les verdicts des 2 contrôles ; FAUX_A_BLANC=refus rend un REFUS (code 2). L'appel se note sans clé agent :
+// il ne compte pas comme un geste d'agent.
+if (a.includes("--a-blanc")) {
+  const empreinte_base = require("crypto").createHash("sha256").update(geste + JSON.stringify(contenu)).digest("hex");
+  noter({ geste, a_blanc: true, agent_a_blanc: agent, contenu_base: contenu, empreinte_base, argv: a });
+  if (process.env.FAUX_A_BLANC === "refus") rendre({ verdict: "REFUS", geste, message: "porte des noms refusée (recette)", controle_noms: { verdict: "REFUS" } }, 2);
+  rendre({ verdict: "A_BLANC", geste, agent, empreinte_base, controle_noms: { verdict: "PASS", fichiers: contenu.length }, controle_secrets: { verdict: "PASS", fichiers: contenu.length + 1 } }, 0);
+}
 const recus = { demande: process.env.AGENT_TIERS_DEMANDE ?? null, essai_env: process.env.AGENT_TIERS_ESSAI ?? null };
 const base = { geste, agent, modele: "faux", dossier, fichiers_ecrits: [] };
 const constats = (propre) => ({ propositions: [{ titre: "Le défaut commun aux deux relecteurs", gravite: "grave", fichier: "doc.md", ligne: 3, extrait: "ligne trois du document" }, { titre: propre, gravite: "majeur", fichier: "doc.md", ligne: agent === "codex" ? 40 : 90, extrait: "autre ligne" }] });
@@ -95,7 +103,10 @@ const failDelai = { ...base, verdict: "FAIL", statut: "delai depasse", json: nul
 const reussi = () => {
   if (geste === "concevoir") { fs.writeFileSync(path.join(dossier, "maquette.html"), "<html>variante</html>"); return { ...base, verdict: "PASS", statut: "ok", fichiers_ecrits: ["maquette.html"], json: null }; }
   if (geste === "image") { const n = opt("--nom"); fs.writeFileSync(path.join(dossier, n), Buffer.from([0x89, 0x50, 0x4e, 0x47])); return { ...base, verdict: "PASS", statut: "ok", fichiers_ecrits: [n], json: null }; }
-  return { ...base, verdict: "PASS", statut: "ok", json: constats(agent === "codex" ? "Contraste insuffisant du bandeau" : "Horodatage absent du journal"), controle_extraits: { total: 2, verifies: 2, introuvables: [], non_verifiables: [] }, controle_noms: { verdict: "PASS", fichiers: contenu.length } };
+  // R3 (lot trio-l2g) : avec --annexe, le lanceur pose dans annexe le forfait de délai (0 avec un --delai explicite) et les exclusions du dépôt (T5 et T7).
+  const annexe = a.includes("--annexe") ? { annexe: { depot: opt("--annexe"), commit: opt("--commit"), fichiers: 3, ko: 1, exclus: { git: 0 }, renommes: 0, forfait_delai_s: a.includes("--delai") ? 0 : 150,
+    exclusions_depot: { depot: "depot-fictif", motifs: [".codex/cache/**", "docs/**"], date: "2026-12-17", sans_effet: ["docs/**"] } } } : {};
+  return { ...base, verdict: "PASS", statut: "ok", json: constats(agent === "codex" ? "Contraste insuffisant du bandeau" : "Horodatage absent du journal"), controle_extraits: { total: 2, verifies: 2, introuvables: [], non_verifiables: [] }, controle_noms: { verdict: "PASS", fichiers: contenu.length }, ...annexe };
 };
 let s, code;
 if (mode === "pass") [s, code] = [reussi(), 0];
@@ -758,6 +769,27 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const sans = relire(nouveau("r2-sans"), ["--annexe", D, "--reponse-claude", REPONSE]);
     ok(sans.code === 0 && /--annexe "/.test(sans.j.consigne || "") && !/--exclure/.test(sans.j.consigne || ""), `sans --exclure, la commande en porte : ${sans.j.consigne}`);
   });
+  // R3 (lot trio-l2g) : annexe.forfait_delai_s (T5) et annexe.exclusions_depot (T7) restent dans sorties/<agent>.json ; le Trio les relaye par agent, noms de modèle masqués (T4).
+  check("R3 ROUGE→VERT : trio.mjs relire --annexe relaye par agent le forfait de délai et les exclusions du dépôt (motifs, date, motifs sans effet) du lanceur, le nom d'un agent dans un motif masqué ; --delai explicite : forfait 0 ; sans annexe, aucune clé", () => {
+    const c = nouveau("r3-annexe");
+    const r = relire(c, ANNEXE);
+    ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${r.j.message || ""}`);
+    for (const a of ["codex", "antigravity"]) {
+      const x = r.j.agents[a].reglages_annexe, s = JSON.parse(readFileSync(join(c.travail, "sorties", `${a}.json`), "utf8")).annexe;
+      ok(s && s.forfait_delai_s === 150 && s.exclusions_depot.motifs.includes(".codex/cache/**"), `${a} : le lanceur ne porte pas ce que la recette attend : ${JSON.stringify(s)}`);
+      ok(x && x.forfait_delai_s === 150 && x.exclusions_depot && x.exclusions_depot.depot === "depot-fictif" && x.exclusions_depot.date === "2026-12-17"
+        && x.exclusions_depot.motifs.join() === `${masquerTiers(".codex/cache/**")},docs/**` && x.exclusions_depot.sans_effet.join() === "docs/**", `${a} : reglages_annexe ${JSON.stringify(x)}`);
+    }
+    // Fusion du second lot : depuis R1 (lot trio-l2d), un nom pris dans un chemin (« .codex/cache/** ») n'est plus masqué ; les motifs
+    // d'exclusion sont des chemins du dépôt, qui n'attribuent aucun constat. Ils sont jugés plus haut par égalité avec masquerTiers ; le reste
+    // des réglages relayés ne nomme aucun agent.
+    const relayes = JSON.stringify(["codex", "antigravity"].map((a) => { const x = r.j.agents[a].reglages_annexe || {}; return { ...x, exclusions_depot: { ...(x.exclusions_depot || {}), motifs: undefined, sans_effet: undefined } }; }));
+    ok(!/codex|gemini|antigravity/i.test(relayes), `un nom d'agent reste dans les réglages relayés : ${(relayes.match(/.{0,30}(codex|gemini|antigravity).{0,20}/i) || [""])[0]}`);
+    const d = relire(nouveau("r3-delai"), [...ANNEXE, "--delai", "40"]);
+    ok(d.j.agents.codex.reglages_annexe && d.j.agents.codex.reglages_annexe.forfait_delai_s === 0, `avec --delai : ${JSON.stringify(d.j.agents.codex.reglages_annexe)}`);
+    const n = relire(nouveau("r3-sans"));
+    ok(n.code === 0 && !("reglages_annexe" in n.j.agents.codex) && !("reglages_annexe" in n.j.agents.antigravity), "sans annexe, le résumé porte reglages_annexe");
+  });
 }
 
 // ——— TF-3256 — --secrets-acceptes, côté commande du Trio (le lanceur juge les entrées ; recette-lancement.mjs le prouve) : trio.mjs relaie le fichier tel quel aux 2 lanceurs ———
@@ -913,6 +945,66 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const rev = JSON.parse(readFileSync(r.j.revelation.fichier, "utf8"));
     ok(rev.agents.codex.modele === "faux" && rev.agents.codex.controle_extraits.total === 6 && rev.agents.codex.controle_extraits.verifies === 3 && rev.agents.codex.controle_extraits.introuvables === 3 && rev.agents.codex.constats === 2, `comptes de la révélation : ${JSON.stringify(rev.agents.codex)}`);
     ok(!/"(total|verifies|introuvables|non_verifiables)"\s*:/.test(r.brut) && !r.brut.includes('"faux"'), "la sortie standard porte un compte ou le modèle d'un agent");
+  });
+}
+
+// ——— T16 (lot trio-l2g) — les contrôles avant envoi se jouent une fois pour les 2 agents : un seul « à blanc » du lanceur sur une base jetable, scellée par l'empreinte ———
+{
+  const aBlancs = (journal) => appels(journal).filter((l) => l.a_blanc);
+  const reels = (journal) => appels(journal).filter((l) => l.agent);
+  check("T16 ROUGE→VERT : 2 agents prêts, trio.mjs joue UN seul à blanc du lanceur sur une copie jetable de l'entrée (sans .git ni .env), écrit base-scellee.json (empreinte et 2 verdicts du lanceur), le passe aux 2 lanceurs par --base-scellee et retire la copie ; la sortie dit la base scellée, sans nom d'agent", () => {
+    const c = nouveau("t16-relire");
+    const r = relire(c);
+    ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${r.j.message || ""}`);
+    const blancs = aBlancs(c.journal), lances = reels(c.journal), f = join(c.travail, "base-scellee.json");
+    ok(blancs.length === 1 && lances.length === 2, `à blanc ${blancs.length} (1 attendu), lancements ${lances.length}`);
+    ok(blancs[0].contenu_base.join() === lances[0].contenu.join() && !blancs[0].contenu_base.some((x) => /\.git|\.env/.test(x)), `base jetable : ${blancs[0].contenu_base} ; copie d'un agent : ${lances[0].contenu}`);
+    ok(!blancs[0].argv.includes("--base-scellee") && !blancs[0].argv.some((x) => x.includes(`${c.travail}${process.platform === "win32" ? "\\" : "/"}codex`)), `l'appel à blanc porte un sceau ou un dossier d'agent : ${blancs[0].argv.join(" ").slice(0, 300)}`);
+    const sceau = JSON.parse(readFileSync(f, "utf8"));
+    ok(sceau.version === 1 && sceau.empreinte === blancs[0].empreinte_base && sceau.controle_noms.verdict === "PASS" && sceau.controle_secrets.verdict === "PASS" && !Number.isNaN(Date.parse(sceau.scelle_le)), `sceau : ${JSON.stringify(sceau)}`);
+    for (const l of lances) ok(l.argv.includes("--base-scellee") && l.argv[l.argv.indexOf("--base-scellee") + 1] === f, `${l.agent} : ${l.argv.join(" ").slice(0, 300)}`);
+    ok(!existsSync(join(c.travail, "base-controles")), "la copie jetable de la base n'est pas retirée");
+    ok(r.j.base_scellee && r.j.base_scellee.scellee === true && r.j.base_scellee.empreinte === sceau.empreinte && !/codex|gemini|antigravity/i.test(JSON.stringify(r.j.base_scellee)), `sortie : ${JSON.stringify(r.j.base_scellee)}`);
+    const h = nouveau("t16-concevoir"), g = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--travail", h.travail], { FAUX_JOURNAL: h.journal });
+    const m = nouveau("t16-image"), i = lancer(TRIO, ["image", "--entree", E, "--prompt", "un phare", "--nom", "phare.png", "--travail", m.travail], { FAUX_JOURNAL: m.journal });
+    ok(g.code === 0 && i.code === 0 && aBlancs(h.journal).length === 1 && aBlancs(m.journal).length === 1 && reels(h.journal).every((l) => l.argv.includes("--base-scellee")) && reels(m.journal).every((l) => l.argv.includes("--base-scellee")), "concevoir ou image : un seul à blanc, sceau aux 2 lanceurs");
+  });
+  check("T16 ROUGE→VERT : un seul agent prêt, ou un à blanc refusé par le lanceur (porte des noms, oracle des secrets) : aucun sceau n'est posé, chaque lanceur joue ses contrôles seul et le refus vient de lui ; la relance interne garde le sceau", () => {
+    const seul = nouveau("t16-seul");
+    const a = relire(seul, [], { FAUX_DISPONIBLES: "codex" });
+    ok(a.code === 0 && !aBlancs(seul.journal).length && !existsSync(join(seul.travail, "base-scellee.json")) && !reels(seul.journal)[0].argv.includes("--base-scellee") && !("base_scellee" in a.j), `un seul agent : à blanc ${aBlancs(seul.journal).length}, ${JSON.stringify(a.j.base_scellee)}`);
+    const refuse = nouveau("t16-refus");
+    const b = relire(refuse, [], { FAUX_A_BLANC: "refus" });
+    ok(aBlancs(refuse.journal).length === 1 && !existsSync(join(refuse.travail, "base-scellee.json")) && reels(refuse.journal).length === 2 && reels(refuse.journal).every((l) => !l.argv.includes("--base-scellee")), `à blanc refusé : sceau ou lancements inattendus (${reels(refuse.journal).length} lancements)`);
+    ok(b.j.base_scellee && b.j.base_scellee.scellee === false && b.j.base_scellee.verdict === "REFUS" && !("empreinte" in b.j.base_scellee), `sortie : ${JSON.stringify(b.j.base_scellee)}`);
+    const relance = nouveau("t16-relance");
+    const r = relire(relance, [], { FAUX_CODEX: "vide-puis-pass" });
+    const codex = reels(relance.journal).filter((l) => l.agent === "codex");
+    ok(r.j.agents.codex.essais === 2 && aBlancs(relance.journal).length === 1 && codex.length === 2 && codex.every((l) => l.argv.includes("--base-scellee")), `relance : essais ${r.j.agents.codex.essais}, à blanc ${aBlancs(relance.journal).length}, sceau passé aux ${codex.filter((l) => l.argv.includes("--base-scellee")).length}/${codex.length} essais`);
+  });
+}
+
+// ——— R5 (lot trio-l2g) — la commande de clôture de l'arbitrage et l'identifiant de demande, dans un champ à part de la sortie de relire ———
+{
+  const jetons = (commande) => { const i = commande.indexOf("node "); return [...commande.slice(i + 5).matchAll(/"([^"]*)"|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1] : m[2])); };
+  check("R5 ROUGE→VERT : trio.mjs relire donne `cloture` (champ à part : commande confronter.mjs --clore, arbitrage et confrontation préremplis sous le dossier de travail, identifiant de demande de trio-etat.json) ; la commande de `consigne` n'en porte rien ; concevoir et image n'ont pas ce champ", () => {
+    const c = nouveau("r5-relire");
+    const r = relire(c);
+    const etat = JSON.parse(readFileSync(join(c.travail, "trio-etat.json"), "utf8"));
+    const k = r.j.cloture;
+    ok(r.code === 0 && k && typeof k.commande === "string", `pas de champ cloture : ${JSON.stringify(k)} ; clés ${Object.keys(r.j)}`);
+    const t = jetons(k.commande), valeur = (o) => t[t.indexOf(o) + 1];
+    ok(t[0].endsWith("confronter.mjs") && valeur("--clore") === join(c.travail, "arbitrage.json") && valeur("--confrontation") === join(c.travail, "confrontation.json") && valeur("--demande") === etat.demande,
+      `commande de clôture : ${k.commande}`);
+    ok(k.arbitrage === join(c.travail, "arbitrage.json") && k.confrontation === join(c.travail, "confrontation.json") && k.demande === etat.demande && /^[0-9a-f]{12}$/.test(k.demande), `champs : ${JSON.stringify(k)}`);
+    // La confrontation que la clôture lit est celle que la commande de `consigne` écrit.
+    const conf = jetons(r.j.consigne), sortie = conf[conf.indexOf("--sortie") + 1];
+    ok(sortie === valeur("--confrontation") && !/--clore|--demande/.test(r.j.consigne), `la commande de consigne : ${r.j.consigne}`);
+    const g = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--travail", nouveau("r5-concevoir").travail]);
+    const i = lancer(TRIO, ["image", "--entree", E, "--prompt", "un phare", "--nom", "phare.png", "--travail", nouveau("r5-image").travail]);
+    ok(g.code === 0 && i.code === 0 && !("cloture" in g.j) && !("cloture" in i.j), "concevoir ou image porte cloture");
+    const seul = relire(nouveau("r5-claude-seul"), [], { FAUX_DISPONIBLES: "" });
+    ok(seul.j.verdict === "CLAUDE_SEUL" && !("cloture" in seul.j), "sans agent, la sortie porte cloture");
   });
 }
 

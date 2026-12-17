@@ -20,7 +20,7 @@
  * Usage : node recette-integration.mjs [--exiger <lots>|tout] · exit 0 = aucun cas exigible rouge, 1 sinon, 2 option inconnue.
  * Dernière ligne : « intégration : N PASS, K attendu(s) après fusion (…), M FAIL ».
  */
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, cpSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -544,6 +544,80 @@ check("T6 ROUGE→VERT : trio.mjs relire, la commande de confrontation de la con
   ok(b.status === 0 && jb.lignes === 1 && m && m.claude && m.codex && m.antigravity && m.claude.vus === 1, `bilan : exit ${b.status} ${b.stdout.slice(0, 300)}`);
 });
 
+// ——— R5 (lot trio-l2g) : la commande de clôture du Trio relie la ligne du journal d'arbitrage à celle du journal des gestes ———
+check("R5 ROUGE→VERT : trio.mjs relire donne `cloture` ; la commande de consigne, puis `cloture.commande` sur un arbitrage SANS identifiant de demande : la ligne du journal d'arbitrage porte la demande de trio-etat.json, la même que les 2 lignes du journal des gestes", () => {
+  const p = poste({ env: { AGENT_TIERS_JOURNAL: null } });
+  const r = p.trio("relire", RELIRE);
+  ok(r.j.verdict === "PASS" && r.j.cloture && typeof r.j.cloture.commande === "string", `pas de champ cloture : ${resume(r)} ; clés ${Object.keys(r.j)}`);
+  const claude = join(p.H, "claude.json");
+  writeFileSync(claude, JSON.stringify({ propositions: [{ titre: "La règle de relecture à charge reste vague", gravite: "majeur", fichier: "doc.md", ligne: 3, extrait: LIGNES_DOC[2] }] }));
+  const commande = commandeDeLaConsigne(r.j.consigne || "", { "--claude": claude });
+  const c = spawnSync(process.execPath, commande, { encoding: "utf8", env: p.env, timeout: 120000 });
+  ok(c.status === 0, `confrontation : exit ${c.status} ${String(c.stderr || "").slice(-200)}`);
+  const conf = JSON.parse(readFileSync(r.j.cloture.confrontation, "utf8"));
+  ok(conf.constats.length >= 2, `la confrontation que la clôture lit est celle de la commande de consigne : ${conf.constats.length} groupe(s)`);
+  writeFileSync(r.j.cloture.arbitrage, JSON.stringify({ groupes: conf.constats.map((g, n) => ({ n: g.n, decision: n === 0 ? "écarté" : "retenu" })) }));
+  const k = commandeDeLaConsigne(r.j.cloture.commande, {});
+  const x = spawnSync(process.execPath, k, { encoding: "utf8", env: p.env, timeout: 60000 });
+  let j = {}; try { j = JSON.parse(x.stdout); } catch { /* jugé ci-dessous */ }
+  const demande = p.etat().demande;
+  ok(x.status === 0 && j.verdict === "PASS" && j.ligne && j.ligne.demande === demande, `clôture : exit ${x.status} ${x.stdout.slice(0, 300)}`);
+  const lignes = readFileSync(join(p.env.FORGE_UTILISATEUR_DIR, "agents-tiers-arbitrage.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const gestes = p.journal().filter((g) => g.geste === "relire");
+  ok(lignes.length === 1 && lignes[0].demande === demande && gestes.length === 2 && gestes.every((g) => g.demande === lignes[0].demande), `les 2 journaux ne se relient pas : arbitrage ${JSON.stringify(lignes.map((l) => l.demande))}, gestes ${JSON.stringify(gestes.map((g) => g.demande))}`);
+});
+
+// ——— T16 (lot trio-l2g) : les contrôles avant envoi se jouent une fois pour les 2 agents, contre le vrai lanceur et les vrais oracles ———
+// Une copie du skill, avec son skill frère quality-oracles dont la porte des noms et l'oracle des secrets sont des enveloppes : chacune note son appel dans
+// T16_TRACE, puis joue l'oracle réel du skill de cet arbre, argument pour argument.
+const T16 = (() => {
+  const racine = join(T, "skills-t16"), skill = join(racine, "delegue-a-codex-et-gemini"), qo = join(racine, "quality-oracles", "scripts");
+  cpSync(dirname(ICI), skill, { recursive: true });
+  mkdirSync(qo, { recursive: true });
+  const reel = join(dirname(dirname(ICI)), "quality-oracles", "scripts");
+  for (const nom of ["oracle-secrets", "oracle-nom-client-publie"]) {
+    writeFileSync(join(qo, `${nom}.mjs`), [
+      'import { appendFileSync } from "node:fs";', 'import { spawnSync } from "node:child_process";',
+      `if (process.env.T16_TRACE) appendFileSync(process.env.T16_TRACE, ${JSON.stringify(nom)} + "\\n");`,
+      `const r = spawnSync(process.execPath, [${JSON.stringify(join(reel, `${nom}.mjs`))}, ...process.argv.slice(2)], { stdio: "inherit" });`, "process.exit(r.status ?? 1);", ""].join("\n"));
+  }
+  return { trio: join(skill, "scripts", "trio.mjs") };
+})();
+const appelsOracles = (trace) => { const l = existsSync(trace) ? readFileSync(trace, "utf8").split("\n").filter(Boolean) : []; return { secrets: l.filter((x) => x === "oracle-secrets").length, noms: l.filter((x) => x === "oracle-nom-client-publie").length }; };
+check("T16 ROUGE→VERT : trio.mjs relire, 2 agents : l'oracle des secrets et la porte des noms ne se jouent qu'UNE fois (un à blanc sur la base, 2 lanceurs qui reprennent le sceau), sorties et verdicts inchangés ; une relance d'un agent ne les rejoue pas ; un seul agent prêt : le lanceur joue les siens (1 fois)", () => {
+  const trace = join(T, "t16-relire.trace");
+  const p = poste({ env: { T16_TRACE: trace } });
+  const r = p.lancer(T16.trio, ["relire", ...RELIRE, "--travail", p.travail]);
+  ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${resume(r)} ${r.err.slice(-200)}`);
+  const n = appelsOracles(trace);
+  ok(n.secrets === 1 && n.noms === 1, `oracle des secrets joué ${n.secrets} fois, porte des noms ${n.noms} fois (1 attendue chacun pour 2 agents)`);
+  ok(r.j.base_scellee && r.j.base_scellee.scellee === true && /^[0-9a-f]{64}$/.test(r.j.base_scellee.empreinte), `base_scellee : ${JSON.stringify(r.j.base_scellee)}`);
+  for (const ag of ["codex", "antigravity"]) {
+    const s = p.sortie(ag);
+    ok(s.verdict === "PASS" && s.base_scellee === "utilisée" && s.controle_secrets.verdict === "PASS" && s.controle_secrets.base_scellee === true && s.controle_noms.verdict === "PASS" && s.controle_noms.base_scellee === true, `${ag} : ${s.verdict} ${s.base_scellee} ${JSON.stringify([s.controle_noms, s.controle_secrets])}`);
+  }
+  ok(!existsSync(join(p.travail, "base-controles")), "la copie jetable de la base n'est pas retirée");
+  const relance = join(T, "t16-relance.trace");
+  const q = poste({ env: { T16_TRACE: relance, INTEG_CODEX: "illisible-jusqu-a:1" } });
+  const rq = q.lancer(T16.trio, ["relire", ...RELIRE, "--travail", q.travail]);
+  const nq = appelsOracles(relance);
+  ok(rq.j.agents && rq.j.agents.codex.essais === 2 && q.gestes("codex").length === 2 && nq.secrets === 1 && nq.noms === 1, `relance : essais ${rq.j.agents && rq.j.agents.codex.essais}, secrets ${nq.secrets}, noms ${nq.noms}`);
+  const seul = join(T, "t16-seul.trace");
+  const s = poste({ agents: ["codex"], env: { T16_TRACE: seul } });
+  const rs = s.lancer(T16.trio, ["relire", ...RELIRE, "--travail", s.travail]);
+  const ns = appelsOracles(seul);
+  ok(rs.j.verdict === "PASS" && !("base_scellee" in rs.j) && ns.secrets === 1 && ns.noms === 1 && s.sortie("codex").controle_secrets.base_scellee === undefined, `un seul agent : secrets ${ns.secrets}, noms ${ns.noms}, ${JSON.stringify(rs.j.base_scellee)}`);
+});
+check("T16 ROUGE→VERT : concevoir et image, 2 agents : les 2 contrôles ne se jouent qu'une fois, comme relire", () => {
+  for (const [geste, args, env] of [["concevoir", CONCEVOIR, { INTEG_CODEX: "concevoir-reecrit", INTEG_AGY: "concevoir-reecrit" }], ["image", IMAGE, { INTEG_CODEX: "image-dossier:phare.png", INTEG_AGY: "image-dossier:phare.png" }]]) {
+    const trace = join(T, `t16-${geste}.trace`);
+    const p = poste({ env: { ...env, T16_TRACE: trace } });
+    const r = p.lancer(T16.trio, [geste, ...args, "--travail", p.travail]);
+    const n = appelsOracles(trace);
+    ok(r.code === 0 && r.j.verdict === "PASS" && n.secrets === 1 && n.noms === 1 && r.j.base_scellee && r.j.base_scellee.scellee === true, `${geste} : exit ${r.code} ${r.j.verdict} secrets ${n.secrets}, noms ${n.noms}, ${JSON.stringify(r.j.base_scellee)} ${resume(r)}`);
+  }
+});
+
 // ——— TF-3253 : l'annexe projet/ traverse trio.mjs et le vrai lanceur jusqu'à l'agent, puis revient par le contrôle des extraits et le journal ———
 {
   const gitF = (cwd, ...a) => spawnSync("git", ["-c", "user.name=recette", "-c", "user.email=recette@exemple.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...a], { cwd, encoding: "utf8" });
@@ -567,6 +641,24 @@ check("T6 ROUGE→VERT : trio.mjs relire, la commande de confrontation de la con
     }
     const l = p.journal().filter((x) => x.geste === "relire");
     ok(l.length === 2 && l.every((x) => x.annexe_cites === 1 && x.annexe_fichiers === 2 && x.nb_fichiers === 1), `journal : ${JSON.stringify(l.map((x) => ({ f: x.annexe_fichiers, k: x.annexe_ko, c: x.annexe_cites, n: x.nb_fichiers })))}`);
+  });
+  // R3 (lot trio-l2g) : ce que le vrai lanceur pose dans annexe (forfait de délai, exclusions du dépôt) ressort par agent dans la sortie du Trio.
+  check("R3 ROUGE→VERT : trio.mjs relire --annexe contre le vrai lanceur relaye par agent annexe.forfait_delai_s (réglage du poste) et annexe.exclusions_depot (liste du dépôt, motif sans effet compris), sans nom de modèle", () => {
+    const reglages = join(T, "reglages-annexe-r3.json");
+    writeFileSync(reglages, JSON.stringify({ role: "Réglages de recette", date: "2026-12-17", source: "recette", delai_relire: { forfait_annexe_s: 90 },
+      depots: { "depot-annexe": { exclure: ["*.log", "docs/**"], date: "2026-12-17", source: "recette-integration R3" } } }));
+    const p = poste({ env: { INTEG_CODEX: "relire-annexe", INTEG_AGY: "relire-annexe", AGENT_TIERS_REGLAGES_ANNEXE: reglages } });
+    const reponse = join(p.H, "reponse-claude.json"); writeFileSync(reponse, JSON.stringify({ propositions: [] }));
+    const r = p.trio("relire", [...RELIRE, "--annexe", D, "--reponse-claude", reponse]);
+    ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${resume(r)}`);
+    for (const ag of ["codex", "antigravity"]) {
+      const x = r.j.agents[ag].reglages_annexe, s = p.sortie(ag).annexe;
+      ok(s.forfait_delai_s === 90 && s.exclusions_depot, `${ag} : le lanceur ne porte pas les réglages : ${JSON.stringify(s)}`);
+      ok(x && x.forfait_delai_s === 90 && x.exclusions_depot.depot === "depot-annexe" && x.exclusions_depot.motifs.join() === "*.log,docs/**" && x.exclusions_depot.sans_effet.join() === "*.log,docs/**", `${ag} : ${JSON.stringify(x)}`);
+    }
+    const delai = poste({ env: { INTEG_CODEX: "relire-annexe", INTEG_AGY: "relire-annexe", AGENT_TIERS_REGLAGES_ANNEXE: reglages }, agents: ["codex"] });
+    const d = delai.trio("relire", [...RELIRE, "--annexe", D, "--reponse-claude", reponse, "--delai", "60"]);
+    ok(d.j.agents && d.j.agents.codex.reglages_annexe && d.j.agents.codex.reglages_annexe.forfait_delai_s === 0, `avec --delai : ${JSON.stringify(d.j.agents && d.j.agents.codex.reglages_annexe)} ${resume(d)}`);
   });
   check("T3 ROUGE→VERT : la commande de confrontation de relire --annexe se joue telle quelle contre le vrai lanceur : un extrait exact de la réponse de Claude sur projet/src/module.mjs est vérifié au commit figé, la confrontation rend PASS ; la même commande sans --annexe ni --commit laisse cet extrait non vérifiable (PARTIEL)", () => {
     const p = poste({ env: { INTEG_CODEX: "relire-annexe", INTEG_AGY: "relire-annexe" } });

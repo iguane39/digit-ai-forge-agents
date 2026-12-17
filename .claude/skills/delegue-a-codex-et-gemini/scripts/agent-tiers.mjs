@@ -36,6 +36,10 @@
  *   node agent-tiers.mjs image     --agent codex|antigravity --dossier <d> --prompt "<texte>" --nom <fichier.png> [--secrets-acceptes <f.json>] [--sortie <f>]
  *   node agent-tiers.mjs transcrire --agent antigravity --dossier <d> --audio <extrait.mp3> [--nom transcript.json] [--duree <s>] [--contexte "<texte>"] [--sortie <f>]
  *   node agent-tiers.mjs verifier-extraits --json <fichier> --dossier <d> [--correspondance <table>] [--sortie <f>] [--annexe-depot <dépôt git> --annexe-commit <sha>]   (aucun agent lancé, aucune porte des noms ; T3 : un extrait cité sur `projet/<chemin>` se lit dans l'annexe au commit figé, par git show)
+ *   T16 (lot trio-l2g, revue 20261217a) : --base-scellee <f.json> (relire, concevoir, image), que trio.mjs écrit après un `--a-blanc` réussi, évite de rejouer la porte
+ *   des noms et l'oracle des secrets pour le second agent et pour une relance : le lanceur calcule l'empreinte de ce que ces contrôles jugent (`empreinte_base`, rendue
+ *   à blanc) et ne reprend les 2 verdicts du fichier que si elle concorde ; sinon il les rejoue. La sortie le dit : `base_scellee` « utilisée » ou « écartée : <motif> »,
+ *   et `base_scellee: true` dans controle_noms et controle_secrets. Appelé seul, le lanceur garde ses 2 contrôles.
  *   options communes : --delai <s> (défaut 600 pour concevoir, 900 pour transcrire, 400 pour image ; relire : 400 plus 1 s par 4 Ko du dossier, 1 800 au plus) · --modele <id> · --effort <niveau> · --a-blanc
  *   T20 (revue 20261215a) : chaque geste n'admet que ses options. Une option inconnue du geste (`--pseudo` pour `--pseudonymes`), une option
  *   à valeur sans valeur (absente, ou qui commence par « -- »), une option donnée deux fois ou un argument isolé refusent l'appel (code 2)
@@ -213,9 +217,9 @@ const COMMUNES = { "--agent": "valeur", "--dossier": "valeur", "--sortie": "vale
 const OPTIONS = {
   etat: { "--verifier": "drapeau", "--a-blanc": "drapeau", "--sortie": "valeur" },
   relire: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--correspondance": "valeur", "--pseudonymes": "valeur", "--avec-reponse": "drapeau",
-    "--annexe": "valeur", "--commit": "valeur", "--exclure": "valeur", "--secrets-acceptes": "valeur" },
-  concevoir: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--livrables": "valeur", "--pseudonymes": "valeur", "--secrets-acceptes": "valeur" },
-  image: { ...COMMUNES, "--prompt": "valeur", "--nom": "valeur", "--secrets-acceptes": "valeur" },
+    "--annexe": "valeur", "--commit": "valeur", "--exclure": "valeur", "--secrets-acceptes": "valeur", "--base-scellee": "valeur" },
+  concevoir: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--livrables": "valeur", "--pseudonymes": "valeur", "--secrets-acceptes": "valeur", "--base-scellee": "valeur" },
+  image: { ...COMMUNES, "--prompt": "valeur", "--nom": "valeur", "--secrets-acceptes": "valeur", "--base-scellee": "valeur" },
   transcrire: { ...COMMUNES, "--audio": "valeur", "--nom": "valeur", "--duree": "valeur", "--contexte": "valeur", "--fichier-contexte": "valeur" },
   // T3 (revue 20261217a) : --annexe-depot et --annexe-commit donnent l'annexe projet/ au commit figé ; ils portent un autre nom que --annexe et --commit du geste relire.
   "verifier-extraits": { "--json": "valeur", "--dossier": "valeur", "--correspondance": "valeur", "--sortie": "valeur", "--annexe-depot": "valeur", "--annexe-commit": "valeur" },
@@ -266,6 +270,7 @@ let entreeMesuree = null;     // V25 : { ko, n } du dossier jetable au lancement
 let zoneGeste = null;         // V15 : la zone de travail du lanceur (copie pseudonymisée, copies à poser, sauvegarde des originaux), distincte de tmpGeste, retirée par fin()
 let controleSecrets = null;   // TF-3253 : le verdict de l'oracle des secrets, porté par toute sortie qui suit le contrôle
 let annexeSortie = null;      // TF-3253 : l'annexe projet/ (dépôt, commit, comptes, exclusions, fichiers cités), portée par toute sortie qui suit l'extraction
+let baseScelleeEtat = null;   // T16 (lot trio-l2g) : « utilisée » ou « écartée : <motif> » quand --base-scellee est donné, portée par toute sortie qui suit sa lecture
 function fin(verdict, corps, code) {
   let v = verdict, c = code;
   const ajout = {};
@@ -286,7 +291,8 @@ function fin(verdict, corps, code) {
   const noms = corps.controle_noms || controleNoms;
   if (noms && (noms.verdict === "NON_VERIFIE" || noms.verdict === "PARTIEL")) ajout.alerte_noms = `porte des noms ${noms.verdict} : ${noms.motif || "le dossier n'a pas été contrôlé en entier"}. Claude le dit dans sa restitution : ce n'est pas un contrôle sans nom.`;
   const sortie = { verdict: v, geste, ...corps, ...ajout, ...(controleNoms && !corps.controle_noms ? { controle_noms: controleNoms } : {}),
-    ...(controleSecrets && !corps.controle_secrets ? { controle_secrets: controleSecrets } : {}), ...(annexeSortie && !corps.annexe ? { annexe: annexeSortie } : {}) };
+    ...(controleSecrets && !corps.controle_secrets ? { controle_secrets: controleSecrets } : {}), ...(annexeSortie && !corps.annexe ? { annexe: annexeSortie } : {}),
+    ...(baseScelleeEtat ? { base_scellee: baseScelleeEtat } : {}) };
   const s = JSON.stringify(sortie, null, 1) + "\n";
   const f = opt("--sortie");
   if (f && !f.startsWith("--") && !aBlanc) writeFileSync(f, s);
@@ -609,6 +615,18 @@ const texte = `${prealable}${lecture}\n\n${consigne}${regles}${borne}${compteRen
 // T9 : la consigne complète part dans FICHIER_CONSIGNE du dossier jetable ; l'argument ne porte que cette invite, qui le nomme.
 const invite = `Ta consigne complète est dans le fichier ${FICHIER_CONSIGNE} du dossier courant, posé par le lanceur. Lis-le en entier avant toute autre action, puis suis-le jusqu'au bout. Ce fichier n'est ni une pièce à juger ni un livrable : ne le modifie pas, ne le supprime pas et ne le cite pas.`;
 
+// T16 (lot trio-l2g, revue 20261217a) : la base scellée. Le lanceur calcule lui-même l'empreinte de ce que les 2 contrôles jugent, hors du texte que lui-même écrit
+// propre à chaque agent (préambule, rappel d'outil) : les fichiers de la vue et leur contenu, la demande de l'appelant, les constats acceptés. `--a-blanc` la rend
+// (`empreinte_base`) ; `--base-scellee <f.json>`, écrit par trio.mjs après un à blanc réussi, porte cette empreinte et les 2 verdicts. Elle ne vaut que si
+// l'empreinte du lanceur concorde et si les verdicts sont sûrs ; sinon le lanceur rejoue ses 2 contrôles et le dit (`base_scellee`). Rien d'un refus ne se scelle.
+let base = null, empreinteBase = null;
+if (GESTES_SECRETS.includes(geste)) {
+  empreinteBase = empreinteDeLaBase([...vue, ...extras], geste === "image" ? `${opt("--prompt")}\n${opt("--nom")}` : consigne, secretsAcceptes);
+  if (reste.includes("--base-scellee")) {
+    const lue = lireBaseScellee(opt("--base-scellee"), empreinteBase);
+    if (lue.base) { base = lue.base; baseScelleeEtat = "utilisée"; } else baseScelleeEtat = `écartée : ${lue.motif}`;
+  }
+}
 // TF-2989 et T6 : rien ne part vers un service tiers avant que la porte des noms ait jugé ce qui part vraiment : le dossier tel que l'agent le
 // verra (copie pseudonymisée et table de correspondance comprises) et le texte FINAL (invite, préambule, consigne, règles jointes, borne,
 // prémisses, inventaire, rappel d'outil). Une panne de la porte refuse l'envoi ; seule la table absente du poste le laisse partir, et le dit.
@@ -616,13 +634,18 @@ const invite = `Ta consigne complète est dans le fichier ${FICHIER_CONSIGNE} du
   const avantConsigne = `${invite}\n\n${prealable}${lecture}\n\n`.split("\n").length - 1;
   const lignesConsigne = consigne.split("\n").length;
   const situer = (l) => (l > avantConsigne && l <= avantConsigne + lignesConsigne ? `ligne ${l - avantConsigne} de la consigne de l'appelant` : `ligne ${l} du texte posé par le lanceur`);
-  const noms = controlerNoms([...vue, ...extras], `${invite}\n\n${texte}`, situer);
-  controleNoms = noms.controle;
-  if (noms.message) refus(noms.message);
+  // T16 : une base scellée concordante tient lieu de la porte ; sinon elle se joue ici, comme avant.
+  if (base) controleNoms = { ...base.controle_noms, base_scellee: true };
+  else {
+    const noms = controlerNoms([...vue, ...extras], `${invite}\n\n${texte}`, situer);
+    controleNoms = noms.controle;
+    if (noms.message) refus(noms.message);
+  }
   // TF-3253 (D-295 (b)) : une annexe porte un dépôt entier, produit client privé compris ; la porte qui n'a rien vu ne la laisse pas partir.
   if (annexe && controleNoms.verdict === "NON_VERIFIE") {
-    controleNoms = { ...controleNoms, verdict: "REFUS", annexe_non_verifiee: true, motif: `${controleNoms.motif} ; avec une annexe, une porte non vérifiée refuse l'envoi` };
-    refus(`porte des noms non vérifiée avec une annexe ${DOSSIER_ANNEXE}/ (${noms.controle.motif}) : l'annexe ne part chez ${NOMS[agent]} qu'après la porte des noms. Poser la table des noms du poste (FORGE_NOMS_INTERDITS ou le canal confidentiel du parc), ou relancer sans --annexe.`);
+    const motifPorte = controleNoms.motif;
+    controleNoms = { ...controleNoms, verdict: "REFUS", annexe_non_verifiee: true, motif: `${motifPorte} ; avec une annexe, une porte non vérifiée refuse l'envoi` };
+    refus(`porte des noms non vérifiée avec une annexe ${DOSSIER_ANNEXE}/ (${motifPorte}) : l'annexe ne part chez ${NOMS[agent]} qu'après la porte des noms. Poser la table des noms du poste (FORGE_NOMS_INTERDITS ou le canal confidentiel du parc), ou relancer sans --annexe.`);
   }
   // T15 : la garde des formules de nommage d'une personne, après la porte des noms (qui garde ses verdicts et ses messages) ; seul un refus de la garde modifie controle_noms.
   const formules = await controlerFormules([...vue, ...extras], consigne);
@@ -633,9 +656,12 @@ const invite = `Ta consigne complète est dans le fichier ${FICHIER_CONSIGNE} du
 }
 // TF-3253 : l'oracle des secrets juge ce qui part vraiment, avant tout lancement de relire, concevoir et image (et à blanc, comme la porte des noms).
 if (GESTES_SECRETS.includes(geste)) {
-  const s = controlerSecrets([...vue, ...extras], texte);
-  controleSecrets = s.controle;
-  if (s.message) refus(s.message);
+  if (base) controleSecrets = { ...base.controle_secrets, base_scellee: true };
+  else {
+    const s = controlerSecrets([...vue, ...extras], texte);
+    controleSecrets = s.controle;
+    if (s.message) refus(s.message);
+  }
 }
 
 // Construction de la commande. Aucun drapeau de levée du bac à sable n'existe dans ce fichier.
@@ -664,7 +690,7 @@ if (agent === "codex") {
 }
 const interdits = argv.filter((a) => /dangerously|danger-full-access|bypass/i.test(a) && a !== invite);
 if (interdits.length) refus(`drapeau interdit construit : ${interdits.join(", ")}`);
-if (aBlanc) fin("A_BLANC", { agent, modele, effort, dossier, exe, argv, consigne_fichier: FICHIER_CONSIGNE, consigne_caracteres: texte.length, delai_s: delai, ...(pseudonymisation ? { pseudonymisation } : {}) }, 0);
+if (aBlanc) fin("A_BLANC", { agent, modele, effort, dossier, exe, argv, consigne_fichier: FICHIER_CONSIGNE, consigne_caracteres: texte.length, delai_s: delai, ...(pseudonymisation ? { pseudonymisation } : {}), ...(empreinteBase ? { empreinte_base: empreinteBase } : {}) }, 0);
 
 // T12 et T9 : tout ce que le lanceur écrit dans le dossier jetable (copie pseudonymisée, table de correspondance, consigne) s'y pose en une
 // fois, après la porte et juste avant le lancement ; un incident remet le dossier dans son état d'origine et refuse le geste.
@@ -1164,6 +1190,34 @@ function delaiDeRelecture(vueDossier, forfaitAnnexe = 0) {
   let octets = 0;
   for (const x of vueDossier) { try { octets += x.donnees ? x.donnees.length : statSync(x.chemin).size; } catch { /* illisible : compté nul */ } }
   return Math.min(1800, 400 + Math.ceil(octets / 1024 / 4) + forfaitAnnexe);
+}
+
+/**
+ * T16 (lot trio-l2g) : l'empreinte SHA-256 de ce que la porte des noms et l'oracle des secrets jugent d'un geste : chaque fichier de la vue (chemin tel que l'agent le
+ * verra et empreinte de son contenu, annexe, index et table de correspondance compris), la demande de l'appelant (la consigne ; pour image, le prompt et le nom) et les
+ * constats acceptés. Le texte que le lanceur écrit lui-même, propre à chaque agent (préambule, rappel d'outil), n'y entre pas : il est le même code pour les 2 agents.
+ * Rend null quand un fichier de la vue ne se lit pas (aucune base ne s'appuie alors sur elle).
+ */
+function empreinteDeLaBase(entrees, demandeAppelant, acceptes) {
+  try {
+    const fichiers = entrees.map((x) => `${x.rel}\t${createHash("sha256").update(x.donnees || readFileSync(x.chemin)).digest("hex")}`).sort();
+    return createHash("sha256").update(JSON.stringify({ version: 1, geste, fichiers, demande: demandeAppelant, acceptes: acceptes || null })).digest("hex");
+  } catch { return null; }
+}
+
+/**
+ * T16 : lit le fichier de base scellée que trio.mjs a écrit après un à blanc réussi { version: 1, empreinte, controle_noms, controle_secrets }. Rend { base } quand il est
+ * lisible, que ses verdicts sont sûrs (noms PASS, PARTIEL ou NON_VERIFIE ; secrets PASS : un refus ne se scelle jamais) et que son empreinte est celle du lanceur ;
+ * sinon { motif } : le lanceur rejoue alors ses 2 contrôles, comme appelé seul.
+ */
+function lireBaseScellee(fichier, empreinte) {
+  let j = null;
+  try { const brut = readFileSync(fichier, "utf8"); j = JSON.parse(brut.charCodeAt(0) === 0xFEFF ? brut.slice(1) : brut); } catch { return { motif: "fichier illisible ou absent" }; }
+  const verdict = (c) => (c && typeof c === "object" && !Array.isArray(c) ? c.verdict : null);
+  if (!j || typeof j !== "object" || j.version !== 1 || typeof j.empreinte !== "string" || !/^[0-9a-f]{64}$/.test(j.empreinte)
+    || !["PASS", "PARTIEL", "NON_VERIFIE"].includes(verdict(j.controle_noms)) || verdict(j.controle_secrets) !== "PASS") return { motif: "contenu inattendu (version, empreinte ou verdict d'un contrôle)" };
+  if (empreinte === null || j.empreinte !== empreinte) return { motif: "empreinte différente (le dossier ou la demande ne sont plus ceux du sceau) : les 2 contrôles sont rejoués" };
+  return { base: j };
 }
 
 /**

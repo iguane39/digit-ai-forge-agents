@@ -338,6 +338,19 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
   neuf se crée sous le dossier temporaire du poste. Son chemin s'écrit sur la sortie d'erreur dès sa création (V7).
 - Relaie `--delai`, `--modele` et `--effort` au lanceur (V3) ; ils ne font pas partie de la signature de la demande et peuvent
   changer d'une reprise à l'autre. Pose `AGENT_TIERS_DEMANDE` et `AGENT_TIERS_ESSAI` pour le journal (V25).
+- Joue UNE fois les contrôles avant envoi quand 2 agents partent (T16, revue 20261217a). Le lanceur appelé seul garde la porte des
+  noms et l'oracle des secrets ; `trio.mjs` joue un seul `agent-tiers.mjs … --a-blanc` sur une copie jetable de l'entrée
+  (`<travail>/base-controles/`, retirée ensuite) avec les options de la demande, et, si le lanceur rend `A_BLANC`, écrit
+  `<travail>/base-scellee.json` : `empreinte_base` du lanceur et ses 2 verdicts. Les lanceurs reçoivent `--base-scellee <ce fichier>`,
+  recalculent l'empreinte de ce que les 2 contrôles jugent (chaque fichier de la vue et son contenu, la demande de l'appelant, les
+  constats acceptés ; pas le texte que le lanceur écrit propre à chaque agent) et ne reprennent les verdicts que si elle concorde, relances
+  comprises. Une empreinte qui diffère, un fichier illisible ou des verdicts douteux (secrets non PASS) font rejouer les contrôles :
+  la sortie du lanceur dit `base_scellee` « utilisée » ou « écartée : <motif> », `controle_noms` et `controle_secrets` portent
+  `base_scellee: true` quand ils viennent du sceau. Un à blanc refusé ne scelle rien : chaque lanceur joue ses contrôles et refuse
+  lui-même. Un seul agent à lancer : aucun à blanc. La sortie de `trio.mjs` porte `base_scellee` `{scellee, empreinte}` ou
+  `{scellee: false, verdict}`. L'extraction de l'annexe reste jouée par chaque lanceur, qui la pose dans la copie de son agent.
+  Non jugé : le préambule et le rappel d'outil propres à chaque agent, écrits par le lanceur, ne repassent pas les contrôles pour
+  le second agent ; une entrée modifiée entre le sceau et le lancement d'un lanceur change l'empreinte et fait rejouer les contrôles.
 - Lance les agents en parallèle par le lanceur, appelé en sous-processus. Relance une fois un FAIL au délai (`delai_atteint`), à
   `--delai` égal à 2 × `delai_s`, un PARTIEL de relecture dont `preuve_lecture.ok` est faux, un FAIL d'aveu (`aveu_erreur`), et, en `relire`, un FAIL au
   statut `json illisible` ou `erreur de protocole` (T8, revue 20261217a) ; tout autre verdict se rend tel quel, et un PARTIEL au délai garde ses livrables (V7).
@@ -357,14 +370,21 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
   masqués (T4) : rien de ce que Claude lit avant d'arbitrer ne nomme un modèle. Le résumé ne porte ni `modele` ni compte
   d'extraits ; ils sont dans `<travail>/revelation-trio.json` (par agent : modèle, constats, `controle_extraits`), que `revelation`
   nomme et que Claude lit après l'arbitrage. Les clés `codex` et `antigravity`, les chemins et les verdicts restent : ils servent
-  à relancer et à confronter, et n'attribuent aucun constat. `croisement` porte `{vu_par_1, vu_par_2, constats_total, sources}` sur les seules sorties PASS ou PARTIEL, sans compte
+  à relancer et à confronter, et n'attribuent aucun constat. Avec `--annexe`, le résumé de chaque agent porte `reglages_annexe`
+  (R3) : le `forfait_delai_s` (T5, 0 avec `--delai`) et les `exclusions_depot` (T7 : dépôt, motifs, date, motifs `sans_effet`) que
+  le lanceur a posés dans `annexe`, noms de modèle masqués comme le reste ; ils restent aussi dans `sorties/<agent>.json`. `croisement` porte `{vu_par_1, vu_par_2, constats_total, sources}` sur les seules sorties PASS ou PARTIEL, sans compte
   par agent nommé (V9, V13), un accord ne comptant qu'entre extraits vérifiés d'après le contrôle du lanceur et défauts concordants (T11), ou les livrables (`concevoir`, `image`). `consigne` donne la commande `confronter.mjs` complète
   et exécutable telle quelle (T3) : chemin absolu, `--dossier` vers l'entrée, les seules sources qui ont rendu une sortie,
   `--correspondance` quand le lancement l'a reçue, `--annexe` et `--commit` (le commit résolu) avec une annexe, `--etat` quand
   `--reponse-claude` a été donnée (T2), `--md`, `--details` et `--sortie` sous le dossier de travail ; le seul emplacement qui
   reste est `<reponse-claude.json>`, sans `--reponse-claude`. En conception, elle donne la commande
   `confronter.mjs --variantes` (dossiers `livrables/<agent>` des tiers qui ont rendu, `--sortie <travail>/variantes`), où ne reste
-  que le dossier des livrables de Claude. Verdict : PASS (0), PARTIEL (4) si un
+  que le dossier des livrables de Claude. En `relire`, `cloture` (R5, champ à part : la commande de `consigne` reste celle que les
+  recettes jouent telle quelle) donne `{commande, arbitrage, confrontation, demande, consigne}` : `commande` est
+  `confronter.mjs --clore <travail>/arbitrage.json --confrontation <travail>/confrontation.json --demande <demande>`, la
+  confrontation étant le `--sortie` de la commande de `consigne`. Claude écrit le fichier d'arbitrage à l'emplacement `arbitrage`
+  après avoir arbitré, puis joue la commande : la demande de `trio-etat.json` entre dans la ligne du journal d'arbitrage sans être
+  recopiée, et se retrouve dans les lignes du journal des gestes (V25). Verdict : PASS (0), PARTIEL (4) si un
   agent n'a pas rendu PASS, FAIL (1) si tous ont échoué, REFUS (2), avec `remede` : `--pseudonymes` quand la porte des noms a
   refusé.
 
@@ -421,6 +441,8 @@ d'arbitrage, que Claude remplit :
 
 `n` est le numéro du groupe du tableau ; `decision`, `retenu` ou `écarté` ; `gravite`, la gravité recomptée à la source (absente :
 celle du tableau) ; `annexe` vaut `true` quand le constat porte sur un fichier de l'annexe ; `geste` vaut `relire` par défaut.
+`--demande <identifiant>` (R5), que donne le champ `cloture` de `trio.mjs`, inscrit la demande dans la ligne quand l'arbitrage n'en
+porte pas ; un arbitrage qui porte une autre demande est refusé (code 2), un identifiant qui n'a pas la forme demandée aussi.
 Chaque groupe du tableau y figure une fois : un arbitrage partiel est refusé (code 2), il fausserait le bilan par membre. La
 ligne porte `ts`, `geste`, `version_skill`, `demande`, `groupes`, `retenus`, `ecartes`, `graves_ecartes`, `vu_par`,
 `retenus_par_gravite`, `annexe {groupes, retenus}` et, par membre (`claude`, `codex`, `antigravity`), `vus`, `retenus`, `ecartes`,
