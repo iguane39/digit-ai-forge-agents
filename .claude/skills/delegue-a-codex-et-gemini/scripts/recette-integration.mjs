@@ -14,9 +14,9 @@
  * factice). Les faux agents notent chaque appel (sonde, geste, arguments, AGENT_TIERS_DEMANDE et AGENT_TIERS_ESSAI reçus) dans le dossier
  * INTEG_APPELS du poste ; leur conduite suit INTEG_CODEX et INTEG_AGY. Aucun appel réel à Codex ni à Gemini.
  *
- * Un cas qui dépend d'un lot du lanceur pas encore fusionné porte l'étiquette de ce lot (l1a, l1b) : son échec s'écrit « attendu après fusion
- * de l1a », se compte à part et ne rend pas la recette rouge ; un tel cas déjà vert le dit. --exiger l1a,l1b (ou --exiger tout) les rend
- * exigibles : la session le fait à la fusion des lots, puis retire les étiquettes.
+ * Aucun cas ne porte d'étiquette de lot (T20, revue 20261217a) : lancée seule, sans option, la recette sort en échec sur tout cas rouge, et son
+ * dernier cas le vérifie dans sa propre source. Le mécanisme `apres` et --exiger <lots>|tout reste admis (self-test.mjs joue --exiger tout), mais
+ * un cas neuf n'en porte jamais : une étiquette rend la recette verte sur un cas rouge tant que la session n'exige pas son lot.
  * Usage : node recette-integration.mjs [--exiger <lots>|tout] · exit 0 = aucun cas exigible rouge, 1 sinon, 2 option inconnue.
  * Dernière ligne : « intégration : N PASS, K attendu(s) après fusion (…), M FAIL ».
  */
@@ -246,7 +246,7 @@ check("V1 : la sortie du lanceur compte l'image récupérée dans fichiers_ecrit
   const p = poste({ env: { INTEG_AGY: "image-brain" }, agents: ["antigravity"] });
   const r = p.trio("image", IMAGE);
   ok(r.j.verdict === "PASS" && (p.sortie("antigravity").fichiers_ecrits || []).includes("phare.png"), `fichiers_ecrits : ${JSON.stringify(existsSync(join(p.travail, "sorties", "antigravity.json")) ? p.sortie("antigravity").fichiers_ecrits : null)}`);
-}, { apres: "l1a" });
+});
 
 // ——— V2 : un livrable modifié en place compte comme écrit ———
 check("V2 ROUGE→VERT : concevoir --livrables maquette.html, la page de l'entrée réécrite en place par les 2 agents : chaque variante sort dans livrables/<agent>/, avec son contenu neuf", () => {
@@ -263,12 +263,12 @@ check("V2 : sans --livrables, la page de l'entrée réécrite en place compte co
   const p = poste({ env: { INTEG_CODEX: "concevoir-reecrit" }, agents: ["codex"] });
   const r = p.trio("concevoir", CONCEVOIR);
   ok(r.j.agents && r.j.agents.codex.verdict === "PASS" && existsSync(join(p.travail, "livrables", "codex", "maquette.html")), resume(r));
-}, { apres: "l1a" });
+});
 check("V2 : la page de l'entrée laissée intacte ne valide plus une conception sans travail (FAIL)", () => {
   const p = poste({ env: { INTEG_CODEX: "concevoir-intact" }, agents: ["codex"] });
   const r = p.trio("concevoir", [...CONCEVOIR, "--livrables", "maquette.html"]);
   ok(r.j.agents && r.j.agents.codex.verdict === "FAIL", resume(r));
-}, { apres: "l1a" });
+});
 
 // ——— V3 : le délai passe par la commande du Trio ———
 check("V3 ROUGE→VERT : --delai, --modele et --effort de trio.mjs arrivent aux 2 agents à travers le lanceur (-m et model_reasoning_effort chez Codex, --model, --effort et --print-timeout chez Antigravity)", () => {
@@ -283,7 +283,7 @@ check("V3 : la sortie du lanceur porte le délai accordé (delai_s, interface 2)
   const p = poste({ agents: ["codex"] });
   p.trio("relire", [...RELIRE, "--delai", "30"]);
   ok(p.sortie("codex").delai_s === 30, `delai_s : ${p.sortie("codex").delai_s}`);
-}, { apres: "l1a" });
+});
 
 // ——— V4 : la preuve de lecture exige un contenu ———
 check("V4 : 3 constats sans extrait et un nom recopié de l'inventaire ne prouvent aucune lecture : PARTIEL, relancé une fois par le Trio sur preuve_lecture.ok faux", () => {
@@ -291,7 +291,7 @@ check("V4 : 3 constats sans extrait et un nom recopié de l'inventaire ne prouve
   const r = p.trio("relire", RELIRE);
   const x = r.j.agents && r.j.agents.codex;
   ok(x && x.verdict === "PARTIEL" && x.essais === 2 && /preuve de lecture/.test(x.relance || ""), resume(r));
-}, { apres: "l1a" });
+});
 
 // ——— V5 : un oracle de design qui plante ne passe plus pour « aucun FAIL » ———
 if (avecPython) {
@@ -310,7 +310,7 @@ if (avecPython) {
     const x = r.j.agents && r.j.agents.codex;
     ok(p.appels("render_page").length === 1, "le faux render_page.py n'a pas été joué");
     ok(x && x.verdict === "PARTIEL" && /oracle/i.test(x.motif || ""), resume(r));
-  }, { apres: "l1a" });
+  });
 } else console.log(`  [NON JOUÉ] V5 : ${PYTHON} introuvable, le faux render_page.py ne peut pas être joué (ni compté PASS, ni compté FAIL)`);
 
 // ——— V7 : un échec dit sa cause, et le délai atteint se relance une fois ———
@@ -327,7 +327,7 @@ check("V7 : un délai atteint (delai_atteint, delai_s) se relance une fois à d�
   const g = r.j.agents && r.j.agents.antigravity, essais = p.gestes("antigravity").map((x) => x.argv.join(" "));
   ok(g && g.verdict === "PASS" && g.essais === 2 && /délai/.test(g.relance || ""), resume(r));
   ok(essais.length === 2 && essais[0].includes("--print-timeout 4s") && essais[1].includes("--print-timeout 8s"), essais.map((x) => x.slice(0, 160)).join(" | "));
-}, { apres: "l1a" });
+});
 check("V7 VERT : un JSON qui ne porte que le nom du relecteur (aucune preuve de lecture), PARTIEL au preuve_lecture.ok faux, se relance une fois et rend PASS au 2e essai", () => {
   const p = poste({ env: { INTEG_CODEX: "sans-preuve-puis-ok" }, agents: ["codex"] });
   const r = p.trio("relire", RELIRE);
@@ -339,13 +339,13 @@ check("V7 : un JSON entièrement vide (TF-3047), dont la sortie PARTIEL porte au
   const r = p.trio("relire", RELIRE);
   const x = r.j.agents && r.j.agents.codex;
   ok(x && x.verdict === "PASS" && x.essais === 2 && /preuve de lecture/.test(x.relance || ""), resume(r));
-}, { apres: "l1a" });
+});
 check("V7 : un aveu d'erreur (aveu_erreur du lanceur) se relance une fois et rend PASS au 2e essai", () => {
   const p = poste({ env: { INTEG_CODEX: "aveu-puis-ok" }, agents: ["codex"] });
   const r = p.trio("relire", RELIRE);
   const x = r.j.agents && r.j.agents.codex;
   ok(x && x.verdict === "PASS" && x.essais === 2 && /aveu/.test(x.relance || ""), resume(r));
-}, { apres: "l1a" });
+});
 check("V7 ROUGE→VERT : un FAIL du lanceur dont le JSON porte une clé erreur sans être un aveu (entrée modifiée pendant la relecture) n'est pas relancé", () => {
   const p = poste({ env: { INTEG_CODEX: "modifie-entree" }, agents: ["codex"] });
   const r = p.trio("relire", RELIRE);
@@ -410,7 +410,7 @@ check("V25 : le journal des gestes porte la demande de trio-etat.json et le num�
   const claude = join(p.H, "claude.json"); writeFileSync(claude, JSON.stringify({ propositions: [{ titre: "La règle de relecture à charge reste vague", gravite: "majeur", fichier: "doc.md", ligne: 3, extrait: LIGNES_DOC[2] }] }));
   p.lancer(join(ICI, "confronter.mjs"), ["--claude", claude, "--dossier", E_RELIRE, "--sortie", join(p.H, "conf.json")]);
   ok(!p.journal().some((x) => x.geste === "verifier-extraits"), "le geste local verifier-extraits est journalisé");
-}, { apres: "l1b" });
+});
 
 // ——— T1 (revue 20261217a) : en conception, la réponse JSON est un compte rendu, jamais le livrable ———
 check("T1 ROUGE→VERT : concevoir --json, les 2 agents écrivent maquette.html puis répondent en prose : ni FAIL ni « json illisible », la maquette sort dans livrables/<agent>/, un avertissement dit que le JSON est illisible, la consigne posée rappelle le JSON attendu", () => {
@@ -580,6 +580,13 @@ check("T6 ROUGE→VERT : trio.mjs relire, la commande de confrontation de la con
     ok(nu.code === 4 && nu.j.verdict === "PARTIEL" && nu.j.controle_extraits_claude && nu.j.controle_extraits_claude.non_verifiables === 1, `sans l'annexe : exit ${nu.code} ${nu.j.verdict} ${JSON.stringify(nu.j.controle_extraits_claude)}`);
   });
 }
+
+// ——— T20 (revue 20261217a) : lancée seule, la recette exige tous ses cas ———
+check("T20 ROUGE→VERT : aucun cas de la recette ne porte d'étiquette de lot (apres), donc lancée sans --exiger elle sort en échec sur tout cas rouge", () => {
+  const source = readFileSync(fileURLToPath(import.meta.url), "utf8");
+  const etiquettes = [...source.matchAll(/\},\s*\{\s*apres:\s*"([^"]+)"\s*\}\s*\)/g)].map((m) => m[1]);
+  ok(etiquettes.length === 0, `${etiquettes.length} cas portent encore une étiquette de lot (${[...new Set(etiquettes)].join(", ")}) : lancée seule, la recette sort en 0 sur leur échec`);
+});
 
 rmSync(T, { recursive: true, force: true });
 const nbAttendus = Object.values(attendus).reduce((a, b) => a + b, 0);
