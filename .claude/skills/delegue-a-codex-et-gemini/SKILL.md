@@ -73,8 +73,8 @@ Jamais pour une image, une transcription ou une note courte.
 2. `confronter.mjs`, dont la commande exacte est dans le champ `consigne` du Trio, regroupe les constats, les étiquette A, B, C
    au hasard, écarte une source en échec et passe la réponse de Claude à `verifier-extraits` ; `--details <f.md>`
    détaille chaque étiquette. L'aveugle tient entre Codex et Gemini : Claude reconnaît ses propres titres.
-3. Claude remplit le tableau d'arbitrage des défauts graves et majeurs (constat, source, retenu ou écarté, preuve), puis lit
-   `revelation` dans `--sortie`. Ce tableau entre dans toute restitution du Trio.
+3. Claude remplit le tableau d'arbitrage des défauts graves et majeurs (constat, source, retenu ou écarté, preuve), lit
+   `revelation`, puis `--clore`. Ce tableau entre dans toute restitution du Trio.
 4. Un défaut grave écarté par Claude remonte au porteur, avec sa preuve. Aucun constat posé sur un extrait introuvable n'est
    retenu, que l'extrait vienne de Claude ou d'un tiers.
 5. En conception, `confronter.mjs --variantes` présente les variantes sous A, B, C, tirées au hasard (captures à 375 et

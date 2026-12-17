@@ -24,6 +24,8 @@
  *   node confronter.mjs --variantes --claude <dossier> --codex <dossier> --antigravity <dossier> --sortie <dossier> [--revelation <f.json>]   (V10)
  *     tire les lettres A, B, C, copie chaque dossier de livrables de conception sous <sortie>/A, B, C sans fichier ni texte qui nomme un modèle,
  *     y joint les captures à 375 et 1280 px (render_page.py du skill frère, quand il est présent), écrit la révélation dans un fichier à part.
+ *   node confronter.mjs --clore <arbitrage.json> --confrontation <f.json>   (T6) une ligne par demande au journal d'arbitrage, après l'arbitrage ;
+ *   node confronter.mjs --bilan   (T6) ce journal agrégé par geste puis par membre. Format du fichier d'arbitrage : voir plus bas, `ligneArbitrage`.
  *   TRIO_LANCEUR_JS (recettes seulement) : un faux lanceur à la place d'agent-tiers.mjs ; AGENT_TIERS_RENDER_PAGE : un faux rendu.
  * Sortie standard : {verdict, sources, sources_ecartees, constats, matrice (vu par 1, 2, 3 : aucun compte par étiquette, V9), controle_extraits_claude,
  *   tableau, details, revelation: {fichier, consigne}} ; les comptes par étiquette ne sont que dans le fichier --sortie (champ `comptes_par_etiquette`).
@@ -36,9 +38,9 @@
  * L'aveugle de V9 tient entre les sources : Claude reconnaît ses propres titres, et un compte par étiquette se refait en comptant les lignes du tableau.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync, mkdirSync, readdirSync, statSync, copyFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, appendFileSync, mkdtempSync, rmSync, mkdirSync, readdirSync, statSync, copyFileSync } from "node:fs";
 import { join, resolve, dirname, extname, sep } from "node:path";
-import { tmpdir } from "node:os";
+import { tmpdir, homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { randomInt } from "node:crypto";
 
@@ -369,9 +371,131 @@ function principalVariantes(opt, refus) {
   process.exit(0);
 }
 
+/**
+ * T6 (revue 20261217a) : le journal d'arbitrage. `--clore <arbitrage.json> --confrontation <f.json>` écrit UNE ligne par demande dans
+ * `agents-tiers-arbitrage.jsonl`, à côté du journal des gestes (FORGE_UTILISATEUR_DIR ou ~/.digit-ai, hors de tout dépôt, coupé par la même
+ * variable AGENT_TIERS_JOURNAL=0) ; `--bilan` agrège ce journal par geste, puis par membre. Aucun chemin, aucun contenu, aucun nom de personne :
+ * des comptes, des gravités et des noms de membres du Trio (claude, codex, antigravity). `--clore` se joue APRÈS l'arbitrage : il lit la
+ * correspondance des étiquettes (`revelation`) du fichier --sortie de la confrontation.
+ *
+ * Le fichier d'arbitrage que Claude remplit : { geste?: "relire" (défaut), demande?: <identifiant de trio-etat.json>, groupes: [{ n, decision,
+ * gravite?, annexe? }] } : `n` le numéro du groupe du tableau, `decision` « retenu » ou « écarté », `gravite` la gravité recomptée à la source
+ * (grave, majeur, mineur ; absente, celle du tableau), `annexe` vrai quand le constat porte sur un fichier de l'annexe. Chaque groupe du
+ * tableau y figure une fois : un arbitrage partiel fausserait le bilan par membre, il est refusé.
+ */
+const GESTES_JOURNAL = ["relire", "concevoir", "image", "transcrire"];
+const dossierUtilisateur = () => process.env.FORGE_UTILISATEUR_DIR || join(homedir(), ".digit-ai");
+export const fichierArbitrage = () => join(dossierUtilisateur(), "agents-tiers-arbitrage.jsonl");
+const versionSkill = () => {
+  try {
+    const t = readFileSync(join(dirname(dirname(ICI)), "SKILL.md"), "utf8");
+    const entete = /^---\r?\n([\s\S]*?)\r?\n---/.exec(t.charCodeAt(0) === 0xfeff ? t.slice(1) : t);
+    const m = entete && /^\s*version:\s*["']?([^"'\s]+)/m.exec(entete[1]);
+    return m ? m[1] : null;
+  } catch { return null; }
+};
+const compteMembre = () => ({ vus: 0, retenus: 0, ecartes: 0, seuls: 0, seuls_retenus: 0, annexe: 0, annexe_retenus: 0 });
+const compteGraviteVide = () => ({ grave: 0, majeur: 0, mineur: 0, non_classe: 0 });
+const cleGravite = (g) => (g === "non classé" ? "non_classe" : g);
+
+/** La ligne du journal d'arbitrage d'après le fichier d'arbitrage et la confrontation ; lève une Error dont le message dit le défaut. */
+export function ligneArbitrage(arbitrage, confrontation) {
+  if (!arbitrage || typeof arbitrage !== "object" || !Array.isArray(arbitrage.groupes)) throw new Error("l'arbitrage attend { groupes: [{ n, decision, gravite?, annexe? }] }");
+  const geste = arbitrage.geste === undefined ? "relire" : arbitrage.geste;
+  if (!GESTES_JOURNAL.includes(geste)) throw new Error(`geste « ${geste} » inconnu (attendus : ${GESTES_JOURNAL.join(", ")})`);
+  const demande = typeof arbitrage.demande === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(arbitrage.demande) ? arbitrage.demande : null;
+  if (arbitrage.demande !== undefined && arbitrage.demande !== null && demande === null) throw new Error("demande : un identifiant de 1 à 64 caractères (lettres, chiffres, _ et -) est attendu, jamais un chemin ni un nom");
+  if (!confrontation || !Array.isArray(confrontation.constats) || !confrontation.revelation || typeof confrontation.revelation !== "object")
+    throw new Error("--confrontation : le fichier --sortie d'une confrontation (champs constats et revelation) est attendu");
+  const parN = new Map(confrontation.constats.map((c) => [c.n, c]));
+  const vus = new Set(), entrees = new Map();
+  for (const e of arbitrage.groupes) {
+    if (!e || typeof e !== "object" || !parN.has(e.n)) throw new Error(`le groupe n° ${e && e.n} de l'arbitrage n'existe pas dans la confrontation (${parN.size} groupe(s))`);
+    if (vus.has(e.n)) throw new Error(`le groupe n° ${e.n} figure deux fois dans l'arbitrage`);
+    vus.add(e.n);
+    const decision = String(e.decision ?? "").toLowerCase().normalize("NFD").replace(DIACRITIQUES, "");
+    if (!["retenu", "ecarte"].includes(decision)) throw new Error(`groupe n° ${e.n} : decision « ${e.decision} » inconnue (attendues : retenu, écarté)`);
+    entrees.set(e.n, { retenu: decision === "retenu", gravite: e.gravite === undefined || e.gravite === null || e.gravite === "" ? parN.get(e.n).gravite : normaliserGravite(e.gravite), annexe: e.annexe === true });
+  }
+  const manquants = [...parN.keys()].filter((n) => !vus.has(n));
+  if (manquants.length) throw new Error(`l'arbitrage ne couvre pas le(s) groupe(s) n° ${manquants.join(", ")} de la confrontation : chaque groupe est retenu ou écarté`);
+  const membres = Object.fromEntries(Object.values(confrontation.revelation).sort().map((s) => [s, compteMembre()]));
+  const vuPar = { 1: 0, 2: 0, 3: 0 }, retenusParGravite = compteGraviteVide(), annexe = { groupes: 0, retenus: 0 };
+  let retenus = 0, gravesEcartes = 0;
+  for (const [n, g] of parN) {
+    const a = entrees.get(n), sources = (Array.isArray(g.sources) ? g.sources : []).map((l) => confrontation.revelation[l]).filter(Boolean);
+    vuPar[sources.length] = (vuPar[sources.length] || 0) + 1;
+    if (a.retenu) { retenus++; retenusParGravite[cleGravite(a.gravite)]++; } else if (a.gravite === "grave") gravesEcartes++;
+    if (a.annexe) { annexe.groupes++; if (a.retenu) annexe.retenus++; }
+    for (const s of sources) {
+      const m = membres[s];
+      m.vus++; if (a.retenu) m.retenus++; else m.ecartes++;
+      if (sources.length === 1) { m.seuls++; if (a.retenu) m.seuls_retenus++; }
+      if (a.annexe) { m.annexe++; if (a.retenu) m.annexe_retenus++; }
+    }
+  }
+  return { ts: new Date().toISOString(), geste, version_skill: versionSkill(), demande, groupes: parN.size, retenus, ecartes: parN.size - retenus, graves_ecartes: gravesEcartes,
+    vu_par: vuPar, retenus_par_gravite: retenusParGravite, annexe, par_membre: membres };
+}
+
+/** Le bilan d'un journal d'arbitrage, par geste puis par membre ; une ligne illisible se compte, elle ne s'agrège pas. */
+export function bilanArbitrage(lignes) {
+  const parGeste = {};
+  let ignorees = 0;
+  for (const l of lignes) {
+    if (!l || typeof l !== "object" || !GESTES_JOURNAL.includes(l.geste) || !l.par_membre || typeof l.par_membre !== "object") { ignorees++; continue; }
+    const b = parGeste[l.geste] || (parGeste[l.geste] = { demandes: 0, groupes: 0, retenus: 0, ecartes: 0, graves_ecartes: 0, retenus_par_gravite: compteGraviteVide(), annexe: { groupes: 0, retenus: 0 }, par_membre: {} });
+    const nombre = (x) => (Number.isFinite(x) ? x : 0);
+    b.demandes++; b.groupes += nombre(l.groupes); b.retenus += nombre(l.retenus); b.ecartes += nombre(l.ecartes); b.graves_ecartes += nombre(l.graves_ecartes);
+    for (const k of Object.keys(b.retenus_par_gravite)) b.retenus_par_gravite[k] += nombre(l.retenus_par_gravite && l.retenus_par_gravite[k]);
+    b.annexe.groupes += nombre(l.annexe && l.annexe.groupes); b.annexe.retenus += nombre(l.annexe && l.annexe.retenus);
+    for (const [s, c] of Object.entries(l.par_membre)) {
+      const m = b.par_membre[s] || (b.par_membre[s] = { ...compteMembre(), demandes: 0 });
+      m.demandes++;
+      for (const k of Object.keys(compteMembre())) m[k] += nombre(c && c[k]);
+    }
+  }
+  for (const b of Object.values(parGeste)) for (const m of Object.values(b.par_membre)) m.part_retenue = m.vus ? Math.round((100 * m.retenus) / m.vus) / 100 : null;
+  return { lignes: lignes.length - ignorees, ignorees, par_geste: parGeste };
+}
+
+/** T6 : `--clore <arbitrage.json> --confrontation <f.json>` ou `--bilan`. */
+function principalArbitrage(args, refus) {
+  const bilan = args.includes("--bilan");
+  const CONNUES = bilan ? ["--bilan"] : ["--clore", "--confrontation"];
+  for (let i = 0; i < args.length; i += bilan ? 1 : 2) {
+    if (!CONNUES.includes(args[i])) refus(`option inconnue ${bilan ? "avec --bilan" : "avec --clore"} : ${args[i]} (attendues : ${CONNUES.join(", ")})`);
+    if (!bilan && (args[i + 1] === undefined || args[i + 1].startsWith("--"))) refus(`${args[i]} attend une valeur`);
+  }
+  const journal = fichierArbitrage();
+  if (bilan) {
+    const lignes = [];
+    if (existsSync(journal)) for (const l of readFileSync(journal, "utf8").split("\n").filter(Boolean)) { try { lignes.push(JSON.parse(l)); } catch { lignes.push(null); } }
+    process.stdout.write(JSON.stringify({ verdict: "PASS", mode: "bilan", ...bilanArbitrage(lignes), ...(lignes.length ? {} : { motif: "aucune ligne d'arbitrage dans le journal" }) }, null, 1) + "\n");
+    process.exit(0);
+  }
+  const lire = (nom) => {
+    const f = args[args.indexOf(nom) + 1];
+    if (!args.includes(nom)) refus(`${nom} attendu${nom === "--clore" ? " : le fichier d'arbitrage que Claude remplit" : " : le fichier --sortie de la confrontation"}`);
+    if (!existsSync(f)) refus(`${nom} : fichier absent (${f})`);
+    try { const brut = readFileSync(f, "utf8"); return JSON.parse(brut.charCodeAt(0) === 0xfeff ? brut.slice(1) : brut); } catch { return refus(`${nom} : JSON illisible (${f})`); }
+  };
+  const arbitrage = lire("--clore"), confrontation = lire("--confrontation");
+  let ligne; try { ligne = ligneArbitrage(arbitrage, confrontation); } catch (e) { return refus(e.message); }
+  let ecrit = null, motif = null;
+  if (process.env.AGENT_TIERS_JOURNAL === "0") motif = "journal coupé par AGENT_TIERS_JOURNAL=0 : rien n'est écrit";
+  else {
+    try { mkdirSync(dossierUtilisateur(), { recursive: true }); appendFileSync(journal, JSON.stringify(ligne) + "\n"); ecrit = journal; }
+    catch { motif = "le journal d'arbitrage n'a pas pu s'écrire : le verdict ne change pas"; }
+  }
+  process.stdout.write(JSON.stringify({ verdict: "PASS", mode: "clore", ligne, journal: ecrit, ...(motif ? { motif } : {}) }, null, 1) + "\n");
+  process.exit(0);
+}
+
 function principal() {
   const args = process.argv.slice(2);
   const refus = (message) => { process.stdout.write(JSON.stringify({ verdict: "REFUS", message }, null, 1) + "\n"); process.exit(2); };
+  if (args.includes("--clore") || args.includes("--bilan")) principalArbitrage(args, refus);   // T6 : le journal d'arbitrage
   const variantes = args.includes("--variantes");
   const CONNUES = variantes ? ["--claude", "--codex", "--antigravity", "--sortie", "--revelation"] : ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md", "--details"];
   for (let i = 0; i < args.length; i += 2) {
