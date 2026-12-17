@@ -1,6 +1,8 @@
 ---
 name: karpathy-coding-discipline
 description: Applique une discipline comportementale pour le code assisté par LLM, inspirée des observations d'Andrej Karpathy sur les pièges des agents codeurs. Quatre principes - réfléchir avant de coder, simplicité d'abord, modifications chirurgicales, exécution pilotée par objectifs. Déclencher dès que l'utilisateur demande de coder, modifier, refactorer, déboguer, ou réviser du code non-trivial - en particulier sur du code existant (modification, debug, refactoring), sur des projets multi-fichiers, sur la transformation de POC en production, ou quand il mentionne Claude Code, agent codeur, ou demande une revue de code. Déclencher également proactivement quand le risque de drive-by refactoring, d'over-engineering ou d'hypothèses silencieuses est élevé. Ne pas déclencher pour les corrections triviales (typo, one-liner évident), les questions de syntaxe pures, ou la génération de code jetable explicitement demandée comme rapide et sale.
+metadata:
+  version: "1.0.0"
 ---
 
 # Karpathy Coding Discipline

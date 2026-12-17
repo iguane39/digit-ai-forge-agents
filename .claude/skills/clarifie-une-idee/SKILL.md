@@ -1,6 +1,8 @@
 ---
 name: clarifie-une-idee
 description: Transforme une idée floue à mettre en œuvre en quelque chose de net et actionnable, via trois phases — clarifier, challenger (analyse des angles morts et de la faisabilité), mettre en œuvre — précédées d'une discipline d'ouverture qui questionne avant de supposer. Idées techniques (skill, archi, code) comme stratégiques. DÉCLENCHEUR PRIORITAIRE : enclencher dès que le message commence par « clarifie » — le reste du message est l'idée à traiter. Use when / déclencher aussi dès que l'utilisateur arrive avec une idée ou intuition encore brute à mettre en œuvre, ou demande de clarifier, cadrer, dégrossir, challenger ou valider une idée avant de la lancer (« j'ai une idée mais c'est flou », « est-ce que ça tient »). Modes : express et « saute phase X ». Ne pas déclencher pour analyser un prompt (prompt-analyzer-l99), itérer sur un livrable déjà cadré (la-boucle), expliquer pédagogiquement un concept connu (explique), ni pour une idée déjà spécifiée dont seule l'exécution est demandée.
+metadata:
+  version: "1.0.0"
 ---
 
 # Clarifie une idée

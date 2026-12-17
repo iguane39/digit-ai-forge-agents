@@ -15,6 +15,8 @@ description: >
   correction unique et triviale (un seul bug évident, sans cycle ni
   redéploiement), ni pour le simple audit statique d'un repository
   (github-repo-analyzer).
+metadata:
+  version: "1.0.0"
 ---
 
 # Audite et corrige l'appli

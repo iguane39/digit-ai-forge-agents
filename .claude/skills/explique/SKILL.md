@@ -12,6 +12,8 @@ description: >
   en passant — un « c'est quoi X ? » qui n'appelle qu'une phrase (répondre brièvement, puis
   proposer le parcours) — ni pour clarifier ou cadrer une idée encore floue à mettre en
   œuvre (→ clarifie-une-idee).
+metadata:
+  version: "1.0.0"
 ---
 
 # explique
