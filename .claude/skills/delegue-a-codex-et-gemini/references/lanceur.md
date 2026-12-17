@@ -298,9 +298,13 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
   non vides, vérifie chaque copie par empreinte, garde chaque essai dans `<travail>/sorties/`, puis retire les seules copies que
   l'exécution a créées, sauf `--garder` ; une copie non vérifiée garde le dossier de l'agent (`copies_non_verifiees`,
   `dossier_garde`) (V1).
-- Rend `{verdict, agents: {codex, antigravity}, croisement, annonce, consigne}`, sans aucun texte de constat. Le résumé de chaque
-  agent recopie `motif`, `statut`, `message`, `avertissement` et `alerte_noms` du lanceur, et `erreur_fin` quand le motif
-  manque. `croisement` porte `{vu_par_1, vu_par_2, constats_total, sources}` sur les seules sorties PASS ou PARTIEL, sans compte
+- Rend `{verdict, agents: {codex, antigravity}, croisement, revelation, annonce, consigne}`, sans aucun texte de constat. Le résumé
+  de chaque agent recopie `motif`, `statut`, `message`, `avertissement` et `alerte_noms` du lanceur, et `erreur_fin` quand le motif
+  manque, avec les noms de Codex, de Gemini, d'Antigravity, de GPT et les identifiants de `references/modeles-tiers.json`
+  masqués (T4) : rien de ce que Claude lit avant d'arbitrer ne nomme un modèle. Le résumé ne porte ni `modele` ni compte
+  d'extraits ; ils sont dans `<travail>/revelation-trio.json` (par agent : modèle, constats, `controle_extraits`), que `revelation`
+  nomme et que Claude lit après l'arbitrage. Les clés `codex` et `antigravity`, les chemins et les verdicts restent : ils servent
+  à relancer et à confronter, et n'attribuent aucun constat. `croisement` porte `{vu_par_1, vu_par_2, constats_total, sources}` sur les seules sorties PASS ou PARTIEL, sans compte
   par agent nommé (V9, V13), ou les livrables (`concevoir`, `image`). `consigne` donne la commande `confronter.mjs` complète
   et exécutable telle quelle (T3) : chemin absolu, `--dossier` vers l'entrée, les seules sources qui ont rendu une sortie,
   `--correspondance` quand le lancement l'a reçue, `--annexe` et `--commit` (le commit résolu) avec une annexe, `--etat` quand
@@ -332,7 +336,8 @@ pour une source tierce nue : un extrait cité sur `projet/<chemin>` y est vérif
 travail, l'empreinte de la réponse de Claude à celle que `trio.mjs` a gardée avant le lancement (T2) : une réponse modifiée depuis est
 refusée en code 2, rien n'est écrit, et la sortie porte `sceau_claude` quand elle est tenue. `--md` écrit le tableau
 d'arbitrage à remplir ; `--details` écrit, pour chaque groupe et sous chaque étiquette, titre, lieu, extrait, preuve et
-proposition, noms de modèle masqués (V9). Les comptes par étiquette (`comptes_par_etiquette`) et la correspondance des étiquettes
+proposition, noms de modèle masqués (V9) ; le titre et le lieu de chaque ligne du tableau et de la sortie standard le sont aussi,
+ainsi que les identifiants de `references/modeles-tiers.json` en entier (T4). Les comptes par étiquette (`comptes_par_etiquette`) et la correspondance des étiquettes
 (`revelation`) ne sortent que dans le fichier `--sortie`. Verdict : PASS (0), PARTIEL (4) dès qu'un extrait de Claude est
 introuvable ou non vérifiable, que son contrôle n'a pas pu se jouer ou qu'une source est écartée, REFUS (2) sur un usage faux.
 Une gravité « medium », « moyen » ou « modéré » est rangée en « non classé » (V31). Le regroupement est une proposition :

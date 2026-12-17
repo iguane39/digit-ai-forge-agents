@@ -25,6 +25,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { masquerTiers } from "./confronter.mjs";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
 const TRIO = join(ICI, "trio.mjs"), LANCEUR = join(ICI, "agent-tiers.mjs");
@@ -139,6 +140,8 @@ const fauxAgent = (role) => [
   "  const p = cible.replace(/\\\\/g, '/');",
   "  rendre('Image générée.\\n[' + p + '](file:///' + p + ') (non copiée : aucune commande autorisée) | 48x24');",
   "}",
+  "// T4 (revue 20261217a) : un relecteur dont les titres de constat nomment des modèles (ce que l'arbitre ne doit pas lire).",
+  "if (mode === 'relire-nomme') rendre(JSON.stringify({ relecteur: ROLE, note_sur_100: 70, fichiers_lus: ['doc.md'], propositions: [constat('Gemini et Codex laissent passer un délai trop court (gpt-6.2-sol)', 'majeur', 5), constat('Le journal ne dit pas le numéro de l\\'essai, vu par Antigravity', 'mineur', 11)] }));",
   "// TF-3253 : un relecteur qui cite l'annexe projet/ à la ligne qu'il y lit (le fichier vient du commit figé, posé par le lanceur).",
   "if (mode === 'relire-annexe') { const l = fs.readFileSync(path.join(dossier, 'projet', 'src', 'module.mjs'), 'utf8').split('\\n'); rendre(JSON.stringify({ relecteur: ROLE, propositions: [constat('La règle de relecture à charge reste vague', 'majeur', 3), { titre: 'Le module de l\\'annexe ne filtre pas les valeurs vides', gravite: 'mineur', fichier: 'projet/src/module.mjs', ligne: 3, extrait: l[2] }], fichiers_consultes: ['projet/src/module.mjs'] })); }",
   "rendre('mode inconnu : ' + mode, 1);",
@@ -339,11 +342,11 @@ check("V7 ROUGE→VERT : un FAIL du lanceur dont le JSON porte une clé erreur s
   const x = r.j.agents && r.j.agents.codex;
   ok(x && x.verdict === "FAIL" && x.essais === 1 && p.gestes("codex").length === 1 && /lecture seule/.test(x.motif || ""), resume(r));
 });
-check("V7 ROUGE→VERT : le résumé recopie tels quels l'avertissement des extraits et l'alerte de la porte des noms du lanceur", () => {
+check("V7 ROUGE→VERT : le résumé recopie l'avertissement des extraits (noms des tiers masqués, T4) et l'alerte de la porte des noms du lanceur", () => {
   const p = poste({ env: { INTEG_CODEX: "relire-avert" }, agents: ["codex"] });
   const r = p.trio("relire", RELIRE);
   const x = r.j.agents && r.j.agents.codex, s = p.sortie("codex");
-  ok(x && x.verdict === "PASS" && s.avertissement && x.avertissement === s.avertissement, `résumé ${JSON.stringify(x)} ; lanceur ${s.avertissement}`);
+  ok(x && x.verdict === "PASS" && s.avertissement && x.avertissement === masquerTiers(s.avertissement), `résumé ${JSON.stringify(x)} ; lanceur ${s.avertissement}`);
   const q = poste({ env: { FORGE_NOMS_INTERDITS: join(T, "table-absente.json"), FORGE_PRODUITS_PSEUDO: join(T, "table-absente.json"), FORGE_ROOT: join(T, "racine-sans-canal") }, agents: ["codex"] });
   const rq = q.trio("relire", RELIRE);
   const y = rq.j.agents && rq.j.agents.codex, sq = q.sortie("codex");
@@ -415,6 +418,26 @@ check("T2 ROUGE→VERT : --reponse-claude sans annexe : la commande de confronta
   writeFileSync(reponse, claude(`${LIGNES_DOC[2]} (corrigée après la lecture des tiers)`));
   const mauvais = jouer();
   ok(mauvais.code === 2 && mauvais.j.verdict === "REFUS" && /empreinte/.test(mauvais.j.message || "") && !existsSync(conf) && !existsSync(md), `réponse modifiée : exit ${mauvais.code} ${mauvais.j.message || ""}`);
+});
+
+check("T4 ROUGE→VERT : de bout en bout contre le vrai lanceur, les titres de tiers qui citent Gemini, Codex, Antigravity ou gpt-6.2-sol sortent masqués dans le tableau, le détail et la sortie standard de la confrontation ; le résumé de trio.mjs n'a ni modèle ni compte d'extraits par agent, et revelation-trio.json les porte", () => {
+  const p = poste({ env: { INTEG_CODEX: "relire-nomme", INTEG_AGY: "relire-nomme" } });
+  const reponse = join(p.H, "reponse-claude.json");
+  writeFileSync(reponse, JSON.stringify({ propositions: [{ titre: "Un délai trop court passe", gravite: "majeur", fichier: "doc.md", ligne: 5, extrait: LIGNES_DOC[4] }] }));
+  const r = p.trio("relire", [...RELIRE, "--reponse-claude", reponse]);
+  ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${resume(r)} ${r.j.message || ""}`);
+  for (const a of ["codex", "antigravity"]) ok(!("modele" in r.j.agents[a]) && !("controle_extraits" in r.j.agents[a]), `${a} : le résumé garde le modèle ou les comptes : ${JSON.stringify(r.j.agents[a])}`);
+  const rev = JSON.parse(readFileSync(r.j.revelation.fichier, "utf8")).agents;
+  ok(rev.codex.modele === "gpt-6.2-sol" && rev.codex.controle_extraits.verifies >= 1 && rev.codex.constats === 2 && /gemini/.test(rev.antigravity.modele), `révélation : ${JSON.stringify(rev)}`);
+  const commande = commandeDeLaConsigne(r.j.consigne || "", {});
+  const c = spawnSync(process.execPath, commande, { encoding: "utf8", env: p.env, timeout: 120000 });
+  let j = {}; try { j = JSON.parse(c.stdout); } catch { /* jugé */ }
+  ok(c.status === 0 && j.verdict === "PASS", `confrontation : exit ${c.status} ${j.verdict} ${j.motif || j.message || ""} ${String(c.stderr || "").slice(-200)}`);
+  const lectures = { "sortie standard": JSON.stringify(j.constats), tableau: readFileSync(commande[commande.indexOf("--md") + 1], "utf8"), détail: readFileSync(commande[commande.indexOf("--details") + 1], "utf8") };
+  for (const [nom, texte] of Object.entries(lectures)) ok(!/codex|gemini|antigravity|\bgpt/i.test(texte), `${nom} nomme un modèle : ${(texte.match(/.{0,40}(codex|gemini|antigravity|gpt).{0,30}/i) || [""])[0]}`);
+  // Le titre d'un groupe est celui du premier membre de la gravité retenue : le titre de Claude pour le constat commun, celui d'un tiers pour le constat qu'il est seul à voir.
+  ok(j.constats.some((x) => /vu par \[masqué\]$/.test(x.titre)), `titres de la sortie standard : ${JSON.stringify(j.constats.map((x) => x.titre))}`);
+  ok(/Titre : \[masqué\] et \[masqué\] laissent passer un délai trop court \(\[masqué\]\)/.test(lectures["détail"]), "le détail ne masque pas le titre d'un tiers en entier");
 });
 
 // ——— TF-3253 : l'annexe projet/ traverse trio.mjs et le vrai lanceur jusqu'à l'agent, puis revient par le contrôle des extraits et le journal ———

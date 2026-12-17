@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { extraireConstats, memeFichier, normaliserGravite } from "./confronter.mjs";
+import { extraireConstats, memeFichier, normaliserGravite, masquer, identifiantsModeles } from "./confronter.mjs";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
 const CONFRONTER = join(ICI, "confronter.mjs"), VRJ = join(ICI, "verifier-regles-jugees.mjs");
@@ -299,6 +299,36 @@ check("V10 ROUGE : moins de 2 dossiers, dossier absent, sortie déjà peuplée, 
   ok(lancer(CONFRONTER, ["--variantes", "--claude", d.claude, "--codex", d.codex]).code === 2, "--sortie absent accepté");
   ok(lancerVariantes(join(lotV10, "r4"), d, {}, ["--dossier", E]).code === 2, "--dossier accepté avec --variantes");
 });
+
+// ——— T4 (revue 20261217a) — rien de ce que Claude lit avant l'arbitrage ne nomme un modèle ———
+{
+  const lotT4 = join(T, "t4"); mkdirSync(lotT4);
+  const CL4 = ecrire(lotT4, "claude.json", { propositions: [
+    { titre: "Le lanceur laisse passer un JSON vide", gravite: "grave", fichier: "doc.md", ligne: 10, extrait: "ligne dix du document" }] });
+  const CX4 = ecrire(lotT4, "codex.json", { verdict: "PASS", geste: "relire", json: { propositions: [
+    { titre: "Gemini a relevé que le JSON vide passe, vu aussi par Codex", gravite: "grave", fichier: "gemini-notes.md", ligne: 12, extrait: "ligne dix du document" }] },
+    controle_extraits: { total: 1, verifies: 1, introuvables: [], non_verifiables: [] } });
+  const CG4 = ecrire(lotT4, "agy.json", { defauts: [
+    { titre: "Antigravity : le JSON vide passe (gpt-6.2-sol l'a confirmé), modèle gemini-4-neon-high", severite: "critique", fichier: "doc.md", ligne: 11, extrait: "ligne dix du document" }] });
+  check("T4 ROUGE→VERT : un constat dont le titre ou le lieu cite Gemini, Codex, Antigravity ou un identifiant de references/modeles-tiers.json sort masqué dans le tableau, le détail et la sortie standard (titre et lieu), sans casser le reste du titre", () => {
+    const sortie = join(lotT4, "s.json"), md = join(lotT4, "t.md"), details = join(lotT4, "d.md");
+    const r = lancer(CONFRONTER, ["--claude", CL4, "--codex", CX4, "--antigravity", CG4, "--dossier", E, "--sortie", sortie, "--md", md, "--details", details]);
+    ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${r.j.motif || r.j.message || ""}`);
+    const tableau = readFileSync(md, "utf8");
+    const lectures = { "sortie standard": JSON.stringify({ c: r.j.constats, m: r.j.matrice, s: r.j.sources }), tableau, détail: readFileSync(details, "utf8") };
+    // Le tableau dit lui-même « la réponse de Claude » (le contrôle des extraits) : seuls les tiers et leurs identifiants s'y cherchent.
+    for (const [nom, texte] of Object.entries(lectures)) ok(!/codex|gemini|antigravity|\bgpt|neon/i.test(texte), `${nom} nomme un modèle : ${(texte.match(/.{0,40}(codex|gemini|antigravity|gpt|neon).{0,30}/i) || [""])[0]}`);
+    ok(r.j.constats.some((c) => /\[masqué\]/.test(c.titre) && /JSON vide/.test(c.titre)), `le titre n'est pas masqué en gardant le reste : ${JSON.stringify(r.j.constats.map((c) => c.titre))}`);
+    ok(r.j.constats.some((c) => c.lieu && /\[masqué\]/.test(c.lieu)) && /\[masqué\]-notes\.md/.test(tableau), "le lieu n'est pas masqué");
+  });
+  check("T4 ROUGE→VERT : masquer rend un identifiant de modèle du référentiel EN ENTIER (gemini-4-neon-high, gpt-6.2-sol), non le seul mot « gemini » suivi d'un reste lisible", () => {
+    const ids = identifiantsModeles();
+    ok(ids.includes("gemini-4-neon-high") && ids.includes("gpt-6.2-sol"), `identifiants lus : ${JSON.stringify(ids)}`);
+    ok(masquer("modèle gemini-4-neon-high vu") === "modèle [masqué] vu", masquer("modèle gemini-4-neon-high vu"));
+    ok(masquer("avec gpt-6.2-sol et Codex") === "avec [masqué] et [masqué]", masquer("avec gpt-6.2-sol et Codex"));
+    ok(masquer("Rien à masquer ici.") === "Rien à masquer ici." && masquer(null) === "", "un texte neutre change, ou null ne rend pas une chaîne vide");
+  });
+}
 
 rmSync(T, { recursive: true, force: true });
 console.log(`confronter-l2b : ${pass} PASS, ${fail} FAIL`);

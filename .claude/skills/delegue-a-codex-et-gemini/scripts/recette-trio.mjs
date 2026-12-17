@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, basename } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { proximite, regrouper, matrice, extraireConstats, normaliserGravite } from "./confronter.mjs";
+import { proximite, regrouper, matrice, extraireConstats, normaliserGravite, masquerTiers } from "./confronter.mjs";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
 const SKILL = dirname(ICI);
@@ -292,12 +292,13 @@ check("V25 ROUGE→VERT : chaque lancement pose AGENT_TIERS_DEMANDE (12 hexadéc
   relire(c2);
   ok(etatTrio(c2).demande !== e.demande, "deux demandes ont reçu le même identifiant");
 });
-check("V7 ROUGE→VERT : le résumé recopie tels quels motif, statut, avertissement et alerte_noms du lanceur ; sans motif, il porte la fin de erreur", () => {
+// T4 (revue 20261217a) : les textes du lanceur se recopient, noms de modèle et d'agent masqués (les mots des tiers que `masquerTiers` de confronter.mjs retire) ; le reste tel quel.
+check("V7 ROUGE→VERT : le résumé recopie motif, statut, avertissement et alerte_noms du lanceur (noms de modèle masqués, T4) ; sans motif, il porte la fin de erreur", () => {
   const c = nouveau("v7-resume");
   const r = relire(c, [], { FAUX_CODEX: "partiel-avert", FAUX_ANTIGRAVITY: "fail-sans-motif" });
   const x = r.j.agents.codex, g = r.j.agents.antigravity;
-  ok(x.motif === MOTIF_LANCEUR && x.statut === "ok" && x.avertissement === AVERT_LANCEUR && x.alerte_noms === ALERTE_LANCEUR && !("erreur_fin" in x), JSON.stringify(x));
-  ok(g.motif === null && g.statut === "echec" && typeof g.erreur_fin === "string" && g.erreur_fin.length <= 300 && ERREUR_LANCEUR.endsWith(g.erreur_fin) && /print_timeout/.test(g.erreur_fin), JSON.stringify(g));
+  ok(x.motif === MOTIF_LANCEUR && x.statut === "ok" && x.avertissement === masquerTiers(AVERT_LANCEUR) && x.alerte_noms === ALERTE_LANCEUR && !("erreur_fin" in x), JSON.stringify(x));
+  ok(g.motif === null && g.statut === "echec" && typeof g.erreur_fin === "string" && g.erreur_fin.length <= 300 && masquerTiers(ERREUR_LANCEUR).endsWith(g.erreur_fin) && /print_timeout/.test(g.erreur_fin), JSON.stringify(g));
   ok(!r.brut.includes("Le défaut commun aux deux relecteurs"), "la sortie porte le texte d'un constat");
   // Essai réel du 15/12/2026 (1.14.0) : un PASS de Codex dont la sortie d'erreur porte une trace ordinaire n'a pas de erreur_fin.
   const p = relire(nouveau("v7-pass-trace"), [], { FAUX_CODEX: "pass-avec-trace", FAUX_ANTIGRAVITY: "pass" });
@@ -860,6 +861,30 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const sans = nouveau("t3-sans-livrable");
     const s = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--travail", sans.travail], { FAUX_JOURNAL: sans.journal, FAUX_CODEX: "fail", FAUX_ANTIGRAVITY: "fail" });
     ok(!/--variantes/.test(s.j.consigne || "") && /étiquettes A, B, C/.test(s.j.consigne || ""), `sans livrable : ${s.j.consigne}`);
+  });
+}
+
+// ——— T4 (revue 20261217a) — la sortie standard de trio.mjs ne nomme aucun modèle et ne compte rien par agent ———
+{
+  const NOM_MODELE = /codex|gemini|antigravity|openai|\bgpt|\bagy\b/i;
+  check("T4 ROUGE→VERT : le résumé de chaque agent n'a ni `modele` ni compte d'extraits ; les textes du lanceur (avertissement, message d'un agent absent, fin d'erreur) sortent masqués ; les comptes et le modèle par agent sont dans <travail>/revelation-trio.json, que la sortie nomme", () => {
+    const c = nouveau("t4-resume");
+    const r = relire(c, [], { FAUX_CODEX: "partiel-avert", FAUX_DISPONIBLES: "codex" });
+    const x = r.j.agents.codex, y = r.j.agents.antigravity;
+    ok(x && !("modele" in x) && !("controle_extraits" in x), `le résumé garde le modèle ou les comptes : ${JSON.stringify(x)}`);
+    ok(x.avertissement === masquerTiers(AVERT_LANCEUR) && /\[masqué\]/.test(x.avertissement) && !NOM_MODELE.test(x.avertissement), `avertissement : ${x.avertissement}`);
+    ok(x.motif === MOTIF_LANCEUR && x.alerte_noms === ALERTE_LANCEUR, `motif ou alerte altérés : ${x.motif} / ${x.alerte_noms}`);
+    ok(y.verdict === "ABSENT" && /\[masqué\]/.test(y.message) && !NOM_MODELE.test(y.message), `message d'un agent absent : ${y.message}`);
+    const f = nouveau("t4-erreur");
+    const e = relire(f, [], { FAUX_CODEX: "fail-sans-motif", FAUX_DISPONIBLES: "codex" });
+    ok(typeof e.j.agents.codex.erreur_fin === "string" && !NOM_MODELE.test(e.j.agents.codex.erreur_fin) && /\[masqué\]/.test(e.j.agents.codex.erreur_fin), `fin d'erreur : ${e.j.agents.codex.erreur_fin}`);
+    // Les chemins (sortie, livrables, dossier_garde) portent le nom d'agent de leur dossier : ils servent à ouvrir, relancer et confronter, et n'attribuent aucun constat.
+    const valeurs = Object.entries(x).filter(([k]) => !["sortie", "livrables", "dossier_garde", "copies_non_verifiees"].includes(k)).map(([, v]) => v);
+    ok(!NOM_MODELE.test(JSON.stringify(valeurs)) && !NOM_MODELE.test(JSON.stringify(r.j.croisement)), `une valeur du résumé ou du croisement nomme un modèle : ${JSON.stringify(valeurs).match(NOM_MODELE)}`);
+    ok(r.j.revelation && r.j.revelation.fichier === join(c.travail, "revelation-trio.json") && existsSync(r.j.revelation.fichier), `révélation : ${JSON.stringify(r.j.revelation)}`);
+    const rev = JSON.parse(readFileSync(r.j.revelation.fichier, "utf8"));
+    ok(rev.agents.codex.modele === "faux" && rev.agents.codex.controle_extraits.total === 6 && rev.agents.codex.controle_extraits.verifies === 3 && rev.agents.codex.controle_extraits.introuvables === 3 && rev.agents.codex.constats === 2, `comptes de la révélation : ${JSON.stringify(rev.agents.codex)}`);
+    ok(!/"(total|verifies|introuvables|non_verifiables)"\s*:/.test(r.brut) && !r.brut.includes('"faux"'), "la sortie standard porte un compte ou le modèle d'un agent");
   });
 }
 

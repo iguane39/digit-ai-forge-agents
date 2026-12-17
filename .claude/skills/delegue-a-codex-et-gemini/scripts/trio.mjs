@@ -15,6 +15,10 @@
  * La sortie standard ne porte que des verdicts et des comptes, jamais le texte des constats : Claude scelle sa propre réponse
  * avant de lire celles des tiers, puis les confronte à l'aveugle par confronter.mjs (T8). Les sorties complètes du lanceur vivent
  * dans `<travail>/sorties/<agent>.json`, chaque essai aussi (`<agent>-essai<N>.json`).
+ * Revue 20261217a, T2 à T4 : --reponse-claude s'admet avec toute relecture (jamais dans --entree) et son empreinte SHA-256 entre dans trio-etat.json avant le lancement
+ *   (`reponse_claude`), que confronter.mjs --etat contrôle ; la commande de confrontation de `consigne` est complète (annexe, correspondance, fichiers de sortie sous
+ *   <travail>, et `--variantes` en conception) ; la sortie ne nomme aucun modèle (textes du lanceur masqués) et ne compte rien par agent : le modèle et les comptes
+ *   d'extraits de chaque agent sont dans `<travail>/revelation-trio.json`, à lire après l'arbitrage.
  *
  * CAMPAGNE TRIO-1.14 (revue « Challenge du Trio 1.13.1 par le Trio », 20261215b, lot l2a).
  * - V3 : --delai, --modele et --effort passent au lanceur tels quels, pour les 3 gestes ; le lanceur les valide. Ils ne font pas partie
@@ -69,7 +73,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync
 import { join, resolve, dirname, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { extraireConstats, regrouper, matrice, lanceur } from "./confronter.mjs";
+import { extraireConstats, regrouper, matrice, lanceur, masquerTiers } from "./confronter.mjs";
 
 const AGENTS = ["codex", "antigravity"];
 const NOMS = { codex: "Codex", antigravity: "Gemini (par Antigravity)" };
@@ -423,31 +427,49 @@ for (const a of AGENTS) if (!resultats[a]) resultats[a] = sansAgent(a);
 
 // Ce que Claude lit avant d'avoir confronté : des verdicts et des comptes, jamais le texte d'un constat. V7 : motif, statut, avertissement et
 // alerte_noms du lanceur passent tels quels ; sans motif, la fin de `erreur` dit la cause (un délai d'Antigravity n'était que là).
+// T4 (revue 20261217a) : rien de ce que Claude lit avant l'arbitrage ne nomme un modèle. Les textes que le lanceur a écrits (motif, message, avertissement,
+// alerte des noms, fin de la sortie d'erreur) passent par `masquerTiers` de confronter.mjs, noms de modèle et d'agent des tiers retirés (jamais « Claude » : le lanceur lui parle) ; le modèle et les comptes d'extraits de chaque
+// agent ne sortent plus ici : ils vont au fichier de révélation (revelation-trio.json), à lire après l'arbitrage. Les clés `codex` et `antigravity`, les chemins
+// (`sortie`, `dossier_garde`) et les verdicts restent : ils servent à relancer et à confronter, et n'attribuent aucun constat.
+const masque = (x) => (typeof x === "string" ? masquerTiers(x) : x);
 const resume = (a) => {
   const s = resultats[a], t = etat.taches[a] || {};
-  if (s.verdict === "ABSENT") return { verdict: "ABSENT", message: s.message };
-  if (s.verdict === "NON_VERIFIE") return { verdict: "NON_VERIFIE", motif: s.motif, message: s.message };
-  const ce = s.controle_extraits;
-  const motif = typeof s.motif === "string" && s.motif.trim() ? s.motif : null;
-  const erreur = typeof s.erreur === "string" ? s.erreur.trim() : "";
+  if (s.verdict === "ABSENT") return { verdict: "ABSENT", message: masque(s.message) };
+  if (s.verdict === "NON_VERIFIE") return { verdict: "NON_VERIFIE", motif: masque(s.motif), message: masque(s.message) };
+  const motif = typeof s.motif === "string" && s.motif.trim() ? masquerTiers(s.motif) : null;
+  const erreur = typeof s.erreur === "string" ? masquerTiers(s.erreur.trim()) : "";
   const nonVerifiees = t.copies_non_verifiees || [];
-  return { verdict: s.verdict, statut: s.statut ?? null, motif, ...(motif === null && erreur && s.verdict !== "PASS" ? { erreur_fin: erreur.slice(-300) } : {}),
-    ...(s.message ? { message: s.message } : {}), ...(s.avertissement ? { avertissement: s.avertissement } : {}), ...(s.alerte_noms ? { alerte_noms: s.alerte_noms } : {}),
-    modele: s.modele ?? null, duree_s: s.duree_s ?? null, essais: t.essais ?? null, relance: t.motif_relance || null, ...(t.motif_reprise ? { reprise: t.motif_reprise } : {}),
+  return { verdict: s.verdict, statut: masque(s.statut ?? null), motif, ...(motif === null && erreur && s.verdict !== "PASS" ? { erreur_fin: erreur.slice(-300) } : {}),
+    ...(s.message ? { message: masque(s.message) } : {}), ...(s.avertissement ? { avertissement: masque(s.avertissement) } : {}), ...(s.alerte_noms ? { alerte_noms: masque(s.alerte_noms) } : {}),
+    duree_s: s.duree_s ?? null, essais: t.essais ?? null, relance: masque(t.motif_relance || null), ...(t.motif_reprise ? { reprise: masque(t.motif_reprise) } : {}),
     sortie: `sorties/${a}.json`, livrables: t.livrables || [],
     ...(nonVerifiees.length ? { copies_non_verifiees: nonVerifiees, dossier_garde: join(travail, a) } : {}), fichiers_ecrits: (s.fichiers_ecrits || []).length,
-    controle_extraits: ce ? { total: ce.total ?? null, verifies: ce.verifies ?? null, introuvables: (ce.introuvables || []).length, non_verifiables: (ce.non_verifiables || []).length } : null,
     controle_noms: s.controle_noms ? s.controle_noms.verdict : null, controle_secrets: s.controle_secrets ? s.controle_secrets.verdict : null };
 };
+// T4 : ce qui désigne un agent par un nombre ou un nom de modèle, écrit à part, à lire APRÈS l'arbitrage (comme `revelation` de confronter.mjs).
+const constatsParAgent = {};
+const comptesDeRevelation = () => Object.fromEntries(AGENTS.filter((a) => !["ABSENT", "NON_VERIFIE"].includes(resultats[a].verdict)).map((a) => {
+  const s = resultats[a], ce = s.controle_extraits;
+  return [a, { modele: s.modele ?? null, ...(a in constatsParAgent ? { constats: constatsParAgent[a] } : {}),
+    controle_extraits: ce ? { total: ce.total ?? null, verifies: ce.verifies ?? null, introuvables: (ce.introuvables || []).length, non_verifiables: (ce.non_verifiables || []).length } : null }];
+}));
 let croisement = null;
 const rendus = AGENTS.filter((a) => !["ABSENT", "NON_VERIFIE"].includes(resultats[a].verdict));
 if (geste === "relire" && o["--json"]) {
   // V13 : seules les sorties en PASS ou PARTIEL comptent ; V9 (interface 9) : des totaux, jamais un compte par agent nommé avant l'arbitrage.
   const parSource = rendus.filter((a) => ["PASS", "PARTIEL"].includes(resultats[a].verdict) && resultats[a].json && typeof resultats[a].json === "object")
     .map((a) => ({ source: a, constats: extraireConstats(resultats[a].json) }));
+  for (const p of parSource) constatsParAgent[p.source] = p.constats.length;
   const m = matrice(regrouper(parSource), parSource.map((p) => p.source));
   croisement = { vu_par_1: m.vu_par_1, vu_par_2: m.vu_par_2, constats_total: parSource.reduce((n, p) => n + p.constats.length, 0), sources: parSource.length };
 } else if (geste !== "relire") croisement = { livrables: Object.fromEntries(rendus.map((a) => [a, (etat.taches[a] && etat.taches[a].livrables) || []])) };
+
+// T4 : le fichier de révélation des comptes par agent, écrit dans le dossier de travail ; la sortie le nomme, sans en recopier un chiffre.
+let revelationTrio = null;
+if (rendus.length) {
+  revelationTrio = join(travail, "revelation-trio.json");
+  writeFileSync(revelationTrio, JSON.stringify({ role: "Comptes et modèle de chaque agent, à lire APRÈS l'arbitrage : les lire avant désigne l'auteur des constats de chaque étiquette.", agents: comptesDeRevelation() }, null, 1) + "\n");
+}
 
 const verdicts = rendus.map((a) => resultats[a].verdict);
 const verdict = !verdicts.length ? "CLAUDE_SEUL" : verdicts.includes("REFUS") ? "REFUS" : verdicts.every((v) => v === "PASS") ? "PASS" : verdicts.every((v) => v === "FAIL") ? "FAIL" : "PARTIEL";
@@ -475,6 +497,7 @@ const commandeVariantes = livrablesDesTiers.length
 const posee = rendus.map((a) => resultats[a] && resultats[a].annexe).find((x) => x && typeof x === "object");
 const annexeSortie = annexe ? { ...annexe, ...(posee ? { fichiers: posee.fichiers, ko: posee.ko, exclus: posee.exclus, renommes: posee.renommes, ...(posee.motifs ? { motifs: posee.motifs } : {}) } : {}) } : null;
 fin(verdict, { travail, ...(etat.reponse_claude ? { reponse_claude: etat.reponse_claude } : {}), ...(annexeSortie ? { annexe: annexeSortie } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}),
+  ...(revelationTrio ? { revelation: { fichier: revelationTrio, consigne: "le modèle et les comptes d'extraits de chaque agent se lisent après l'arbitrage, jamais avant" } } : {}),
   consigne: geste === "relire"
     ? `Claude scelle sa propre réponse avant de lire les sorties, puis les confronte à l'aveugle${sceauClaude ? "" : ", sa réponse à la place de l'emplacement entre chevrons"} : ${commandeConfronter}`
     : geste === "concevoir" && commandeVariantes

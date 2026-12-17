@@ -30,6 +30,9 @@
  *     tire les lettres A, B, C, copie chaque dossier de livrables de conception sous <sortie>/A, B, C sans fichier ni texte qui nomme un modèle,
  *     y joint les captures à 375 et 1280 px (render_page.py du skill frère, quand il est présent), écrit la révélation dans un fichier à part.
  *   TRIO_LANCEUR_JS (recettes seulement) : un faux lanceur à la place d'agent-tiers.mjs ; AGENT_TIERS_RENDER_PAGE : un faux rendu.
+ * T4 (revue 20261217a) : rien de ce que Claude lit avant l'arbitrage ne nomme un modèle : le titre et le lieu de chaque constat passent par `masquer` dans le tableau et
+ *   la sortie standard comme dans le détail anonyme (Codex, GPT, Gemini, Antigravity, Claude et les identifiants de references/modeles-tiers.json, en entier) ; `masquerTiers`
+ *   (sans Claude) sert à trio.mjs pour les textes que le lanceur adresse à Claude.
  * Sortie standard : {verdict, sources, sources_ecartees, constats, matrice (vu par 1, 2, 3 : aucun compte par étiquette, V9), controle_extraits_claude,
  *   tableau, details, revelation: {fichier, consigne}} ; les comptes par étiquette ne sont que dans le fichier --sortie (champ `comptes_par_etiquette`).
  * Exit : 0 PASS · 4 PARTIEL (un extrait de Claude introuvable ou non vérifiable dès le premier, une source écartée pour son verdict FAIL ou REFUS,
@@ -246,8 +249,27 @@ const cellule = (s) => String(s ?? "").replace(/\r?\n/g, " ").replace(/\|/g, "\\
 
 // V9 : les mots qui nomment une source ou son éditeur se masquent dans le détail anonyme : un titre, un chemin ou une preuve qui dit « Codex »
 // trahit sa source aussi sûrement qu'une clé `relecteur`.
-const MOTS_MODELE = /claude|codex|gemini|antigravity|anthropic|openai|\bgpt[\w.-]*|\bagy\b/gi;
-export const masquer = (s, par = "[masqué]") => String(s ?? "").replace(MOTS_MODELE, par);
+const MOTS_TIERS = "Gemini \\(par Antigravity\\)|codex|gemini|antigravity|openai|\\bgpt[\\w.-]*|\\bagy\\b";
+const MOTS_MODELE = new RegExp(`claude|anthropic|${MOTS_TIERS}`, "gi");
+// T4 (revue 20261217a) : les identifiants de modèle de references/modeles-tiers.json se masquent EN ENTIER, avant les mots ci-dessus : « gemini-4-neon-high »
+// donnerait sinon « [masqué]-4-neon-high ». Un référentiel absent ou illisible laisse les seuls mots (le masquage ne dépend pas d'un fichier de plus).
+const REFERENTIEL_MODELES = join(dirname(dirname(ICI)), "references", "modeles-tiers.json");
+export function identifiantsModeles() {
+  try {
+    const brut = readFileSync(REFERENTIEL_MODELES, "utf8"), j = JSON.parse(brut.charCodeAt(0) === 0xfeff ? brut.slice(1) : brut);
+    return Object.values(j.modeles || {}).map((m) => m && m.modele).filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim());
+  } catch { return []; }
+}
+const motifsMasquage = {};
+/** Le motif de masquage : avec Claude (tableau et détail anonymes, où un titre « Claude a vu » trahit sa source) ou les seuls tiers (les textes que le lanceur adresse à Claude). */
+const motifModeles = (avecClaude = true) => {
+  const cle = avecClaude ? "tous" : "tiers";
+  if (!motifsMasquage[cle]) motifsMasquage[cle] = new RegExp([...identifiantsModeles().sort((a, b) => b.length - a.length).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), avecClaude ? MOTS_MODELE.source : MOTS_TIERS].join("|"), "gi");
+  return motifsMasquage[cle];
+};
+export const masquer = (s, par = "[masqué]") => String(s ?? "").replace(motifModeles(true), par);
+/** T4 : masque Codex, Gemini, Antigravity, GPT et les identifiants du référentiel, jamais Claude : le lanceur parle à Claude, qui n'est pas un tiers. */
+export const masquerTiers = (s, par = "[masqué]") => String(s ?? "").replace(motifModeles(false), par);
 
 /**
  * V9 : le détail anonyme. Pour chaque groupe du tableau (même numéro), sous chaque étiquette : titre, lieu, extrait, preuve et proposition de la
@@ -271,7 +293,8 @@ export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation
   const lignes = [];
   const lettres = (g) => g.sources.map((s) => etiquette[s]).sort().join(", ");
   const extraits = (g) => g.membres.map((m) => `${etiquette[m.source]} ${m.etat_extrait}`).sort().join(" ; ");
-  const ligne = (g, i) => `| ${i + 1} | ${g.gravite} | ${cellule(g.titre)} | ${cellule(g.lieu || "—")} | ${lettres(g)} | ${g.sources.length} | ${cellule(extraits(g))} |  |  |`;
+  // T4 : le titre et le lieu sont des textes de la source ; les noms de modèle et d'agent s'y masquent comme dans le détail anonyme.
+  const ligne = (g, i) => `| ${i + 1} | ${g.gravite} | ${cellule(masquer(g.titre))} | ${cellule(masquer(g.lieu || "—"))} | ${lettres(g)} | ${g.sources.length} | ${cellule(extraits(g))} |  |  |`;
   const entete = "| N° | Gravité | Constat | Lieu | Sources | Vu par | Extraits | Retenu ou écarté | Preuve |\n|---|---|---|---|---|---|---|---|---|";
   const principaux = groupes.filter((g) => g.gravite !== "mineur"), mineurs = groupes.filter((g) => g.gravite === "mineur");
   lignes.push("# Arbitrage à l'aveugle du Trio", "",
@@ -297,7 +320,7 @@ function tirerEtiquettes(sources) {
 // V10 : les fichiers dont le contenu se lit comme du texte (nom de modèle masqué dans le contenu) ; les autres se copient tels quels.
 const EXT_TEXTE = new Set([".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".json", ".svg", ".md", ".txt", ".xml", ".csv", ".ts", ".jsx", ".tsx", ".yml", ".yaml", ".webmanifest"]);
 const IGNORES_COPIE = (nom) => nom === ".git" || nom === "node_modules" || nom === ".oracles" || /^\.env(\..*)?$/i.test(nom);
-const MODELE_DANS_OCTETS = new RegExp(MOTS_MODELE.source, "i");
+const MODELE_DANS_OCTETS = new RegExp(motifModeles(true).source, "i");
 
 /**
  * V10 : copie un dossier de livrables de conception vers `dest`, sans fichier ni texte qui nomme un modèle : un nom de fichier ou de dossier, et
@@ -442,7 +465,8 @@ function principal() {
   const groupes = regrouper(parSource);
   const mat = matrice(groupes, retenues);
   const sortie = resolve(opt("--sortie") || join(tmpdir(), `confronter-${new Date().toISOString().replace(/[:.]/g, "-")}.json`));
-  const aveugle = (g, i) => ({ n: i + 1, gravite: g.gravite, titre: g.titre, lieu: g.lieu, sources: g.sources.map((s) => etiquette[s]).sort(), vu_par: g.sources.length,
+  // T4 : titre et lieu masqués sur la sortie standard aussi (et dans le fichier --sortie, qui en reprend le corps) ; seuls `revelation` et les comptes y nomment les sources.
+  const aveugle = (g, i) => ({ n: i + 1, gravite: g.gravite, titre: masquer(g.titre), lieu: g.lieu === null ? null : masquer(g.lieu), sources: g.sources.map((s) => etiquette[s]).sort(), vu_par: g.sources.length,
     extraits: Object.fromEntries(g.membres.map((m) => [etiquette[m.source], m.etat_extrait])) });
   // V9 (interface 9) : ni la sortie standard ni le tableau ne portent de compte par étiquette (le compte de Claude le désigne) ; ils vont au seul
   // fichier --sortie, à côté de la révélation.
