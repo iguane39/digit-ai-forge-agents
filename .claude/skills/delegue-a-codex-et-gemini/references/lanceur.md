@@ -342,7 +342,12 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
   `--reponse-claude` a été donnée (T2), `--md`, `--details` et `--sortie` sous le dossier de travail ; le seul emplacement qui
   reste est `<reponse-claude.json>`, sans `--reponse-claude`. En conception, elle donne la commande
   `confronter.mjs --variantes` (dossiers `livrables/<agent>` des tiers qui ont rendu, `--sortie <travail>/variantes`), où ne reste
-  que le dossier des livrables de Claude. Verdict : PASS (0), PARTIEL (4) si un
+  que le dossier des livrables de Claude. En `relire`, `cloture` (R5, champ à part : la commande de `consigne` reste celle que les
+  recettes jouent telle quelle) donne `{commande, arbitrage, confrontation, demande, consigne}` : `commande` est
+  `confronter.mjs --clore <travail>/arbitrage.json --confrontation <travail>/confrontation.json --demande <demande>`, la
+  confrontation étant le `--sortie` de la commande de `consigne`. Claude écrit le fichier d'arbitrage à l'emplacement `arbitrage`
+  après avoir arbitré, puis joue la commande : la demande de `trio-etat.json` entre dans la ligne du journal d'arbitrage sans être
+  recopiée, et se retrouve dans les lignes du journal des gestes (V25). Verdict : PASS (0), PARTIEL (4) si un
   agent n'a pas rendu PASS, FAIL (1) si tous ont échoué, REFUS (2), avec `remede` : `--pseudonymes` quand la porte des noms a
   refusé.
 
@@ -390,6 +395,8 @@ d'arbitrage, que Claude remplit :
 
 `n` est le numéro du groupe du tableau ; `decision`, `retenu` ou `écarté` ; `gravite`, la gravité recomptée à la source (absente :
 celle du tableau) ; `annexe` vaut `true` quand le constat porte sur un fichier de l'annexe ; `geste` vaut `relire` par défaut.
+`--demande <identifiant>` (R5), que donne le champ `cloture` de `trio.mjs`, inscrit la demande dans la ligne quand l'arbitrage n'en
+porte pas ; un arbitrage qui porte une autre demande est refusé (code 2), un identifiant qui n'a pas la forme demandée aussi.
 Chaque groupe du tableau y figure une fois : un arbitrage partiel est refusé (code 2), il fausserait le bilan par membre. La
 ligne porte `ts`, `geste`, `version_skill`, `demande`, `groupes`, `retenus`, `ecartes`, `graves_ecartes`, `vu_par`,
 `retenus_par_gravite`, `annexe {groupes, retenus}` et, par membre (`claude`, `codex`, `antigravity`), `vus`, `retenus`, `ecartes`,

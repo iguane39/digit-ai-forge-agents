@@ -62,6 +62,8 @@
  *   croisement (relire --json) : {vu_par_1, vu_par_2, constats_total, sources} ; (concevoir, image) : {livrables}.
  *   agents.<agent> : verdict, statut, motif, erreur_fin, message, avertissement, alerte_noms, essais, relance, reprise, livrables,
  *   copies_non_verifiees… ; NON_VERIFIE : agent qui n'a pas passé `etat --verifier`, avec le motif de sa sonde.
+ *   R5 (lot trio-l2g) : relire donne aussi `cloture` {commande, arbitrage, confrontation, demande, consigne} : la commande confronter.mjs --clore (T6), chemins sous
+ *   <travail>, --demande <identifiant de trio-etat.json> ; jamais dans la commande de `consigne`.
  *   R3 (lot trio-l2g) : avec --annexe, agents.<agent>.reglages_annexe porte forfait_delai_s (T5) et exclusions_depot (T7) du lanceur, noms de modèle masqués.
  * Exit : 0 PASS ou CLAUDE_SEUL (aucun agent prêt ni vérifié : Claude fait le geste seul, ce n'est pas une erreur) · 1 FAIL (tous les
  *   agents lancés ont échoué) · 2 REFUS (usage, dossier sous un dépôt git, --travail non vide, porte des noms, état incompatible,
@@ -506,11 +508,20 @@ const livrablesDesTiers = rendus.filter((a) => (etat.taches[a] && etat.taches[a]
 const commandeVariantes = livrablesDesTiers.length
   ? [`node ${entreGuillemets(CONFRONTER)} --variantes --claude <dossier-livrables-claude>`, ...livrablesDesTiers.map((a) => `--${a} ${entreGuillemets(join(travail, "livrables", a))}`),
     `--sortie ${entreGuillemets(join(travail, "variantes"))}`].join(" ") : null;
+// R5 (lot trio-l2g) : la commande qui clôt l'arbitrage (T6), dans un champ à part (la commande de `consigne` reste celle que les recettes jouent telle quelle) :
+// l'arbitrage et la confrontation sous le dossier de travail, et la demande de trio-etat.json passée à confronter.mjs, qui l'inscrit dans la ligne du
+// journal d'arbitrage : cette ligne se relie ainsi au journal des gestes, qui porte la même demande (V25), sans que Claude recopie l'identifiant.
+const fichierArbitrage = join(travail, "arbitrage.json"), fichierConfrontation = join(travail, "confrontation.json");
+const cloture = geste === "relire" && rendus.length ? {
+  commande: `node ${entreGuillemets(CONFRONTER)} --clore ${entreGuillemets(fichierArbitrage)} --confrontation ${entreGuillemets(fichierConfrontation)} --demande ${etat.demande}`,
+  arbitrage: fichierArbitrage, confrontation: fichierConfrontation, demande: etat.demande,
+  consigne: "après l'arbitrage seulement : Claude écrit le fichier d'arbitrage à l'emplacement donné (format : references/lanceur.md, journal d'arbitrage), puis joue cette commande ; la demande y est déjà, inutile de la recopier",
+} : null;
 // TF-3253 : l'annexe dans la sortie, le commit d'abord (« sans --commit, HEAD, écrit dans la sortie »), puis les comptes du premier lanceur qui l'a
 // posée (les 2 lisent le même commit avec les mêmes motifs) ; jamais les fichiers cités par agent, qui restent dans sorties/<agent>.json.
 const posee = rendus.map((a) => resultats[a] && resultats[a].annexe).find((x) => x && typeof x === "object");
 const annexeSortie = annexe ? { ...annexe, ...(posee ? { fichiers: posee.fichiers, ko: posee.ko, exclus: posee.exclus, renommes: posee.renommes, ...(posee.motifs ? { motifs: posee.motifs } : {}) } : {}) } : null;
-fin(verdict, { travail, ...(etat.reponse_claude ? { reponse_claude: etat.reponse_claude } : {}), ...(annexeSortie ? { annexe: annexeSortie } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}),
+fin(verdict, { travail, ...(etat.reponse_claude ? { reponse_claude: etat.reponse_claude } : {}), ...(annexeSortie ? { annexe: annexeSortie } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}), ...(cloture ? { cloture } : {}),
   ...(revelationTrio ? { revelation: { fichier: revelationTrio, consigne: "le modèle et les comptes d'extraits de chaque agent se lisent après l'arbitrage, jamais avant" } } : {}),
   consigne: geste === "relire"
     ? `Claude scelle sa propre réponse avant de lire les sorties, puis les confronte à l'aveugle${sceauClaude ? "" : ", sa réponse à la place de l'emplacement entre chevrons"} : ${commandeConfronter}`

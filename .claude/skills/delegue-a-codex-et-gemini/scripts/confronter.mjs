@@ -29,7 +29,8 @@
  *   node confronter.mjs --variantes --claude <dossier> --codex <dossier> --antigravity <dossier> --sortie <dossier> [--revelation <f.json>]   (V10)
  *     tire les lettres A, B, C, copie chaque dossier de livrables de conception sous <sortie>/A, B, C sans fichier ni texte qui nomme un modèle,
  *     y joint les captures à 375 et 1280 px (render_page.py du skill frère, quand il est présent), écrit la révélation dans un fichier à part.
- *   node confronter.mjs --clore <arbitrage.json> --confrontation <f.json>   (T6) une ligne par demande au journal d'arbitrage, après l'arbitrage ;
+ *   node confronter.mjs --clore <arbitrage.json> --confrontation <f.json> [--demande <id>]   (T6) une ligne par demande au journal d'arbitrage, après l'arbitrage ;
+ *     R5 : --demande <identifiant de trio-etat.json>, donné par le champ `cloture` de trio.mjs, inscrit la demande dans la ligne ; un arbitrage qui en porte une autre est refusé (code 2) ;
  *   node confronter.mjs --bilan   (T6) ce journal agrégé par geste puis par membre. Format du fichier d'arbitrage : voir plus bas, `ligneArbitrage`.
  *   TRIO_LANCEUR_JS (recettes seulement) : un faux lanceur à la place d'agent-tiers.mjs ; AGENT_TIERS_RENDER_PAGE : un faux rendu.
  * T4 (revue 20261217a) : rien de ce que Claude lit avant l'arbitrage ne nomme un modèle : le titre et le lieu de chaque constat passent par `masquer` dans le tableau et
@@ -493,7 +494,7 @@ export function bilanArbitrage(lignes) {
 /** T6 : `--clore <arbitrage.json> --confrontation <f.json>` ou `--bilan`. */
 function principalArbitrage(args, refus) {
   const bilan = args.includes("--bilan");
-  const CONNUES = bilan ? ["--bilan"] : ["--clore", "--confrontation"];
+  const CONNUES = bilan ? ["--bilan"] : ["--clore", "--confrontation", "--demande"];
   for (let i = 0; i < args.length; i += bilan ? 1 : 2) {
     if (!CONNUES.includes(args[i])) refus(`option inconnue ${bilan ? "avec --bilan" : "avec --clore"} : ${args[i]} (attendues : ${CONNUES.join(", ")})`);
     if (!bilan && (args[i + 1] === undefined || args[i + 1].startsWith("--"))) refus(`${args[i]} attend une valeur`);
@@ -512,6 +513,15 @@ function principalArbitrage(args, refus) {
     try { const brut = readFileSync(f, "utf8"); return JSON.parse(brut.charCodeAt(0) === 0xfeff ? brut.slice(1) : brut); } catch { return refus(`${nom} : JSON illisible (${f})`); }
   };
   const arbitrage = lire("--clore"), confrontation = lire("--confrontation");
+  // R5 (lot trio-l2g) : --demande <identifiant de trio-etat.json>, donné par la commande de clôture de trio.mjs, relie la ligne au journal des gestes sans que
+  // Claude recopie l'identifiant ; un arbitrage qui porte une autre demande est refusé, la même passe.
+  if (args.includes("--demande")) {
+    const d = args[args.indexOf("--demande") + 1];
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(d)) refus("--demande : un identifiant de 1 à 64 caractères (lettres, chiffres, _ et -) est attendu, jamais un chemin ni un nom");
+    if (arbitrage && typeof arbitrage === "object" && arbitrage.demande !== undefined && arbitrage.demande !== null && arbitrage.demande !== d)
+      refus(`--demande ${d} : le fichier d'arbitrage porte une autre demande (${typeof arbitrage.demande === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(arbitrage.demande) ? arbitrage.demande : "valeur invalide"}) : la clôture ne mêle pas deux demandes`);
+    if (arbitrage && typeof arbitrage === "object" && !Array.isArray(arbitrage)) arbitrage.demande = d;
+  }
   let ligne; try { ligne = ligneArbitrage(arbitrage, confrontation); } catch (e) { return refus(e.message); }
   let ecrit = null, motif = null;
   if (process.env.AGENT_TIERS_JOURNAL === "0") motif = "journal coupé par AGENT_TIERS_JOURNAL=0 : rien n'est écrit";

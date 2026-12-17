@@ -537,6 +537,29 @@ check("T6 ROUGE→VERT : trio.mjs relire, la commande de confrontation de la con
   ok(b.status === 0 && jb.lignes === 1 && m && m.claude && m.codex && m.antigravity && m.claude.vus === 1, `bilan : exit ${b.status} ${b.stdout.slice(0, 300)}`);
 });
 
+// ——— R5 (lot trio-l2g) : la commande de clôture du Trio relie la ligne du journal d'arbitrage à celle du journal des gestes ———
+check("R5 ROUGE→VERT : trio.mjs relire donne `cloture` ; la commande de consigne, puis `cloture.commande` sur un arbitrage SANS identifiant de demande : la ligne du journal d'arbitrage porte la demande de trio-etat.json, la même que les 2 lignes du journal des gestes", () => {
+  const p = poste({ env: { AGENT_TIERS_JOURNAL: null } });
+  const r = p.trio("relire", RELIRE);
+  ok(r.j.verdict === "PASS" && r.j.cloture && typeof r.j.cloture.commande === "string", `pas de champ cloture : ${resume(r)} ; clés ${Object.keys(r.j)}`);
+  const claude = join(p.H, "claude.json");
+  writeFileSync(claude, JSON.stringify({ propositions: [{ titre: "La règle de relecture à charge reste vague", gravite: "majeur", fichier: "doc.md", ligne: 3, extrait: LIGNES_DOC[2] }] }));
+  const commande = commandeDeLaConsigne(r.j.consigne || "", { "--claude": claude });
+  const c = spawnSync(process.execPath, commande, { encoding: "utf8", env: p.env, timeout: 120000 });
+  ok(c.status === 0, `confrontation : exit ${c.status} ${String(c.stderr || "").slice(-200)}`);
+  const conf = JSON.parse(readFileSync(r.j.cloture.confrontation, "utf8"));
+  ok(conf.constats.length >= 2, `la confrontation que la clôture lit est celle de la commande de consigne : ${conf.constats.length} groupe(s)`);
+  writeFileSync(r.j.cloture.arbitrage, JSON.stringify({ groupes: conf.constats.map((g, n) => ({ n: g.n, decision: n === 0 ? "écarté" : "retenu" })) }));
+  const k = commandeDeLaConsigne(r.j.cloture.commande, {});
+  const x = spawnSync(process.execPath, k, { encoding: "utf8", env: p.env, timeout: 60000 });
+  let j = {}; try { j = JSON.parse(x.stdout); } catch { /* jugé ci-dessous */ }
+  const demande = p.etat().demande;
+  ok(x.status === 0 && j.verdict === "PASS" && j.ligne && j.ligne.demande === demande, `clôture : exit ${x.status} ${x.stdout.slice(0, 300)}`);
+  const lignes = readFileSync(join(p.env.FORGE_UTILISATEUR_DIR, "agents-tiers-arbitrage.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const gestes = p.journal().filter((g) => g.geste === "relire");
+  ok(lignes.length === 1 && lignes[0].demande === demande && gestes.length === 2 && gestes.every((g) => g.demande === lignes[0].demande), `les 2 journaux ne se relient pas : arbitrage ${JSON.stringify(lignes.map((l) => l.demande))}, gestes ${JSON.stringify(gestes.map((g) => g.demande))}`);
+});
+
 // ——— TF-3253 : l'annexe projet/ traverse trio.mjs et le vrai lanceur jusqu'à l'agent, puis revient par le contrôle des extraits et le journal ———
 {
   const gitF = (cwd, ...a) => spawnSync("git", ["-c", "user.name=recette", "-c", "user.email=recette@exemple.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...a], { cwd, encoding: "utf8" });
