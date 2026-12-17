@@ -304,9 +304,22 @@ const motifModeles = (avecClaude = true) => {
   if (!motifsMasquage[cle]) motifsMasquage[cle] = new RegExp([...identifiantsModeles().sort((a, b) => b.length - a.length).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), avecClaude ? MOTS_MODELE.source : MOTS_TIERS].join("|"), "gi");
   return motifsMasquage[cle];
 };
-export const masquer = (s, par = "[masqué]") => String(s ?? "").replace(motifModeles(true), par);
+// R1 (reste du lot 1, T4) : un nom pris entre 2 caractères de chemin ou d'identifiant (lettre, chiffre, tiret, tiret bas, barre oblique, antislash, point) fait partie d'un chemin
+// ou d'un identifiant composé (« delegue-a-codex-et-gemini/scripts/trio.mjs:200 ») : il ne se masque pas ; un nom isolé, ou collé d'un seul côté, se masque toujours.
+// `strict` (le mode --variantes, où un fichier « notes-codex.md » trahit son auteur) masque tout nom, composé ou non.
+// Non jugé : un nom composé qui trahit sa source (« dir-codex/doc.md ») passe, comme tout chemin ou identifiant de ce genre.
+const CARACTERE_DE_CHEMIN = /[\p{L}\p{N}_\-./\\]/u;
+function masquerPar(texte, motif, par, strict) {
+  const t = String(texte ?? "");
+  if (strict) return t.replace(motif, par);
+  return t.replace(motif, (nom, debut) => {
+    const avant = t[debut - 1], apres = t[debut + nom.length];
+    return avant !== undefined && apres !== undefined && CARACTERE_DE_CHEMIN.test(avant) && CARACTERE_DE_CHEMIN.test(apres) ? nom : par;
+  });
+}
+export const masquer = (s, par = "[masqué]", { strict = false } = {}) => masquerPar(s, motifModeles(true), par, strict);
 /** T4 : masque Codex, Gemini, Antigravity, GPT et les identifiants du référentiel, jamais Claude : le lanceur parle à Claude, qui n'est pas un tiers. */
-export const masquerTiers = (s, par = "[masqué]") => String(s ?? "").replace(motifModeles(false), par);
+export const masquerTiers = (s, par = "[masqué]", { strict = false } = {}) => masquerPar(s, motifModeles(false), par, strict);
 
 /**
  * V9 : le détail anonyme. Pour chaque groupe du tableau (même numéro), sous chaque étiquette : titre, lieu, extrait, preuve et proposition de la
@@ -365,7 +378,7 @@ const MODELE_DANS_OCTETS = new RegExp(motifModeles(true).source, "i");
 
 /**
  * V10 : copie un dossier de livrables de conception vers `dest`, sans fichier ni texte qui nomme un modèle : un nom de fichier ou de dossier, et
- * le contenu des fichiers texte, passent par `masquer(…, "anon")`, le même mot partout, de sorte que les liens d'une page (feuille de style,
+ * le contenu des fichiers texte, passent par `masquer(…, "anon", { strict: true })` (R1 : le mode strict masque aussi un nom collé de part et d'autre à des caractères de chemin), le même mot partout, de sorte que les liens d'une page (feuille de style,
  * image) se résolvent encore. Ni `.git`, ni `node_modules`, ni `.env` ni `.env.*` (à toute profondeur). Rend { fichiers, binaires } : `binaires`
  * liste les fichiers non texte dont les octets portent encore un nom de modèle (métadonnées d'image, police) : ils se copient intacts et se signalent.
  */
@@ -376,14 +389,14 @@ export function copierAnonyme(source, dest) {
     const pris = new Set();
     for (const e of readdirSync(src, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       if (IGNORES_COPIE(e.name)) continue;
-      const nom = masquer(e.name, "anon");
+      const nom = masquer(e.name, "anon", { strict: true });
       if (pris.has(nom.toLowerCase())) throw new Error(`deux fichiers deviennent « ${nom} » une fois anonymisés, sous « ${rel || "." } »`);
       pris.add(nom.toLowerCase());
       const s = join(src, e.name), d = join(dst, nom), r = rel ? `${rel}/${nom}` : nom;
       if (e.isDirectory()) { marche(s, d, r); continue; }
       if (!e.isFile()) continue;
       fichiers++;
-      if (EXT_TEXTE.has(extname(e.name).toLowerCase())) writeFileSync(d, masquer(readFileSync(s, "utf8"), "anon"));
+      if (EXT_TEXTE.has(extname(e.name).toLowerCase())) writeFileSync(d, masquer(readFileSync(s, "utf8"), "anon", { strict: true }));
       else { copyFileSync(s, d); if (MODELE_DANS_OCTETS.test(readFileSync(s).toString("latin1"))) binaires.push(r); }
     }
   };

@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { extraireConstats, memeFichier, normaliserGravite, masquer, identifiantsModeles } from "./confronter.mjs";
+import { extraireConstats, memeFichier, normaliserGravite, masquer, masquerTiers, identifiantsModeles } from "./confronter.mjs";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
 const CONFRONTER = join(ICI, "confronter.mjs"), VRJ = join(ICI, "verifier-regles-jugees.mjs");
@@ -211,7 +211,7 @@ const CX9 = ecrire(lotV9, "codex.json", { verdict: "PASS", geste: "relire", agen
   { titre: "JSON vide accepté, constat de Codex", gravite: "grave", fichier: "scripts/doc.md", ligne: 12, extrait: "ligne dix du document", preuve: "codex a lu doc.md", correction: "Ajouter une garde" }] },
   controle_extraits: { total: 1, verifies: 1, introuvables: [], non_verifiables: [] } });
 const CG9 = ecrire(lotV9, "agy.json", { relecteur: "gemini", defauts: [
-  { titre: "Le lanceur accepte un JSON vide, garde contournée, vu par gemini", severite: "critique", fichier: "dir-codex/doc.md", ligne: 11, extrait: "ligne dix du document", preuve: "antigravity a rejoué", proposition: "Garde stricte" }] });
+  { titre: "Le lanceur accepte un JSON vide, garde contournée, vu par gemini", severite: "critique", fichier: "codex/doc.md", ligne: 11, extrait: "ligne dix du document", preuve: "antigravity a rejoué", proposition: "Garde stricte" }] });
 const confronter9 = (plus = []) => {
   const sortie = join(lotV9, `sortie-${++n}.json`), md = join(lotV9, `tableau-${n}.md`), details = join(lotV9, `details-${n}.md`);
   const r = lancer(CONFRONTER, ["--claude", CL9, "--codex", CX9, "--antigravity", CG9, "--dossier", E, "--sortie", sortie, "--md", md, "--details", details, ...plus]);
@@ -385,6 +385,30 @@ check("T11 ROUGE→VERT : un constat sans extrait ne fait pas d'accord, même au
   const seul = r.j.constats.find((c) => c.sources.join() === lettreAgy);
   ok(seul && seul.vu_par === 1 && seul.a_confirmer && seul.a_confirmer.length === 1, `le troisième constat n'est pas marqué à confirmer : ${JSON.stringify(r.j.constats)}`);
 });
+
+// ——— R1 (reste du lot 1, T4) — un nom pris dans un chemin ou un identifiant composé n'est pas masqué ———
+// Le fait : « delegue-a-codex-et-gemini/scripts/trio.mjs:200 », cité par un constat, sortait « delegue-a-[masqué]-et-[masqué]/scripts/trio.mjs:200 ».
+{
+  const CHEMIN = "delegue-a-codex-et-gemini/scripts/trio.mjs:200";
+  check("R1 ROUGE→VERT : masquer et masquerTiers gardent un nom pris entre 2 caractères de chemin ou d'identifiant (lettre, chiffre, tiret, tiret bas, barre oblique, antislash, point), et masquent un nom isolé", () => {
+    for (const s of [CHEMIN, "c:\\dev\\forge\\delegue-a-codex-et-gemini\\scripts\\trio.mjs", ".claude/skills/x/SKILL.md", "sorties/codex.json", "agent_codex_v2", "v2.gemini.json"]) {
+      ok(masquer(s) === s && masquerTiers(s) === s, `un chemin ou un identifiant composé est défiguré : ${s} → ${masquer(s)}`);
+    }
+    ok(masquer("Codex a vu le défaut") === "[masqué] a vu le défaut" && masquer("vu par Codex.") === "vu par [masqué]." && masquer("(Gemini)") === "([masqué])", "un nom isolé n'est plus masqué");
+    ok(masquer("gemini-notes.md") === "[masqué]-notes.md" && masquer("fichier notes-codex") === "fichier notes-[masqué]", "un nom collé d'un seul côté à un tiret n'est plus masqué");
+    ok(masquer("Gemini (par Antigravity) et Claude") === "[masqué] et [masqué]" && masquerTiers("Claude, Codex et gpt-6.2-sol") === "Claude, [masqué] et [masqué]", "les noms d'agent, Claude et l'identifiant en entier ne sortent pas comme avant");
+    ok(masquer(`voir ${CHEMIN} : Codex le dit`) === `voir ${CHEMIN} : [masqué] le dit`, "un chemin et un nom isolé dans la même phrase");
+  });
+  check("R1 ROUGE→VERT : le mode strict de --variantes masque toujours un nom composé (un fichier notes-codex.md trahit son auteur) ; de bout en bout, le lieu d'un constat sur un chemin composé sort intact dans la sortie, le tableau et le détail", () => {
+    ok(masquer("notes-codex.md", "anon", { strict: true }) === "notes-anon.md" && masquer(".codex-titre", "anon", { strict: true }) === ".anon-titre", "le mode strict ne masque plus un nom composé");
+    const d = join(T, "r1"); mkdirSync(d);
+    const cl = ecrire(d, "claude.json", { propositions: [{ titre: "La commande de relance oublie un cas", gravite: "majeur", fichier: "delegue-a-codex-et-gemini/scripts/trio.mjs", ligne: 200, extrait: "ligne dix du document" }] });
+    const md = join(d, "t.md"), det = join(d, "d.md");
+    const r = lancer(CONFRONTER, ["--claude", cl, "--dossier", E, "--sortie", join(d, "s.json"), "--md", md, "--details", det]);
+    ok(r.code === 0 && r.j.constats[0].lieu === CHEMIN,`lieu de la sortie standard : ${JSON.stringify(r.j.constats[0])}`);
+    ok(readFileSync(md, "utf8").includes(CHEMIN) && readFileSync(det, "utf8").includes(CHEMIN), "le tableau ou le détail défigure le chemin");
+  });
+}
 
 // ——— T6 (revue 20261217a) : le journal d'arbitrage (confronter.mjs --clore) et son bilan (--bilan) ———
 // Un arbitrage de 3 groupes : G1 grave vu par les 3 membres, G2 majeur vu par Claude seul, G3 mineur vu par Codex seul, posé sur l'annexe.
