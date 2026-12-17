@@ -332,3 +332,44 @@ formes de clé. Une annexe de forge ou du pilot a donc besoin de `--exclure` pou
 Chaque règle a son cas rouge, constaté sur `464d01d`, puis son cas vert : 10 dans `recette-lancement.mjs`, 2 dans
 `recette-trio.mjs` et 1 dans `recette-integration.mjs`, qui traverse le vrai `trio.mjs` et le vrai lanceur avec un agent simulé
 qui cite `projet/<chemin>`.
+
+## Version 1.17.0 : l'acceptation par appel d'un constat de l'oracle des secrets (TF-3256, note 20261216c du pilot)
+
+Le premier contrôle de l'annexe (note 20261216c) a trouvé un défaut de la 1.16.0 : le Trio ne pouvait plus relire un code qui
+manipule des secrets. Le 16/12/2026, la relecture du commit `90c64d7` de forge-agents, le masque des secrets d'`oeil-critique`, a été
+refusée avant l'envoi. L'oracle des secrets a rendu 6 constats bloquants sur l'entrée, tous faux.
+
+- 2 « clé privée » : une expression régulière qui cite l'en-tête PEM, et une fixture de self-test dont le corps fait 6 caractères.
+- 4 `generic-api-key` de gitleaks : les valeurs factices du self-test d'`extraire.mjs` et leur reflet dans le diff.
+
+Une annexe de forge-agents entière demandait en plus 4 `--exclure` pour les fixtures de quality-oracles et de make-it-better.
+
+TF-3256 lève ces refus sans ouvrir de porte aux vrais secrets, en trois gestes :
+
+- **L'oracle (quality-oracles 2.59.0).** Un en-tête de clé privée sans corps de 64 caractères base64 est un avertissement. Une
+  `generic-api-key` de gitleaks dans un fichier de test aussi. Chaque constat du scanner intégré porte sa `ligne`, et ceux qu'on peut
+  accepter portent leur `regle`. Les formats de jeton reconnus restent bloquants partout, fixtures comprises.
+- **Le lanceur (1.17.0).** `--secrets-acceptes <f.json>`, que `trio.mjs` relaie aux 2 agents : un tableau d'entrées `{fichier, ligne,
+  regle, motif}`. Un constat bloquant passe seulement si une entrée le nomme exactement. Seules `generic-api-key` (gitleaks) et
+  `affectation-en-clair` (scanner intégré) sont acceptables. Le motif dit en 20 caractères au moins pourquoi la valeur est factice.
+  La sortie le recopie avec le fichier, la ligne et la règle, jamais la valeur. Une entrée qui ne correspond à rien ne bloque pas :
+  elle est rendue dans `acceptes_inutiles`, pour qu'une acceptation périmée se voie.
+- **Le journal.** Il ajoute le seul nombre `secrets_acceptes`, sur la ligne d'un geste lancé avec l'option.
+
+La note 20261216c laissait 2 voies à instruire : une liste de chemins acceptés par appel, ou une forme factice reconnue par l'oracle.
+La consigne du lot a retenu la première. Les 2 rétrogradations de l'oracle ne couvrent que ce qui se reconnaît à la structure, un
+en-tête sans corps et un fichier de test. Le reste se juge chez l'appelant, qui connaît son entrée, et la sortie en garde la trace.
+
+Mesuré le 16/12/2026 sur la copie de l'entrée refusée, à blanc, sans appel d'agent : 6 constats bloquants sur la 1.16.0, 4 avec la
+rétrogradation de l'en-tête sans corps, puis `PASS` avec une acceptation des 4 lignes de gitleaks.
+
+Mesuré sur l'annexe de forge-agents entière au commit `d948af2`, sans `--exclure` :
+
+| Poste de mesure | Avant (1.16.0) | Après (1.17.0) |
+|---|---|---|
+| Avec le gitleaks installé | 9 constats bloquants dans 5 fichiers | 8, dans les mêmes 5 fichiers |
+| Sans gitleaks | 7 | 6 |
+
+La rétrogradation des fichiers de test n'y change rien : aucune des 2 `generic-api-key` n'est dans un fichier de test. Il reste 7
+constats acceptables (5 affectations en clair et 2 `generic-api-key`) et 1 format de jeton, la clé AWS de la fixture rouge de l'oracle,
+qui demande encore un `--exclure`. Avec ce seul `--exclure` et 5 entrées d'acceptation, l'annexe passe (à blanc, 39 s).

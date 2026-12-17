@@ -17,7 +17,7 @@ const contratJSON = ecrivainDeContrat({ info: true });
 
 const target = process.argv[2];
 const DOM = 'Sécurité / secrets';
-const NJ = ['vulnérabilités de dépendances (SCA : pip-audit / npm audit / OSV)', 'secrets dans l\'historique git (scanner le dépôt, pas seulement le fichier)', 'gitleaks (TF-2628) : une valeur placée sur la ligne SUIVANTE d\'une affectation vide `NOM=` n\'est pas lue comme sa valeur (dotenv et shell ne la lisent pas), et la forme `curl -uadmin:mdp`, collée, que curl accepte, est rétrogradée avec les phrases où `-u` est collé au mot suivant : rien dans le texte ne la distingue de `-utilisateur:`'];
+const NJ = ['vulnérabilités de dépendances (SCA : pip-audit / npm audit / OSV)', 'secrets dans l\'historique git (scanner le dépôt, pas seulement le fichier)', 'clé privée (TF-3256) : un en-tête dont le corps n\'est pas lu comme tel (moins de 64 caractères base64 après les en-têtes RFC 1421, les \\n littéraux et la décoration de ligne lue : >, |, #, *, //, guillemets, virgule, point-virgule) est un avertissement ; un corps décoré autrement n\'est donc pas reconnu', 'gitleaks (TF-2628) : une valeur placée sur la ligne SUIVANTE d\'une affectation vide `NOM=` n\'est pas lue comme sa valeur (dotenv et shell ne la lisent pas), et la forme `curl -uadmin:mdp`, collée, que curl accepte, est rétrogradée avec les phrases où `-u` est collé au mot suivant : rien dans le texte ne la distingue de `-utilisateur:`'];
 function emit(verdict, findings = [], non_juge = NJ) {
   process.stdout.write(contratJSON({ oracle: 'oracle-secrets', domaine: DOM, artefact: target || null, verdict, findings, non_juge }));
   process.exit(verdict === 'FAIL' ? 1 : verdict === 'SKIP' ? 2 : 0);
@@ -35,8 +35,33 @@ if (perimetreVersionneDemande()) {
 const horsPerimetre = [];
 const dansPerimetre = f => { if (!PERIMETRE || PERIMETRE.has(cleDeChemin(f))) return true; horsPerimetre.push(f); return false; };
 
+// TF-3256 (note 20261216c) — UN EN-TÊTE PEM SANS CORPS N'EST PAS UNE CLÉ. Une expression régulière qui cherche l'en-tête, une mention dans une
+// doc et une fixture au corps de 6 caractères rendaient FAIL : 2 faux bloquants sur 6 à la relecture du commit 90c64d7. L'en-tête reste bloquant
+// quand il est SUIVI D'UN CORPS : au moins 64 caractères base64, espaces et retours retirés, avant l'en-tête de fin ou la fin du texte. Sans ce
+// corps, le constat devient un avertissement qui le dit. Le corps se lit après les en-têtes RFC 1421 (`Proc-Type:`, `DEK-Info:`), les échappements
+// littéraux `\n` des chaînes JSON ou JS (doublés ou plus : `\\n`) et la décoration de ligne (préfixe de citation `>`, `|`, `#`, `*`, `//`, guillemet ouvrant,
+// guillemet, virgule ou point-virgule fermant) ; la lecture s'arrête 4096 caractères après l'en-tête (64 suffisent pour juger).
+const EN_TETE_CLE_PRIVEE = /-----BEGIN (?:RSA |EC |OPENSSH |PGP |DSA )?PRIVATE KEY-----/g;
+const CORPS_CLE_MIN = 64;
+function aCorpsDeCle(txt, finEnTete) {
+  const reste = txt.slice(finEnTete, finEnTete + 4096);
+  const fin = reste.indexOf('-----END');
+  const lignes = (fin >= 0 ? reste.slice(0, fin) : reste).replace(/\\+[nrt]/g, '\n').split(/\r?\n/)
+    .map(l => l.replace(/^[\s>|#*"'`,;]*(?:\/\/[\s>|#*"'`,;]*)*/, '').replace(/[\s"'`,;\\)\]}]+$/, ''));
+  while (lignes.length && (/^\s*$/.test(lignes[0]) || /^\s*[A-Za-z][A-Za-z0-9-]*:\s/.test(lignes[0]))) lignes.shift();
+  const corps = /^[A-Za-z0-9+/=]*/.exec(lignes.join('').replace(/\s+/g, ''))[0];
+  return corps.length >= CORPS_CLE_MIN;
+}
+// Le numéro de ligne (à partir de 1) d'un index du texte ; les index arrivent presque toujours dans l'ordre, le décompte reprend alors où il s'est arrêté.
+function numeroteur(txt) {
+  let pos = 0, ligne = 1;
+  return i => {
+    if (i < pos) { pos = 0; ligne = 1; }
+    for (let k = txt.indexOf('\n', pos); k !== -1 && k < i; k = txt.indexOf('\n', pos)) { ligne++; pos = k + 1; }
+    return ligne;
+  };
+}
 const HIGH = [
-  [/-----BEGIN (?:RSA |EC |OPENSSH |PGP |DSA )?PRIVATE KEY-----/, 'clé privée'],
   [/\bAKIA[0-9A-Z]{16}\b/, 'clé d\'accès AWS'],
   [/\bghp_[A-Za-z0-9]{36}\b/, 'token GitHub (ghp_)'],
   [/\bgithub_pat_[A-Za-z0-9_]{22,}\b/, 'GitHub fine-grained PAT'],
@@ -85,19 +110,28 @@ const UNITE_DE_MESURE = /(?:premier|premiers|dernier|prochain|suivant|précéden
 const RESSEMBLE_A_UN_SECRET = /^(?=.*\d)(?=.*[A-Za-z])\S{12,}$/;
 const ligneAvant = (txt, i) => txt.slice(txt.lastIndexOf('\n', i - 1) + 1, i);
 function scanText(txt, file, findings) {
-  for (const [re, label] of HIGH) { const m = txt.match(re); if (m) findings.push({ sev: 'bloquant', msg: 'secret probable : ' + label, where: file }); }
+  // TF-3256 : chaque constat du scanner intégré porte `ligne` (numéro à partir de 1) ; `where` garde sa forme (le fichier seul).
+  const ligneDe = numeroteur(txt);
+  let cleAvecCorps = null;
+  for (const m of txt.matchAll(EN_TETE_CLE_PRIVEE)) {
+    if (aCorpsDeCle(txt, m.index + m[0].length)) { cleAvecCorps = m; break; }
+    findings.push({ sev: 'warn', msg: 'en-tête de clé privée SANS corps de clé (moins de ' + CORPS_CLE_MIN + ' caractères base64 avant l\'en-tête de fin ou la fin du texte) : une expression, une mention ou une fixture, pas une clé — rétrogradée (TF-3256)', where: file, ligne: ligneDe(m.index) });
+  }
+  if (cleAvecCorps) findings.push({ sev: 'bloquant', msg: 'secret probable : clé privée', where: file, ligne: ligneDe(cleAvecCorps.index) });
+  for (const [re, label] of HIGH) { const m = re.exec(txt); if (m) findings.push({ sev: 'bloquant', msg: 'secret probable : ' + label, where: file, ligne: ligneDe(m.index) }); }
   // Le chemin jugé est RELATIF À LA CIBLE scannée : un dossier de test du produit compte, le dossier
   // où la cible elle-même est rangée ne compte pas (une cible fichier n'est jugée que sur son nom).
   const rel = fs.statSync(target).isDirectory() ? path.relative(target, file) : path.basename(file);
   const deTest = FICHIER_DE_TEST.test(rel);
   let m;
   while ((m = ASSIGN.exec(txt))) {
-    const val = m[2];
-    if (estFactice(val) || /^(true|false|null|none|)$/i.test(val)) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » à valeur non réelle (placeholder/env) — OK', where: file });
-    else if (LIBELLE.test(val.trim())) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » à un LIBELLÉ (mots séparés par des espaces), pas à un secret — rétrogradée (TF-1349)', where: file });
-    else if (/^token$/i.test(m[1]) && UNITE_DE_MESURE.test(ligneAvant(txt, m.index)) && !RESSEMBLE_A_UN_SECRET.test(val.trim())) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » : le mot désigne ici l\'UNITÉ DE MESURE d\'un modèle de langage (« premier token », « par token »), pas un jeton d\'accès — rétrogradée (TF-2988)', where: file });
-    else if (deTest) findings.push({ sev: 'warn', msg: 'valeur en clair dans un fichier de TEST : affectation « ' + m[1] + ' » — rétrogradée en avertissement (TF-1349) ; vérifier qu\'elle n\'ouvre aucun service réel', where: file });
-    else findings.push({ sev: 'bloquant', msg: 'secret en clair : affectation « ' + m[1] + ' »', where: file });
+    const val = m[2], ligne = ligneDe(m.index);
+    if (estFactice(val) || /^(true|false|null|none|)$/i.test(val)) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » à valeur non réelle (placeholder/env) — OK', where: file, ligne });
+    else if (LIBELLE.test(val.trim())) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » à un LIBELLÉ (mots séparés par des espaces), pas à un secret — rétrogradée (TF-1349)', where: file, ligne });
+    else if (/^token$/i.test(m[1]) && UNITE_DE_MESURE.test(ligneAvant(txt, m.index)) && !RESSEMBLE_A_UN_SECRET.test(val.trim())) findings.push({ sev: 'warn', msg: 'affectation « ' + m[1] + ' » : le mot désigne ici l\'UNITÉ DE MESURE d\'un modèle de langage (« premier token », « par token »), pas un jeton d\'accès — rétrogradée (TF-2988)', where: file, ligne });
+    else if (deTest) findings.push({ sev: 'warn', msg: 'valeur en clair dans un fichier de TEST : affectation « ' + m[1] + ' » — rétrogradée en avertissement (TF-1349) ; vérifier qu\'elle n\'ouvre aucun service réel', where: file, ligne });
+    // `regle` (TF-3256) : le nom stable de la règle, lu par un appelant qui accepte un constat nommé (delegue-a-codex-et-gemini, --secrets-acceptes).
+    else findings.push({ sev: 'bloquant', msg: 'secret en clair : affectation « ' + m[1] + ' »', where: file, ligne, regle: 'affectation-en-clair' });
   }
 }
 function listFiles(p) {
@@ -148,6 +182,7 @@ const EMPREINTE = /^(?:[0-9a-f]{16}|[0-9a-f]{64})$/;
 // ou « -utilisateur:xyz » dans une phrase passe pour des identifiants. Une option réelle est isolée : `-u` ou `--user`
 // précédé d'un blanc, suivi d'un blanc ou de `=`. La forme collée `-uadmin:mdp`, que curl accepte, est rétrogradée avec
 // le reste : dit au non_juge, car rien dans le texte ne la distingue de `-utilisateur:`.
+const relatifACible = f => fs.statSync(target).isDirectory() ? path.relative(target, f) : path.basename(f);
 const AFFECTATION_VIDE = /^[^\r\n:>|?,=]*=[ \t]*\r?\n/;
 const OPTION_CURL = /[ \t\r\n](?:-u|--user)(?:=|[ \t]+)/;
 if (spawnSync(process.platform === 'win32' ? 'where' : 'which', ['gitleaks'], { encoding: 'utf8' }).status === 0) {
@@ -167,7 +202,10 @@ if (spawnSync(process.platform === 'win32' ? 'where' : 'which', ['gitleaks'], { 
       if (JOURNAL_ORACLES.test(path.basename(String(x.File || ''))) && EMPREINTE.test(String(x.Secret || ''))) findings.push({ sev: 'warn', msg: 'gitleaks ' + (x.RuleID || '?') + ' sur une EMPREINTE SHA-256 d\'un journal d\'oracles, pas un secret — rétrogradée (TF-1701)', where: ou });
       else if (x.RuleID === 'generic-api-key' && AFFECTATION_VIDE.test(String(x.Match || ''))) findings.push({ sev: 'warn', msg: 'gitleaks generic-api-key sur une AFFECTATION VIDE (« ' + String(x.Match).split(/\r?\n/)[0].trim() + ' ») : la valeur capturée est le nom de la variable de la ligne suivante, pas une valeur — rétrogradée (TF-2628)', where: ou });
       else if (x.RuleID === 'curl-auth-user' && !OPTION_CURL.test(String(x.Match || ''))) findings.push({ sev: 'warn', msg: 'gitleaks curl-auth-user sur une PHRASE où `-u` / `--user` n\'est pas une option isolée (collé au mot qui suit) — rétrogradée (TF-2628)', where: ou });
-      else findings.push({ sev: 'bloquant', msg: 'gitleaks ' + (x.RuleID || '?') + ' : secret probable', where: ou });
+      // TF-3256 : `generic-api-key` dans un fichier de TEST (même règle de chemin que l'affectation du scanner intégré, TF-1349) : avertissement nommé,
+      // jamais retiré. Le chemin se juge relatif à la cible, comme dans scanText. Les autres règles de gitleaks restent bloquantes partout.
+      else if (x.RuleID === 'generic-api-key' && FICHIER_DE_TEST.test(relatifACible(String(x.File || '')))) findings.push({ sev: 'warn', msg: 'gitleaks generic-api-key dans un fichier de TEST : valeur de fixture, rétrogradée en avertissement (TF-3256, comme TF-1349) ; vérifier qu\'elle n\'ouvre aucun service réel', where: ou, ligne: x.StartLine });
+      else findings.push({ sev: 'bloquant', msg: 'gitleaks ' + (x.RuleID || '?') + ' : secret probable', where: ou, ...(Number.isInteger(x.StartLine) ? { ligne: x.StartLine } : {}), ...(x.RuleID ? { regle: x.RuleID } : {}) });
     }
   }
 } else NJ.push('gitleaks non installé — scanner intégré utilisé (couverture moindre)');

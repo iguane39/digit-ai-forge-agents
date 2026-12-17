@@ -31,9 +31,9 @@
  * Usage :
  *   node agent-tiers.mjs etat [--verifier] [--a-blanc]   (--a-blanc : ne pose pas la marque de l'annonce et ne sonde rien)
  *   node agent-tiers.mjs relire    --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--correspondance <table>] [--pseudonymes <table>] [--avec-reponse] [--sortie <f>]
- *        [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]…]
- *   node agent-tiers.mjs concevoir --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--livrables <a,b>] [--pseudonymes <table>] [--sortie <f>]
- *   node agent-tiers.mjs image     --agent codex|antigravity --dossier <d> --prompt "<texte>" --nom <fichier.png> [--sortie <f>]
+ *        [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]…] [--secrets-acceptes <f.json>]
+ *   node agent-tiers.mjs concevoir --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--livrables <a,b>] [--pseudonymes <table>] [--secrets-acceptes <f.json>] [--sortie <f>]
+ *   node agent-tiers.mjs image     --agent codex|antigravity --dossier <d> --prompt "<texte>" --nom <fichier.png> [--secrets-acceptes <f.json>] [--sortie <f>]
  *   node agent-tiers.mjs transcrire --agent antigravity --dossier <d> --audio <extrait.mp3> [--nom transcript.json] [--duree <s>] [--contexte "<texte>"] [--sortie <f>]
  *   node agent-tiers.mjs verifier-extraits --json <fichier> --dossier <d> [--correspondance <table>] [--sortie <f>]   (aucun agent lancé, aucune porte des noms)
  *   options communes : --delai <s> (défaut 600 pour concevoir, 900 pour transcrire, 400 pour image ; relire : 400 plus 1 s par 4 Ko du dossier, 1 800 au plus) · --modele <id> · --effort <niveau> · --a-blanc
@@ -99,6 +99,11 @@
  *   Secrets (TF-3253) : avant tout lancement de relire, concevoir et image, `oracle-secrets.mjs` du skill frère quality-oracles juge le dossier tel
  *   que l'agent le verra, consigne posée comprise, copié dans la zone du lanceur ; un verdict autre que PASS, un oracle absent ou une sortie
  *   illisible rendent REFUS (code 2, `controle_secrets`), le message dit le nombre de constats et les fichiers, jamais la valeur.
+ *   --secrets-acceptes <f.json> (relire, concevoir, image ; TF-3256, note 20261216c du pilot) : un tableau d'entrées { fichier (relatif au dossier jetable,
+ *   annexe projet/ comprise), ligne, regle, motif (20 caractères au moins : pourquoi la valeur est factice) }. Un constat BLOQUANT de l'oracle passe seulement
+ *   si une entrée le nomme exactement par fichier, ligne et règle ; seules `generic-api-key` (gitleaks) et `affectation-en-clair` (scanner intégré) sont
+ *   acceptables, toute autre règle reste un REFUS, même nommée. Une entrée qui ne correspond à aucun constat ne bloque pas : `controle_secrets.acceptes_inutiles`.
+ *   La sortie porte `controle_secrets.acceptes` (fichier, ligne, règle, motif, jamais la valeur) ; le journal ajoute le seul nombre `secrets_acceptes`.
  *   --a-blanc rend la commande construite sans rien lancer ni rien écrire dans le dossier (voie des recettes).
  *   --livrables <a,b> (concevoir) : les fichiers que le brief demande, relatifs au dossier ; sans cette
  *   option, les fichiers écrits pendant le geste tiennent lieu de livrables.
@@ -192,9 +197,9 @@ const COMMUNES = { "--agent": "valeur", "--dossier": "valeur", "--sortie": "vale
 const OPTIONS = {
   etat: { "--verifier": "drapeau", "--a-blanc": "drapeau", "--sortie": "valeur" },
   relire: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--correspondance": "valeur", "--pseudonymes": "valeur", "--avec-reponse": "drapeau",
-    "--annexe": "valeur", "--commit": "valeur", "--exclure": "valeur" },
-  concevoir: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--livrables": "valeur", "--pseudonymes": "valeur" },
-  image: { ...COMMUNES, "--prompt": "valeur", "--nom": "valeur" },
+    "--annexe": "valeur", "--commit": "valeur", "--exclure": "valeur", "--secrets-acceptes": "valeur" },
+  concevoir: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--livrables": "valeur", "--pseudonymes": "valeur", "--secrets-acceptes": "valeur" },
+  image: { ...COMMUNES, "--prompt": "valeur", "--nom": "valeur", "--secrets-acceptes": "valeur" },
   transcrire: { ...COMMUNES, "--audio": "valeur", "--nom": "valeur", "--duree": "valeur", "--contexte": "valeur", "--fichier-contexte": "valeur" },
   "verifier-extraits": { "--json": "valeur", "--dossier": "valeur", "--correspondance": "valeur", "--sortie": "valeur" },
 };
@@ -206,6 +211,11 @@ const GESTES_AGENTS = ["relire", "concevoir", "image", "transcrire"];
 // lancement de ces 3 gestes ; l'annexe projet/ du geste relire et son index.
 const ORACLE_SECRETS = join(dirname(DOSSIER_SKILL), "quality-oracles", "scripts", "oracle-secrets.mjs");
 const GESTES_SECRETS = ["relire", "concevoir", "image"];
+// TF-3256 (note 20261216c) : --secrets-acceptes <f.json>, un tableau d'entrées { fichier, ligne, regle, motif }. Un constat BLOQUANT de l'oracle passe seulement
+// si une entrée le nomme exactement par fichier (relatif au dossier jetable, annexe projet/ comprise), ligne et règle ; seules 2 règles sont acceptables
+// (la règle est le champ `regle` du constat, que l'oracle pose sur ces 2 familles seulement) : toute autre reste un REFUS, même nommée.
+const REGLES_ACCEPTABLES = ["generic-api-key", "affectation-en-clair"];
+const MOTIF_ACCEPTATION_MIN = 20;
 const DOSSIER_ANNEXE = "projet";
 const INDEX_ANNEXE = `${DOSSIER_ANNEXE}/INDEX-ANNEXE.txt`;
 // V16 (revue 20261215b) : les clés d'API des fournisseurs ne passent jamais à un agent ni à une sonde d'etat --verifier. Un poste qui en porte
@@ -419,6 +429,15 @@ if (reste.includes("--correspondance")) {
   const f = opt("--correspondance");
   if (!f || f.startsWith("--") || !existsSync(f)) refus("--correspondance attendu : le fichier de la table « nom d'emprunt => chemin lisible »");
   entreesCorrespondance = lireCorrespondance(readFileSync(f, "utf8"));
+}
+// TF-3256 : les constats que l'appelant accepte par appel, lus avant tout travail ; une entrée mal formée refuse l'appel (code 2), le message nomme son rang.
+let secretsAcceptes = null;
+if (reste.includes("--secrets-acceptes")) {
+  const f = opt("--secrets-acceptes");
+  if (!f || f.startsWith("--") || !existsSync(f)) refus("--secrets-acceptes attendu : le fichier JSON des constats de l'oracle des secrets acceptés (un tableau de { fichier, ligne, regle, motif })");
+  const lu = lireSecretsAcceptes(readFileSync(f, "utf8"));
+  if (lu.message) refus(lu.message);
+  secretsAcceptes = lu.entrees;
 }
 
 // Le dossier temporaire du geste : réglages, dernière réponse, TEMP et TMP de l'agent (T16) ; fin() le retire sur toute sortie.
@@ -1216,21 +1235,46 @@ function controlerSecrets(vueSecrets, texteFinal) {
     if (!j || typeof j !== "object" || Array.isArray(j)) return fermer(`l'oracle des secrets a rendu une sortie illisible (${r.error ? r.error.code || r.error.message : `code ${r.status}`})`);
     const codeAttendu = { PASS: 0, FAIL: 1, SKIP: 2 }[j.verdict];
     if (codeAttendu === undefined || codeAttendu !== r.status) return fermer(`l'oracle des secrets a rendu un verdict incohérent (« ${String(j.verdict).slice(0, 20)} », code ${r.status})`);
-    if (j.verdict === "PASS") return { controle: { verdict: "PASS", ...base, duree_ms: dureeOracle, duree_copie_ms: dureeCopie } };
+    // TF-3256 : sans entrée acceptée, la sortie garde ses clés d'avant ; avec --secrets-acceptes, `acceptes` (une entrée par constat qu'elle a fait passer) et
+    // `acceptes_inutiles` (une entrée qui ne correspond à aucun constat bloquant : elle ne bloque pas) s'ajoutent, jamais la valeur.
+    const vueEntree = (e) => ({ fichier: e.fichier, ligne: e.ligne, regle: e.regle, motif: e.motif });
+    if (j.verdict === "PASS") return { controle: { verdict: "PASS", ...base, ...(secretsAcceptes ? { acceptes: [], acceptes_inutiles: secretsAcceptes.map((e) => ({ ...vueEntree(e), raison: "aucun constat bloquant dans le dossier" })) } : {}), duree_ms: dureeOracle, duree_copie_ms: dureeCopie } };
     if (j.verdict === "SKIP") return fermer("l'oracle des secrets n'a pas jugé le dossier (SKIP)");
     const bloquants = (Array.isArray(j.findings) ? j.findings : []).filter((x) => x && x.sev === "bloquant");
     if (!bloquants.length) return fermer("l'oracle des secrets rend FAIL sans constat bloquant lisible");
     const racineN = `${racine.replace(/\\/g, "/").toLowerCase()}/`;
-    const situer = (ou) => {
+    // Le chemin relatif au dossier jetable (sans la couche `cN` de la copie), ou null quand l'oracle ne le situe pas.
+    const relatif = (ou) => {
       const brut = String(ou || "").replace(/\\/g, "/").replace(/:\d+$/, "");
       const enCouche = brut.toLowerCase().startsWith(racineN) ? brut.slice(racineN.length)
         : !/^([A-Za-z]:)?\//.test(brut) && brut && existsSync(join(racine, ...brut.split("/"))) ? brut : null;
-      const rel = enCouche === null || !/^c\d+\//.test(enCouche) ? null : enCouche.replace(/^c\d+\//, "");
+      return enCouche === null || !/^c\d+\//.test(enCouche) ? null : enCouche.replace(/^c\d+\//, "");
+    };
+    const situer = (ou) => {
+      const rel = relatif(ou);
       return rel === null ? "un emplacement que l'oracle ne situe pas" : rel === FICHIER_CONSIGNE ? `la consigne posée (${FICHIER_CONSIGNE})` : rel;
     };
-    const enCause = [...new Set(bloquants.map((x) => situer(x.where)))];
-    return fermer(`oracle des secrets : ${bloquants.length} constat(s) bloquant(s) dans ${enCause.slice(0, 10).join(", ")}${enCause.length > 10 ? ` (+${enCause.length - 10})` : ""}`,
-      { constats: bloquants.length, fichiers_en_cause: enCause }, true);
+    // La règle d'un constat, seulement quand elle est acceptable ET que le constat vient de la bonne source (gitleaks pour generic-api-key, le scanner
+    // intégré pour l'affectation) ; un constat sans `regle` (oracle plus ancien, format de jeton, clé privée) n'est jamais acceptable.
+    const deGitleaks = (x) => /^gitleaks /.test(String(x.msg));
+    const regleAcceptable = (x) => (typeof x.regle === "string" && REGLES_ACCEPTABLES.includes(x.regle) && deGitleaks(x) === (x.regle === "generic-api-key") ? x.regle : null);
+    const ligneDe = (x) => (Number.isInteger(x.ligne) ? x.ligne : Number((/:(\d+)$/.exec(String(x.where || "")) || [])[1]) || null);
+    const utilisees = new Set();
+    const restants = secretsAcceptes ? bloquants.filter((x) => {
+      const regle = regleAcceptable(x), rel = relatif(x.where), ligne = ligneDe(x);
+      if (!regle || rel === null || !ligne) return true;
+      const noms = secretsAcceptes.flatMap((e, i) => (e.fichier === rel && e.ligne === ligne && e.regle === regle ? [i] : []));
+      noms.forEach((i) => utilisees.add(i));
+      return !noms.length;
+    }) : bloquants;
+    const acceptation = secretsAcceptes ? {
+      acceptes: [...utilisees].sort((a, b) => a - b).map((i) => vueEntree(secretsAcceptes[i])),
+      acceptes_inutiles: secretsAcceptes.flatMap((e, i) => (utilisees.has(i) ? [] : [{ ...vueEntree(e), raison: REGLES_ACCEPTABLES.includes(e.regle) ? "aucun constat bloquant à ce fichier, cette ligne et cette règle" : `règle non acceptable (seules ${REGLES_ACCEPTABLES.join(" et ")} le sont)` }])),
+    } : {};
+    if (!restants.length) return { controle: { verdict: "PASS", ...base, ...acceptation, duree_ms: dureeOracle, duree_copie_ms: dureeCopie } };
+    const enCause = [...new Set(restants.map((x) => situer(x.where)))];
+    return fermer(`oracle des secrets : ${restants.length} constat(s) bloquant(s) dans ${enCause.slice(0, 10).join(", ")}${enCause.length > 10 ? ` (+${enCause.length - 10})` : ""}${utilisees.size ? ` ; ${bloquants.length - restants.length} autre(s) accepté(s) par --secrets-acceptes` : ""}`,
+      { constats: restants.length, fichiers_en_cause: enCause, ...acceptation }, true);
   } finally { try { rmSync(racine, { recursive: true, force: true }); } catch { /* zone temporaire, que fin() retire aussi */ } }
 }
 
@@ -1869,6 +1913,9 @@ function journaliser(sortie) {
       // sur la seule ligne d'un geste à annexe : sans annexe, la ligne garde les 16 clés de l'interface (T14, V25). taille_entree_ko et nb_fichiers
       // ci-dessus restent hors annexe : ils calibrent le délai, qui ne la compte pas.
       ...(annexeSortie ? { annexe_fichiers: annexeSortie.fichiers, annexe_ko: annexeSortie.ko, annexe_cites: Number.isInteger(annexeSortie.cites) ? annexeSortie.cites : null } : {}),
+      // TF-3256 : le seul nombre des constats de l'oracle des secrets que l'appelant a acceptés (jamais fichier, ligne, règle ni motif), sur la ligne d'un geste
+      // lancé avec --secrets-acceptes seulement : sans l'option, la ligne garde ses clés.
+      ...(sortie.controle_secrets && Array.isArray(sortie.controle_secrets.acceptes) ? { secrets_acceptes: sortie.controle_secrets.acceptes.length } : {}),
     };
     mkdirSync(dossierUtilisateur(), { recursive: true });
     appendFileSync(join(dossierUtilisateur(), "agents-tiers-journal.jsonl"), JSON.stringify(ligne) + "\n");
@@ -1961,6 +2008,29 @@ function resumeOraclesDesign(o) {
 
 function sansBom(s) { return s.charCodeAt(0) === 0xFEFF ? s.slice(1) : s; }
 function cheminNorm(c) { return String(c).trim().replace(/\\/g, "/").replace(/^(\.\/)+/, ""); }
+
+/**
+ * TF-3256 : lit le fichier de --secrets-acceptes, un tableau JSON d'entrées { fichier, ligne, regle, motif } : `fichier` relatif au dossier jetable
+ * (annexe projet/ comprise, `/` ou `\`), `ligne` un entier à partir de 1, `regle` un nom de règle, `motif` d'au moins MOTIF_ACCEPTATION_MIN caractères
+ * qui dit pourquoi la valeur est factice. Rend { entrees } ou { message } (refus, code 2) : le message nomme le rang de l'entrée et la clé fautive,
+ * jamais son contenu. Un tableau vide est un refus (une option sans entrée n'accepte rien et se trompe d'appel).
+ */
+function lireSecretsAcceptes(texte) {
+  let t = null;
+  try { t = JSON.parse(sansBom(texte)); } catch { return { message: "--secrets-acceptes : le fichier n'est pas un JSON lisible" }; }
+  if (!Array.isArray(t) || !t.length) return { message: "--secrets-acceptes : un tableau JSON non vide de { fichier, ligne, regle, motif } est attendu" };
+  const entrees = [];
+  for (const [i, e] of t.entries()) {
+    const rang = `--secrets-acceptes : l'entrée n°${i + 1}`;
+    if (e === null || typeof e !== "object" || Array.isArray(e)) return { message: `${rang} n'est pas un objet { fichier, ligne, regle, motif }` };
+    if (typeof e.fichier !== "string" || !cheminNorm(e.fichier)) return { message: `${rang} : \`fichier\` attendu, le chemin relatif au dossier jetable` };
+    if (!Number.isInteger(e.ligne) || e.ligne < 1) return { message: `${rang} : \`ligne\` attendue, un entier à partir de 1` };
+    if (typeof e.regle !== "string" || !e.regle.trim()) return { message: `${rang} : \`regle\` attendue, le nom de la règle du constat` };
+    if (typeof e.motif !== "string" || e.motif.trim().length < MOTIF_ACCEPTATION_MIN) return { message: `${rang} : \`motif\` de ${MOTIF_ACCEPTATION_MIN} caractères au moins attendu, qui dit pourquoi la valeur est factice` };
+    entrees.push({ fichier: cheminNorm(e.fichier), ligne: e.ligne, regle: e.regle.trim(), motif: e.motif.trim() });
+  }
+  return { entrees };
+}
 
 /**
  * TF-3097 : lit la table « nom d'emprunt => chemin lisible » : une entrée par ligne (`=>` ou tabulation, `#` commente), ou un objet JSON.

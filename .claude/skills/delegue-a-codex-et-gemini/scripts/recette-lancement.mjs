@@ -1159,6 +1159,166 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
   });
 }
 
+// TF-3256 (note 20261216c) — --secrets-acceptes : l'acceptation par appel d'un constat bloquant de l'oracle des secrets (relecture du commit 90c64d7 refusée le
+// 16/12/2026 : 4 valeurs factices d'un self-test, nommées par fichier et ligne). Une entrée { fichier, ligne, regle, motif } fait passer un constat seulement si elle
+// le nomme exactement ; 2 règles sont acceptables (`generic-api-key` de gitleaks, `affectation-en-clair` du scanner intégré), toute autre reste un REFUS, même
+// nommée. Chaque cas rouge se constate sur la version de départ (RECETTE_LANCEUR vers l'exemplaire d948af2 : l'option y est inconnue, code 2). Valeurs assemblées à
+// l'exécution ; les cas du scanner intégré se jouent sans gitleaks (PATH réduit), les cas gitleaks avec un gitleaks SIMULÉ (copie de node nommée gitleaks.exe, Windows
+// seulement, comme F-04 du self-test de quality-oracles) : la recette ne dépend pas de sa présence sur le poste.
+{
+  const gitF = (cwd, ...a) => spawnSync("git", ["-c", "user.name=recette", "-c", "user.email=recette@exemple.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...a], { cwd, encoding: "utf8" });
+  const win = process.platform === "win32", sep2 = win ? ";" : ":";
+  const sys32 = win ? join(process.env.SystemRoot || "C:\\Windows", "System32") : "/usr/bin:/bin";
+  const gitExe = (spawnSync(win ? "where" : "which", ["git"], { encoding: "utf8" }).stdout || "").split(/\r?\n/)[0].trim();
+  const cle = Object.keys(BASE_ENV).find((k) => k.toLowerCase() === "path") || "PATH";
+  const sansGitleaks = { env: { [cle]: [gitExe ? dirname(gitExe) : "", sys32].filter(Boolean).join(sep2) } };
+  const MDP = "Zq8xK2mP" + "9vLw3Tn7";
+  const GHP = "gh" + "p_" + Array.from({ length: 36 }, (_, i) => "aB3dE5gH7jK9mN1pQ2rS4tU6vW8yZ0"[i % 30]).join("");
+  const MOTIF = "valeur factice d'un self-test, sans service";
+  const acceptes = (nom, contenu) => { const f = join(T, `acceptes-${nom}.json`); writeFileSync(f, typeof contenu === "string" ? contenu : JSON.stringify(contenu)); return f; };
+  const E = (fichier, ligne, regle, motif = MOTIF) => ({ fichier, ligne, regle, motif });
+  const sansValeur = (r) => !(r.sortie + r.erreur).includes(MDP) && !(r.sortie + r.erreur).includes(GHP);
+  const CONF = { "config.txt": `# configuration\n# de recette\npassword = "${MDP}"\n` };
+  const blanc = (p, d, fichier, o = {}) => relire(p, d, ["--a-blanc", ...(fichier ? ["--secrets-acceptes", fichier] : [])], { ...sansGitleaks, ...o });
+  const journalDe = (p) => { const f = join(p.H, ".digit-ai", "agents-tiers-journal.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").map((x) => JSON.parse(x)) : []; };
+
+  check("TF-3256 ROUGE→VERT : une entrée qui nomme le constat du scanner intégré par fichier, ligne et règle le fait passer (PASS, `acceptes` avec fichier, ligne, règle et motif, jamais la valeur) ; sans l'option, le même dossier reste REFUS", () => {
+    const p = poste();
+    const d = dossier("acc-exacte", CONF);
+    const sans = blanc(p, d, null);
+    ok(sans.code === 2 && sans.j.controle_secrets && sans.j.controle_secrets.verdict === "REFUS" && sans.j.controle_secrets.constats === 1 && !("acceptes" in sans.j.controle_secrets) && sansValeur(sans), `sans l'option : exit ${sans.code} ${JSON.stringify(sans.j.controle_secrets)}`);
+    const r = blanc(p, d, acceptes("exacte", [E("config.txt", 3, "affectation-en-clair")]));
+    const c = r.j.controle_secrets || {};
+    ok(r.code === 0 && r.j.verdict === "A_BLANC" && c.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${r.j.message || ""} ${JSON.stringify(c)}`);
+    ok(JSON.stringify(c.acceptes) === JSON.stringify([E("config.txt", 3, "affectation-en-clair")]) && Array.isArray(c.acceptes_inutiles) && !c.acceptes_inutiles.length, `acceptes ${JSON.stringify(c.acceptes)} inutiles ${JSON.stringify(c.acceptes_inutiles)}`);
+    ok(sansValeur(r), "la sortie répète la valeur");
+  });
+  check("TF-3256 ROUGE→VERT : une entrée dont le fichier, la ligne ou la règle est faux ne fait rien passer : REFUS (code 2), constat toujours compté, l'entrée rendue dans `acceptes_inutiles` avec sa raison", () => {
+    const p = poste();
+    const d = dossier("acc-fausse", CONF);
+    for (const [nom, entree, raison] of [["ligne", E("config.txt", 4, "affectation-en-clair"), /aucun constat bloquant à ce fichier, cette ligne et cette règle/],
+      ["fichier", E("autre.txt", 3, "affectation-en-clair"), /aucun constat bloquant/], ["règle", E("config.txt", 3, "generic-api-key"), /aucun constat bloquant/]]) {
+      const r = blanc(p, d, acceptes(`fausse-${nom}`, [entree]));
+      const c = r.j.controle_secrets || {};
+      ok(r.code === 2 && c.verdict === "REFUS" && c.constats === 1 && Array.isArray(c.acceptes) && !c.acceptes.length && c.acceptes_inutiles.length === 1 && raison.test(c.acceptes_inutiles[0].raison) && sansValeur(r), `${nom} : exit ${r.code} ${JSON.stringify(c)}`);
+    }
+  });
+  check("TF-3256 ROUGE→VERT : un format de jeton reconnu (`ghp_`) reste REFUS même nommé, sous le nom d'une règle acceptable ou sous le sien ; un dossier qui porte aussi un constat accepté refuse seulement pour le jeton", () => {
+    const p = poste();
+    const d = dossier("acc-ghp", { "note.txt": `# note\njeton ${GHP}\n` });
+    for (const regle of ["generic-api-key", "affectation-en-clair", "ghp_", "secret probable : token GitHub (ghp_)"]) {
+      const r = blanc(p, d, acceptes("ghp", [E("note.txt", 2, regle)]));
+      const c = r.j.controle_secrets || {};
+      ok(r.code === 2 && c.verdict === "REFUS" && c.constats === 1 && !c.acceptes.length && c.acceptes_inutiles.length === 1 && sansValeur(r), `règle « ${regle} » : exit ${r.code} ${JSON.stringify(c)}`);
+    }
+    const r1 = blanc(p, d, acceptes("ghp-non-acceptable", [E("note.txt", 2, "ghp_")]));
+    ok(/règle non acceptable/.test((r1.j.controle_secrets.acceptes_inutiles[0] || {}).raison || ""), `raison : ${JSON.stringify(r1.j.controle_secrets.acceptes_inutiles)}`);
+    const m = dossier("acc-mixte", { ...CONF, "note.txt": `# note\njeton ${GHP}\n` });
+    const r = blanc(p, m, acceptes("mixte", [E("config.txt", 3, "affectation-en-clair"), E("note.txt", 2, "affectation-en-clair")]));
+    const c = r.j.controle_secrets || {};
+    ok(r.code === 2 && c.verdict === "REFUS" && c.constats === 1 && JSON.stringify(c.fichiers_en_cause) === JSON.stringify(["note.txt"]) && c.acceptes.length === 1 && c.acceptes[0].fichier === "config.txt" && /1 autre\(s\) accepté\(s\)/.test(r.j.message || "") && sansValeur(r), `mixte : exit ${r.code} ${JSON.stringify(c)} ${r.j.message}`);
+  });
+  check("TF-3256 ROUGE→VERT : un motif de moins de 20 caractères, une entrée mal formée, un fichier illisible ou vide refusent l'appel (code 2, message nommant le rang et la clé, jamais la valeur) avant tout lancement ; un motif de 20 caractères passe", () => {
+    const p = poste();
+    const d = dossier("acc-motif", CONF);
+    const t = trace("acc-motif");
+    const vingt = "valeur de fixture ab";
+    const court = vingt.slice(0, 19);
+    ok(vingt.length === 20 && court.length === 19, "bornes du banc");
+    for (const [nom, contenu, motif] of [["motif de 19 caractères", [E("config.txt", 3, "affectation-en-clair", court)], /entrée n°1 : `motif` de 20 caractères au moins/],
+      ["ligne à 0", [E("config.txt", 0, "affectation-en-clair")], /entrée n°1 : `ligne`/], ["ligne en texte", [{ ...E("config.txt", 3, "affectation-en-clair"), ligne: "3" }], /`ligne`/],
+      ["fichier absent", [{ ligne: 3, regle: "affectation-en-clair", motif: MOTIF }], /`fichier`/], ["règle absente", [{ fichier: "config.txt", ligne: 3, motif: MOTIF }], /`regle`/],
+      ["seconde entrée fautive", [E("config.txt", 3, "affectation-en-clair"), E("config.txt", 3, "affectation-en-clair", "court")], /entrée n°2 : `motif`/],
+      ["un objet", "{}", /tableau JSON non vide/], ["un tableau vide", "[]", /tableau JSON non vide/], ["pas du JSON", "ceci n'est pas du json", /pas un JSON lisible/]]) {
+      const r = relire(p, d, ["--secrets-acceptes", acceptes("mal-forme", contenu)], { ...sansGitleaks, env: { ...sansGitleaks.env, RECETTE_TRACE: t } });
+      ok(r.code === 2 && r.j.verdict === "REFUS" && motif.test(r.j.message || "") && !existsSync(t) && sansValeur(r), `${nom} : exit ${r.code} ${r.j.message}`);
+    }
+    const a = blanc(p, d, join(T, "acceptes-absent.json"));
+    ok(a.code === 2 && /--secrets-acceptes attendu/.test(a.j.message || ""), `fichier absent : exit ${a.code} ${a.j.message}`);
+    const v = blanc(p, d, acceptes("vingt", [E("config.txt", 3, "affectation-en-clair", vingt)]));
+    ok(v.code === 0 && v.j.controle_secrets.verdict === "PASS" && v.j.controle_secrets.acceptes.length === 1, `motif de 20 caractères : exit ${v.code} ${JSON.stringify(v.j.controle_secrets)} ${v.j.message || ""}`);
+  });
+  check("TF-3256 ROUGE→VERT : une entrée qui ne correspond à aucun constat ne bloque pas : PASS, rendue dans `acceptes_inutiles` ; avec une entrée exacte, `acceptes` et `acceptes_inutiles` se partagent", () => {
+    const p = poste();
+    const propre = blanc(p, dossier("acc-propre", { "note.md": "rien à signaler\n" }), acceptes("inutile", [E("note.md", 1, "affectation-en-clair")]));
+    const c = propre.j.controle_secrets || {};
+    ok(propre.code === 0 && c.verdict === "PASS" && !c.acceptes.length && c.acceptes_inutiles.length === 1 && c.acceptes_inutiles[0].fichier === "note.md" && c.acceptes_inutiles[0].motif === MOTIF && /aucun constat bloquant/.test(c.acceptes_inutiles[0].raison), `exit ${propre.code} ${JSON.stringify(c)}`);
+    const r = blanc(p, dossier("acc-partage", CONF), acceptes("partage", [E("config.txt", 3, "affectation-en-clair"), E("config.txt", 9, "affectation-en-clair")]));
+    const d = r.j.controle_secrets || {};
+    ok(r.code === 0 && d.verdict === "PASS" && d.acceptes.length === 1 && d.acceptes[0].ligne === 3 && d.acceptes_inutiles.length === 1 && d.acceptes_inutiles[0].ligne === 9, `exit ${r.code} ${JSON.stringify(d)}`);
+  });
+  check("TF-3256 ROUGE→VERT : sans l'option, la sortie et le journal gardent leurs clés ; avec elle, le journal ajoute le seul nombre `secrets_acceptes`, sans fichier, ligne, règle ni motif", () => {
+    const p = poste();
+    const avec = relire(p, dossier("acc-journal", { ...CONF, "note.md": "x\n" }), ["--secrets-acceptes", acceptes("journal", [E("config.txt", 3, "affectation-en-clair")])], sansGitleaks);
+    ok(avec.code === 0 && avec.j.verdict === "PASS" && avec.j.controle_secrets.acceptes.length === 1, `avec : exit ${avec.code} ${avec.j.verdict} ${avec.j.message || ""} ${JSON.stringify(avec.j.controle_secrets)}`);
+    const sans = relire(p, dossier("acc-journal-sans", { "note.md": "x\n" }), [], sansGitleaks);
+    ok(sans.code === 0 && sans.j.controle_secrets.verdict === "PASS" && !("acceptes" in sans.j.controle_secrets) && !("acceptes_inutiles" in sans.j.controle_secrets), `sans : ${JSON.stringify(sans.j.controle_secrets)}`);
+    const [l1, l2] = journalDe(p);
+    ok(l1 && l1.secrets_acceptes === 1 && l2 && !("secrets_acceptes" in l2), `journal : ${JSON.stringify([l1, l2])}`);
+    ok(!/config|affectation|facti|motif/.test(JSON.stringify(l1)), `le journal porte un fichier, une règle ou un motif : ${JSON.stringify(l1)}`);
+  });
+  check("TF-3256 ROUGE→VERT : l'option va aux gestes relire, concevoir et image, et à eux seuls (transcrire et etat la refusent en code 2) ; concevoir et image acceptent aussi", () => {
+    const p = poste();
+    const f = acceptes("gestes", [E("brief.md", 3, "affectation-en-clair")]);
+    const c = p.lancer(["concevoir", "--agent", "codex", "--dossier", dossier("acc-concevoir", { "brief.md": `# brief\n# de recette\npassword = "${MDP}"\n` }), "--consigne", consigne("acc-concevoir"), "--secrets-acceptes", f, "--a-blanc"], sansGitleaks);
+    ok(c.code === 0 && c.j.controle_secrets.verdict === "PASS" && c.j.controle_secrets.acceptes.length === 1, `concevoir : exit ${c.code} ${JSON.stringify(c.j.controle_secrets)} ${c.j.message || ""}`);
+    const i = p.lancer(["image", "--agent", "codex", "--dossier", dossier("acc-image", { "ref.txt": `# réf\n# de recette\npassword = "${MDP}"\n` }), "--prompt", "un phare", "--nom", "phare.png", "--secrets-acceptes", acceptes("image", [E("ref.txt", 3, "affectation-en-clair")]), "--a-blanc"], sansGitleaks);
+    ok(i.code === 0 && i.j.controle_secrets.verdict === "PASS" && i.j.controle_secrets.acceptes.length === 1, `image : exit ${i.code} ${JSON.stringify(i.j.controle_secrets)} ${i.j.message || ""}`);
+    const t = p.lancer(["transcrire", "--agent", "antigravity", "--dossier", dossier("acc-transcrire", { "a.mp3": "x" }), "--audio", "a.mp3", "--secrets-acceptes", f, "--a-blanc"]);
+    ok(t.code === 2 && /--secrets-acceptes/.test(t.j.message || ""), `transcrire : exit ${t.code} ${t.j.message}`);
+    const e = p.lancer(["etat", "--secrets-acceptes", f, "--a-blanc"]);
+    ok(e.code === 2 && /--secrets-acceptes/.test(e.j.message || ""), `etat : exit ${e.code} ${e.j.message}`);
+  });
+
+  // gitleaks simulé : un rapport imposé, lu par la copie de node nommée gitleaks.exe (Windows seulement, comme F-04 du self-test de quality-oracles).
+  if (!win) ok("TF-3256 gitleaks simulé : banc non joué hors Windows (copie de node nommée gitleaks.exe) — rien n'est dit prouvé ici");
+  else {
+    const FAUX = join(T, "faux-gitleaks"); mkdirSync(FAUX, { recursive: true });
+    copyFileSync(process.execPath, join(FAUX, "gitleaks.exe"));
+    const PRECHARGE = join(FAUX, "precharge.cjs");
+    writeFileSync(PRECHARGE, [
+      'const fs = require("node:fs"), path = require("node:path");',
+      'if (path.basename(process.argv[1] || "") === "detect") {',
+      '  const a = process.argv.slice(2), val = (n) => a[a.indexOf(n) + 1], cible = val("-s");',
+      '  const entrees = JSON.parse(fs.readFileSync(process.env.FAUX_GITLEAKS_RAPPORT, "utf8"));',
+      '  const lus = entrees.map((e) => { let f = path.join(cible, e.File); for (let n = 0; n < 20; n++) { const c = path.join(cible, "c" + n, e.File); if (fs.existsSync(c)) { f = c; break; } } return { RuleID: e.RuleID, File: f, StartLine: e.StartLine, Match: "", Secret: "" }; });',
+      '  fs.writeFileSync(val("--report-path"), JSON.stringify(lus));',
+      '  process.exit(lus.length ? 1 : 0);',
+      '}', ''].join("\n"));
+    const simule = (nom, rapport) => {
+      const f = join(FAUX, `${nom}.json`); writeFileSync(f, JSON.stringify(rapport));
+      return { env: { [cle]: [FAUX, gitExe ? dirname(gitExe) : "", sys32].filter(Boolean).join(sep2), NODE_OPTIONS: `--require=${PRECHARGE.split(sep).join("/")}`, FAUX_GITLEAKS_RAPPORT: f } };
+    };
+    const G = (regle, fichier, ligne) => ({ RuleID: regle, File: fichier, StartLine: ligne });
+    const DOS = { "src/conf.txt": "# configuration de recette\nrien a signaler\nrien non plus\n" };
+    check("TF-3256 ROUGE→VERT : `generic-api-key` de gitleaks (simulé) est acceptée par fichier, ligne et règle ; une autre règle de gitleaks reste REFUS même nommée, sous son nom comme sous celui de generic-api-key", () => {
+      const p = poste();
+      const g = simule("deux", [G("generic-api-key", "src/conf.txt", 2), G("aws-access-token", "src/conf.txt", 3)]);
+      const d = dossier("acc-gitleaks", DOS);
+      const sans = relire(p, d, ["--a-blanc"], g);
+      ok(sans.code === 2 && sans.j.controle_secrets.constats === 2, `sans l'option : exit ${sans.code} ${JSON.stringify(sans.j.controle_secrets)}`);
+      const r = relire(p, d, ["--a-blanc", "--secrets-acceptes", acceptes("gitleaks", [E("src/conf.txt", 2, "generic-api-key"), E("src/conf.txt", 3, "aws-access-token"), E("src/conf.txt", 3, "generic-api-key")])], g);
+      const c = r.j.controle_secrets || {};
+      ok(r.code === 2 && c.verdict === "REFUS" && c.constats === 1 && c.acceptes.length === 1 && c.acceptes[0].ligne === 2 && c.acceptes_inutiles.length === 2 && /règle non acceptable/.test(c.acceptes_inutiles[0].raison) && /1 autre\(s\) accepté\(s\)/.test(r.j.message || ""), `exit ${r.code} ${JSON.stringify(c)} ${r.j.message}`);
+      const seule = simule("seule", [G("generic-api-key", "src/conf.txt", 2)]);
+      const v = relire(p, d, ["--a-blanc", "--secrets-acceptes", acceptes("gitleaks-seule", [E("src/conf.txt", 2, "generic-api-key")])], seule);
+      ok(v.code === 0 && v.j.controle_secrets.verdict === "PASS" && v.j.controle_secrets.acceptes.length === 1, `generic-api-key seule : exit ${v.code} ${JSON.stringify(v.j.controle_secrets)} ${v.j.message || ""}`);
+      const f = relire(p, d, ["--a-blanc", "--secrets-acceptes", acceptes("gitleaks-faux", [E("src/conf.txt", 5, "generic-api-key")])], seule);
+      ok(f.code === 2 && f.j.controle_secrets.constats === 1 && f.j.controle_secrets.acceptes_inutiles.length === 1, `ligne fausse : exit ${f.code} ${JSON.stringify(f.j.controle_secrets)}`);
+    });
+    check("TF-3256 ROUGE→VERT : une `generic-api-key` d'un fichier de l'annexe projet/ s'accepte par son chemin projet/…, la ligne et la règle ; le chemin sans projet/ ne la nomme pas", () => {
+      const r0 = join(T, "depot-acc-annexe"); mkdirSync(join(r0, "src"), { recursive: true });
+      gitF(r0, "init", "-q"); writeFileSync(join(r0, "src", "conf.txt"), "# configuration de recette\nrien a signaler\n"); gitF(r0, "add", "-A"); gitF(r0, "commit", "-q", "-m", "fixture");
+      const p = poste();
+      const g = simule("annexe", [G("generic-api-key", "projet/src/conf.txt", 2)]);
+      const bon = relire(p, dossier("acc-annexe", { "note.md": "x\n" }), ["--a-blanc", "--annexe", r0, "--secrets-acceptes", acceptes("annexe", [E("projet/src/conf.txt", 2, "generic-api-key")])], g);
+      ok(bon.code === 0 && bon.j.controle_secrets.verdict === "PASS" && bon.j.controle_secrets.acceptes[0].fichier === "projet/src/conf.txt", `exit ${bon.code} ${JSON.stringify(bon.j.controle_secrets)} ${bon.j.message || ""}`);
+      const mauvais = relire(p, dossier("acc-annexe-faux", { "note.md": "x\n" }), ["--a-blanc", "--annexe", r0, "--secrets-acceptes", acceptes("annexe-faux", [E("src/conf.txt", 2, "generic-api-key")])], g);
+      ok(mauvais.code === 2 && mauvais.j.controle_secrets.constats === 1 && /projet\/src\/conf\.txt/.test(mauvais.j.message || ""), `exit ${mauvais.code} ${JSON.stringify(mauvais.j.controle_secrets)} ${mauvais.j.message}`);
+    });
+  }
+}
+
 rmSync(T, { recursive: true, force: true });
 console.log(`lancement : ${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

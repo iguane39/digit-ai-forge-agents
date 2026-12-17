@@ -46,6 +46,7 @@
  *   node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b]
  *        [--pseudonymes <table>] [--correspondance <table>] [--delai <s>] [--modele <id>] [--effort <niveau>]
  *        [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]… --reponse-claude <fichier>]   (relire seulement)
+ *        [--secrets-acceptes <f.json>]   (TF-3256 : les constats de l'oracle des secrets acceptés par appel, relayés aux 2 lanceurs ; voir references/lanceur.md)
  *        [--travail <dossier hors dépôt>] [--garder] [--reprendre] [--relancer codex|antigravity] [--sortie <f>]
  *   --travail absent : un dossier neuf sous le dossier temporaire du poste ; --reprendre et --relancer l'exigent. Donné pour un premier
  *     lancement, il est absent ou vide.
@@ -74,7 +75,7 @@ const AGENTS = ["codex", "antigravity"];
 const NOMS = { codex: "Codex", antigravity: "Gemini (par Antigravity)" };
 const GESTES = ["relire", "concevoir", "image"];
 const A_VALEUR = ["--entree", "--consigne", "--prompt", "--nom", "--livrables", "--pseudonymes", "--correspondance", "--travail", "--sortie", "--delai", "--modele", "--effort", "--relancer",
-  "--annexe", "--commit", "--exclure", "--reponse-claude"];
+  "--annexe", "--commit", "--exclure", "--reponse-claude", "--secrets-acceptes"];
 // TF-3253 : --exclure se répète, un motif par occurrence, tous relayés au lanceur.
 const REPETABLES = ["--exclure"];
 const DRAPEAUX = ["--json", "--garder", "--reprendre"];
@@ -84,9 +85,9 @@ const COMMUNES = ["--entree", "--travail", "--garder", "--reprendre", "--relance
 const FRAICHEUR_SUCCES_MS = 24 * 3600 * 1000;
 const CONFRONTER = join(dirname(fileURLToPath(import.meta.url)), "confronter.mjs");
 const PERMISES = {
-  relire: ["--consigne", "--json", "--pseudonymes", "--correspondance", "--annexe", "--commit", "--exclure", "--reponse-claude"],
-  concevoir: ["--consigne", "--json", "--livrables", "--pseudonymes"],
-  image: ["--prompt", "--nom"],
+  relire: ["--consigne", "--json", "--pseudonymes", "--correspondance", "--annexe", "--commit", "--exclure", "--reponse-claude", "--secrets-acceptes"],
+  concevoir: ["--consigne", "--json", "--livrables", "--pseudonymes", "--secrets-acceptes"],
+  image: ["--prompt", "--nom", "--secrets-acceptes"],
 };
 const REQUISES = { relire: ["--consigne"], concevoir: ["--consigne"], image: ["--prompt", "--nom"] };
 
@@ -118,7 +119,7 @@ for (const k of [...A_VALEUR, ...DRAPEAUX]) {
 }
 for (const k of REQUISES[geste]) if (!o[k]) refus(`${geste} : ${k} attendu`);
 if (o["--nom"] && (/[\\/]/.test(o["--nom"]) || !/\.png$/i.test(o["--nom"]))) refus("--nom : un nom de fichier .png, sans chemin");
-for (const k of ["--consigne", "--pseudonymes", "--correspondance", "--reponse-claude"]) if (o[k] && !existsSync(o[k])) refus(`${k} : fichier absent (${o[k]})`);
+for (const k of ["--consigne", "--pseudonymes", "--correspondance", "--reponse-claude", "--secrets-acceptes"]) if (o[k] && !existsSync(o[k])) refus(`${k} : fichier absent (${o[k]})`);
 if (!o["--annexe"] && (o["--commit"] || o["--exclure"] || o["--reponse-claude"])) refus("--commit, --exclure et --reponse-claude ne vont qu'avec --annexe <dépôt git> (relire)");
 if (!o["--entree"]) refus("--entree attendu : le dossier à confier aux agents (document à relire, brief)");
 const entree = resolve(o["--entree"]);
@@ -193,7 +194,9 @@ function empreinteEntree(d) {
 const signature = { geste, entree, consigne: o["--consigne"] ? resolve(o["--consigne"]) : null, prompt: o["--prompt"] || null, nom: o["--nom"] || null, json: !!o["--json"],
   livrables: o["--livrables"] || null, pseudonymes: o["--pseudonymes"] ? resolve(o["--pseudonymes"]) : null, correspondance: o["--correspondance"] ? resolve(o["--correspondance"]) : null,
   // TF-3253 : l'annexe fait partie de la demande (dépôt, commit tel que demandé, motifs, réponse de Claude) ; sans annexe, la signature reste celle d'avant.
-  ...(annexe ? { annexe: annexe.depot, commit: o["--commit"] || null, exclure: annexe.exclure, reponse_claude: resolve(o["--reponse-claude"]) } : {}) };
+  ...(annexe ? { annexe: annexe.depot, commit: o["--commit"] || null, exclure: annexe.exclure, reponse_claude: resolve(o["--reponse-claude"]) } : {}),
+  // TF-3256 : les constats de l'oracle des secrets acceptés par appel font partie de la demande ; sans l'option, la signature reste celle d'avant.
+  ...(o["--secrets-acceptes"] ? { secrets_acceptes: resolve(o["--secrets-acceptes"]) } : {}) };
 const empreintes = { entree: empreinteEntree(entree), consigne: signature.consigne ? empreinte(signature.consigne) : null };
 let etat = null;
 if (travail && existsSync(join(travail, "trio-etat.json"))) {
@@ -305,6 +308,8 @@ if (o["--json"]) passage.push("--json");
 if (o["--livrables"]) passage.push("--livrables", o["--livrables"]);
 if (o["--pseudonymes"]) passage.push("--pseudonymes", resolve(o["--pseudonymes"]));
 if (o["--correspondance"]) passage.push("--correspondance", resolve(o["--correspondance"]));
+// TF-3256 : le fichier des constats de l'oracle des secrets acceptés, relayé tel quel aux 2 lanceurs (chacun juge sa copie du dossier).
+if (o["--secrets-acceptes"]) passage.push("--secrets-acceptes", resolve(o["--secrets-acceptes"]));
 // TF-3253 : le dépôt de l'annexe, le commit résolu (ou repris de l'état) et chaque motif, tels quels ; la réponse de Claude ne part jamais au lanceur.
 if (annexe) { passage.push("--annexe", annexe.depot, "--commit", annexe.commit); for (const m of annexe.exclure) passage.push("--exclure", m); }
 // V3 (interface 4) : --modele et --effort passent tels quels, le lanceur les valide ; --delai aussi, sauf à la relance d'un délai atteint.

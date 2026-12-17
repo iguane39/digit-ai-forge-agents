@@ -722,6 +722,37 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
   });
 }
 
+// ——— TF-3256 — --secrets-acceptes, côté commande du Trio (le lanceur juge les entrées ; recette-lancement.mjs le prouve) : trio.mjs relaie le fichier tel quel aux 2 lanceurs ———
+{
+  const ACCEPTES = join(T, "secrets-acceptes.json");
+  writeFileSync(ACCEPTES, JSON.stringify([{ fichier: "doc.md", ligne: 3, regle: "generic-api-key", motif: "valeur factice d'une fixture, sans service" }]));
+  check("TF-3256 ROUGE→VERT : trio.mjs relire, concevoir et image passent --secrets-acceptes (chemin absolu, tel quel) aux 2 lanceurs ; un fichier absent est refusé en code 2, rien n'est lancé ; l'option entre dans la demande (une reprise exige la même)", () => {
+    const c = nouveau("secrets-relire");
+    const r = relire(c, ["--secrets-acceptes", ACCEPTES]);
+    ok(r.code === 0 && r.j.verdict === "PASS", `relire : exit ${r.code} ${r.j.verdict} ${r.j.message || ""}`);
+    for (const a of ["codex", "antigravity"]) {
+      const x = appels(c.journal).find((l) => l.agent === a), s = x ? x.argv.join(" ") : "";
+      ok(s.includes(`--secrets-acceptes ${ACCEPTES}`), `${a} : ${s.slice(0, 300)}`);
+    }
+    const k = nouveau("secrets-concevoir");
+    const g = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--travail", k.travail, "--secrets-acceptes", ACCEPTES], { FAUX_JOURNAL: k.journal });
+    ok(g.code === 0 && ["codex", "antigravity"].every((a) => (appels(k.journal).find((l) => l.agent === a) || { argv: [] }).argv.join(" ").includes(`--secrets-acceptes ${ACCEPTES}`)), `concevoir : exit ${g.code} ${g.j.verdict} ${g.j.message || ""}`);
+    const m = nouveau("secrets-image");
+    const i = lancer(TRIO, ["image", "--entree", E, "--prompt", "un phare", "--nom", "phare.png", "--travail", m.travail, "--secrets-acceptes", ACCEPTES], { FAUX_JOURNAL: m.journal });
+    ok(i.code === 0 && ["codex", "antigravity"].every((a) => (appels(m.journal).find((l) => l.agent === a) || { argv: [] }).argv.join(" ").includes(`--secrets-acceptes ${ACCEPTES}`)), `image : exit ${i.code} ${i.j.verdict} ${i.j.message || ""}`);
+    const sans = nouveau("secrets-sans");
+    relire(sans);
+    ok(!appels(sans.journal).some((l) => (l.argv || []).includes("--secrets-acceptes")), "sans l'option, le lanceur ne la reçoit pas");
+    const absent = nouveau("secrets-absent");
+    const a = relire(absent, ["--secrets-acceptes", join(T, "inexistant.json")]);
+    ok(a.code === 2 && /--secrets-acceptes : fichier absent/.test(a.j.message || "") && !appels(absent.journal).length, `fichier absent : exit ${a.code} ${a.j.message}`);
+    const e = JSON.parse(readFileSync(join(c.travail, "trio-etat.json"), "utf8"));
+    ok(e.signature && e.signature.secrets_acceptes === ACCEPTES && !("secrets_acceptes" in JSON.parse(readFileSync(join(sans.travail, "trio-etat.json"), "utf8")).signature), "la signature de la demande ne porte pas (ou porte à tort) le fichier");
+    const reprise = relire(c, ["--reprendre"]);
+    ok(reprise.code === 2 && /une autre demande/.test(reprise.j.message || ""), `reprise sans l'option : exit ${reprise.code} ${reprise.j.message}`);
+  });
+}
+
 rmSync(T, { recursive: true, force: true });
 console.log(`trio-d : ${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

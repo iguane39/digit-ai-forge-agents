@@ -2,11 +2,12 @@
 lecteur: Claude, quand il lance agent-tiers.mjs, trio.mjs ou confronter.mjs et lit leur verdict ; le mainteneur du skill
 ---
 
-# Le lanceur et ses outils : options et verdicts (version 1.16.0)
+# Le lanceur et ses outils : options et verdicts (version 1.17.0)
 
 `SKILL.md` dit quand lancer et quoi faire du verdict ; ce fichier détaille chaque option et chaque verdict. Il a été relu
 contre le code fusionné de la version 1.14.0 (campagne trio-1.14 du 15/12/2026, 34 propositions V1 à V34 de la revue
-20261215b du pilot), puis complété pour la 1.16.0 : l'annexe `projet/` et l'oracle des secrets (TF-3253). `recette-trio.mjs`
+20261215b du pilot), puis complété pour la 1.16.0 : l'annexe `projet/` et l'oracle des secrets (TF-3253), et pour la 1.17.0 :
+l'acceptation par appel d'un constat de l'oracle des secrets (TF-3256). `recette-trio.mjs`
 confronte ses options et ses champs neufs au code. Les récits qui fondent chaque règle vivent dans `historique.md`.
 
 ## agent-tiers.mjs : gestes et options
@@ -14,9 +15,9 @@ confronte ses options et ses champs neufs au code. Les récits qui fondent chaqu
 ```
 node agent-tiers.mjs etat [--verifier] [--a-blanc]
 node agent-tiers.mjs relire     --agent codex|antigravity --dossier <jetable> --consigne <f.md> [--json] [--correspondance <table>] [--pseudonymes <table>] [--avec-reponse]
-                                [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]…]
-node agent-tiers.mjs concevoir  --agent codex|antigravity --dossier <jetable> --consigne <brief.md> [--json] [--livrables a,b] [--pseudonymes <table>]
-node agent-tiers.mjs image      --agent codex|antigravity --dossier <jetable> --prompt "<demande>" --nom <x.png>
+                                [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]…] [--secrets-acceptes <f.json>]
+node agent-tiers.mjs concevoir  --agent codex|antigravity --dossier <jetable> --consigne <brief.md> [--json] [--livrables a,b] [--pseudonymes <table>] [--secrets-acceptes <f.json>]
+node agent-tiers.mjs image      --agent codex|antigravity --dossier <jetable> --prompt "<demande>" --nom <x.png> [--secrets-acceptes <f.json>]
 node agent-tiers.mjs transcrire --agent antigravity --dossier <jetable> --audio <extrait.mp3> [--duree <s>] [--contexte "<texte>" | --fichier-contexte <f>] [--nom transcript.json]
 node agent-tiers.mjs verifier-extraits --json <f.json> --dossier <d> [--correspondance <table>]
 options communes : --sortie <f> · --delai <s> · --modele <id> · --effort <niveau> · --a-blanc
@@ -128,6 +129,33 @@ gardent leur forme, et la règle des fichiers de test de l'oracle s'applique com
 - La sortie porte `controle_secrets` {verdict, fichiers, constats, fichiers_en_cause, duree_ms, duree_copie_ms} ; `duree_ms`
   mesure l'oracle seul.
 - Non jugé : ce que l'oracle ne lit pas, ses dossiers `node_modules`, `.git`, `.venv`, `dist` et `build`, et les binaires.
+- **Trois faux bloquants levés par l'oracle (TF-3256, quality-oracles 2.59.0).** Un en-tête de clé privée n'est bloquant que suivi
+  d'un corps de 64 caractères base64 au moins ; sans corps (expression, mention, fixture courte) c'est un avertissement qui le
+  dit. Une `generic-api-key` de gitleaks dans un fichier de test est un avertissement, comme l'affectation du scanner intégré.
+  Les formats de jeton reconnus (`AKIA`, `ghp_`, `github_pat_`, `AIza`, `xox`, Bearer) restent bloquants partout.
+  Le troisième, la valeur factice qu'aucune règle ne reconnaît, se règle par l'option ci-dessous.
+
+### Accepter un constat par appel : `--secrets-acceptes <f.json>` (TF-3256)
+
+Relecture du commit `90c64d7` le 16/12/2026 : 6 constats bloquants sur l'entrée, tous faux (note 20261216c du pilot). Quand le
+refus vient d'une valeur factice qu'on sait telle, l'appelant la nomme au lieu de la retirer ou d'exclure le fichier. Le fichier
+est un tableau JSON non vide d'entrées `{fichier, ligne, regle, motif}` :
+
+- `fichier` : le chemin relatif au dossier jetable, annexe comprise (`projet/src/a.mjs`), avec `/` ou `\`.
+- `ligne` : un entier à partir de 1. `regle` : `generic-api-key` (gitleaks) ou `affectation-en-clair` (scanner intégré),
+  les 2 seules règles acceptables. `motif` : 20 caractères au moins, qui disent pourquoi la valeur est factice.
+- Une entrée mal formée (motif court, ligne à 0, clé absente, fichier illisible ou vide) refuse l'appel en code 2 avant tout
+  lancement ; le message nomme le rang et la clé, jamais le contenu.
+- Un constat bloquant passe seulement si une entrée le nomme exactement par fichier, ligne et règle. Un format de jeton, une clé
+  privée avec corps, une autre règle de gitleaks restent un `REFUS`, même nommés : leur constat ne porte pas de règle acceptable.
+  Les entrées rendent la ligne à `acceptes_inutiles`, sans bloquer, quand elles ne correspondent à rien.
+- La sortie porte, avec l'option seulement, `controle_secrets.acceptes` (fichier, ligne, règle, motif, jamais la valeur) et
+  `controle_secrets.acceptes_inutiles` (les mêmes champs et une `raison` : « aucun constat bloquant à ce fichier, cette ligne et
+  cette règle », ou « règle non acceptable »). Verdict `PASS` quand tous les constats bloquants sont acceptés ; sinon `REFUS` avec
+  les constats restants comptés et « N autre(s) accepté(s) » dans le message.
+- Le journal des gestes ajoute le seul nombre `secrets_acceptes`, sur la ligne d'un geste lancé avec l'option.
+- Les constats de l'oracle portent `ligne` (le scanner intégré) et `regle` (affectation en clair, gitleaks) depuis
+  quality-oracles 2.59.0 : avec un oracle plus ancien, rien n'est acceptable et le refus reste entier.
 - Mesuré le 16/12/2026 sur l'annexe de forge-agents au commit `464d01d` (1 623 fichiers, 19 327 Ko) : 3,8 s pour l'oracle,
   2,5 s pour la copie, et `REFUS` sur 9 constats dans 5 fichiers (la fixture rouge de l'oracle, ses propres expressions, des
   exemples de documentation). Ces 5 chemins écartés par `--exclure`, 1 284 fichiers et 15 069 Ko passent en 2,6 s.
@@ -216,9 +244,12 @@ membre ; la part des constats que Claude retient se lit dans les tableaux d'arbi
 ```
 node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b]
      [--pseudonymes <table>] [--correspondance <table>] [--delai <s>] [--modele <id>] [--effort <niveau>]
-     [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]… --reponse-claude <fichier>]
+     [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]… --reponse-claude <fichier>] [--secrets-acceptes <f.json>]
      [--travail <dossier hors dépôt>] [--garder] [--reprendre | --relancer codex|antigravity] [--sortie <f>]
 ```
+
+- **Secrets acceptés (TF-3256).** `--secrets-acceptes <f.json>` va aux 3 gestes, en chemin absolu, aux 2 lanceurs ; un fichier absent est
+  refusé en code 2. Il fait partie de la demande : une reprise (`--reprendre`) exige la même option.
 
 - **Annexe (TF-3253, `relire` seulement).** `trio.mjs` résout le commit une fois (HEAD sans `--commit`) et passe `--annexe`,
   `--commit <sha>` et chaque `--exclure` aux 2 lanceurs ; `trio-etat.json` garde ce commit (`annexe_commit`), et une reprise relance

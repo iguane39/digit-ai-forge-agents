@@ -4949,6 +4949,117 @@ else {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
+// TF-3256 (note 20261216c, relecture du commit 90c64d7 refusée le 16/12/2026 : 6 constats bloquants sur l'entrée, tous faux) — 3 FAUX BLOQUANTS SUR
+// LE CODE QUI MANIPULE DES SECRETS. 1) Un en-tête de clé privée SANS corps (une expression, une mention dans une doc, une fixture de 6 caractères) :
+// bloquant seulement quand un corps d'au moins 64 caractères base64 le suit, sinon avertissement qui le dit ; chaque constat du scanner intégré porte
+// `ligne`, `where` garde sa forme. 2) `generic-api-key` de gitleaks dans un fichier de test : avertissement, comme l'affectation du scanner intégré
+// (TF-1349) ; toute autre règle de gitleaks reste bloquante, dans un fichier de test aussi. Sens ROUGE de chaque cas : l'oracle d'avant (d948af2) le
+// refuse (rendu constaté en jouant ce banc contre ses scripts, rapport du lot). Sens VERT : le cas juste passe. Valeurs assemblées ici, jamais écrites
+// en clair ; gitleaks est simulé (copie de node nommée gitleaks.exe, sur Windows, comme F-04) : le banc ne dépend pas de sa présence sur le poste.
+{
+  const SECRETS = path.join(SKILLDIR, 'scripts', 'oracle-secrets.mjs');
+  const jouer = (cible, env) => {
+    const r = spawnSync(process.execPath, [SECRETS, cible], { encoding: 'utf8', timeout: 120000, env: env || process.env });
+    try { return JSON.parse(r.stdout); } catch { return null; }
+  };
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-secrets-pem-'));
+  try {
+    const DEBUT = '-----BEGIN ' + 'RSA PRIVATE KEY-----', FIN = '-----END ' + 'RSA PRIVATE KEY-----';
+    const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    const corps = n => Array.from({ length: n }, (_, i) => B64[(i * 5 + 3) % 64]).join('');
+    const enLignes = (n, prefixe = '') => (corps(n).match(/.{1,64}/g) || []).map(l => prefixe + l).join('\n');
+    const ecrire = (dossier, nom, contenu) => { fs.mkdirSync(path.dirname(path.join(dossier, nom)), { recursive: true }); fs.writeFileSync(path.join(dossier, nom), contenu); };
+    const de = (j, nom) => ((j && j.findings) || []).filter(f => path.basename(String(f.where).replace(/:\d+$/, '')) === nom && !/^gitleaks /.test(f.msg));
+
+    // Les bancs du scanner intégré se jouent sans gitleaks (PATH réduit à l'indispensable) : un gitleaks installé ajouterait ses propres constats (règle `private-key`).
+    const sansGitleaks = (() => { const c = { ...process.env }; for (const k of Object.keys(c)) if (k.toLowerCase() === 'path') delete c[k]; c.PATH = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32') : '/usr/bin:/bin'; return c; })();
+
+    // Sans corps : 3 formes, dont la fixture du self-test d'extraire.mjs (6 caractères) et le même en chaîne JSON (\n littéraux).
+    const vert = path.join(tmp, 'sans-corps'); fs.mkdirSync(vert);
+    ecrire(vert, 'doc.md', `Un en-tête PEM commence par ${DEBUT} puis le corps en base64.\n`);
+    ecrire(vert, 'fixture.mjs', `const x = 1;\nconst cas = ["${DEBUT}\\nMIIEow\\n${FIN}", "MIIEow"];\n`);
+    ecrire(vert, 'frontiere-63.txt', `${DEBUT}\n${corps(63)}\n${FIN}\n`);
+    const jv = jouer(vert, sansGitleaks);
+    const bonnesLignes = { 'doc.md': 1, 'fixture.mjs': 2, 'frontiere-63.txt': 1 };
+    const defautVert = !jv ? 'sortie illisible'
+      : jv.verdict !== 'PASS' ? `verdict ${jv.verdict} au lieu de PASS`
+        : Object.entries(bonnesLignes).map(([nom, l]) => { const w = de(jv, nom); return w.length === 1 && w[0].sev === 'warn' && /SANS corps/.test(w[0].msg) && w[0].ligne === l && w[0].where.endsWith(nom) ? null : `${nom} : ${JSON.stringify(w.map(f => [f.sev, f.ligne]))}`; }).filter(Boolean).join(' ; ');
+    defautVert ? ko(`TF-3256 sens vert : un en-tête de clé privée sans corps (mention, fixture de 6 caractères, 63 caractères) doit être un avertissement nommé, avec sa ligne — ${defautVert}`)
+      : ok('TF-3256 sens vert : l\'en-tête de clé privée sans corps (mention en doc, fixture de 6 caractères en chaîne JSON, frontière de 63 caractères) est un avertissement qui le dit, avec sa `ligne` ; verdict PASS');
+
+    // Avec corps : toujours bloquant, quelle que soit la façon dont le corps est écrit ; la frontière est 64.
+    const rouge = path.join(tmp, 'avec-corps'); fs.mkdirSync(rouge);
+    ecrire(rouge, 'cle.pem', `${DEBUT}\n${enLignes(1600)}\n${FIN}\n`);
+    ecrire(rouge, 'frontiere-64.txt', `${DEBUT}\n${corps(64)}\n${FIN}\n`);
+    ecrire(rouge, 'sans-fin.txt', `# journal\n${DEBUT}\n${enLignes(200)}\n`);
+    ecrire(rouge, 'chaine.json', JSON.stringify({ cle: `${DEBUT}\n${enLignes(300)}\n${FIN}\n` }) + '\n');
+    ecrire(rouge, 'chiffree.pem', `${DEBUT}\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00112233445566778899AABBCCDDEEFF\n\n${enLignes(400)}\n${FIN}\n`);
+    ecrire(rouge, 'chaine-doublee.json', JSON.stringify(JSON.stringify({ cle: `${DEBUT}\n${enLignes(300)}\n${FIN}\n` })) + '\n');
+    ecrire(rouge, 'tableau.js', `const lignes = [\n  "${DEBUT}",\n${(corps(300).match(/.{1,64}/g) || []).map(l => `  "${l}",`).join('\n')}\n  "${FIN}",\n];\n`);
+    ecrire(rouge, 'citee.md', `> ${DEBUT}\n${enLignes(300, '> ')}\n> ${FIN}\n`);
+    ecrire(rouge, 'ajoutee.patch', `+${DEBUT}\n${enLignes(300, '+')}\n+${FIN}\n`);
+    ecrire(rouge, 'melange.txt', `["${DEBUT}\\nMIIEow\\n${FIN}"]\n\n${DEBUT}\n${enLignes(300)}\n${FIN}\n`);
+    const attendues = { 'cle.pem': 1, 'frontiere-64.txt': 1, 'sans-fin.txt': 2, 'chaine.json': 1, 'chaine-doublee.json': 1, 'tableau.js': 2, 'chiffree.pem': 1, 'citee.md': 1, 'ajoutee.patch': 1, 'melange.txt': 3 };
+    const jr = jouer(rouge, sansGitleaks);
+    const defautRouge = !jr ? 'sortie illisible'
+      : jr.verdict !== 'FAIL' ? `verdict ${jr.verdict} au lieu de FAIL`
+        : Object.entries(attendues).map(([nom, l]) => { const b = de(jr, nom).filter(f => f.sev === 'bloquant'); return b.length === 1 && b[0].ligne === l && /clé privée/.test(b[0].msg) ? null : `${nom} : ${JSON.stringify(de(jr, nom).map(f => [f.sev, f.ligne]))}`; }).filter(Boolean).join(' ; ');
+    defautRouge ? ko(`TF-3256 sens rouge : une vraie forme de clé (corps de 64 caractères ou plus) doit rester bloquante, à sa ligne — ${defautRouge}`)
+      : ok(`TF-3256 sens rouge : ${Object.keys(attendues).length} vraies formes de clé restent bloquantes à leur ligne (PEM ordinaire, frontière de 64 caractères, sans en-tête de fin, chaîne JSON à \\n simples et doubles, tableau de chaînes entre guillemets, RFC 1421 chiffrée, citation « > », diff « + », fixture courte puis vraie clé dans le même fichier)`);
+
+    // `ligne` et `regle` : sur l'affectation en clair et sur un format de jeton ; `where` reste le fichier seul.
+    const lignes = path.join(tmp, 'lignes'); fs.mkdirSync(lignes);
+    const JETON = ['AK', 'IA'].join('') + 'QRSTUVWXYZ234567', MDP = 'Zq8xK2mP' + '9vLw3Tn7';
+    ecrire(lignes, 'conf.txt', `# configuration\n# de recette\npassword = "${MDP}"\nclef_aws: ${JETON}\n`);
+    const jl = jouer(lignes, sansGitleaks), cl = de(jl, 'conf.txt');
+    const aff = cl.find(f => /affectation/.test(f.msg)), aws = cl.find(f => /AWS/.test(f.msg));
+    !jl ? ko('TF-3256 `ligne` : sortie illisible')
+      : !aff || aff.sev !== 'bloquant' || aff.ligne !== 3 || aff.regle !== 'affectation-en-clair' || !aws || aws.ligne !== 4 || aws.regle !== undefined || /:\d+$/.test(aff.where) || !aff.where.endsWith('conf.txt')
+        ? ko(`TF-3256 \`ligne\` : affectation ${JSON.stringify(aff && [aff.sev, aff.ligne, aff.regle])}, clé AWS ${JSON.stringify(aws && [aws.sev, aws.ligne, aws.regle])} — attendu ligne 3 et règle affectation-en-clair, ligne 4 sans règle`)
+        : ok('TF-3256 `ligne` : l\'affectation en clair (ligne 3, règle `affectation-en-clair`) et la clé AWS (ligne 4, sans règle : jamais acceptable) portent leur ligne ; `where` reste le fichier seul');
+    const sansValeur = !JSON.stringify(jl).includes(MDP) && !JSON.stringify(jl).includes(JETON);
+    !sansValeur ? ko('TF-3256 : la sortie de l\'oracle répète une valeur') : ok('TF-3256 : la sortie de l\'oracle ne répète aucune valeur (ni le mot de passe ni la clé AWS)');
+
+    // Point 2 : `generic-api-key` de gitleaks dans un fichier de test, avec un gitleaks simulé qui rend le rapport voulu.
+    if (process.platform !== 'win32') ok('TF-3256 gitleaks simulé : banc non joué hors Windows (copie de node nommée gitleaks.exe) — rien n\'est dit prouvé ici');
+    else {
+      const sys32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+      const faux = path.join(tmp, 'faux-gitleaks'); fs.mkdirSync(faux);
+      fs.copyFileSync(process.execPath, path.join(faux, 'gitleaks.exe'));
+      const precharge = path.join(faux, 'precharge.cjs');
+      fs.writeFileSync(precharge, [
+        'const fs = require("node:fs"), path = require("node:path");',
+        'if (path.basename(process.argv[1] || "") === "detect") {',
+        '  const a = process.argv.slice(2), val = n => a[a.indexOf(n) + 1];',
+        '  const entrees = JSON.parse(fs.readFileSync(process.env.FAUX_GITLEAKS_RAPPORT, "utf8"));',
+        '  const lus = entrees.map(e => ({ RuleID: e.RuleID, File: path.join(val("-s"), e.File), StartLine: e.StartLine, Match: "", Secret: "" }));',
+        '  fs.writeFileSync(val("--report-path"), JSON.stringify(lus));',
+        '  process.exit(lus.length ? 1 : 0);',
+        '}', ''].join('\n'));
+      const sansPath = e => { const c = { ...process.env, ...e }; for (const k of Object.keys(c)) if (k.toLowerCase() === 'path') delete c[k]; return c; };
+      const rapport = (nom, entrees) => { const f = path.join(faux, nom + '.json'); fs.writeFileSync(f, JSON.stringify(entrees)); return { ...sansPath({ NODE_OPTIONS: '--require=' + precharge.split(path.sep).join('/'), FAUX_GITLEAKS_RAPPORT: f }), PATH: faux + ';' + sys32 }; };
+      const dos = path.join(tmp, 'gitleaks'); fs.mkdirSync(dos);
+      for (const f of ['tests/unit/a.test.js', 'fixtures/jeton.json', 'src/config.js', 'src/tests-utils.js', 'docs/notes.md']) ecrire(dos, f, 'rien a signaler\n');
+      const G = (r, l) => ({ RuleID: r, File: l[0], StartLine: l[1] });
+      const entrees = [G('generic-api-key', ['tests/unit/a.test.js', 4]), G('generic-api-key', ['fixtures/jeton.json', 2]), G('generic-api-key', ['src/config.js', 7]),
+        G('generic-api-key', ['src/tests-utils.js', 3]), G('aws-access-token', ['tests/unit/a.test.js', 9]), G('generic-api-key', ['docs/notes.md', 5])];
+      const jg = jouer(dos, rapport('mixte', entrees));
+      const lu = (nom) => ((jg && jg.findings) || []).filter(f => /^gitleaks /.test(f.msg) && String(f.where).replace(/\\/g, '/').endsWith('/' + nom)).map(f => f.sev + (f.regle ? ':' + f.regle : ''));
+      const attenduG = { 'tests/unit/a.test.js:4': 'warn', 'fixtures/jeton.json:2': 'warn', 'src/config.js:7': 'bloquant:generic-api-key', 'src/tests-utils.js:3': 'bloquant:generic-api-key', 'tests/unit/a.test.js:9': 'bloquant:aws-access-token', 'docs/notes.md:5': 'bloquant:generic-api-key' };
+      const ecartsG = Object.entries(attenduG).filter(([k, v]) => lu(k).join() !== v);
+      !jg ? ko('TF-3256 gitleaks simulé : sortie illisible')
+        : jg.verdict !== 'FAIL' || ecartsG.length ? ko(`TF-3256 gitleaks simulé : verdict ${jg.verdict}, écarts ${JSON.stringify(ecartsG.map(([k, v]) => [k, v, lu(k)]))}`)
+          : ok('TF-3256 gitleaks simulé : `generic-api-key` dans tests/ et fixtures/ est un avertissement ; hors d\'un fichier de test (src/, docs/, un nom qui ne fait que contenir « tests »), ou pour une autre règle (aws-access-token, même dans tests/), elle reste bloquante, avec `ligne` et `regle`');
+      const dosTest = path.join(tmp, 'gitleaks-tests'); fs.mkdirSync(dosTest);
+      ecrire(dosTest, 'tests/unit/a.test.js', 'rien a signaler\n');
+      const jt = jouer(dosTest, rapport('tests-seuls', [G('generic-api-key', ['tests/unit/a.test.js', 4])]));
+      !jt ? ko('TF-3256 gitleaks simulé, tests seuls : sortie illisible')
+        : jt.verdict !== 'PASS' || !jt.findings.some(f => f.sev === 'warn' && /TF-3256/.test(f.msg) && f.ligne === 4) ? ko(`TF-3256 gitleaks simulé, tests seuls : verdict ${jt.verdict} — ${JSON.stringify(jt.findings).slice(0, 200)}`)
+          : ok('TF-3256 gitleaks simulé : une `generic-api-key` dans un seul fichier de test rend PASS, l\'avertissement nommé (TF-3256) à sa ligne');
+    }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
 // TF-3005 (lot Produit-82 20261201m, RT-109, récidive de TF-1056 à 1061) — G10 SUR LE DOM APRÈS EXÉCUTION. Joué sur la page telle que
 // le navigateur la rend, oracle-filtres-tableau voyait le panneau que le composant table-filters pose dans l'en-tête de chaque colonne
 // (input.tf-search, cases input.tf-opt) comme un second contrôle de filtre : « 2 contrôles pour une seule colonne ». La recette ne disait

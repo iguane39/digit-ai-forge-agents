@@ -13,7 +13,7 @@ description: >
   juger un livrable par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un
   produit (→ integre-openai-gemini).
 metadata:
-  version: "1.16.1"
+  version: "1.17.0"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir, dessiner et transcrire
@@ -110,7 +110,7 @@ relecteur tiers ne voit ni l'analyse, ni les passes précédentes, ni l'auteur ;
 | `ABSENT` | agent non configuré | fait sa part, sans le signaler |
 | `REFUS` | un nom de la table des noms dans le dossier ou la consigne | relance avec `--pseudonymes <table>`, remède par défaut |
 | `REFUS` | option inconnue ou sans valeur, dossier sous un dépôt git, `--modele` contre `--effort` | corrige l'appel |
-| `REFUS` | un secret (`controle_secrets`) | le retire, ou l'écarte par `--exclure` |
+| `REFUS` | un secret (`controle_secrets`) | le retire, `--exclure`, ou `--secrets-acceptes` (valeur factice) |
 | `NON_VERIFIE` | sonde `etat --verifier` en échec (session expirée, clé d'API) | fait sa part, dit le motif |
 | `FAIL` | délai atteint (`delai_atteint`) | `trio.mjs` relance une fois à délai doublé, sinon fait seul |
 | `PARTIEL` | relecture sans preuve de lecture : aucun extrait vérifié | relance une fois (`trio.mjs` le fait), sinon relit seul |
