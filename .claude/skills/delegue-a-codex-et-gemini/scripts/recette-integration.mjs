@@ -128,6 +128,10 @@ const fauxAgent = (role) => [
   "if (mode === 'relire-avert') rendre(JSON.stringify({ note_sur_100: 65, fichiers_lus: ['doc.md'], propositions: [3, 4, 5, 6, 8].map((n) => constat('Constat de la ligne ' + n, 'mineur', n)).concat([{ titre: 'Constat à l\\'extrait inventé', gravite: 'mineur', fichier: 'doc.md', ligne: 10, extrait: 'Cette phrase n\\'existe nulle part dans le document relu.' }]) }));",
   "if (mode === 'aveu' || (mode === 'aveu-puis-ok' && essai === 1)) rendre(JSON.stringify({ defauts: [], erreur: 'je n\\'ai pas pu lire le dossier confié' }));",
   "if (mode === 'aveu-puis-ok') rendre(lu());",
+  "// T8 (revue 20261217a) : une réponse sans JSON (statut « json illisible ») ou, chez Antigravity, une sortie qui n'est pas l'enveloppe attendue",
+  "// (statut « erreur de protocole »), jusqu'à l'essai N compris ; l'essai suivant rend un JSON valide.",
+  "if (mode === 'illisible-jusqu-a') rendre(essai <= Number(param || 1) ? 'Voici mon analyse en prose, sans aucun JSON.' : lu());",
+  "if (mode === 'protocole-jusqu-a') { if (ROLE === 'antigravity' && essai <= Number(param || 1)) { process.stdout.write('ceci n\\'est pas une enveloppe JSON'); process.exit(0); } rendre(lu()); }",
   "if (mode === 'sans-preuve-puis-ok') rendre(essai === 1 ? JSON.stringify({ relecteur: ROLE, note_sur_100: 0, propositions: [] }) : lu());",
   "if (mode === 'vide-puis-ok') rendre(essai === 1 ? JSON.stringify({ note_sur_100: 0, propositions: [] }) : lu());",
   "if (mode === 'modifie-entree') { fs.appendFileSync(path.join(dossier, 'doc.md'), '\\nmodifié par le relecteur\\n'); const j = JSON.parse(lu()); j.erreur = 'j\\'ai dû corriger doc.md pour le lire'; rendre(JSON.stringify(j)); }",
@@ -359,6 +363,34 @@ check("V7 ROUGE→VERT : le résumé recopie l'avertissement des extraits (noms 
   ok(sq.alerte_noms && y && y.alerte_noms === sq.alerte_noms, `résumé ${JSON.stringify(y)} ; lanceur ${sq.alerte_noms}`);
 });
 
+// ——— T8 (revue 20261217a) : une relecture au JSON illisible ou à l'enveloppe en erreur de protocole se relance une fois ———
+check("T8 ROUGE→VERT : un JSON illisible (statut « json illisible ») au premier essai se relance une fois et rend PASS au 2e essai, la relance dite dans le résumé", () => {
+  const p = poste({ env: { INTEG_CODEX: "illisible-jusqu-a:1" }, agents: ["codex"] });
+  const r = p.trio("relire", RELIRE);
+  const x = r.j.agents && r.j.agents.codex;
+  ok(x && x.verdict === "PASS" && x.essais === 2 && /illisible/.test(x.relance || "") && p.gestes("codex").length === 2, `${resume(r)} ; gestes ${p.gestes("codex").length}`);
+});
+check("T8 ROUGE→VERT : une erreur de protocole d'Antigravity (sortie qui n'est pas l'enveloppe) au premier essai se relance une fois et rend PASS au 2e essai", () => {
+  const p = poste({ env: { INTEG_AGY: "protocole-jusqu-a:1" }, agents: ["antigravity"] });
+  const r = p.trio("relire", RELIRE);
+  const x = r.j.agents && r.j.agents.antigravity;
+  ok(x && x.verdict === "PASS" && x.essais === 2 && /protocole/.test(x.relance || "") && p.gestes("antigravity").length === 2, `${resume(r)} ; gestes ${p.gestes("antigravity").length}`);
+});
+check("T8 : la relance reste unique — un JSON illisible aux 2 essais rend FAIL après 2 gestes, jamais 3", () => {
+  const p = poste({ env: { INTEG_CODEX: "illisible-jusqu-a:9" }, agents: ["codex"] });
+  const r = p.trio("relire", RELIRE);
+  const x = r.j.agents && r.j.agents.codex;
+  ok(x && x.verdict === "FAIL" && x.statut === "json illisible" && x.essais === 2 && p.gestes("codex").length === 2, `${resume(r)} ; gestes ${p.gestes("codex").length}`);
+});
+check("T8 ROUGE→VERT : --relancer remet le compteur de relances à 0 — l'agent relancé à la main garde sa relance automatique (illisible aux essais 1 à 3 : FAIL en 2 essais, puis --relancer : essai 3 illisible, relance automatique, PASS au 4e)", () => {
+  const p = poste({ env: { INTEG_CODEX: "illisible-jusqu-a:3" }, agents: ["codex"] });
+  const r1 = p.trio("relire", RELIRE);
+  ok(r1.j.agents && r1.j.agents.codex.verdict === "FAIL" && r1.j.agents.codex.essais === 2, `1er lancement : ${resume(r1)}`);
+  const r2 = p.trio("relire", [...RELIRE, "--relancer", "codex"]);
+  const x = r2.j.agents && r2.j.agents.codex;
+  ok(x && x.verdict === "PASS" && x.essais === 4 && /illisible/.test(x.relance || "") && p.gestes("codex").length === 4, `${resume(r2)} ; gestes ${p.gestes("codex").length} ; ${r2.err.slice(-200)}`);
+});
+
 // ——— V18 : la commande du Trio vérifie l'abonnement avant de lancer ———
 check("V18 ROUGE→VERT : Antigravity sans dernier succès passe par etat --verifier ; sa sonde échoue : il n'est pas lancé, sa part revient à Claude, le motif de la sonde est dans la sortie", () => {
   const p = poste({ succes: ["codex"], env: { INTEG_AGY_SONDE: "echec" } });
@@ -473,6 +505,36 @@ check("T4 ROUGE→VERT : de bout en bout contre le vrai lanceur, les titres de t
   // Le titre d'un groupe est celui du premier membre de la gravité retenue : le titre de Claude pour le constat commun, celui d'un tiers pour le constat qu'il est seul à voir.
   ok(j.constats.some((x) => /vu par \[masqué\]$/.test(x.titre)), `titres de la sortie standard : ${JSON.stringify(j.constats.map((x) => x.titre))}`);
   ok(/Titre : \[masqué\] et \[masqué\] laissent passer un délai trop court \(\[masqué\]\)/.test(lectures["détail"]), "le détail ne masque pas le titre d'un tiers en entier");
+});
+
+// ——— T6 (revue 20261217a) : le journal d'arbitrage se clôt sur la vraie confrontation d'un vrai relire du Trio ———
+check("T6 ROUGE→VERT : trio.mjs relire, la commande de confrontation de la consigne, puis confronter.mjs --clore sur la confrontation obtenue : une ligne dans le journal d'arbitrage du poste jetable (sans chemin ni titre), que --bilan agrège par membre", () => {
+  const p = poste({ env: { AGENT_TIERS_JOURNAL: null } });
+  const r = p.trio("relire", RELIRE);
+  ok(r.j.verdict === "PASS", resume(r));
+  const k = r.j.consigne || "", i = k.indexOf("node ");
+  const jetons = [...k.slice(i + 5).matchAll(/"([^"]*)"|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1] : m[2]));
+  const claude = join(p.H, "claude.json"), confDefaut = join(p.H, "confrontation.json");
+  writeFileSync(claude, JSON.stringify({ propositions: [{ titre: "La règle de relecture à charge reste vague", gravite: "majeur", fichier: "doc.md", ligne: 3, extrait: LIGNES_DOC[2] }] }));
+  const valeurs = { "--claude": claude, "--md": join(p.H, "tableau.md"), "--sortie": confDefaut };
+  const commande = jetons.map((t, n) => (/^<.*>$/.test(t) ? valeurs[jetons[n - 1]] || `emplacement inattendu ${t}` : t));
+  // Fusion du premier lot de la revue 20261217a : depuis T3, la commande prérenseigne --sortie sous le dossier de travail ; la confrontation se lit là où la commande l'écrit.
+  const iSortie = commande.indexOf("--sortie"), conf = iSortie >= 0 ? commande[iSortie + 1] : confDefaut;
+  const c = spawnSync(process.execPath, commande, { encoding: "utf8", env: p.env, timeout: 120000 });
+  ok(c.status === 0, `confrontation : exit ${c.status} ${String(c.stderr || "").slice(-200)}`);
+  const groupes = JSON.parse(readFileSync(conf, "utf8")).constats;
+  ok(groupes.length >= 2, `la confrontation compte ${groupes.length} groupe(s)`);
+  const arbitrage = join(p.H, "arbitrage.json");
+  writeFileSync(arbitrage, JSON.stringify({ demande: p.etat().demande, groupes: groupes.map((g, n) => ({ n: g.n, decision: n === 0 ? "écarté" : "retenu", gravite: g.gravite })) }));
+  const k2 = spawnSync(process.execPath, [join(ICI, "confronter.mjs"), "--clore", arbitrage, "--confrontation", conf], { encoding: "utf8", env: p.env, timeout: 60000 });
+  let j = {}; try { j = JSON.parse(k2.stdout); } catch { /* jugé ci-dessous */ }
+  ok(k2.status === 0 && j.verdict === "PASS" && j.ligne && j.ligne.groupes === groupes.length && j.ligne.demande === p.etat().demande, `clore : exit ${k2.status} ${k2.stdout.slice(0, 300)}`);
+  const f = join(p.env.FORGE_UTILISATEUR_DIR, "agents-tiers-arbitrage.jsonl");
+  ok(existsSync(f) && readFileSync(f, "utf8").split("\n").filter(Boolean).length === 1 && !/doc\.md|relecture à charge|[A-Za-z]:[\\/]/.test(readFileSync(f, "utf8")), "le journal d'arbitrage n'a pas exactement une ligne sans chemin ni titre");
+  const b = spawnSync(process.execPath, [join(ICI, "confronter.mjs"), "--bilan"], { encoding: "utf8", env: p.env, timeout: 60000 });
+  let jb = {}; try { jb = JSON.parse(b.stdout); } catch { /* jugé ci-dessous */ }
+  const m = jb.par_geste && jb.par_geste.relire && jb.par_geste.relire.par_membre;
+  ok(b.status === 0 && jb.lignes === 1 && m && m.claude && m.codex && m.antigravity && m.claude.vus === 1, `bilan : exit ${b.status} ${b.stdout.slice(0, 300)}`);
 });
 
 // ——— TF-3253 : l'annexe projet/ traverse trio.mjs et le vrai lanceur jusqu'à l'agent, puis revient par le contrôle des extraits et le journal ———

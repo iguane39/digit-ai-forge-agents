@@ -377,3 +377,33 @@ qui demande encore un `--exclure`. Avec ce seul `--exclure` et 5 entrées d'acce
 La 1.16.1, publiée pendant le lot, portait `SKILL.md` à 12 356 octets, au-delà de la borne de 12 000 que juge le cas T26 de
 `recette-trio.mjs`. Le détail de D-298 (b) passe dans `references/lanceur.md`, section « Clé d'API et dépense », et 2 rappels
 d'origine déjà écrits ici quittent `SKILL.md`, qui pèse 11 977 octets en 1.17.0.
+
+## Version 1.18.0 : le Trio challengé une troisième fois, premier lot (revue 20261217a du pilot, 17/12/2026)
+
+Le porteur a demandé le 17/12/2026 : « Maintenant que le Trio est pleinement opérationnel, challenge le Trio par le Trio pour
+identifier les corrections, évvolutions et/ou améliorations possibles du Trio. » La revue `20261217a` du pilot a retenu 25
+propositions, T1 à T25 ; le porteur a répondu « A1 & A2 » : le premier lot (T1 à T8), puis le second. Cette version porte le
+premier lot, corrigé par 3 agents en parallèle puis fusionné ; chaque sujet a son cas de recette, rouge avant et vert après.
+
+- **T1 (grave).** `concevoir --json` : une réponse finale illisible ne fait plus échouer un geste dont les fichiers sont écrits. Le
+  journal comptait 5 conceptions sur 5 en FAIL « json illisible », chacune avec 1 à 4 fichiers écrits. Le geste suit désormais le
+  contrôle des livrables et les oracles de design, avec un avertissement ; sans fichier écrit, FAIL avec un motif.
+- **T2.** `trio.mjs` garde l'empreinte SHA-256 de la réponse de Claude (`--reponse-claude`) avant le lancement des agents, refuse une
+  réponse rangée dans l'entrée, et `confronter.mjs --etat` refuse une réponse modifiée après le lancement.
+- **T3.** `confronter.mjs --annexe --commit` vérifie au commit figé les extraits cités sur `projet/` ; la commande de confrontation que
+  donne `trio.mjs` est complète pour `relire` (`--correspondance`, annexe, `--etat`, `--md`, `--details`, `--sortie`) et pour `concevoir`
+  (`--variantes`).
+- **T4.** Le titre et le lieu des constats sont masqués dans le tableau et la sortie de `confronter.mjs` ; le résumé de `trio.mjs` ne
+  porte ni modèle ni compte d'extraits par agent, qui passent dans `revelation-trio.json`.
+- **T5.** `relire --annexe` : un forfait de 150 s s'ajoute au délai par défaut, calibré sur 4 paires du journal des gestes (plus grand
+  excès mesuré : 95 s) et tenu dans `references/reglages-annexe.json`.
+- **T6.** `confronter.mjs --clore` écrit une ligne par demande dans `agents-tiers-arbitrage.jsonl` (retenus, écartés, propres à chaque
+  membre, constats de l'annexe), sans chemin ni titre ; `--bilan` l'agrège par geste et par membre.
+- **T7.** Le refus de l'oracle des secrets détaille fichier, ligne, règle et remède, jamais la valeur ; `dist/`, `build/` et `.venv/`
+  sortent de l'annexe ; une liste d'exclusions par dépôt vit dans `references/reglages-annexe.json`.
+- **T8.** `trio.mjs` relance une fois en `relire` un FAIL au statut `json illisible` ou `erreur de protocole` ; `--relancer` remet à 0
+  le compteur de relances de l'agent.
+
+Restes portés au second lot : un nom de modèle masqué à l'intérieur d'un chemin, les exclusions non relayées à la confrontation, les
+réglages d'annexe et la commande de clôture absents de la sortie du Trio, et un compte rendu de conception vide qui saute le contrôle
+des livrables (TF-3047).

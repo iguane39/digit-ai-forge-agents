@@ -2,7 +2,7 @@
 lecteur: Claude, quand il lance agent-tiers.mjs, trio.mjs ou confronter.mjs et lit leur verdict ; le mainteneur du skill
 ---
 
-# Le lanceur et ses outils : options et verdicts (version 1.17.0)
+# Le lanceur et ses outils : options et verdicts (version 1.18.0)
 
 `SKILL.md` dit quand lancer et quoi faire du verdict ; ce fichier détaille chaque option et chaque verdict. Il a été relu
 contre le code fusionné de la version 1.14.0 (campagne trio-1.14 du 15/12/2026, 34 propositions V1 à V34 de la revue
@@ -274,7 +274,9 @@ ligne d'un geste à annexe seulement (TF-3253). `essai` se lit dans `AGENT_TIERS
 `demande` dans `AGENT_TIERS_DEMANDE` (null sinon), que `trio.mjs` pose ; `taille_entree_ko` et `nb_fichiers` permettent de
 calibrer les délais. Aucun chemin, aucun contenu, aucun nom.
 `AGENT_TIERS_JOURNAL=0` le coupe, et une écriture qui échoue ne change pas le verdict. Le journal mesure durées et verdicts par
-membre ; la part des constats que Claude retient se lit dans les tableaux d'arbitrage de `confronter.mjs`.
+membre ; la part des constats que Claude retient se lit dans le journal d'arbitrage (`confronter.mjs --clore` et `--bilan`, T6,
+section « confronter.mjs »). `annexe_cites` compte des fichiers consultés, pas des constats retenus : les constats posés sur
+l'annexe se lisent au journal d'arbitrage.
 
 ## trio.mjs (T13)
 
@@ -313,13 +315,14 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
 - Relaie `--delai`, `--modele` et `--effort` au lanceur (V3) ; ils ne font pas partie de la signature de la demande et peuvent
   changer d'une reprise à l'autre. Pose `AGENT_TIERS_DEMANDE` et `AGENT_TIERS_ESSAI` pour le journal (V25).
 - Lance les agents en parallèle par le lanceur, appelé en sous-processus. Relance une fois un FAIL au délai (`delai_atteint`), à
-  `--delai` égal à 2 × `delai_s`, un PARTIEL de relecture dont `preuve_lecture.ok` est faux, et un FAIL d'aveu (`aveu_erreur`) ;
-  tout autre verdict se rend tel quel, et un PARTIEL au délai garde ses livrables (V7).
+  `--delai` égal à 2 × `delai_s`, un PARTIEL de relecture dont `preuve_lecture.ok` est faux, un FAIL d'aveu (`aveu_erreur`), et, en `relire`, un FAIL au
+  statut `json illisible` ou `erreur de protocole` (T8, revue 20261217a) ; tout autre verdict se rend tel quel, et un PARTIEL au délai garde ses livrables (V7).
 - Garde l'état dans `<travail>/trio-etat.json`, version 2 : `demande`, empreintes de l'entrée et de la consigne, empreinte de
   chaque sortie. `--reprendre` (avec `--travail`) ne relance pas une tâche finie dont la sortie est intacte, relance une tâche
   interrompue ou dont la sortie a disparu ou changé, et refuse une entrée ou une consigne modifiée, un état de version 1, une
   autre demande ou une tâche dont le processus vit encore. `--relancer <agent>` relance un agent fini, en échec ou non, sur le
-  même `--travail`, l'essai suivant gardé dans `sorties/` (V8).
+  même `--travail`, l'essai suivant gardé dans `sorties/` (V8) ; le compteur de relances de cet agent repart à 0, il garde sa relance
+  automatique (T8).
 - Ressort dans `<travail>/livrables/<agent>/` l'union de `fichiers_ecrits`, des noms de `--livrables` et de `--nom` présents et
   non vides, vérifie chaque copie par empreinte, garde chaque essai dans `<travail>/sorties/`, puis retire les seules copies que
   l'exécution a créées, sauf `--garder` ; une copie non vérifiée garde le dossier de l'agent (`copies_non_verifiees`,
@@ -347,6 +350,8 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
 node confronter.mjs --claude <c.json> [--codex <x.json>] [--antigravity <g.json>] --dossier <d> [--correspondance <table>]
      [--etat <trio-etat.json>] [--annexe <dépôt git> --commit <sha>] [--sortie <f>] [--md <f>] [--details <f.md>]
 node confronter.mjs --variantes --claude <dossier> --codex <dossier> --antigravity <dossier> --sortie <dossier> [--revelation <f>]
+node confronter.mjs --clore <arbitrage.json> --confrontation <f.json>      (T6 : une ligne au journal d'arbitrage)
+node confronter.mjs --bilan                                               (T6 : le journal agrégé par geste et par membre)
 ```
 
 Lit la réponse scellée de Claude et les sorties des tiers (`<travail>/sorties/<agent>.json` ou un JSON de constats nu, qui passe
@@ -368,6 +373,28 @@ ainsi que les identifiants de `references/modeles-tiers.json` en entier (T4). Le
 introuvable ou non vérifiable, que son contrôle n'a pas pu se jouer ou qu'une source est écartée, REFUS (2) sur un usage faux.
 Une gravité « medium », « moyen » ou « modéré » est rangée en « non classé » (V31). Le regroupement est une proposition :
 l'arbitrage le corrige. L'aveugle tient entre Codex et Gemini ; Claude reconnaît ses propres titres.
+
+**Journal d'arbitrage (T6, revue 20261217a).** Une fois le tableau arbitré, `node confronter.mjs --clore <arbitrage.json>
+--confrontation <f.json>` (le `--sortie` de la confrontation, d'où il lit `revelation` : il se joue après l'arbitrage, jamais
+avant) ajoute UNE ligne par demande à `agents-tiers-arbitrage.jsonl`, à côté du journal des gestes (`FORGE_UTILISATEUR_DIR` ou
+`~/.digit-ai`), coupé par la même variable `AGENT_TIERS_JOURNAL=0` ; une écriture qui échoue ne change pas le verdict. Le fichier
+d'arbitrage, que Claude remplit :
+
+```json
+{ "geste": "relire", "demande": "<identifiant de trio-etat.json, facultatif>",
+  "groupes": [ { "n": 1, "decision": "retenu", "gravite": "grave", "annexe": false },
+               { "n": 2, "decision": "écarté" } ] }
+```
+
+`n` est le numéro du groupe du tableau ; `decision`, `retenu` ou `écarté` ; `gravite`, la gravité recomptée à la source (absente :
+celle du tableau) ; `annexe` vaut `true` quand le constat porte sur un fichier de l'annexe ; `geste` vaut `relire` par défaut.
+Chaque groupe du tableau y figure une fois : un arbitrage partiel est refusé (code 2), il fausserait le bilan par membre. La
+ligne porte `ts`, `geste`, `version_skill`, `demande`, `groupes`, `retenus`, `ecartes`, `graves_ecartes`, `vu_par`,
+`retenus_par_gravite`, `annexe {groupes, retenus}` et, par membre (`claude`, `codex`, `antigravity`), `vus`, `retenus`, `ecartes`,
+`seuls` (constats que ce membre est seul à porter), `seuls_retenus`, `annexe`, `annexe_retenus`. Aucun chemin, contenu, titre,
+étiquette ni nom de personne. `node confronter.mjs --bilan` somme le journal par geste puis par membre (`part_retenue` = retenus
+÷ vus) ; une ligne illisible se compte dans `ignorees`. Les recettes écrivent dans un `FORGE_UTILISATEUR_DIR` jetable, jamais dans
+le journal du porteur.
 
 `--variantes` (V10) tire A, B, C au hasard pour les dossiers de livrables de conception, les copie sous `<sortie>/A`, `B`, `C`
 sans `.git`, `node_modules` ni `.env*`, noms de modèle masqués dans les noms et les textes, joint les captures à 375 et 1 280 px

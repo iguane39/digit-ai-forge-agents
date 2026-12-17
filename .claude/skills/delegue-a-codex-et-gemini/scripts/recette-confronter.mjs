@@ -330,6 +330,85 @@ check("V10 ROUGE : moins de 2 dossiers, dossier absent, sortie déjà peuplée, 
   });
 }
 
+// ——— T6 (revue 20261217a) : le journal d'arbitrage (confronter.mjs --clore) et son bilan (--bilan) ———
+// Un arbitrage de 3 groupes : G1 grave vu par les 3 membres, G2 majeur vu par Claude seul, G3 mineur vu par Codex seul, posé sur l'annexe.
+// Le journal est jetable (FORGE_UTILISATEUR_DIR dans T) : la recette n'écrit jamais dans celui du porteur.
+const lotT6 = join(T, "t6"); mkdirSync(lotT6);
+const CL6 = ecrire(lotT6, "claude.json", { relecteur: "claude", propositions: [
+  { titre: "Le lanceur accepte un JSON vide", gravite: "grave", fichier: "doc.md", ligne: 10, extrait: "ligne dix du document" },
+  { titre: "Un défaut que Claude seul voit", gravite: "majeur", fichier: "seul.md", ligne: 5, extrait: "ligne cinq de seul" }] });
+const CX6 = ecrire(lotT6, "codex.json", { verdict: "PASS", geste: "relire", json: { propositions: [
+  { titre: "JSON vide accepté, constat de Codex", gravite: "grave", fichier: "doc.md", ligne: 12, extrait: "ligne dix du document" },
+  { titre: "Le module de l'annexe ne filtre pas les valeurs vides", gravite: "mineur", fichier: "projet/src/module.mjs", ligne: 3, extrait: "export function total" }] },
+  controle_extraits: { total: 2, verifies: 2, introuvables: [], non_verifiables: [] } });
+const AG6 = ecrire(lotT6, "agy.json", { verdict: "PASS", geste: "relire", json: { defauts: [
+  { titre: "Garde du JSON vide contournée", severite: "critique", fichier: "doc.md", ligne: 11, extrait: "ligne dix du document" }] },
+  controle_extraits: { total: 1, verifies: 1, introuvables: [], non_verifiables: [] } });
+const CONF6 = join(lotT6, "confrontation.json");
+const conf6 = lancer(CONFRONTER, ["--claude", CL6, "--codex", CX6, "--antigravity", AG6, "--dossier", E, "--sortie", CONF6]);
+const ENV6 = { FORGE_UTILISATEUR_DIR: join(lotT6, "poste"), AGENT_TIERS_JOURNAL: "" };
+const journal6 = () => { const f = join(ENV6.FORGE_UTILISATEUR_DIR, "agents-tiers-arbitrage.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []; };
+const clore6 = (arbitrage, env = {}) => lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-${++n}.json`, arbitrage), "--confrontation", CONF6], { ...ENV6, ...env });
+check("T6 ROUGE→VERT : confronter.mjs --clore écrit UNE ligne par demande dans le journal d'arbitrage — retenus, écartés, propres à chaque membre, gravité recomptée, constats de l'annexe — sans chemin, contenu ni nom de personne", () => {
+  ok(conf6.code === 0 && conf6.j.constats.length === 3, `confrontation de départ : exit ${conf6.code} ${JSON.stringify(conf6.j.constats)}`);
+  const num = (g) => conf6.j.constats.find((c) => c.gravite === g).n;
+  const r = clore6({ demande: "d1a2b3c4d5e6", groupes: [
+    { n: num("grave"), decision: "retenu", gravite: "grave" },
+    { n: num("majeur"), decision: "écarté", gravite: "grave" },
+    { n: num("mineur"), decision: "retenu", gravite: "majeur", annexe: true }] });
+  ok(r.code === 0 && r.j.verdict === "PASS" && r.j.mode === "clore", `clore : exit ${r.code} ${r.j.message || r.brut.slice(0, 200)}`);
+  const l = journal6();
+  ok(l.length === 1, `le journal compte ${l.length} ligne(s)`);
+  const x = l[0], m = x.par_membre;
+  ok(x.geste === "relire" && x.demande === "d1a2b3c4d5e6" && x.groupes === 3 && x.retenus === 2 && x.ecartes === 1 && x.graves_ecartes === 1, `ligne : ${JSON.stringify(x)}`);
+  ok(JSON.stringify(x.retenus_par_gravite) === JSON.stringify({ grave: 1, majeur: 1, mineur: 0, non_classe: 0 }), `gravité recomptée : ${JSON.stringify(x.retenus_par_gravite)}`);
+  ok(x.annexe.groupes === 1 && x.annexe.retenus === 1 && x.vu_par[1] === 2 && x.vu_par[3] === 1, `annexe ou vu par : ${JSON.stringify([x.annexe, x.vu_par])}`);
+  const attendu = { claude: { vus: 2, retenus: 1, ecartes: 1, seuls: 1, seuls_retenus: 0, annexe: 0, annexe_retenus: 0 },
+    codex: { vus: 2, retenus: 2, ecartes: 0, seuls: 1, seuls_retenus: 1, annexe: 1, annexe_retenus: 1 },
+    antigravity: { vus: 1, retenus: 1, ecartes: 0, seuls: 0, seuls_retenus: 0, annexe: 0, annexe_retenus: 0 } };
+  ok(Object.keys(m).sort().join() === "antigravity,claude,codex" && Object.keys(attendu).every((s) => JSON.stringify(m[s]) === JSON.stringify(attendu[s])), `par membre : ${JSON.stringify(m)}`);
+  const brut = readFileSync(join(ENV6.FORGE_UTILISATEUR_DIR, "agents-tiers-arbitrage.jsonl"), "utf8");
+  ok(!/doc\.md|seul\.md|module\.mjs|JSON vide|recette-confronter|[A-Za-z]:[\\/]/.test(brut) && !/"[A-C]"/.test(brut), `la ligne porte un chemin, un titre ou une étiquette : ${brut.slice(0, 300)}`);
+});
+check("T6 ROUGE→VERT : --bilan agrège les lignes du journal par geste puis par membre (2 demandes de relire et 1 de concevoir : 2 gestes, comptes sommés)", () => {
+  const tout = (decision, plus = {}) => ({ ...plus, groupes: conf6.j.constats.map((c) => ({ n: c.n, decision })) });
+  ok(clore6(tout("retenu")).code === 0 && clore6(tout("retenu", { geste: "concevoir" })).code === 0, "les 2 clôtures suivantes échouent");
+  const b = lancer(CONFRONTER, ["--bilan"], ENV6);
+  ok(b.code === 0 && b.j.mode === "bilan" && b.j.lignes === 3 && b.j.ignorees === 0 && Object.keys(b.j.par_geste).sort().join() === "concevoir,relire", `bilan : exit ${b.code} ${b.brut.slice(0, 300)}`);
+  const r = b.j.par_geste.relire;
+  ok(r.demandes === 2 && r.groupes === 6 && r.retenus === 5 && r.ecartes === 1 && r.graves_ecartes === 1 && r.annexe.groupes === 1, `relire : ${JSON.stringify([r.demandes, r.groupes, r.retenus, r.ecartes, r.graves_ecartes, r.annexe])}`);
+  ok(JSON.stringify(r.retenus_par_gravite) === JSON.stringify({ grave: 2, majeur: 2, mineur: 1, non_classe: 0 }), `gravités : ${JSON.stringify(r.retenus_par_gravite)}`);
+  const c = r.par_membre.claude, x = r.par_membre.codex, a = r.par_membre.antigravity;
+  ok(c.vus === 4 && c.retenus === 3 && c.ecartes === 1 && c.seuls === 2 && c.seuls_retenus === 1 && c.part_retenue === 0.75 && c.demandes === 2, `claude : ${JSON.stringify(c)}`);
+  ok(x.vus === 4 && x.retenus === 4 && x.seuls === 2 && x.seuls_retenus === 2 && x.annexe === 1 && x.annexe_retenus === 1 && x.part_retenue === 1, `codex : ${JSON.stringify(x)}`);
+  ok(a.vus === 2 && a.retenus === 2 && a.seuls === 0 && a.part_retenue === 1, `antigravity : ${JSON.stringify(a)}`);
+  ok(b.j.par_geste.concevoir.demandes === 1 && b.j.par_geste.concevoir.groupes === 3, `concevoir : ${JSON.stringify(b.j.par_geste.concevoir)}`);
+});
+check("T6 ROUGE : un arbitrage qui laisse un groupe sans décision, nomme un groupe absent, le répète, décide autrement que retenu ou écarté, ou donne un geste inconnu : refus en code 2, rien d'écrit au journal", () => {
+  const avant = journal6().length, ns = conf6.j.constats.map((c) => c.n);
+  const cas = { "groupe sans décision": { groupes: ns.slice(1).map((k) => ({ n: k, decision: "retenu" })) },
+    "groupe absent de la confrontation": { groupes: [...ns.map((k) => ({ n: k, decision: "retenu" })), { n: 99, decision: "retenu" }] },
+    "groupe répété": { groupes: [...ns.map((k) => ({ n: k, decision: "retenu" })), { n: ns[0], decision: "écarté" }] },
+    "décision inconnue": { groupes: ns.map((k) => ({ n: k, decision: "peut-être" })) },
+    "geste inconnu": { geste: "deviner", groupes: ns.map((k) => ({ n: k, decision: "retenu" })) },
+    "demande en chemin": { demande: "C:\\Users\\x\\travail", groupes: ns.map((k) => ({ n: k, decision: "retenu" })) } };
+  // Le refus doit venir de la bonne cause : un message qui nomme le défaut, pas l'option inconnue d'un script qui ne connaît pas --clore.
+  const cause = { "groupe sans décision": /ne couvre pas/, "groupe absent de la confrontation": /n'existe pas/, "groupe répété": /deux fois/, "décision inconnue": /decision/, "geste inconnu": /geste/, "demande en chemin": /demande/ };
+  for (const [nom, a] of Object.entries(cas)) { const r = clore6(a); ok(r.code === 2 && r.j.verdict === "REFUS" && cause[nom].test(r.j.message || ""), `${nom} : exit ${r.code} ${r.brut.slice(0, 200)}`); }
+  ok(lancer(CONFRONTER, ["--clore", join(lotT6, "absent.json"), "--confrontation", CONF6], ENV6).code === 2, "arbitrage absent accepté");
+  ok(lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-${++n}.json`, { groupes: [] })], ENV6).code === 2, "--confrontation absent accepté");
+  ok(lancer(CONFRONTER, ["--bilan", "--clore", "x"], ENV6).code === 2, "--bilan avec --clore accepté");
+  ok(journal6().length === avant, `le journal a grandi malgré les refus : ${avant} → ${journal6().length}`);
+});
+check("T6 : AGENT_TIERS_JOURNAL=0 coupe le journal d'arbitrage comme celui des gestes — la clôture passe, la ligne est rendue, rien n'est écrit ; sans journal, le bilan est vide et le dit", () => {
+  const avant = journal6().length;
+  const r = clore6({ groupes: conf6.j.constats.map((c) => ({ n: c.n, decision: "retenu" })) }, { AGENT_TIERS_JOURNAL: "0" });
+  ok(r.code === 0 && r.j.journal === null && /AGENT_TIERS_JOURNAL=0/.test(r.j.motif || "") && r.j.ligne.groupes === 3, `journal coupé : exit ${r.code} ${r.brut.slice(0, 300)}`);
+  ok(journal6().length === avant, "une ligne s'est écrite malgré AGENT_TIERS_JOURNAL=0");
+  const vide = lancer(CONFRONTER, ["--bilan"], { FORGE_UTILISATEUR_DIR: join(lotT6, "poste-vide") });
+  ok(vide.code === 0 && vide.j.lignes === 0 && /aucune ligne/.test(vide.j.motif || ""), `bilan vide : ${vide.brut.slice(0, 200)}`);
+});
+
 rmSync(T, { recursive: true, force: true });
 console.log(`confronter-l2b : ${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

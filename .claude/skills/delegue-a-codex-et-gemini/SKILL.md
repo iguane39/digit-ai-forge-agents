@@ -13,7 +13,7 @@ description: >
   juger un livrable par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un
   produit (→ integre-openai-gemini).
 metadata:
-  version: "1.17.0"
+  version: "1.18.0"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir, dessiner et transcrire
@@ -55,7 +55,7 @@ résultat par l'oracle du domaine.
 | du code | le code et ses commits | `relire` du diff copié dans le dossier jetable, en lecture seule |
 
 **La voie par défaut d'une demande au Trio est `trio.mjs` (T13)** : sonde, copie, agents en parallèle, une relance (délai,
-preuve de lecture absente, aveu), reprise (`--reprendre`, `--relancer <agent>`), livrables ressortis. Le Trio compte pour 3
+preuve de lecture absente, aveu, JSON illisible), reprise (`--reprendre`, `--relancer <agent>`), livrables ressortis. Le Trio compte pour 3
 concepteurs ; la restitution dit qui fait quoi.
 
 ```
@@ -73,8 +73,8 @@ Jamais pour une image, une transcription ou une note courte.
 2. `confronter.mjs`, dont la commande exacte est dans le champ `consigne` du Trio, regroupe les constats, les étiquette A, B, C
    au hasard, écarte une source en échec et passe la réponse de Claude à `verifier-extraits` ; `--details <f.md>`
    détaille chaque étiquette. L'aveugle tient entre Codex et Gemini : Claude reconnaît ses propres titres.
-3. Claude remplit le tableau d'arbitrage des défauts graves et majeurs (constat, source, retenu ou écarté, preuve), puis lit
-   `revelation` dans `--sortie`. Ce tableau entre dans toute restitution du Trio.
+3. Claude remplit le tableau d'arbitrage des défauts graves et majeurs (constat, source, retenu ou écarté, preuve), lit
+   `revelation`, puis `--clore`. Ce tableau entre dans toute restitution du Trio.
 4. Un défaut grave écarté par Claude remonte au porteur, avec sa preuve. Aucun constat posé sur un extrait introuvable n'est
    retenu, que l'extrait vienne de Claude ou d'un tiers.
 5. En conception, `confronter.mjs --variantes` présente les variantes sous A, B, C, tirées au hasard (captures à 375 et
