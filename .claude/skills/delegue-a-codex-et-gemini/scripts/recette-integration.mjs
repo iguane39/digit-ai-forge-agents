@@ -242,6 +242,13 @@ check("V1 ROUGE→VERT : image — l'image qu'Antigravity écrit dans son dossie
   ok(source && readFileSync(sortie).equals(readFileSync(source)), "l'image ressortie n'est pas celle du dossier d'artefacts");
   ok(existsSync(join(p.travail, "livrables", "codex", "phare.png")) && sansDossiersAgents(p), "image de Codex perdue, ou copies non retirées");
 });
+check("T23 ROUGE→VERT : image sans --entree contre le vrai lanceur : le dossier jetable vide passe la porte des noms et l'oracle des secrets, les 2 images sortent dans livrables/", () => {
+  const p = poste({ env: { INTEG_CODEX: "image-dossier:phare.png", INTEG_AGY: "image-brain" } });
+  const r = p.trio("image", ["--prompt", "un phare au crépuscule", "--nom", "phare.png"]);
+  ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${resume(r)} ${r.j.message || ""}`);
+  for (const a of ["codex", "antigravity"]) ok(existsSync(join(p.travail, "livrables", a, "phare.png")), `${a} : image perdue : ${resume(r)}`);
+  ok(sansDossiersAgents(p), "copies non retirées");
+});
 check("V1 : la sortie du lanceur compte l'image récupérée dans fichiers_ecrits (interface 1)", () => {
   const p = poste({ env: { INTEG_AGY: "image-brain" }, agents: ["antigravity"] });
   const r = p.trio("image", IMAGE);

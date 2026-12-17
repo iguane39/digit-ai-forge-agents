@@ -76,7 +76,8 @@ export const SOURCES = ["claude", "codex", "antigravity"];
 const ORDRE_GRAVITE = { grave: 0, majeur: 1, "non classé": 2, mineur: 3 };
 // V14 : les listes d'un JSON de relecture qui ne sont pas des constats (preuve de lecture, ce que le relecteur écarte, ses sources) : un objet
 // `{nom}` de `fichiers_lus` n'est pas un constat, même quand sa clé `nom` ou `texte` ressemble à un titre.
-const LISTES_HORS_CONSTATS = new Set(["fichiers_lus", "preuves_lecture", "non_verifie", "ce_qui_tient", "constats_ecartes", "sources"]);
+// T23 (revue 20261217a) : premisses_non_verifiables et fichiers_consultes sont des listes de service du même ordre (ce que le relecteur n'a pas pu établir, ce qu'il a ouvert).
+const LISTES_HORS_CONSTATS = new Set(["fichiers_lus", "preuves_lecture", "non_verifie", "ce_qui_tient", "constats_ecartes", "sources", "premisses_non_verifiables", "fichiers_consultes"]);
 
 const premiereChaine = (n, cles) => { for (const k of cles) if (typeof n[k] === "string" && n[k].trim()) return n[k].trim(); return ""; };
 

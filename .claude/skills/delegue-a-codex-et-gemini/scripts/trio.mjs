@@ -47,7 +47,7 @@
  *   commit, motifs, puis comptes et exclusions du lanceur), jamais un compte de fichiers cités par agent.
  *
  * Usage :
- *   node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b]
+ *   node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b]   (T23 : --entree est facultatif pour image)
  *        [--pseudonymes <table>] [--correspondance <table>] [--delai <s>] [--modele <id>] [--effort <niveau>]
  *        [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]… --reponse-claude <fichier>]   (relire seulement)
  *        [--secrets-acceptes <f.json>]   (TF-3256 : les constats de l'oracle des secrets acceptés par appel, relayés aux 2 lanceurs ; voir references/lanceur.md)
@@ -127,9 +127,11 @@ for (const k of ["--consigne", "--pseudonymes", "--correspondance", "--reponse-c
 // T2 (revue 20261217a) : --reponse-claude s'admet avec toute relecture arbitrée ; --annexe l'exige toujours, --commit et --exclure ne vont qu'avec --annexe.
 if (!o["--annexe"] && (o["--commit"] || o["--exclure"])) refus("--commit et --exclure ne vont qu'avec --annexe <dépôt git> (relire)");
 if (o["--reponse-claude"] && !statSync(o["--reponse-claude"]).isFile()) refus(`--reponse-claude : un fichier est attendu (${o["--reponse-claude"]})`);
-if (!o["--entree"]) refus("--entree attendu : le dossier à confier aux agents (document à relire, brief)");
-const entree = resolve(o["--entree"]);
-if (!existsSync(entree) || !statSync(entree).isDirectory()) refus(`--entree : dossier absent (${entree})`);
+// T23 (revue 20261217a) : image n'a pas besoin d'une entrée, le geste génère un fichier d'après son prompt : sans --entree, chaque agent reçoit un dossier vide
+// (`entree` vaut null). relire et concevoir l'exigent toujours : un document à relire, un brief.
+if (!o["--entree"] && geste !== "image") refus("--entree attendu : le dossier à confier aux agents (document à relire, brief)");
+const entree = o["--entree"] ? resolve(o["--entree"]) : null;
+if (entree && (!existsSync(entree) || !statSync(entree).isDirectory())) refus(`--entree : dossier absent (${entree})`);
 if (o["--relancer"] && !AGENTS.includes(o["--relancer"])) refus("--relancer attend codex ou antigravity : l'agent fini à relancer");
 // V8 : --relancer reprend l'état comme --reprendre, et relance en plus l'agent qu'il nomme.
 const reprise = !!(o["--reprendre"] || o["--relancer"]);
@@ -140,7 +142,7 @@ const dedans = (enfant, parent) => (enfant + sep).toLowerCase().startsWith((pare
 let travail = o["--travail"] ? resolve(o["--travail"]) : null;
 // T2 : la réponse de Claude ne se range jamais dans --entree, que la copie confie aux 2 agents.
 const reponseClaude = o["--reponse-claude"] ? resolve(o["--reponse-claude"]) : null;
-if (reponseClaude && dedans(reponseClaude, entree)) refus(`aveugle de l'auteur : la réponse de Claude (${reponseClaude}) est dans --entree (${entree}), que la copie confie aux 2 agents ; elle vit hors de ce dossier`);
+if (reponseClaude && entree && dedans(reponseClaude, entree)) refus(`aveugle de l'auteur : la réponse de Claude (${reponseClaude}) est dans --entree (${entree}), que la copie confie aux 2 agents ; elle vit hors de ce dossier`);
 // TF-3253 : l'annexe projet/ du geste relire. Le commit se résout une fois, ici, et les 2 lanceurs reçoivent le même. Point 9 de la consigne du lot,
 // l'aveugle de l'auteur : le dépôt de l'annexe ne contient ni le dossier de travail (les sorties des agents, ou le dossier temporaire du poste où il
 // naîtra) ni la réponse de Claude, sinon un commit peut les porter jusqu'aux tiers. Ce contrôle passe avant celui d'un --travail sous git.
@@ -159,7 +161,7 @@ if (o["--annexe"]) {
 if (travail) {
   const depot = sousDepot(travail);
   if (depot) refus(`--travail sous un dépôt git (${depot}) : un dossier jetable hors de tout dépôt est attendu`);
-  if (dedans(travail, entree) || dedans(entree, travail)) refus("--travail et --entree ne s'emboîtent pas : la copie de l'entrée se ferait dans elle-même");
+  if (entree && (dedans(travail, entree) || dedans(entree, travail))) refus("--travail et --entree ne s'emboîtent pas : la copie de l'entrée se ferait dans elle-même");
   // V21 : un premier lancement ne travaille que dans un dossier absent ou vide ; rien de ce qu'un dossier existant porte n'est effacé.
   if (existsSync(travail) && !statSync(travail).isDirectory()) refus(`--travail n'est pas un dossier (${travail})`);
   if (!reprise && existsSync(travail) && !existsSync(join(travail, "trio-etat.json")) && readdirSync(travail).length)
@@ -208,7 +210,7 @@ const signature = { geste, entree, consigne: o["--consigne"] ? resolve(o["--cons
   ...(reponseClaude ? { reponse_claude: reponseClaude } : {}),
   // TF-3256 : les constats de l'oracle des secrets acceptés par appel font partie de la demande ; sans l'option, la signature reste celle d'avant.
   ...(o["--secrets-acceptes"] ? { secrets_acceptes: resolve(o["--secrets-acceptes"]) } : {}) };
-const empreintes = { entree: empreinteEntree(entree), consigne: signature.consigne ? empreinte(signature.consigne) : null };
+const empreintes = { entree: entree ? empreinteEntree(entree) : null, consigne: signature.consigne ? empreinte(signature.consigne) : null };
 // T2 : le sceau de la réponse de Claude, relevé ici, écrit dans l'état avant le lancement du premier agent ; confronter.mjs --etat le contrôle.
 const sceauClaude = reponseClaude ? { chemin: reponseClaude, empreinte: empreinte(reponseClaude), scelle_le: new Date().toISOString() } : null;
 let etat = null;
@@ -405,7 +407,7 @@ async function tache(agent) {
     // la copie se note dans l'état avant de commencer, pour qu'une interruption en pleine copie la laisse reconnaissable.
     rmSync(dossierAgent, { recursive: true, force: true });
     t.copie = { git: 0, env: 0, liens: 0 }; copiesCreees.add(agent); ecrireEtat();
-    copier(entree, dossierAgent, t.copie);
+    if (entree) copier(entree, dossierAgent, t.copie); else mkdirSync(dossierAgent, { recursive: true });   // T23 : image sans entrée, un dossier vide
     t.copie.env += retirerEnv(dossierAgent);
     t.etat = "en_cours"; t.essais += 1; t.debut = new Date().toISOString(); ecrireEtat();
     const s = await lancerAgent(agent, dossierAgent, t.essais, delaiRelance);

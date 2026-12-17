@@ -118,6 +118,15 @@ check("V14 ROUGE→VERT : extraireConstats ignore fichiers_lus, preuves_lecture,
   const c = extraireConstats(json);
   ok(c.length === 1 && c[0].titre === "Le seul constat", `constats lus : ${JSON.stringify(c.map((x) => x.titre))}`);
 });
+check("T23 ROUGE→VERT : extraireConstats ignore aussi premisses_non_verifiables et fichiers_consultes, des listes de service dont un élément porte un titre, un texte ou un nom", () => {
+  const json = { propositions: [{ titre: "Le seul constat", gravite: "grave" }],
+    premisses_non_verifiables: [{ texte: "une prémisse que le relecteur n'a pas vérifiée" }, { description: "une autre prémisse", fichier: "doc.md", ligne: 3 }],
+    fichiers_consultes: [{ nom: "doc.md" }, { titre: "Un fichier consulté qui porte un titre", fichier: "autre.md", ligne: 1 }] };
+  const c = extraireConstats(json);
+  ok(c.length === 1 && c[0].titre === "Le seul constat", `constats lus : ${JSON.stringify(c.map((x) => x.titre))}`);
+  // Le contrôle : une liste de constats d'un autre nom reste lue (la liste de service n'est pas une porte ouverte sur toute clé inconnue).
+  ok(extraireConstats({ defauts: [{ titre: "Un défaut" }], fichiers_consultes: [{ nom: "x.md" }] }).length === 1 && extraireConstats({ observations: [{ titre: "A" }, { titre: "B" }] }).length === 2, "une liste de constats ordinaire n'est plus lue");
+});
 const lotV14 = join(T, "v14"); mkdirSync(lotV14);
 const CL14 = ecrire(lotV14, "claude.json", { propositions: [{ titre: "Défaut de Claude", gravite: "majeur", fichier: "doc.md", ligne: 10, extrait: "ligne dix du document" }] });
 const CX14 = ecrire(lotV14, "codex.json", { propositions: [{ titre: "Défaut de Codex", gravite: "majeur", fichier: "doc.md", ligne: 11, extrait: "citation introuvable du fichier" }] });
