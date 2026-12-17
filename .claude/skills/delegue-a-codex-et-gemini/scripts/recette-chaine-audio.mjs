@@ -749,6 +749,52 @@ check("B16 ROUGE→VERT : « deux cent quarante-sept mille » contre « 247 000 
   const faux = mesurer({ tours: [{ t: "00:00", locuteur: "Alice", texte: "Le budget est de 247 000 dollars, le 17 mai, pour un an." }] }, ref);
   ok(faux.j.mots_hors_nombres.substitutions === 1 && faux.j.mots_hors_nombres.wer === 0.1, `un mot faux hors nombres reste compté : ${JSON.stringify(faux.j.mots_hors_nombres)}`);
 });
+// T17 (revue 20261217a) : le taux hors nombres retire les nombres des deux côtés, donc « 5 000 euros » et « 50 000 euros » y sont identiques. La mesure
+// `valeurs` lit les montants, dates, pourcentages, durées et nombres (chiffres ou lettres) et les compare à côté, sans toucher aux deux taux.
+const un = (texte) => ({ tours: [{ t: "00:00", locuteur: "Alice", texte }] });
+check("T17 (revue 20261217a) ROUGE→VERT : « 5 000 euros » contre « 50 000 euros » : 0 erreur au taux hors nombres, 1 erreur de valeur (1 substitution, un montant) ; les taux de mots ne changent pas de forme", () => {
+  const r = mesurer(un("Le budget est de 50 000 euros."), un("Le budget est de 5 000 euros."));
+  ok(r.code === 0 && r.j.mots_hors_nombres.wer === 0, `taux hors nombres : ${JSON.stringify(r.j.mots_hors_nombres)}`);
+  const v = r.j.valeurs;
+  ok(v && v.reference === 1 && v.hypothese === 1 && v.substitutions === 1 && v.omissions === 0 && v.insertions === 0 && v.erreurs === 1 && v.taux === 1, `valeurs : ${JSON.stringify(v)}`);
+  ok(v.par_categorie.montants.reference === 1 && v.par_categorie.montants.erreurs === 1 && v.par_categorie.dates.erreurs === 0, JSON.stringify(v.par_categorie));
+  ok(JSON.stringify(v.ecarts) === JSON.stringify([{ categorie: "montants", type: "substitution", reference: "5000 eur", hypothese: "50000 eur" }]), JSON.stringify(v.ecarts));
+  ok(Object.keys(r.j.mots).join() === "reference,hypothese,substitutions,omissions,insertions,wer" && Object.keys(r.j.mots_hors_nombres).join() === "reference,hypothese,substitutions,omissions,insertions,wer",
+    `les clés des taux de mots ont changé : ${Object.keys(r.j.mots)} | ${Object.keys(r.j.mots_hors_nombres)}`);
+  const juste = mesurer(un("Le budget est de 5 000 euros."), un("Le budget est de 5 000 euros."));
+  ok(juste.j.valeurs.erreurs === 0 && juste.j.valeurs.taux === 0 && juste.j.valeurs.reference === 1, JSON.stringify(juste.j.valeurs));
+});
+check("T17 (revue 20261217a) ROUGE→VERT : un nombre écrit en lettres d'un côté et en chiffres de l'autre n'est pas une erreur de valeur (montant, date, pourcentage, durée, décimal, date numérique) ; « 5000 » et « 5 000 » non plus", () => {
+  const paires = [
+    ["Le budget est de deux cent quarante-sept mille euros, le dix-sept mai, pour un an.", "Le budget est de 247 000 euros, le 17 mai, pour 1 an.", 3],
+    ["Une remise de cinq pour cent sur quatre-vingt-dix-sept jours.", "Une remise de 5 % sur 97 jours.", 2],
+    ["Nous sommes quatre-vingts, soixante et onze et mille deux cents.", "Nous sommes 80, 71 et 1 200.", 3],
+    ["Un budget de deux virgule cinq millions d'euros.", "Un budget de 2,5 millions d'euros.", 1],
+    ["La réunion aura lieu le 17/05/2026.", "La réunion aura lieu le dix-sept mai deux mille vingt-six.", 2],
+    ["Un budget de 5000 euros.", "Un budget de 5 000 euros.", 1]];
+  for (const [ref, hyp, attendu] of paires) {
+    const r = mesurer(un(hyp), un(ref));
+    ok(r.code === 0 && r.j.valeurs.erreurs === 0 && r.j.valeurs.reference === attendu && r.j.valeurs.hypothese === attendu, `« ${ref} » contre « ${hyp} » : ${JSON.stringify(r.j.valeurs)}`);
+  }
+});
+check("T17 (revue 20261217a) ROUGE→VERT : une date, un pourcentage, une unité ou une durée faux, un nombre omis ou ajouté sont comptés, par catégorie", () => {
+  const date = mesurer(un("La réunion est le 27 mai."), un("La réunion est le 17 mai.")).j.valeurs;
+  ok(date.erreurs === 1 && date.par_categorie.dates.erreurs === 1 && date.par_categorie.dates.reference === 1, `date : ${JSON.stringify(date)}`);
+  const pct = mesurer(un("Une remise de 15 %."), un("Une remise de 5 %.")).j.valeurs;
+  ok(pct.erreurs === 1 && pct.par_categorie.pourcentages.erreurs === 1, `pourcentage : ${JSON.stringify(pct)}`);
+  const unite = mesurer(un("Un budget de 5 000 dollars."), un("Un budget de 5 000 euros.")).j.valeurs;
+  ok(unite.erreurs === 1 && unite.substitutions === 1 && unite.par_categorie.montants.erreurs === 1, `unité : ${JSON.stringify(unite)}`);
+  const duree = mesurer(un("Un délai de 4 semaines."), un("Un délai de 4 jours.")).j.valeurs;
+  ok(duree.erreurs === 1 && duree.par_categorie.durees.erreurs === 1, `durée : ${JSON.stringify(duree)}`);
+  const omis = mesurer(un("Un délai de 3 jours."), un("Un délai de 3 jours et un budget de 5 000 euros.")).j.valeurs;
+  ok(omis.reference === 2 && omis.omissions === 1 && omis.erreurs === 1 && omis.taux === 0.5 && omis.par_categorie.montants.erreurs === 1, `omission : ${JSON.stringify(omis)}`);
+  const ajoute = mesurer(un("Un délai de 3 jours et un budget de 5 000 euros."), un("Un délai de 3 jours.")).j.valeurs;
+  ok(ajoute.insertions === 1 && ajoute.erreurs === 1 && ajoute.taux === 1, `insertion : ${JSON.stringify(ajoute)}`);
+  const aucune = mesurer(un("Bonjour tout le monde."), un("Bonjour tout le monde.")).j.valeurs;
+  ok(aucune.reference === 0 && aucune.erreurs === 0 && aucune.taux === null, `sans valeur : ${JSON.stringify(aucune)}`);
+  const article = mesurer(un("Un ami est là."), un("Un ami est là.")).j.valeurs;
+  ok(article.reference === 0, `« un » article ne compte pas : ${JSON.stringify(article)}`);
+});
 check("T30 ROUGE : une option inconnue, une référence absente ou sans tours, un JSON sans tours et une fenêtre hors bornes sont refusés en code 2", () => {
   const f = join(T, "h-usage.json"); writeFileSync(f, JSON.stringify({ tours: REFERENCE.tours }));
   const g = join(T, "r-usage.json"); writeFileSync(g, JSON.stringify(REFERENCE));

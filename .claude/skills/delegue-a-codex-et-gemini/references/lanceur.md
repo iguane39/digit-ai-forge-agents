@@ -450,7 +450,10 @@ leur motif. Non lus : les oracles joués hors de la passe de fichier, `oracle-a1
   `detail`, le chemin du résultat complet sur disque (V28). Les prénoms entendus (`controle.locuteurs`) y restent.
 - `mesurer-fidelite.mjs` (T30) mesure erreurs de mots, omissions, insertions, erreurs de locuteur et écarts de repère contre une
   référence annotée ; `corpus-transcription/README.md` décrit le format. Le corpus n'est pas constitué : il demande des
-  enregistrements autorisés et une annotation à l'écoute.
+  enregistrements autorisés et une annotation à l'écoute. Sa clé `valeurs` (T17, revue 20261217a) mesure à part les montants, dates,
+  pourcentages, durées et nombres, en chiffres ou en lettres : « 5 000 euros » contre « 50 000 euros » compte 1 erreur de valeur
+  et aucune dans `mots_hors_nombres`, qui reste inchangé. La bascule de la transcription à l'effort `medium` attend une mesure
+  réelle de cette fidélité (D-301 (b)).
 
 ## Variables de réglage et de recette
 

@@ -65,6 +65,8 @@ node scripts/mesurer-fidelite.mjs --hypothese <transcript.json|transcript.md> --
 `--hypothese` est le JSON du geste (`{"tours":[…]}`, repères depuis le début de la tranche) ou le Markdown assemblé (repères depuis le début de l'enregistrement). La sortie donne :
 
 - `mots` : le taux d'erreur de mots (`wer`, distance de Levenshtein par mots) avec ses substitutions, omissions et insertions ;
+- `mots_hors_nombres` : le même taux, chiffres et mots de nombre retirés des deux côtés ;
+- `valeurs` : la fidélité des montants, dates, pourcentages, durées et nombres, lus en chiffres comme en lettres et comparés à côté des deux taux de mots (« 5 000 euros » contre « 50 000 euros » : 0 erreur hors nombres, 1 erreur de valeur) ; elle rend les erreurs, leur taux, le détail par catégorie et la liste des écarts ;
 - `tours` : les tours de la référence alignés, omis, et les tours du transcript inventés ;
 - `locuteurs` : les erreurs de locuteur sur les tours alignés ;
 - `reperes` : l'écart de repère, moyen, médian et maximal ;
