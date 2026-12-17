@@ -73,7 +73,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync
 import { join, resolve, dirname, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { extraireConstats, regrouper, matrice, lanceur, masquerTiers } from "./confronter.mjs";
+import { extraireConstats, etatExtrait, regrouper, matrice, lanceur, masquerTiers } from "./confronter.mjs";
 
 const AGENTS = ["codex", "antigravity"];
 const NOMS = { codex: "Codex", antigravity: "Gemini (par Antigravity)" };
@@ -463,7 +463,8 @@ const rendus = AGENTS.filter((a) => !["ABSENT", "NON_VERIFIE"].includes(resultat
 if (geste === "relire" && o["--json"]) {
   // V13 : seules les sorties en PASS ou PARTIEL comptent ; V9 (interface 9) : des totaux, jamais un compte par agent nommé avant l'arbitrage.
   const parSource = rendus.filter((a) => ["PASS", "PARTIEL"].includes(resultats[a].verdict) && resultats[a].json && typeof resultats[a].json === "object")
-    .map((a) => ({ source: a, constats: extraireConstats(resultats[a].json) }));
+    // T11 (revue 20261217a) : le croisement suit la règle de la matrice de confronter.mjs : un accord ne se compte qu'entre extraits vérifiés, d'après le contrôle du lanceur.
+    .map((a) => ({ source: a, constats: extraireConstats(resultats[a].json).map((c) => ({ ...c, etat_extrait: etatExtrait(c, resultats[a].controle_extraits || null) })) }));
   for (const p of parSource) constatsParAgent[p.source] = p.constats.length;
   const m = matrice(regrouper(parSource), parSource.map((p) => p.source));
   croisement = { vu_par_1: m.vu_par_1, vu_par_2: m.vu_par_2, constats_total: parSource.reduce((n, p) => n + p.constats.length, 0), sources: parSource.length };

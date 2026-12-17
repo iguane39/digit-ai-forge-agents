@@ -9,7 +9,7 @@
  *
  * CE QUE FAIT LE SCRIPT. Il lit la réponse de Claude, écrite et scellée avant de lire les 2 autres, et les sorties de Codex et de
  * Gemini : un JSON de constats, ou la sortie du lanceur, dont il lit le champ `json` et le `controle_extraits`. Il regroupe les
- * constats qui parlent du même endroit (même fichier, lignes à 3 près) ou dont les titres se ressemblent, étiquette les sources
+ * constats dont les extraits sont vérifiés et dont les titres se ressemblent (T11 : le lieu seul propose, il ne compte pas), étiquette les sources
  * A, B et C au hasard, rend la matrice « vu par 1, 2 ou 3 », passe la réponse de Claude au contrôle des extraits du lanceur
  * (`agent-tiers.mjs verifier-extraits`, appelé et jamais recopié) et écrit un tableau d'arbitrage à remplir : constat, sources,
  * retenu ou écarté, preuve. La correspondance des étiquettes ne sort jamais sur la sortie standard : elle vit dans le fichier
@@ -39,8 +39,11 @@
  *   tableau, details, revelation: {fichier, consigne}} ; les comptes par étiquette ne sont que dans le fichier --sortie (champ `comptes_par_etiquette`).
  * Exit : 0 PASS · 4 PARTIEL (un extrait de Claude introuvable ou non vérifiable dès le premier, une source écartée pour son verdict FAIL ou REFUS,
  *   ou contrôle non joué : motif dit) · 2 usage refusé.
- * Non jugé : le sens d'un constat. Le regroupement est une proposition : deux constats distincts sur une même ligne se
- * regroupent, deux paraphrases sans lieu commun peuvent rester séparées ; l'arbitrage corrige le tableau, il ne le recopie pas.
+ * T11 (revue 20261217a) : un accord ne se compte qu'entre extraits VÉRIFIÉS et défauts concordants (titres proches). Un constat à l'extrait introuvable, non vérifiable, absent ou non
+ *   contrôlé, ou un rapprochement par le lieu seul (même fichier, lignes à 3 près, titres sans rapport), ne fait pas « vu par 2 » : chaque constat reste dans son groupe, marqué
+ *   `a_confirmer` avec le numéro du voisin, et le tableau le dit. La matrice et le croisement de trio.mjs comptent la même règle.
+ * Non jugé : le sens d'un constat. Le regroupement est une proposition : deux paraphrases sans lieu commun peuvent rester séparées, et deux défauts distincts aux titres
+ * proches, extraits vérifiés, se regroupent ; l'arbitrage corrige le tableau, il ne le recopie pas.
  * --variantes ne juge ni ce que montre une image (un logo, une capture qui écrit un nom de modèle), ni les octets d'un fichier non texte codé
  * autrement qu'en ASCII ou en latin1 : seuls les noms de fichier, le texte des fichiers texte et les octets ASCII des autres fichiers sont lus.
  * L'aveugle de V9 tient entre les sources : Claude reconnaît ses propres titres, et un compte par étiquette se refait en comptant les lignes du tableau.
@@ -178,18 +181,41 @@ export function proximite(c, m) {
   return t >= SEUIL_TITRE ? t : 0;
 }
 
-/** Regroupe les constats de chaque source ; un groupe porte au plus un constat par source. parSource : [{ source, constats }]. */
+/**
+ * T11 (revue 20261217a) : ce qui rapproche 2 constats, et si cela vaut accord. « lieu seul » : même lieu (fichier, lignes à ECART_LIGNES près) mais titres sans mot
+ * commun suffisant ; « lieu et titre » ou « titre » : défauts concordants. Un accord ne se compte qu'entre défauts concordants ET extraits tous deux vérifiés ;
+ * le reste est un rapprochement proposé, « à confirmer » à l'arbitrage, jamais un accord compté. Rend { accord, motif } ou null (rien ne les rapproche).
+ */
+export function rapprochement(c, m) {
+  if (!proximite(c, m)) return null;
+  const concordants = dice(mots(c.titre), mots(m.titre)) >= SEUIL_TITRE;
+  if (!concordants) return { accord: false, motif: "même lieu, titres sans rapport" };
+  if (c.etat_extrait !== "vérifié" || m.etat_extrait !== "vérifié") return { accord: false, motif: "titres concordants, extrait non vérifié" };
+  return { accord: true, motif: null };
+}
+
+/**
+ * Regroupe les constats de chaque source ; un groupe porte au plus un constat par source. parSource : [{ source, constats }], chaque constat avec son `etat_extrait`
+ * (etatExtrait ; absent, il vaut « non vérifié »). T11 : un constat ne rejoint un groupe que par un accord (`rapprochement`) ; un rapprochement qui n'en est pas un
+ * laisse le constat dans son propre groupe et pose, des 2 côtés, `a_confirmer` : [{ n, motif }], les numéros du tableau (rang dans le tri + 1).
+ */
 export function regrouper(parSource) {
-  const groupes = [];
+  const groupes = [], propositions = [];
   for (const { source, constats } of parSource) for (const c of constats) {
-    let meilleur = null, score = 0;
+    let meilleur = null, score = 0, voisin = null, scoreVoisin = 0, motifVoisin = null;
     for (const g of groupes) {
       if (g.membres.some((m) => m.source === source)) continue;
-      const s = Math.max(...g.membres.map((m) => proximite(c, m)));
-      if (s > score) { score = s; meilleur = g; }
+      for (const m of g.membres) {
+        const s = proximite(c, m);
+        if (!s) continue;
+        const r = rapprochement(c, m);
+        if (r.accord) { if (s > score) { score = s; meilleur = g; } }
+        else if (s > scoreVoisin) { scoreVoisin = s; voisin = g; motifVoisin = r.motif; }
+      }
     }
     const membre = { source, ...c };
-    if (meilleur) meilleur.membres.push(membre); else groupes.push({ membres: [membre] });
+    if (meilleur) meilleur.membres.push(membre);
+    else { const g = { membres: [membre] }; groupes.push(g); if (voisin) propositions.push({ a: g, b: voisin, motif: motifVoisin }); }
   }
   for (const g of groupes) {
     g.sources = [...new Set(g.membres.map((m) => m.source))];
@@ -198,7 +224,15 @@ export function regrouper(parSource) {
     g.lieu = lieu ? `${lieu.fichier}${lieu.ligne !== null ? `:${lieu.ligne}` : ""}` : null;
     g.titre = g.membres.find((m) => m.gravite === g.gravite).titre;
   }
-  return groupes.sort((x, y) => ORDRE_GRAVITE[x.gravite] - ORDRE_GRAVITE[y.gravite] || y.sources.length - x.sources.length);
+  groupes.sort((x, y) => ORDRE_GRAVITE[x.gravite] - ORDRE_GRAVITE[y.gravite] || y.sources.length - x.sources.length);
+  // T11 : les rapprochements proposés se disent par numéro de groupe, après le tri (le numéro du tableau est le rang + 1), des 2 côtés, un seul renvoi par groupe voisin.
+  for (const g of groupes) g.a_confirmer = [];
+  for (const { a, b, motif } of propositions) {
+    if (!a.a_confirmer.some((x) => x.groupe === b)) a.a_confirmer.push({ groupe: b, motif });
+    if (!b.a_confirmer.some((x) => x.groupe === a)) b.a_confirmer.push({ groupe: a, motif });
+  }
+  for (const g of groupes) g.a_confirmer = g.a_confirmer.map((x) => ({ n: groupes.indexOf(x.groupe) + 1, motif: x.motif })).sort((x, y) => x.n - y.n);
+  return groupes;
 }
 
 /** La matrice « vu par 1, 2 ou 3 » et, par source, le nombre de groupes qu'elle porte et de ceux qu'elle porte seule. */
@@ -284,6 +318,7 @@ export function detailMarkdown({ groupes, etiquette }) {
     "Un groupe par constat du tableau d'arbitrage, sous le même numéro ; sous chaque étiquette, ce que la source a écrit. Les mots qui nomment une source sont masqués. La correspondance des étiquettes se lit après l'arbitrage.", ""];
   groupes.forEach((g, i) => {
     out.push(`## Constat ${i + 1} (${g.gravite}) : ${v(g.titre)}`, "");
+    if (g.a_confirmer && g.a_confirmer.length) out.push(`Rapprochement à confirmer, sans accord compté : ${g.a_confirmer.map((x) => `constat n° ${x.n} (${x.motif})`).join(" ; ")}.`, "");
     for (const m of [...g.membres].sort((a, b) => etiquette[a.source].localeCompare(etiquette[b.source])))
       out.push(`### ${etiquette[m.source]}`, "", `- Titre : ${v(m.titre)}`, `- Lieu : ${v(lieu(m))}`, `- Extrait : ${v(m.extrait)}`, `- Preuve : ${v(m.preuve)}`, `- Proposition : ${v(m.correction)}`, "");
   });
@@ -296,7 +331,9 @@ export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation
   const lettres = (g) => g.sources.map((s) => etiquette[s]).sort().join(", ");
   const extraits = (g) => g.membres.map((m) => `${etiquette[m.source]} ${m.etat_extrait}`).sort().join(" ; ");
   // T4 : le titre et le lieu sont des textes de la source ; les noms de modèle et d'agent s'y masquent comme dans le détail anonyme.
-  const ligne = (g, i) => `| ${i + 1} | ${g.gravite} | ${cellule(masquer(g.titre))} | ${cellule(masquer(g.lieu || "—"))} | ${lettres(g)} | ${g.sources.length} | ${cellule(extraits(g))} |  |  |`;
+  // T11 : un rapprochement proposé qui n'est pas un accord se dit dans la cellule « Vu par » : le groupe est vu par ses seules sources d'accord, le voisin est à confirmer.
+  const vuPar = (g) => `${g.sources.length}${g.a_confirmer && g.a_confirmer.length ? ` (rapprochement à confirmer avec le n° ${g.a_confirmer.map((x) => x.n).join(", ")})` : ""}`;
+  const ligne = (g, i) => `| ${i + 1} | ${g.gravite} | ${cellule(masquer(g.titre))} | ${cellule(masquer(g.lieu || "—"))} | ${lettres(g)} | ${vuPar(g)} | ${cellule(extraits(g))} |  |  |`;
   const entete = "| N° | Gravité | Constat | Lieu | Sources | Vu par | Extraits | Retenu ou écarté | Preuve |\n|---|---|---|---|---|---|---|---|---|";
   const principaux = groupes.filter((g) => g.gravite !== "mineur"), mineurs = groupes.filter((g) => g.gravite === "mineur");
   lignes.push("# Arbitrage à l'aveugle du Trio", "",
@@ -307,6 +344,7 @@ export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation
     ...(sourcesEcartees.length ? [`Source(s) écartée(s), hors des groupes et de la matrice : ${sourcesEcartees.map((x) => `${x.etiquette} (verdict ${x.verdict} du lanceur)`).join(", ")}.`, ""] : []),
     `Contrôle des extraits de la réponse de Claude : ${ctlClaude.joue ? `${ctlClaude.verdict} (${ctlClaude.controle_extraits.verifies ?? 0} vérifié(s), ${(ctlClaude.controle_extraits.introuvables || []).length} introuvable(s), ${(ctlClaude.controle_extraits.non_verifiables || []).length} non vérifiable(s))` : `non joué : ${ctlClaude.motif}`}.`, "",
     "Règles : un constat vu par une seule source se recompte à la source avant d'être retenu. Aucun constat posé sur un extrait introuvable n'est retenu. Un défaut grave écarté remonte au porteur, avec sa preuve. La colonne Preuve cite le fichier et la ligne relus, ou la mesure rejouée.", "",
+    ...(groupes.some((g) => g.a_confirmer && g.a_confirmer.length) ? ["Un accord ne se compte qu'entre extraits vérifiés et défauts concordants. Un rapprochement « à confirmer » (même lieu sans titre commun, ou extrait non vérifié) est une proposition : il ne fait pas « vu par 2 » ; l'arbitrage relit les 2 constats à la source, puis les rapproche ou les laisse séparés.", ""] : []),
     "## Défauts graves, majeurs et non classés", "", entete, ...principaux.map(ligne), "");
   if (mineurs.length) lignes.push("## Défauts mineurs", "", entete, ...mineurs.map((g, i) => ligne(g, principaux.length + i)), "");
   return lignes.join("\n");
@@ -591,7 +629,7 @@ function principal() {
   const sortie = resolve(opt("--sortie") || join(tmpdir(), `confronter-${new Date().toISOString().replace(/[:.]/g, "-")}.json`));
   // T4 : titre et lieu masqués sur la sortie standard aussi (et dans le fichier --sortie, qui en reprend le corps) ; seuls `revelation` et les comptes y nomment les sources.
   const aveugle = (g, i) => ({ n: i + 1, gravite: g.gravite, titre: masquer(g.titre), lieu: g.lieu === null ? null : masquer(g.lieu), sources: g.sources.map((s) => etiquette[s]).sort(), vu_par: g.sources.length,
-    extraits: Object.fromEntries(g.membres.map((m) => [etiquette[m.source], m.etat_extrait])) });
+    extraits: Object.fromEntries(g.membres.map((m) => [etiquette[m.source], m.etat_extrait])), ...(g.a_confirmer.length ? { a_confirmer: g.a_confirmer } : {}) });
   // V9 (interface 9) : ni la sortie standard ni le tableau ne portent de compte par étiquette (le compte de Claude le désigne) ; ils vont au seul
   // fichier --sortie, à côté de la révélation.
   const { par_source: parSourceMat, ...matAveugle } = mat;

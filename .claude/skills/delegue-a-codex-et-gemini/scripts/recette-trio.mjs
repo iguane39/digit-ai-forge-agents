@@ -402,7 +402,9 @@ check("V13 ROUGE→VERT : le croisement ne compte que les sorties en PASS ou PAR
   ok(r.j.croisement.sources === 1 && r.j.croisement.vu_par_2 === 0 && r.j.croisement.vu_par_1 === 2 && r.j.croisement.constats_total === 2, JSON.stringify(r.j.croisement));
   const p = nouveau("v13-partiel");
   const rp = relire(p, [], { FAUX_ANTIGRAVITY: "partiel-avert" });
-  ok(rp.j.croisement.sources === 2 && rp.j.croisement.vu_par_2 === 1, `un PARTIEL n'est pas compté : ${JSON.stringify(rp.j.croisement)}`);
+  // T11 : un PARTIEL est une source du croisement (sources === 2), mais son constat commun a l'extrait que le contrôle du lanceur déclare introuvable :
+  // il ne fait plus « vu par 2 » (4 constats vus chacun par 1). Le même constat aux extraits vérifiés fait « vu par 2 » (cas V9 ci-dessus).
+  ok(rp.j.croisement.sources === 2 && rp.j.croisement.vu_par_2 === 0 && rp.j.croisement.vu_par_1 === 4 && rp.j.croisement.constats_total === 4, `un PARTIEL est compté comme source, son extrait introuvable ne fait pas d'accord : ${JSON.stringify(rp.j.croisement)}`);
 });
 check("V18 ROUGE→VERT : un agent sans dernier succès, ou au succès de plus de 24 h, passe par etat --verifier ; non vérifié, il n'est pas lancé et sa part revient à Claude, dite dans la sortie", () => {
   const c = nouveau("v18-echec");
@@ -467,17 +469,19 @@ check("ROUGE→VERT : la consigne de relire donne la commande confronter.mjs exa
 // ——— T8 — la confrontation à l'aveugle ———
 const F8 = join(T, "t8"); mkdirSync(F8);
 const ecrire = (nom, o) => { const f = join(F8, nom); writeFileSync(f, JSON.stringify(o)); return f; };
+// T11 (revue 20261217a) : un accord ne se compte qu'entre extraits VÉRIFIÉS. Le constat commun (JSON vide) et le constat « consigne » portent donc chacun un extrait
+// vérifié chez les 3 sources ; le constat « sans rapport » de Codex porte l'extrait que son contrôle déclare introuvable (marqué dans le tableau, seul de son groupe).
 const CL = ecrire("claude.json", { relecteur: "claude", propositions: [
   { titre: "Le lanceur accepte un JSON vide comme une relecture", gravite: "grave", fichier: "doc.md", ligne: 10, extrait: "ligne dix" },
-  { titre: "La consigne passe par la ligne de commande", gravite: "majeur" },
+  { titre: "La consigne passe par la ligne de commande", gravite: "majeur", fichier: "doc.md", ligne: 30, extrait: "la consigne passe par la ligne de commande" },
   { titre: "Un défaut que seul ce relecteur voit dans la conclusion", gravite: "mineur", fichier: "doc.md", ligne: 80 }] });
 const CX = ecrire("codex.json", { verdict: "PASS", geste: "relire", agent: "codex", json: { propositions: [
-  { titre: "JSON vide accepté", gravite: "grave", fichier: "scripts/doc.md", ligne: 12, extrait: "citation recomposée" },
-  { titre: "La consigne passe encore par la ligne de commande Windows", gravite: "majeur" },
-  { titre: "Titre sans rapport aucun", gravite: "majeur", fichier: "autre.md", ligne: 10 }] },
-  controle_extraits: { total: 1, verifies: 0, introuvables: [{ chemin: "propositions[0]", fichier: "scripts/doc.md", ligne: 12 }], non_verifiables: [] } });
+  { titre: "JSON vide accepté", gravite: "grave", fichier: "scripts/doc.md", ligne: 12, extrait: "ligne dix" },
+  { titre: "La consigne passe encore par la ligne de commande Windows", gravite: "majeur", fichier: "doc.md", ligne: 55, extrait: "la consigne passe encore par la ligne de commande" },
+  { titre: "Titre sans rapport aucun", gravite: "majeur", fichier: "autre.md", ligne: 10, extrait: "citation recomposée" }] },
+  controle_extraits: { total: 3, verifies: 2, introuvables: [{ chemin: "propositions[2]", fichier: "autre.md", ligne: 10 }], non_verifiables: [] } });
 const CG = ecrire("agy.json", { defauts: [
-  { titre: "Garde du JSON vide contournée", severite: "critique", fichier: "doc.md", ligne: 11 },
+  { titre: "Garde du JSON vide contournée", severite: "critique", fichier: "doc.md", ligne: 11, extrait: "ligne dix" },
   { titre: "Chiffre faux dans le tableau des durées", severite: "majeur", fichier: "doc.md", ligne: 20 }] });
 const confronter = (plus = [], env = {}) => {
   const journal = join(F8, `journal-${++n}.jsonl`), sortie = join(F8, `sortie-${n}.json`), md = join(F8, `tableau-${n}.md`);
@@ -523,7 +527,8 @@ check("T8 VERT : une sortie du lanceur se lit par son champ json, et un extrait 
   const r = confronter();
   const rev = JSON.parse(readFileSync(r.sortie, "utf8")).revelation;
   const lettreCodex = Object.keys(rev).find((l) => rev[l] === "codex");
-  ok(r.j.constats[0].extraits[lettreCodex] === "introuvable", JSON.stringify(r.j.constats[0].extraits));
+  // T11 : le constat à l'extrait introuvable de Codex (« sans rapport ») est seul de son groupe ; on le cherche par l'étiquette, il n'est plus en tête.
+  ok(r.j.constats.some((c) => c.extraits[lettreCodex] === "introuvable"), JSON.stringify(r.j.constats.map((c) => c.extraits)));
   ok(readFileSync(r.md, "utf8").includes(`${lettreCodex} introuvable`), "le tableau ne marque pas l'extrait introuvable");
 });
 check("T8 VERT : le tableau d'arbitrage porte les colonnes Retenu ou écarté et Preuve, la règle du défaut grave écarté remonté au porteur, et sépare les mineurs", () => {
