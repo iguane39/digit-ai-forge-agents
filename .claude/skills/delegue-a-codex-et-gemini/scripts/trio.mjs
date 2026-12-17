@@ -15,6 +15,10 @@
  * La sortie standard ne porte que des verdicts et des comptes, jamais le texte des constats : Claude scelle sa propre réponse
  * avant de lire celles des tiers, puis les confronte à l'aveugle par confronter.mjs (T8). Les sorties complètes du lanceur vivent
  * dans `<travail>/sorties/<agent>.json`, chaque essai aussi (`<agent>-essai<N>.json`).
+ * Revue 20261217a, T2 à T4 : --reponse-claude s'admet avec toute relecture (jamais dans --entree) et son empreinte SHA-256 entre dans trio-etat.json avant le lancement
+ *   (`reponse_claude`), que confronter.mjs --etat contrôle ; la commande de confrontation de `consigne` est complète (annexe, correspondance, fichiers de sortie sous
+ *   <travail>, et `--variantes` en conception) ; la sortie ne nomme aucun modèle (textes du lanceur masqués) et ne compte rien par agent : le modèle et les comptes
+ *   d'extraits de chaque agent sont dans `<travail>/revelation-trio.json`, à lire après l'arbitrage.
  *
  * CAMPAGNE TRIO-1.14 (revue « Challenge du Trio 1.13.1 par le Trio », 20261215b, lot l2a).
  * - V3 : --delai, --modele et --effort passent au lanceur tels quels, pour les 3 gestes ; le lanceur les valide. Ils ne font pas partie
@@ -69,7 +73,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync
 import { join, resolve, dirname, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { extraireConstats, regrouper, matrice, lanceur } from "./confronter.mjs";
+import { extraireConstats, regrouper, matrice, lanceur, masquerTiers } from "./confronter.mjs";
 
 const AGENTS = ["codex", "antigravity"];
 const NOMS = { codex: "Codex", antigravity: "Gemini (par Antigravity)" };
@@ -120,7 +124,9 @@ for (const k of [...A_VALEUR, ...DRAPEAUX]) {
 for (const k of REQUISES[geste]) if (!o[k]) refus(`${geste} : ${k} attendu`);
 if (o["--nom"] && (/[\\/]/.test(o["--nom"]) || !/\.png$/i.test(o["--nom"]))) refus("--nom : un nom de fichier .png, sans chemin");
 for (const k of ["--consigne", "--pseudonymes", "--correspondance", "--reponse-claude", "--secrets-acceptes"]) if (o[k] && !existsSync(o[k])) refus(`${k} : fichier absent (${o[k]})`);
-if (!o["--annexe"] && (o["--commit"] || o["--exclure"] || o["--reponse-claude"])) refus("--commit, --exclure et --reponse-claude ne vont qu'avec --annexe <dépôt git> (relire)");
+// T2 (revue 20261217a) : --reponse-claude s'admet avec toute relecture arbitrée ; --annexe l'exige toujours, --commit et --exclure ne vont qu'avec --annexe.
+if (!o["--annexe"] && (o["--commit"] || o["--exclure"])) refus("--commit et --exclure ne vont qu'avec --annexe <dépôt git> (relire)");
+if (o["--reponse-claude"] && !statSync(o["--reponse-claude"]).isFile()) refus(`--reponse-claude : un fichier est attendu (${o["--reponse-claude"]})`);
 if (!o["--entree"]) refus("--entree attendu : le dossier à confier aux agents (document à relire, brief)");
 const entree = resolve(o["--entree"]);
 if (!existsSync(entree) || !statSync(entree).isDirectory()) refus(`--entree : dossier absent (${entree})`);
@@ -132,6 +138,9 @@ if (reprise && !o["--travail"]) refus(`${o["--relancer"] ? "--relancer" : "--rep
 const sousDepot = (d) => { for (let x = d; ; x = dirname(x)) { if (existsSync(join(x, ".git"))) return x; if (dirname(x) === x) return null; } };
 const dedans = (enfant, parent) => (enfant + sep).toLowerCase().startsWith((parent + sep).toLowerCase());
 let travail = o["--travail"] ? resolve(o["--travail"]) : null;
+// T2 : la réponse de Claude ne se range jamais dans --entree, que la copie confie aux 2 agents.
+const reponseClaude = o["--reponse-claude"] ? resolve(o["--reponse-claude"]) : null;
+if (reponseClaude && dedans(reponseClaude, entree)) refus(`aveugle de l'auteur : la réponse de Claude (${reponseClaude}) est dans --entree (${entree}), que la copie confie aux 2 agents ; elle vit hors de ce dossier`);
 // TF-3253 : l'annexe projet/ du geste relire. Le commit se résout une fois, ici, et les 2 lanceurs reçoivent le même. Point 9 de la consigne du lot,
 // l'aveugle de l'auteur : le dépôt de l'annexe ne contient ni le dossier de travail (les sorties des agents, ou le dossier temporaire du poste où il
 // naîtra) ni la réponse de Claude, sinon un commit peut les porter jusqu'aux tiers. Ce contrôle passe avant celui d'un --travail sous git.
@@ -194,10 +203,14 @@ function empreinteEntree(d) {
 const signature = { geste, entree, consigne: o["--consigne"] ? resolve(o["--consigne"]) : null, prompt: o["--prompt"] || null, nom: o["--nom"] || null, json: !!o["--json"],
   livrables: o["--livrables"] || null, pseudonymes: o["--pseudonymes"] ? resolve(o["--pseudonymes"]) : null, correspondance: o["--correspondance"] ? resolve(o["--correspondance"]) : null,
   // TF-3253 : l'annexe fait partie de la demande (dépôt, commit tel que demandé, motifs, réponse de Claude) ; sans annexe, la signature reste celle d'avant.
-  ...(annexe ? { annexe: annexe.depot, commit: o["--commit"] || null, exclure: annexe.exclure, reponse_claude: resolve(o["--reponse-claude"]) } : {}),
+  // T2 : la réponse de Claude en fait partie aussi sans annexe, par son chemin ; sans --reponse-claude, la signature reste celle d'avant.
+  ...(annexe ? { annexe: annexe.depot, commit: o["--commit"] || null, exclure: annexe.exclure } : {}),
+  ...(reponseClaude ? { reponse_claude: reponseClaude } : {}),
   // TF-3256 : les constats de l'oracle des secrets acceptés par appel font partie de la demande ; sans l'option, la signature reste celle d'avant.
   ...(o["--secrets-acceptes"] ? { secrets_acceptes: resolve(o["--secrets-acceptes"]) } : {}) };
 const empreintes = { entree: empreinteEntree(entree), consigne: signature.consigne ? empreinte(signature.consigne) : null };
+// T2 : le sceau de la réponse de Claude, relevé ici, écrit dans l'état avant le lancement du premier agent ; confronter.mjs --etat le contrôle.
+const sceauClaude = reponseClaude ? { chemin: reponseClaude, empreinte: empreinte(reponseClaude), scelle_le: new Date().toISOString() } : null;
 let etat = null;
 if (travail && existsSync(join(travail, "trio-etat.json"))) {
   if (!reprise) refus(`un état du Trio existe déjà dans ${travail} : --reprendre pour le reprendre, --relancer <agent> pour relancer un agent, ou un autre --travail`);
@@ -207,6 +220,11 @@ if (travail && existsSync(join(travail, "trio-etat.json"))) {
   // V8 : la reprise compare des contenus, pas des chemins : une entrée ou une consigne réécrite au même chemin est une autre demande.
   if (!etat.empreintes || etat.empreintes.entree !== empreintes.entree) refus(`l'entrée a été modifiée depuis le premier lancement (${entree}, d'après l'empreinte de son contenu) : la reprise ne mêle pas deux entrées, un --travail neuf est attendu`);
   if (etat.empreintes.consigne !== empreintes.consigne) refus(`la consigne a été modifiée au même chemin depuis le premier lancement (${signature.consigne}, d'après son empreinte) : la reprise ne mêle pas deux consignes, un --travail neuf est attendu`);
+  // T2 : la réponse de Claude se compare par son contenu à celle que le premier lancement a scellée.
+  if (sceauClaude) {
+    if (!etat.reponse_claude || typeof etat.reponse_claude.empreinte !== "string") refus("l'état de --travail ne garde aucune empreinte de la réponse de Claude (premier lancement antérieur à son scellement) : la reprise exige un --travail neuf");
+    if (etat.reponse_claude.empreinte !== sceauClaude.empreinte) refus(`la réponse de Claude a été modifiée depuis le premier lancement (${reponseClaude}, d'après l'empreinte gardée dans trio-etat.json le ${etat.reponse_claude.scelle_le}) : la reprise ne mêle pas deux réponses, un --travail neuf est attendu`);
+  }
   const vivant = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
   for (const [a, t] of Object.entries(etat.taches)) if (t.etat === "en_cours" && t.pid && vivant(t.pid))
     refus(`la tâche ${a} tourne encore (PID ${t.pid}) : attends sa fin, ou arrête-la par ce PID, puis reprends`);
@@ -262,7 +280,7 @@ mkdirSync(join(travail, "sorties"), { recursive: true });
 // V7 : le chemin du dossier de travail se dit dès sa création : une commande interrompue a déjà nommé l'état à reprendre.
 process.stderr.write(`trio : dossier de travail ${travail}\n`);
 // V25 : l'identifiant de la demande se tire une fois et se garde : une reprise le conserve, le journal du lanceur le recopie.
-if (!etat) etat = { version: 2, signature, empreintes, demande: randomBytes(6).toString("hex"), debut: new Date().toISOString(), taches: {}, ...(annexe ? { annexe_commit: annexe.commit } : {}) };
+if (!etat) etat = { version: 2, signature, empreintes, demande: randomBytes(6).toString("hex"), debut: new Date().toISOString(), taches: {}, ...(annexe ? { annexe_commit: annexe.commit } : {}), ...(sceauClaude ? { reponse_claude: sceauClaude } : {}) };
 for (const a of aLancer) {
   const p = etat.taches[a] || {};
   etat.taches[a] = { etat: "a_faire", essais: p.essais || 0, relances: p.relances || 0, ...(p.copie ? { copie: p.copie } : {}), ...(motifsReprise[a] ? { motif_reprise: motifsReprise[a] } : {}) };
@@ -409,31 +427,49 @@ for (const a of AGENTS) if (!resultats[a]) resultats[a] = sansAgent(a);
 
 // Ce que Claude lit avant d'avoir confronté : des verdicts et des comptes, jamais le texte d'un constat. V7 : motif, statut, avertissement et
 // alerte_noms du lanceur passent tels quels ; sans motif, la fin de `erreur` dit la cause (un délai d'Antigravity n'était que là).
+// T4 (revue 20261217a) : rien de ce que Claude lit avant l'arbitrage ne nomme un modèle. Les textes que le lanceur a écrits (motif, message, avertissement,
+// alerte des noms, fin de la sortie d'erreur) passent par `masquerTiers` de confronter.mjs, noms de modèle et d'agent des tiers retirés (jamais « Claude » : le lanceur lui parle) ; le modèle et les comptes d'extraits de chaque
+// agent ne sortent plus ici : ils vont au fichier de révélation (revelation-trio.json), à lire après l'arbitrage. Les clés `codex` et `antigravity`, les chemins
+// (`sortie`, `dossier_garde`) et les verdicts restent : ils servent à relancer et à confronter, et n'attribuent aucun constat.
+const masque = (x) => (typeof x === "string" ? masquerTiers(x) : x);
 const resume = (a) => {
   const s = resultats[a], t = etat.taches[a] || {};
-  if (s.verdict === "ABSENT") return { verdict: "ABSENT", message: s.message };
-  if (s.verdict === "NON_VERIFIE") return { verdict: "NON_VERIFIE", motif: s.motif, message: s.message };
-  const ce = s.controle_extraits;
-  const motif = typeof s.motif === "string" && s.motif.trim() ? s.motif : null;
-  const erreur = typeof s.erreur === "string" ? s.erreur.trim() : "";
+  if (s.verdict === "ABSENT") return { verdict: "ABSENT", message: masque(s.message) };
+  if (s.verdict === "NON_VERIFIE") return { verdict: "NON_VERIFIE", motif: masque(s.motif), message: masque(s.message) };
+  const motif = typeof s.motif === "string" && s.motif.trim() ? masquerTiers(s.motif) : null;
+  const erreur = typeof s.erreur === "string" ? masquerTiers(s.erreur.trim()) : "";
   const nonVerifiees = t.copies_non_verifiees || [];
-  return { verdict: s.verdict, statut: s.statut ?? null, motif, ...(motif === null && erreur && s.verdict !== "PASS" ? { erreur_fin: erreur.slice(-300) } : {}),
-    ...(s.message ? { message: s.message } : {}), ...(s.avertissement ? { avertissement: s.avertissement } : {}), ...(s.alerte_noms ? { alerte_noms: s.alerte_noms } : {}),
-    modele: s.modele ?? null, duree_s: s.duree_s ?? null, essais: t.essais ?? null, relance: t.motif_relance || null, ...(t.motif_reprise ? { reprise: t.motif_reprise } : {}),
+  return { verdict: s.verdict, statut: masque(s.statut ?? null), motif, ...(motif === null && erreur && s.verdict !== "PASS" ? { erreur_fin: erreur.slice(-300) } : {}),
+    ...(s.message ? { message: masque(s.message) } : {}), ...(s.avertissement ? { avertissement: masque(s.avertissement) } : {}), ...(s.alerte_noms ? { alerte_noms: masque(s.alerte_noms) } : {}),
+    duree_s: s.duree_s ?? null, essais: t.essais ?? null, relance: masque(t.motif_relance || null), ...(t.motif_reprise ? { reprise: masque(t.motif_reprise) } : {}),
     sortie: `sorties/${a}.json`, livrables: t.livrables || [],
     ...(nonVerifiees.length ? { copies_non_verifiees: nonVerifiees, dossier_garde: join(travail, a) } : {}), fichiers_ecrits: (s.fichiers_ecrits || []).length,
-    controle_extraits: ce ? { total: ce.total ?? null, verifies: ce.verifies ?? null, introuvables: (ce.introuvables || []).length, non_verifiables: (ce.non_verifiables || []).length } : null,
     controle_noms: s.controle_noms ? s.controle_noms.verdict : null, controle_secrets: s.controle_secrets ? s.controle_secrets.verdict : null };
 };
+// T4 : ce qui désigne un agent par un nombre ou un nom de modèle, écrit à part, à lire APRÈS l'arbitrage (comme `revelation` de confronter.mjs).
+const constatsParAgent = {};
+const comptesDeRevelation = () => Object.fromEntries(AGENTS.filter((a) => !["ABSENT", "NON_VERIFIE"].includes(resultats[a].verdict)).map((a) => {
+  const s = resultats[a], ce = s.controle_extraits;
+  return [a, { modele: s.modele ?? null, ...(a in constatsParAgent ? { constats: constatsParAgent[a] } : {}),
+    controle_extraits: ce ? { total: ce.total ?? null, verifies: ce.verifies ?? null, introuvables: (ce.introuvables || []).length, non_verifiables: (ce.non_verifiables || []).length } : null }];
+}));
 let croisement = null;
 const rendus = AGENTS.filter((a) => !["ABSENT", "NON_VERIFIE"].includes(resultats[a].verdict));
 if (geste === "relire" && o["--json"]) {
   // V13 : seules les sorties en PASS ou PARTIEL comptent ; V9 (interface 9) : des totaux, jamais un compte par agent nommé avant l'arbitrage.
   const parSource = rendus.filter((a) => ["PASS", "PARTIEL"].includes(resultats[a].verdict) && resultats[a].json && typeof resultats[a].json === "object")
     .map((a) => ({ source: a, constats: extraireConstats(resultats[a].json) }));
+  for (const p of parSource) constatsParAgent[p.source] = p.constats.length;
   const m = matrice(regrouper(parSource), parSource.map((p) => p.source));
   croisement = { vu_par_1: m.vu_par_1, vu_par_2: m.vu_par_2, constats_total: parSource.reduce((n, p) => n + p.constats.length, 0), sources: parSource.length };
 } else if (geste !== "relire") croisement = { livrables: Object.fromEntries(rendus.map((a) => [a, (etat.taches[a] && etat.taches[a].livrables) || []])) };
+
+// T4 : le fichier de révélation des comptes par agent, écrit dans le dossier de travail ; la sortie le nomme, sans en recopier un chiffre.
+let revelationTrio = null;
+if (rendus.length) {
+  revelationTrio = join(travail, "revelation-trio.json");
+  writeFileSync(revelationTrio, JSON.stringify({ role: "Comptes et modèle de chaque agent, à lire APRÈS l'arbitrage : les lire avant désigne l'auteur des constats de chaque étiquette.", agents: comptesDeRevelation() }, null, 1) + "\n");
+}
 
 const verdicts = rendus.map((a) => resultats[a].verdict);
 const verdict = !verdicts.length ? "CLAUDE_SEUL" : verdicts.includes("REFUS") ? "REFUS" : verdicts.every((v) => v === "PASS") ? "PASS" : verdicts.every((v) => v === "FAIL") ? "FAIL" : "PARTIEL";
@@ -443,14 +479,27 @@ const remede = verdict === "REFUS" && rendus.some((a) => resultats[a].controle_n
   ? "la porte des noms a refusé l'envoi : relance avec --pseudonymes <table « nom réel => nom d'emprunt »> (remède par défaut), sur un --travail neuf" : null;
 // La commande de confrontation se donne entière : chemin absolu du script, --dossier vers l'entrée, les seules sources qui ont rendu une sortie.
 const entreGuillemets = (p) => `"${p}"`;
-const commandeConfronter = [`node ${entreGuillemets(CONFRONTER)} --claude <reponse-claude.json>`,
+// T2 : avec --reponse-claude, le chemin de la réponse et l'état du Trio sont préremplis, et confronter.mjs refuse une réponse dont l'empreinte a changé.
+// T3 : la commande est complète : --correspondance et l'annexe (dépôt et commit résolu) comme le lancement, les 3 fichiers de sortie sous le dossier de travail ;
+// il ne reste d'emplacement à remplir que la réponse de Claude, quand le lancement ne l'a pas reçue.
+const commandeConfronter = [`node ${entreGuillemets(CONFRONTER)} --claude ${sceauClaude ? entreGuillemets(sceauClaude.chemin) : "<reponse-claude.json>"}`,
   ...rendus.filter((a) => existsSync(join(travail, "sorties", `${a}.json`))).map((a) => `--${a} ${entreGuillemets(join(travail, "sorties", `${a}.json`))}`),
-  `--dossier ${entreGuillemets(entree)} --md <tableau.md> --sortie <confrontation.json>`].join(" ");
+  `--dossier ${entreGuillemets(entree)}`, ...(o["--correspondance"] ? [`--correspondance ${entreGuillemets(resolve(o["--correspondance"]))}`] : []),
+  ...(annexe ? [`--annexe ${entreGuillemets(annexe.depot)} --commit ${annexe.commit}`] : []), ...(sceauClaude ? [`--etat ${entreGuillemets(fichierEtat)}`] : []),
+  `--md ${entreGuillemets(join(travail, "arbitrage-tableau.md"))} --details ${entreGuillemets(join(travail, "arbitrage-details.md"))} --sortie ${entreGuillemets(join(travail, "confrontation.json"))}`].join(" ");
+// T3 : en conception, la commande qui présente les variantes sous A, B, C : les dossiers de livrables des tiers qui en ont rendu, la sortie sous le dossier de travail.
+const livrablesDesTiers = rendus.filter((a) => (etat.taches[a] && etat.taches[a].livrables || []).length && existsSync(join(travail, "livrables", a)));
+const commandeVariantes = livrablesDesTiers.length
+  ? [`node ${entreGuillemets(CONFRONTER)} --variantes --claude <dossier-livrables-claude>`, ...livrablesDesTiers.map((a) => `--${a} ${entreGuillemets(join(travail, "livrables", a))}`),
+    `--sortie ${entreGuillemets(join(travail, "variantes"))}`].join(" ") : null;
 // TF-3253 : l'annexe dans la sortie, le commit d'abord (« sans --commit, HEAD, écrit dans la sortie »), puis les comptes du premier lanceur qui l'a
 // posée (les 2 lisent le même commit avec les mêmes motifs) ; jamais les fichiers cités par agent, qui restent dans sorties/<agent>.json.
 const posee = rendus.map((a) => resultats[a] && resultats[a].annexe).find((x) => x && typeof x === "object");
 const annexeSortie = annexe ? { ...annexe, ...(posee ? { fichiers: posee.fichiers, ko: posee.ko, exclus: posee.exclus, renommes: posee.renommes, ...(posee.motifs ? { motifs: posee.motifs } : {}) } : {}) } : null;
-fin(verdict, { travail, ...(annexeSortie ? { annexe: annexeSortie } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}),
+fin(verdict, { travail, ...(etat.reponse_claude ? { reponse_claude: etat.reponse_claude } : {}), ...(annexeSortie ? { annexe: annexeSortie } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}),
+  ...(revelationTrio ? { revelation: { fichier: revelationTrio, consigne: "le modèle et les comptes d'extraits de chaque agent se lisent après l'arbitrage, jamais avant" } } : {}),
   consigne: geste === "relire"
-    ? `Claude scelle sa propre réponse avant de lire les sorties, puis les confronte à l'aveugle, ses 3 fichiers à la place des emplacements entre chevrons : ${commandeConfronter}`
-    : "Les variantes se présentent sous les étiquettes A, B, C, tirées au hasard ; les auteurs se révèlent après la notation." }, code);
+    ? `Claude scelle sa propre réponse avant de lire les sorties, puis les confronte à l'aveugle${sceauClaude ? "" : ", sa réponse à la place de l'emplacement entre chevrons"} : ${commandeConfronter}`
+    : geste === "concevoir" && commandeVariantes
+      ? `Les variantes se présentent sous les étiquettes A, B, C, tirées au hasard ; les auteurs se révèlent après la notation. Le dossier des livrables de Claude à la place de l'emplacement entre chevrons : ${commandeVariantes}`
+      : "Les variantes se présentent sous les étiquettes A, B, C, tirées au hasard ; les auteurs se révèlent après la notation." }, code);

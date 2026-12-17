@@ -35,7 +35,7 @@
  *   node agent-tiers.mjs concevoir --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--livrables <a,b>] [--pseudonymes <table>] [--secrets-acceptes <f.json>] [--sortie <f>]
  *   node agent-tiers.mjs image     --agent codex|antigravity --dossier <d> --prompt "<texte>" --nom <fichier.png> [--secrets-acceptes <f.json>] [--sortie <f>]
  *   node agent-tiers.mjs transcrire --agent antigravity --dossier <d> --audio <extrait.mp3> [--nom transcript.json] [--duree <s>] [--contexte "<texte>"] [--sortie <f>]
- *   node agent-tiers.mjs verifier-extraits --json <fichier> --dossier <d> [--correspondance <table>] [--sortie <f>]   (aucun agent lancé, aucune porte des noms)
+ *   node agent-tiers.mjs verifier-extraits --json <fichier> --dossier <d> [--correspondance <table>] [--sortie <f>] [--annexe-depot <dépôt git> --annexe-commit <sha>]   (aucun agent lancé, aucune porte des noms ; T3 : un extrait cité sur `projet/<chemin>` se lit dans l'annexe au commit figé, par git show)
  *   options communes : --delai <s> (défaut 600 pour concevoir, 900 pour transcrire, 400 pour image ; relire : 400 plus 1 s par 4 Ko du dossier, 1 800 au plus) · --modele <id> · --effort <niveau> · --a-blanc
  *   T20 (revue 20261215a) : chaque geste n'admet que ses options. Une option inconnue du geste (`--pseudo` pour `--pseudonymes`), une option
  *   à valeur sans valeur (absente, ou qui commence par « -- »), une option donnée deux fois ou un argument isolé refusent l'appel (code 2)
@@ -213,7 +213,8 @@ const OPTIONS = {
   concevoir: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--livrables": "valeur", "--pseudonymes": "valeur", "--secrets-acceptes": "valeur" },
   image: { ...COMMUNES, "--prompt": "valeur", "--nom": "valeur", "--secrets-acceptes": "valeur" },
   transcrire: { ...COMMUNES, "--audio": "valeur", "--nom": "valeur", "--duree": "valeur", "--contexte": "valeur", "--fichier-contexte": "valeur" },
-  "verifier-extraits": { "--json": "valeur", "--dossier": "valeur", "--correspondance": "valeur", "--sortie": "valeur" },
+  // T3 (revue 20261217a) : --annexe-depot et --annexe-commit donnent l'annexe projet/ au commit figé ; ils portent un autre nom que --annexe et --commit du geste relire.
+  "verifier-extraits": { "--json": "valeur", "--dossier": "valeur", "--correspondance": "valeur", "--sortie": "valeur", "--annexe-depot": "valeur", "--annexe-commit": "valeur" },
 };
 const GESTES = Object.keys(OPTIONS);
 // TF-3253 : --exclure se répète, un motif par occurrence ; toute autre option reste unique (T20).
@@ -352,7 +353,7 @@ if (geste === "etat") {
 // fin de fichier (fonction hissée, lot v1). Tant qu'il n'y est pas, le geste est refusé, jamais lancé à vide.
 if (geste === "verifier-extraits") {
   if (typeof gesteVerifierExtraits !== "function") refus("geste non disponible : verifier-extraits (son corps n'est pas dans ce lanceur)");
-  gesteVerifierExtraits();
+  await gesteVerifierExtraits();
   refus("verifier-extraits : le geste n'a rendu aucun verdict");
 }
 const agent = opt("--agent");
@@ -2172,7 +2173,7 @@ function localiser(n, cleExtrait) {
 }
 
 /** Résout un chemin cité par le relecteur vers un fichier du dossier : chemin exact, préfixe du dossier retiré, nom d'emprunt de --correspondance, puis nom de base unique ; null sinon. */
-function creerResolveurChemins(dossier, correspondance) {
+function creerResolveurChemins(dossier, correspondance, annexe = null) {
   const fichiers = lister(dossier).filter((f) => f !== FICHIER_CORRESPONDANCE);
   const alias = new Map((correspondance || []).map(([a, l]) => [l, a]));
   const prefixe = cheminNorm(dossier).replace(/\/+$/, "") + "/";
@@ -2180,6 +2181,8 @@ function creerResolveurChemins(dossier, correspondance) {
     let c = cheminNorm(cite);
     if (c.toLowerCase().startsWith(prefixe.toLowerCase())) c = c.slice(prefixe.length);
     if (fichiers.includes(c)) return c;
+    // T3 : un chemin `projet/<chemin>` de l'annexe au commit figé (exact seulement : ni nom d'emprunt ni repli par le nom de base), après l'entrée.
+    if (annexe && annexe.fichiers.has(c)) return c;
     if (alias.has(c) && fichiers.includes(alias.get(c))) return alias.get(c);
     const base = c.split("/").pop();
     const memes = fichiers.filter((x) => x.split("/").pop() === base);
@@ -2198,17 +2201,25 @@ function creerResolveurChemins(dossier, correspondance) {
  * suspension retirés), l'extrait est non vérifiable, jamais vérifié : « node » ou « const » se retrouvent dans presque toute fenêtre d'un script.
  * Non jugé : le sens de la citation, un extrait vrai posé sur une ligne fausse au-delà de la tolérance (rendu introuvable, à raison), et une suite de
  * fragments courts et communs qui totalise 15 caractères (aucun minimum par fragment).
+ * T3 (revue 20261217a) : `annexe` ({ fichiers: Map(« projet/<chemin> » → { rel, taille }), lire(nom) } de `ouvrirAnnexeAuCommit`, scripts/annexe.mjs) ajoute les
+ * fichiers de l'annexe au commit figé : un chemin cité se résout sur l'entrée d'abord, puis sur l'annexe en chemin exact seulement, et se lit par git show.
  */
-function verifierExtraits(json, dossier, correspondance) {
+function verifierExtraits(json, dossier, correspondance, annexe = null) {
   const lignesDe = new Map();
+  const annexeIllisible = new Set();
   const lire = (f) => {
     if (!lignesDe.has(f)) {
       const p = join(dossier, f);
-      lignesDe.set(f, statSync(p).size > TAILLE_MAX_NOMS ? null : sansBom(readFileSync(p, "utf8")).split(/\r?\n/));
+      // T3 : un fichier de l'annexe au commit figé (annexe.fichiers) se lit par `annexe.lire` (git show), quand l'entrée n'a pas ce chemin.
+      if (annexe && annexe.fichiers.has(f) && !existsSync(p)) {
+        const texte = annexe.lire(f);
+        if (texte === null) annexeIllisible.add(f);
+        lignesDe.set(f, texte === null ? null : sansBom(texte).split(/\r?\n/));
+      } else lignesDe.set(f, statSync(p).size > TAILLE_MAX_NOMS ? null : sansBom(readFileSync(p, "utf8")).split(/\r?\n/));
     }
     return lignesDe.get(f);
   };
-  const resoudre = creerResolveurChemins(dossier, correspondance);
+  const resoudre = creerResolveurChemins(dossier, correspondance, annexe);
   const replier = (s) => s.replace(/\s+/g, " ").trim();
   const sansGuillemets = (s) => s.replace(/^[«»"'`“”‘’\s]+|[«»"'`“”‘’\s]+$/g, "");
   const fragmentsDe = (s) => s.split(/…|\.{3}/).map((x) => replier(sansGuillemets(x))).filter(Boolean);
@@ -2224,7 +2235,7 @@ function verifierExtraits(json, dossier, correspondance) {
     const f = resoudre(loc.fichier);
     if (!f) return nonVerifiable("fichier absent du dossier, ou plusieurs fichiers de même nom (sous un nom d'emprunt, il peut exister sous un autre nom)", loc.fichier);
     const lignes = lire(f);
-    if (!lignes) return nonVerifiable(`fichier de plus de ${TAILLE_MAX_NOMS / 1024 / 1024} Mo, non comparé`, loc.fichier);
+    if (!lignes) return nonVerifiable(annexeIllisible.has(f) ? "fichier de l'annexe illisible au commit figé (git show en échec ou taille inattendue), non comparé" : `fichier de plus de ${TAILLE_MAX_NOMS / 1024 / 1024} Mo, non comparé`, loc.fichier);
     const fragments = fragmentsDe(extrait);
     const compares = fragments.reduce((n, fr) => n + fr.length, 0);
     if (compares < 15) return nonVerifiable(`extrait trop court pour se comparer (${compares} caractère(s) comparé(s), 15 au moins)`, loc.fichier);
@@ -2261,7 +2272,7 @@ function lister(d, pre = "") {
  * (code 2) sur un argument manquant. Déclaration de fonction, donc hissée : l'appel peut précéder sa place dans le fichier, et rien ici ne lit une
  * constante de module déclarée plus bas.
  */
-function gesteVerifierExtraits() {
+async function gesteVerifierExtraits() {
   const f = opt("--json"), d = opt("--dossier");
   if (!f || f.startsWith("--")) refus("verifier-extraits : --json <fichier> attendu (le fichier qui porte la réponse à vérifier)");
   if (!existsSync(f) || !statSync(f).isFile()) refus(`verifier-extraits : fichier absent : ${f}`);
@@ -2274,9 +2285,21 @@ function gesteVerifierExtraits() {
     if (!t || t.startsWith("--") || !existsSync(t)) refus("verifier-extraits : --correspondance attendu : le fichier de la table « nom d'emprunt => chemin lisible »");
     table = lireCorrespondance(readFileSync(t, "utf8"));
   }
+  // T3 : l'annexe projet/ au commit figé, pour une réponse (celle de Claude) qui cite `projet/<chemin>` ; lue par git show, jamais dans l'arbre de travail.
+  let annexeLue = null;
+  const depotAnnexe = opt("--annexe-depot"), commitAnnexe = opt("--annexe-commit");
+  if (!!depotAnnexe !== !!commitAnnexe) refus("verifier-extraits : --annexe-depot et --annexe-commit vont ensemble : le dépôt de l'annexe et le commit figé du lancement");
+  if (depotAnnexe) {
+    let moduleAnnexeLu = null;
+    try { moduleAnnexeLu = await import(new URL("./annexe.mjs", import.meta.url).href); } catch { refus("module de l'annexe absent (scripts/annexe.mjs à côté du lanceur) : --annexe-depot ne peut pas se jouer"); }
+    const r = moduleAnnexeLu.resoudreAnnexe(depotAnnexe, commitAnnexe);
+    if (r.message) refus(r.message);
+    annexeLue = await moduleAnnexeLu.ouvrirAnnexeAuCommit({ depot: r.depot, commit: r.commit });
+    if (annexeLue.message) refus(annexeLue.message);
+  }
   const json = analyserJson(readFileSync(f, "utf8"));
   if (json === null) fin("FAIL", { dossier: dossierCible, motif: "la réponse ne contient aucun JSON lisible : aucun extrait à vérifier" }, 1);
-  const v = verifierExtraits(json, dossierCible, table);
+  const v = verifierExtraits(json, dossierCible, table, annexeLue);
   const raisons = jugerSeuilsExtraits(v);
   const corps = { dossier: dossierCible, controle_extraits: v };
   if (v.introuvables.length) corps.avertissement = `${v.introuvables.length} extrait(s) ne se retrouve(nt) pas dans le fichier, à la ligne citée (à ${TOLERANCE_LIGNES} lignes près) : ${v.introuvables.map((x) => x.chemin).join(", ")}. Aucun constat ne se retient sur une citation fausse.`;

@@ -17,6 +17,11 @@
  *
  * Usage :
  *   node confronter.mjs --claude <c.json> [--codex <x.json>] [--antigravity <g.json>] --dossier <d> [--correspondance <table>] [--sortie <f>] [--md <f>] [--details <f.md>]
+ *        [--etat <trio-etat.json>] [--annexe <dépôt git> --commit <sha>]
+ *   --annexe et --commit (T3, revue 20261217a) : le dépôt de l'annexe projet/ et son commit figé, ensemble : un extrait de Claude cité sur `projet/<chemin>` se
+ *     vérifie comme chez les tiers, dans l'annexe lue au commit par git show (jamais l'arbre de travail) ; sans eux, un tel extrait est non vérifiable.
+ *   --etat : le trio-etat.json de la demande (T2, revue 20261217a) : la réponse de Claude doit porter l'empreinte SHA-256 que trio.mjs a gardée avant le
+ *     lancement des agents (`reponse_claude`) ; sinon REFUS (code 2) et rien n'est écrit. La sortie porte alors `sceau_claude` {verifie, scelle_le, empreinte}.
  *   --dossier : le dossier où se lisent les fichiers que cite la réponse de Claude (l'entrée du Trio).
  *   --correspondance : la table « nom d'emprunt => chemin lisible » du lanceur, relayée à verifier-extraits (V14).
  *   --details : le détail anonyme de chaque groupe, sous chaque étiquette : titre, lieu, extrait, preuve, proposition (V9).
@@ -25,6 +30,9 @@
  *     tire les lettres A, B, C, copie chaque dossier de livrables de conception sous <sortie>/A, B, C sans fichier ni texte qui nomme un modèle,
  *     y joint les captures à 375 et 1280 px (render_page.py du skill frère, quand il est présent), écrit la révélation dans un fichier à part.
  *   TRIO_LANCEUR_JS (recettes seulement) : un faux lanceur à la place d'agent-tiers.mjs ; AGENT_TIERS_RENDER_PAGE : un faux rendu.
+ * T4 (revue 20261217a) : rien de ce que Claude lit avant l'arbitrage ne nomme un modèle : le titre et le lieu de chaque constat passent par `masquer` dans le tableau et
+ *   la sortie standard comme dans le détail anonyme (Codex, GPT, Gemini, Antigravity, Claude et les identifiants de references/modeles-tiers.json, en entier) ; `masquerTiers`
+ *   (sans Claude) sert à trio.mjs pour les textes que le lanceur adresse à Claude.
  * Sortie standard : {verdict, sources, sources_ecartees, constats, matrice (vu par 1, 2, 3 : aucun compte par étiquette, V9), controle_extraits_claude,
  *   tableau, details, revelation: {fichier, consigne}} ; les comptes par étiquette ne sont que dans le fichier --sortie (champ `comptes_par_etiquette`).
  * Exit : 0 PASS · 4 PARTIEL (un extrait de Claude introuvable ou non vérifiable dès le premier, une source écartée pour son verdict FAIL ou REFUS,
@@ -40,7 +48,7 @@ import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync, mkdirSync
 import { join, resolve, dirname, extname, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 
 const ICI = fileURLToPath(import.meta.url);
 export const lanceur = () => process.env.TRIO_LANCEUR_JS || join(dirname(ICI), "agent-tiers.mjs");
@@ -225,10 +233,12 @@ export function etatExtrait(constat, controle) {
  * La réponse de Claude passe par le geste `verifier-extraits` du lanceur (interface 5) : mêmes règles que `relire --json`. V14 : une entrée tierce
  * en JSON nu (sans le contrôle d'une sortie du lanceur) y passe aussi, et `--correspondance <table>` lui est relayée.
  */
-export function verifierExtraitsClaude(fichierJson, dossier, correspondance = null) {
+export function verifierExtraitsClaude(fichierJson, dossier, correspondance = null, annexe = null) {
   const l = lanceur();
   if (!existsSync(l)) return { joue: false, motif: `lanceur absent : ${l}` };
-  const r = spawnSync(process.execPath, [l, "verifier-extraits", "--json", fichierJson, "--dossier", dossier, ...(correspondance ? ["--correspondance", correspondance] : [])], { encoding: "utf8", timeout: 120000, maxBuffer: 16 * 1024 * 1024 });
+  // T3 (revue 20261217a) : l'annexe projet/ au commit figé ({ depot, commit }), pour qu'un extrait cité sur `projet/<chemin>` se vérifie comme chez les tiers.
+  const r = spawnSync(process.execPath, [l, "verifier-extraits", "--json", fichierJson, "--dossier", dossier, ...(correspondance ? ["--correspondance", correspondance] : []),
+    ...(annexe ? ["--annexe-depot", annexe.depot, "--annexe-commit", annexe.commit] : [])], { encoding: "utf8", timeout: 120000, maxBuffer: 16 * 1024 * 1024 });
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* jugé plus bas */ }
   if (!j || !j.controle_extraits || !["PASS", "PARTIEL"].includes(j.verdict))
     return { joue: false, motif: `le lanceur n'a pas rendu de contrôle des extraits (code ${r.status}${j && j.message ? ` : ${j.message}` : ""})` };
@@ -239,8 +249,27 @@ const cellule = (s) => String(s ?? "").replace(/\r?\n/g, " ").replace(/\|/g, "\\
 
 // V9 : les mots qui nomment une source ou son éditeur se masquent dans le détail anonyme : un titre, un chemin ou une preuve qui dit « Codex »
 // trahit sa source aussi sûrement qu'une clé `relecteur`.
-const MOTS_MODELE = /claude|codex|gemini|antigravity|anthropic|openai|\bgpt[\w.-]*|\bagy\b/gi;
-export const masquer = (s, par = "[masqué]") => String(s ?? "").replace(MOTS_MODELE, par);
+const MOTS_TIERS = "Gemini \\(par Antigravity\\)|codex|gemini|antigravity|openai|\\bgpt[\\w.-]*|\\bagy\\b";
+const MOTS_MODELE = new RegExp(`claude|anthropic|${MOTS_TIERS}`, "gi");
+// T4 (revue 20261217a) : les identifiants de modèle de references/modeles-tiers.json se masquent EN ENTIER, avant les mots ci-dessus : « gemini-4-neon-high »
+// donnerait sinon « [masqué]-4-neon-high ». Un référentiel absent ou illisible laisse les seuls mots (le masquage ne dépend pas d'un fichier de plus).
+const REFERENTIEL_MODELES = join(dirname(dirname(ICI)), "references", "modeles-tiers.json");
+export function identifiantsModeles() {
+  try {
+    const brut = readFileSync(REFERENTIEL_MODELES, "utf8"), j = JSON.parse(brut.charCodeAt(0) === 0xfeff ? brut.slice(1) : brut);
+    return Object.values(j.modeles || {}).map((m) => m && m.modele).filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim());
+  } catch { return []; }
+}
+const motifsMasquage = {};
+/** Le motif de masquage : avec Claude (tableau et détail anonymes, où un titre « Claude a vu » trahit sa source) ou les seuls tiers (les textes que le lanceur adresse à Claude). */
+const motifModeles = (avecClaude = true) => {
+  const cle = avecClaude ? "tous" : "tiers";
+  if (!motifsMasquage[cle]) motifsMasquage[cle] = new RegExp([...identifiantsModeles().sort((a, b) => b.length - a.length).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), avecClaude ? MOTS_MODELE.source : MOTS_TIERS].join("|"), "gi");
+  return motifsMasquage[cle];
+};
+export const masquer = (s, par = "[masqué]") => String(s ?? "").replace(motifModeles(true), par);
+/** T4 : masque Codex, Gemini, Antigravity, GPT et les identifiants du référentiel, jamais Claude : le lanceur parle à Claude, qui n'est pas un tiers. */
+export const masquerTiers = (s, par = "[masqué]") => String(s ?? "").replace(motifModeles(false), par);
 
 /**
  * V9 : le détail anonyme. Pour chaque groupe du tableau (même numéro), sous chaque étiquette : titre, lieu, extrait, preuve et proposition de la
@@ -260,17 +289,19 @@ export function detailMarkdown({ groupes, etiquette }) {
 }
 
 /** Le tableau d'arbitrage, en Markdown : seules les étiquettes y paraissent. */
-export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation, sourcesEcartees = [], details = null }) {
+export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation, sourcesEcartees = [], details = null, annexe = null }) {
   const lignes = [];
   const lettres = (g) => g.sources.map((s) => etiquette[s]).sort().join(", ");
   const extraits = (g) => g.membres.map((m) => `${etiquette[m.source]} ${m.etat_extrait}`).sort().join(" ; ");
-  const ligne = (g, i) => `| ${i + 1} | ${g.gravite} | ${cellule(g.titre)} | ${cellule(g.lieu || "—")} | ${lettres(g)} | ${g.sources.length} | ${cellule(extraits(g))} |  |  |`;
+  // T4 : le titre et le lieu sont des textes de la source ; les noms de modèle et d'agent s'y masquent comme dans le détail anonyme.
+  const ligne = (g, i) => `| ${i + 1} | ${g.gravite} | ${cellule(masquer(g.titre))} | ${cellule(masquer(g.lieu || "—"))} | ${lettres(g)} | ${g.sources.length} | ${cellule(extraits(g))} |  |  |`;
   const entete = "| N° | Gravité | Constat | Lieu | Sources | Vu par | Extraits | Retenu ou écarté | Preuve |\n|---|---|---|---|---|---|---|---|---|";
   const principaux = groupes.filter((g) => g.gravite !== "mineur"), mineurs = groupes.filter((g) => g.gravite === "mineur");
   lignes.push("# Arbitrage à l'aveugle du Trio", "",
     `Sources : ${Object.values(etiquette).sort().join(", ")}, tirées au hasard. La correspondance se lit après l'arbitrage, champ \`revelation\` de ${revelation}.`, "",
     `Matrice : vu par 3 : ${mat.vu_par_3} ; vu par 2 : ${mat.vu_par_2} ; vu par 1 : ${mat.vu_par_1}.`, "",
     ...(details ? [`Détail anonyme de chaque constat, par étiquette (titre, lieu, extrait, preuve, proposition) : ${details}.`, ""] : []),
+    ...(annexe ? [`Les extraits cités sur projet/ se vérifient dans l'annexe au commit ${annexe.commit.slice(0, 12)}, lue par git show.`, ""] : []),
     ...(sourcesEcartees.length ? [`Source(s) écartée(s), hors des groupes et de la matrice : ${sourcesEcartees.map((x) => `${x.etiquette} (verdict ${x.verdict} du lanceur)`).join(", ")}.`, ""] : []),
     `Contrôle des extraits de la réponse de Claude : ${ctlClaude.joue ? `${ctlClaude.verdict} (${ctlClaude.controle_extraits.verifies ?? 0} vérifié(s), ${(ctlClaude.controle_extraits.introuvables || []).length} introuvable(s), ${(ctlClaude.controle_extraits.non_verifiables || []).length} non vérifiable(s))` : `non joué : ${ctlClaude.motif}`}.`, "",
     "Règles : un constat vu par une seule source se recompte à la source avant d'être retenu. Aucun constat posé sur un extrait introuvable n'est retenu. Un défaut grave écarté remonte au porteur, avec sa preuve. La colonne Preuve cite le fichier et la ligne relus, ou la mesure rejouée.", "",
@@ -289,7 +320,7 @@ function tirerEtiquettes(sources) {
 // V10 : les fichiers dont le contenu se lit comme du texte (nom de modèle masqué dans le contenu) ; les autres se copient tels quels.
 const EXT_TEXTE = new Set([".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".json", ".svg", ".md", ".txt", ".xml", ".csv", ".ts", ".jsx", ".tsx", ".yml", ".yaml", ".webmanifest"]);
 const IGNORES_COPIE = (nom) => nom === ".git" || nom === "node_modules" || nom === ".oracles" || /^\.env(\..*)?$/i.test(nom);
-const MODELE_DANS_OCTETS = new RegExp(MOTS_MODELE.source, "i");
+const MODELE_DANS_OCTETS = new RegExp(motifModeles(true).source, "i");
 
 /**
  * V10 : copie un dossier de livrables de conception vers `dest`, sans fichier ni texte qui nomme un modèle : un nom de fichier ou de dossier, et
@@ -373,7 +404,7 @@ function principal() {
   const args = process.argv.slice(2);
   const refus = (message) => { process.stdout.write(JSON.stringify({ verdict: "REFUS", message }, null, 1) + "\n"); process.exit(2); };
   const variantes = args.includes("--variantes");
-  const CONNUES = variantes ? ["--claude", "--codex", "--antigravity", "--sortie", "--revelation"] : ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md", "--details"];
+  const CONNUES = variantes ? ["--claude", "--codex", "--antigravity", "--sortie", "--revelation"] : ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md", "--details", "--etat", "--annexe", "--commit"];
   for (let i = 0; i < args.length; i += 2) {
     if (args[i] === "--variantes") { i--; continue; }
     if (!CONNUES.includes(args[i])) refus(`option inconnue${variantes ? " avec --variantes" : ""} : ${args[i]} (attendues : ${variantes ? "--variantes, " : ""}${CONNUES.join(", ")})`);
@@ -385,6 +416,11 @@ function principal() {
   if (!opt("--dossier") || !existsSync(opt("--dossier"))) refus("--dossier attendu : le dossier où se lisent les fichiers cités");
   if (opt("--correspondance") && !existsSync(opt("--correspondance"))) refus(`--correspondance : fichier absent (${opt("--correspondance")}), la table « nom d'emprunt => chemin lisible » du lanceur`);
   const correspondance = opt("--correspondance") ? resolve(opt("--correspondance")) : null;
+  // T3 : le dépôt de l'annexe et son commit figé vont ensemble (le commit se lit dans `annexe.commit` de la sortie de trio.mjs) ; HEAD ne se devine pas ici,
+  // il a pu bouger depuis le lancement.
+  if (!!opt("--annexe") !== !!opt("--commit")) refus("--annexe et --commit vont ensemble : le dépôt de l'annexe et le commit figé du lancement (`annexe.commit` de la sortie de trio.mjs)");
+  if (opt("--annexe") && !existsSync(opt("--annexe"))) refus(`--annexe : dossier absent (${opt("--annexe")}), le dépôt git de l'annexe`);
+  const annexe = opt("--annexe") ? { depot: resolve(opt("--annexe")), commit: opt("--commit") } : null;
   const entrees = {};
   for (const s of SOURCES) {
     const f = opt(`--${s}`);
@@ -392,19 +428,32 @@ function principal() {
     if (!existsSync(f)) refus(`--${s} : fichier absent (${f})`);
     try { entrees[s] = lireEntree(f); } catch { refus(`--${s} : JSON illisible (${f})`); }
   }
+  // T2 (revue 20261217a) : --etat <trio-etat.json> : la réponse de Claude se compare, avant tout travail, à l'empreinte que trio.mjs a gardée avant le
+  // lancement des agents ; une réponse modifiée depuis, donc écrite après avoir lu les tiers, est refusée. Rien n'est écrit tant que le sceau n'est pas tenu.
+  let sceauClaude = null;
+  if (opt("--etat")) {
+    const fichierEtat = resolve(opt("--etat"));
+    if (!existsSync(fichierEtat)) refus(`--etat : fichier absent (${fichierEtat}), le trio-etat.json que trio.mjs a écrit dans son dossier de travail`);
+    let etat = null; try { etat = JSON.parse(readFileSync(fichierEtat, "utf8")); } catch { refus(`--etat : JSON illisible (${fichierEtat})`); }
+    const sceau = etat && etat.reponse_claude;
+    if (!sceau || typeof sceau.empreinte !== "string") refus(`--etat : l'état du Trio ne garde aucune empreinte de la réponse de Claude (${fichierEtat}) : le lancement n'a pas reçu --reponse-claude, il n'y a rien à contrôler ; relancer la confrontation sans --etat`);
+    const relevee = createHash("sha256").update(readFileSync(resolve(opt("--claude")))).digest("hex");
+    if (relevee !== sceau.empreinte) refus(`la réponse de Claude (${resolve(opt("--claude"))}) a changé depuis son scellement du ${sceau.scelle_le} : empreinte gardée ${sceau.empreinte.slice(0, 12)}…, empreinte relevée ${relevee.slice(0, 12)}…. Une réponse écrite ou corrigée après la lecture des tiers n'est pas aveugle : rien n'est écrit, Claude reprend sa réponse scellée ou relance le Trio avec une nouvelle réponse`);
+    sceauClaude = { verifie: true, scelle_le: sceau.scelle_le, empreinte: sceau.empreinte.slice(0, 12) };
+  }
   const sources = Object.keys(entrees);
   const etiquette = tirerEtiquettes(sources);
 
   // La réponse de Claude passe le contrôle des extraits du lanceur ; une sortie du lanceur passée pour Claude est ramenée à son JSON.
   let fichierClaude = resolve(opt("--claude")), tmp = null;
   if (entrees.claude.sortie_lanceur) { tmp = mkdtempSync(join(tmpdir(), "confronter-")); fichierClaude = join(tmp, "claude.json"); writeFileSync(fichierClaude, JSON.stringify(entrees.claude.json)); }
-  const ctlClaude = verifierExtraitsClaude(fichierClaude, resolve(opt("--dossier")), correspondance);
+  const ctlClaude = verifierExtraitsClaude(fichierClaude, resolve(opt("--dossier")), correspondance, annexe);
   if (tmp) rmSync(tmp, { recursive: true, force: true });
   if (ctlClaude.joue) entrees.claude.controle = ctlClaude.controle_extraits;
   // V14 : une entrée tierce en JSON nu n'a pas de contrôle de lanceur : ses extraits passent par verifier-extraits comme ceux de Claude. Un
   // contrôle non joué laisse l'état « non contrôlé » dans le tableau, sans rien conclure sur la source.
   for (const s of sources) if (s !== "claude" && !entrees[s].sortie_lanceur) {
-    const ctl = verifierExtraitsClaude(resolve(opt(`--${s}`)), resolve(opt("--dossier")), correspondance);
+    const ctl = verifierExtraitsClaude(resolve(opt(`--${s}`)), resolve(opt("--dossier")), correspondance, annexe);
     if (ctl.joue) entrees[s].controle = ctl.controle_extraits;
   }
 
@@ -416,7 +465,8 @@ function principal() {
   const groupes = regrouper(parSource);
   const mat = matrice(groupes, retenues);
   const sortie = resolve(opt("--sortie") || join(tmpdir(), `confronter-${new Date().toISOString().replace(/[:.]/g, "-")}.json`));
-  const aveugle = (g, i) => ({ n: i + 1, gravite: g.gravite, titre: g.titre, lieu: g.lieu, sources: g.sources.map((s) => etiquette[s]).sort(), vu_par: g.sources.length,
+  // T4 : titre et lieu masqués sur la sortie standard aussi (et dans le fichier --sortie, qui en reprend le corps) ; seuls `revelation` et les comptes y nomment les sources.
+  const aveugle = (g, i) => ({ n: i + 1, gravite: g.gravite, titre: masquer(g.titre), lieu: g.lieu === null ? null : masquer(g.lieu), sources: g.sources.map((s) => etiquette[s]).sort(), vu_par: g.sources.length,
     extraits: Object.fromEntries(g.membres.map((m) => [etiquette[m.source], m.etat_extrait])) });
   // V9 (interface 9) : ni la sortie standard ni le tableau ne portent de compte par étiquette (le compte de Claude le désigne) ; ils vont au seul
   // fichier --sortie, à côté de la révélation.
@@ -439,8 +489,9 @@ function principal() {
     sources: Object.values(etiquette).sort(), sources_ecartees: sourcesEcartees.map((x) => x.etiquette), constats: groupes.map(aveugle), matrice: matAveugle,
     controle_extraits_claude: ctlClaude.joue ? { joue: true, verdict: ctlClaude.verdict, verifies: ctlClaude.controle_extraits.verifies ?? 0, introuvables: (ctlClaude.controle_extraits.introuvables || []).length, non_verifiables: (ctlClaude.controle_extraits.non_verifiables || []).length } : ctlClaude,
     tableau: opt("--md") ? resolve(opt("--md")) : null, details: opt("--details") ? resolve(opt("--details")) : null,
+    ...(sceauClaude ? { sceau_claude: sceauClaude } : {}),
   };
-  if (opt("--md")) writeFileSync(opt("--md"), tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation: sortie, sourcesEcartees, details: corps.details }) + "\n");
+  if (opt("--md")) writeFileSync(opt("--md"), tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation: sortie, sourcesEcartees, details: corps.details, annexe }) + "\n");
   if (opt("--details")) writeFileSync(opt("--details"), detailMarkdown({ groupes, etiquette }) + "\n");
   writeFileSync(sortie, JSON.stringify({ ...corps, comptes_par_etiquette: comptesParEtiquette, revelation: Object.fromEntries(Object.entries(etiquette).map(([s, l]) => [l, s]).sort()) }, null, 1) + "\n");
   process.stdout.write(JSON.stringify({ ...corps, revelation: { fichier: sortie, consigne: "la correspondance des étiquettes se lit après l'arbitrage, jamais avant" } }, null, 1) + "\n");

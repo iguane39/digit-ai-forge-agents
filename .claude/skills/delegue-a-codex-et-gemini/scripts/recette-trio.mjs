@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, basename } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { proximite, regrouper, matrice, extraireConstats, normaliserGravite } from "./confronter.mjs";
+import { proximite, regrouper, matrice, extraireConstats, normaliserGravite, masquerTiers } from "./confronter.mjs";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
 const SKILL = dirname(ICI);
@@ -41,7 +41,9 @@ const [geste, ...a] = process.argv.slice(2);
 const opt = (n) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : null; };
 const J = process.env.FAUX_JOURNAL;
 const lire = () => (J && fs.existsSync(J) ? fs.readFileSync(J, "utf8").split("\\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
-const noter = (o) => { if (J) fs.appendFileSync(J, JSON.stringify(o) + "\\n"); };
+// T2 (revue 20261217a) : le sceau de la réponse de Claude que trio-etat.json garde au moment où l'agent est lancé, noté avec chaque appel.
+const sceauVu = () => { try { const e = JSON.parse(fs.readFileSync(path.join(path.dirname(opt("--dossier")), "trio-etat.json"), "utf8")); return e.reponse_claude || null; } catch { return null; } };
+const noter = (o) => { if (J) fs.appendFileSync(J, JSON.stringify(Object.assign({ sceau_vu: sceauVu() }, o)) + "\\n"); };
 const dormir = (ms) => { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 const rendre = (o, code) => { process.stdout.write(JSON.stringify(o)); process.exit(code); };
 if (geste === "etat") {
@@ -290,12 +292,13 @@ check("V25 ROUGE→VERT : chaque lancement pose AGENT_TIERS_DEMANDE (12 hexadéc
   relire(c2);
   ok(etatTrio(c2).demande !== e.demande, "deux demandes ont reçu le même identifiant");
 });
-check("V7 ROUGE→VERT : le résumé recopie tels quels motif, statut, avertissement et alerte_noms du lanceur ; sans motif, il porte la fin de erreur", () => {
+// T4 (revue 20261217a) : les textes du lanceur se recopient, noms de modèle et d'agent masqués (les mots des tiers que `masquerTiers` de confronter.mjs retire) ; le reste tel quel.
+check("V7 ROUGE→VERT : le résumé recopie motif, statut, avertissement et alerte_noms du lanceur (noms de modèle masqués, T4) ; sans motif, il porte la fin de erreur", () => {
   const c = nouveau("v7-resume");
   const r = relire(c, [], { FAUX_CODEX: "partiel-avert", FAUX_ANTIGRAVITY: "fail-sans-motif" });
   const x = r.j.agents.codex, g = r.j.agents.antigravity;
-  ok(x.motif === MOTIF_LANCEUR && x.statut === "ok" && x.avertissement === AVERT_LANCEUR && x.alerte_noms === ALERTE_LANCEUR && !("erreur_fin" in x), JSON.stringify(x));
-  ok(g.motif === null && g.statut === "echec" && typeof g.erreur_fin === "string" && g.erreur_fin.length <= 300 && ERREUR_LANCEUR.endsWith(g.erreur_fin) && /print_timeout/.test(g.erreur_fin), JSON.stringify(g));
+  ok(x.motif === MOTIF_LANCEUR && x.statut === "ok" && x.avertissement === masquerTiers(AVERT_LANCEUR) && x.alerte_noms === ALERTE_LANCEUR && !("erreur_fin" in x), JSON.stringify(x));
+  ok(g.motif === null && g.statut === "echec" && typeof g.erreur_fin === "string" && g.erreur_fin.length <= 300 && masquerTiers(ERREUR_LANCEUR).endsWith(g.erreur_fin) && /print_timeout/.test(g.erreur_fin), JSON.stringify(g));
   ok(!r.brut.includes("Le défaut commun aux deux relecteurs"), "la sortie porte le texte d'un constat");
   // Essai réel du 15/12/2026 (1.14.0) : un PASS de Codex dont la sortie d'erreur porte une trace ordinaire n'a pas de erreur_fin.
   const p = relire(nouveau("v7-pass-trace"), [], { FAUX_CODEX: "pass-avec-trace", FAUX_ANTIGRAVITY: "pass" });
@@ -720,6 +723,13 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const z = relire(nouveau("commit-seul"), ["--commit", SHA1]);
     ok(z.code === 2 && /ne vont qu'avec --annexe/.test(z.j.message || ""), `--commit seul : exit ${z.code} ${z.j.message}`);
   });
+  // T3 (revue 20261217a) : la commande de confrontation porte l'annexe et le commit résolu du lancement, pas HEAD d'aujourd'hui.
+  check("T3 ROUGE→VERT : avec --annexe, la commande de confrontation de la consigne porte --annexe <dépôt> et --commit <sha résolu du lancement>, --etat et le chemin de la réponse", () => {
+    const c = nouveau("t3-annexe");
+    const r = relire(c, ANNEXE);
+    const k = r.j.consigne || "";
+    ok(r.code === 0 && /^[0-9a-f]{40}$/.test(r.j.annexe.commit) && k.includes(`--annexe "${D}" --commit ${r.j.annexe.commit}`) && k.includes(`--etat "${join(c.travail, "trio-etat.json")}"`) && k.includes(`--claude "${REPONSE}"`), `commande : ${k}`);
+  });
 }
 
 // ——— TF-3256 — --secrets-acceptes, côté commande du Trio (le lanceur juge les entrées ; recette-lancement.mjs le prouve) : trio.mjs relaie le fichier tel quel aux 2 lanceurs ———
@@ -750,6 +760,131 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     ok(e.signature && e.signature.secrets_acceptes === ACCEPTES && !("secrets_acceptes" in JSON.parse(readFileSync(join(sans.travail, "trio-etat.json"), "utf8")).signature), "la signature de la demande ne porte pas (ou porte à tort) le fichier");
     const reprise = relire(c, ["--reprendre"]);
     ok(reprise.code === 2 && /une autre demande/.test(reprise.j.message || ""), `reprise sans l'option : exit ${reprise.code} ${reprise.j.message}`);
+  });
+}
+
+// ——— T2 (revue 20261217a) — le sceau de la réponse de Claude : gardé par trio.mjs avant le lancement, contrôlé par confronter.mjs ———
+{
+  const CONSTAT_CLAUDE = { titre: "Le défaut commun aux deux relecteurs", gravite: "grave", fichier: "doc.md", ligne: 3, extrait: "ligne trois du document" };
+  const reponse = (nom, plus = []) => { const f = join(T, nom); writeFileSync(f, JSON.stringify({ propositions: [CONSTAT_CLAUDE, ...plus] })); return f; };
+  check("T2 ROUGE→VERT : --reponse-claude admis sans --annexe ; l'empreinte SHA-256 et l'heure sont dans trio-etat.json AVANT le lancement des 2 agents (le faux lanceur les lit à son appel), la réponse ne part jamais aux agents ; une autre réponse donne une autre empreinte", () => {
+    const REP = reponse("reponse-t2.json"), c = nouveau("t2-sceau");
+    const r = relire(c, ["--reponse-claude", REP]);
+    ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${r.j.message || ""}`);
+    const s = JSON.parse(readFileSync(join(c.travail, "trio-etat.json"), "utf8")).reponse_claude;
+    ok(s && /^[0-9a-f]{64}$/.test(s.empreinte) && s.chemin === REP && !Number.isNaN(Date.parse(s.scelle_le)), `sceau de l'état : ${JSON.stringify(s)}`);
+    const lances = appels(c.journal).filter((l) => l.agent);
+    ok(lances.length === 2 && lances.every((l) => l.sceau_vu && l.sceau_vu.empreinte === s.empreinte), `le sceau n'était pas dans l'état au lancement : ${JSON.stringify(lances.map((l) => l.sceau_vu))}`);
+    ok(lances.every((l) => !l.argv.join(" ").includes(REP)), "la réponse de Claude est passée au lanceur");
+    ok(r.j.reponse_claude && r.j.reponse_claude.empreinte === s.empreinte, `la sortie ne dit pas le sceau : ${JSON.stringify(r.j.reponse_claude)}`);
+    const k = nouveau("t2-autre");
+    relire(k, ["--reponse-claude", reponse("reponse-t2-autre.json", [{ titre: "Un autre défaut", gravite: "mineur" }])]);
+    ok(JSON.parse(readFileSync(join(k.travail, "trio-etat.json"), "utf8")).reponse_claude.empreinte !== s.empreinte, "deux réponses différentes ont la même empreinte");
+  });
+  check("T2 ROUGE→VERT : une réponse de Claude rangée dans --entree est refusée (code 2), rien n'est lancé ni créé ; --reponse-claude est refusé pour concevoir et image", () => {
+    const dedans = join(E, "reponse-dans-entree.json"); writeFileSync(dedans, JSON.stringify({ propositions: [] }));
+    try {
+      const c = nouveau("t2-dedans");
+      const r = relire(c, ["--reponse-claude", dedans]);
+      ok(r.code === 2 && /aveugle de l'auteur/.test(r.j.message || "") && /--entree/.test(r.j.message || "") && !appels(c.journal).length && !existsSync(c.travail), `exit ${r.code} ${r.j.message}`);
+    } finally { rmSync(dedans, { force: true }); }
+    const REP = reponse("reponse-t2-gestes.json");
+    const g = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--reponse-claude", REP, "--travail", nouveau("t2-concevoir").travail]);
+    ok(g.code === 2 && /--reponse-claude : option refusée pour le geste concevoir/.test(g.j.message || ""), `concevoir : exit ${g.code} ${g.j.message}`);
+  });
+  check("T2 ROUGE→VERT : une reprise refuse une réponse de Claude modifiée depuis le premier lancement (empreinte), et reprend quand elle est intacte", () => {
+    const REP = reponse("reponse-t2-reprise.json"), c = nouveau("t2-reprise");
+    const r1 = relire(c, ["--reponse-claude", REP], { FAUX_ANTIGRAVITY: "tue-parent" });
+    ok(r1.code !== 0 && !r1.j.verdict, `la commande n'a pas été interrompue : exit ${r1.code} ${r1.j.verdict}`);
+    attendreMort(JSON.parse(readFileSync(join(c.travail, "trio-etat.json"), "utf8")).taches.antigravity.pid);
+    const avant = readFileSync(REP, "utf8");
+    writeFileSync(REP, avant.replace("grave", "mineur"));
+    const r2 = relire(c, ["--reponse-claude", REP, "--reprendre"]);
+    ok(r2.code === 2 && /réponse de Claude/.test(r2.j.message || "") && /modifi/.test(r2.j.message || ""), `réponse modifiée : exit ${r2.code} ${r2.j.message}`);
+    writeFileSync(REP, avant);
+    const r3 = relire(c, ["--reponse-claude", REP, "--reprendre"]);
+    ok(r3.code === 0 && r3.j.verdict === "PASS", `réponse rétablie : exit ${r3.code} ${r3.j.message || ""}`);
+  });
+  check("T2 ROUGE→VERT : confronter.mjs --etat refuse (code 2, ni tableau ni sortie écrits) une réponse de Claude dont l'empreinte a changé depuis le lancement, et accepte la réponse intacte ; un état sans sceau est refusé", () => {
+    const REP = reponse("reponse-t2-confronter.json"), c = nouveau("t2-confronter");
+    const r = relire(c, ["--reponse-claude", REP]);
+    ok(r.code === 0, `lancement : exit ${r.code} ${r.j.message || ""}`);
+    const etat = join(c.travail, "trio-etat.json");
+    const conf = (nom, plus = []) => {
+      const sortie = join(c.travail, `${nom}.json`), md = join(c.travail, `${nom}.md`);
+      return { ...lancer(CONFRONTER, ["--claude", REP, "--codex", join(c.travail, "sorties", "codex.json"), "--dossier", E, "--etat", etat, "--sortie", sortie, "--md", md, ...plus], { FAUX_JOURNAL: c.journal }), sortie, md };
+    };
+    const bon = conf("intacte");
+    ok(bon.code === 0 && bon.j.sceau_claude && bon.j.sceau_claude.verifie === true && existsSync(bon.sortie), `réponse intacte : exit ${bon.code} ${JSON.stringify(bon.j.sceau_claude)} ${bon.j.message || bon.j.motif || ""}`);
+    const avant = readFileSync(REP, "utf8");
+    writeFileSync(REP, avant.replace("grave", "mineur"));
+    const mauvais = conf("modifiee");
+    ok(mauvais.code === 2 && mauvais.j.verdict === "REFUS" && /empreinte/.test(mauvais.j.message || "") && /scell/.test(mauvais.j.message || "") && !existsSync(mauvais.sortie) && !existsSync(mauvais.md), `réponse modifiée : exit ${mauvais.code} ${mauvais.j.message}`);
+    writeFileSync(REP, avant);
+    const sans = nouveau("t2-sans-sceau");
+    relire(sans);
+    const s = lancer(CONFRONTER, ["--claude", REP, "--dossier", E, "--etat", join(sans.travail, "trio-etat.json")], { FAUX_JOURNAL: sans.journal });
+    ok(s.code === 2 && /aucune empreinte/.test(s.j.message || ""), `état sans sceau : exit ${s.code} ${s.j.message}`);
+    const absent = lancer(CONFRONTER, ["--claude", REP, "--dossier", E, "--etat", join(c.travail, "absent.json")]);
+    ok(absent.code === 2 && /--etat/.test(absent.j.message || ""), `état absent : exit ${absent.code} ${absent.j.message}`);
+  });
+}
+
+// ——— T3 (revue 20261217a) — la commande de confrontation se donne complète, pour relire et pour concevoir ———
+{
+  const jetons = (consigne) => { const i = consigne.indexOf("node "); return [...consigne.slice(i + 5).matchAll(/"([^"]*)"|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1] : m[2])); };
+  check("T3 ROUGE→VERT : relire donne --correspondance (la table du lancement), --md, --details et --sortie sous le dossier de travail ; le seul emplacement qui reste est la réponse de Claude, quand le lancement ne l'a pas reçue", () => {
+    const table = join(T, "table-t3.txt"); writeFileSync(table, "alias-opaque.md => doc.md\n");
+    const c = nouveau("t3-relire");
+    const r = relire(c, ["--correspondance", table]);
+    const k = r.j.consigne || "", t = jetons(k), valeur = (o) => t[t.indexOf(o) + 1];
+    ok(r.code === 0 && valeur("--correspondance") === table, `--correspondance : ${k}`);
+    ok(valeur("--md") === join(c.travail, "arbitrage-tableau.md") && valeur("--details") === join(c.travail, "arbitrage-details.md") && valeur("--sortie") === join(c.travail, "confrontation.json"), `fichiers de sortie : ${k}`);
+    ok(t.filter((x) => /^<.*>$/.test(x)).join() === "<reponse-claude.json>", `emplacements restants : ${t.filter((x) => /^<.*>$/.test(x))}`);
+    const sans = nouveau("t3-sans-table");
+    ok(!/--correspondance|--annexe|--commit|--etat/.test(relire(sans).j.consigne || ""), "sans table, sans annexe et sans réponse, la commande porte des options en trop");
+    const rep = join(T, "reponse-t3.json"); writeFileSync(rep, JSON.stringify({ propositions: [] }));
+    const scelle = relire(nouveau("t3-scelle"), ["--reponse-claude", rep]);
+    ok(!/<|>/.test(scelle.j.consigne.slice(scelle.j.consigne.indexOf("node "))), `la commande d'un lancement scellé garde un emplacement : ${scelle.j.consigne}`);
+  });
+  check("T3 ROUGE→VERT : concevoir donne la commande --variantes (dossiers de livrables des tiers, --sortie sous le dossier de travail) et elle se joue : A, B, C sans nom de modèle ; sans livrable de tiers, la phrase seule", () => {
+    const c = nouveau("t3-concevoir");
+    const r = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--travail", c.travail], { FAUX_JOURNAL: c.journal });
+    const k = r.j.consigne || "", t = jetons(k);
+    ok(r.code === 0 && k.includes("--variantes") && t[t.indexOf("--codex") + 1] === join(c.travail, "livrables", "codex") && t[t.indexOf("--antigravity") + 1] === join(c.travail, "livrables", "antigravity") && t[t.indexOf("--sortie") + 1] === join(c.travail, "variantes"), `commande : ${k}`);
+    ok(t.filter((x) => /^<.*>$/.test(x)).join() === "<dossier-livrables-claude>", `emplacements restants : ${t.filter((x) => /^<.*>$/.test(x))}`);
+    const dossierClaude = join(T, "livrables-claude-t3"); mkdirSync(dossierClaude); writeFileSync(join(dossierClaude, "maquette.html"), "<html>variante de Claude</html>");
+    const commande = t.map((x) => (/^<.*>$/.test(x) ? dossierClaude : x));
+    const j = spawnSync(process.execPath, commande, { encoding: "utf8", env: { ...ENV_BASE, AGENT_TIERS_RENDER_PAGE: join(T, "absent", "render_page.py") }, timeout: 120000 });
+    let v = {}; try { v = JSON.parse(j.stdout); } catch { /* jugé */ }
+    ok(j.status === 0 && v.verdict === "PASS" && (v.variantes || []).join("") === "ABC" && readdirSync(join(c.travail, "variantes")).sort().join("") === "ABC", `exit ${j.status} ${v.verdict} ${j.stdout.slice(0, 300)} ${j.stderr.slice(-200)}`);
+    const sans = nouveau("t3-sans-livrable");
+    const s = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--travail", sans.travail], { FAUX_JOURNAL: sans.journal, FAUX_CODEX: "fail", FAUX_ANTIGRAVITY: "fail" });
+    ok(!/--variantes/.test(s.j.consigne || "") && /étiquettes A, B, C/.test(s.j.consigne || ""), `sans livrable : ${s.j.consigne}`);
+  });
+}
+
+// ——— T4 (revue 20261217a) — la sortie standard de trio.mjs ne nomme aucun modèle et ne compte rien par agent ———
+{
+  const NOM_MODELE = /codex|gemini|antigravity|openai|\bgpt|\bagy\b/i;
+  check("T4 ROUGE→VERT : le résumé de chaque agent n'a ni `modele` ni compte d'extraits ; les textes du lanceur (avertissement, message d'un agent absent, fin d'erreur) sortent masqués ; les comptes et le modèle par agent sont dans <travail>/revelation-trio.json, que la sortie nomme", () => {
+    const c = nouveau("t4-resume");
+    const r = relire(c, [], { FAUX_CODEX: "partiel-avert", FAUX_DISPONIBLES: "codex" });
+    const x = r.j.agents.codex, y = r.j.agents.antigravity;
+    ok(x && !("modele" in x) && !("controle_extraits" in x), `le résumé garde le modèle ou les comptes : ${JSON.stringify(x)}`);
+    ok(x.avertissement === masquerTiers(AVERT_LANCEUR) && /\[masqué\]/.test(x.avertissement) && !NOM_MODELE.test(x.avertissement), `avertissement : ${x.avertissement}`);
+    ok(x.motif === MOTIF_LANCEUR && x.alerte_noms === ALERTE_LANCEUR, `motif ou alerte altérés : ${x.motif} / ${x.alerte_noms}`);
+    ok(y.verdict === "ABSENT" && /\[masqué\]/.test(y.message) && !NOM_MODELE.test(y.message), `message d'un agent absent : ${y.message}`);
+    const f = nouveau("t4-erreur");
+    const e = relire(f, [], { FAUX_CODEX: "fail-sans-motif", FAUX_DISPONIBLES: "codex" });
+    ok(typeof e.j.agents.codex.erreur_fin === "string" && !NOM_MODELE.test(e.j.agents.codex.erreur_fin) && /\[masqué\]/.test(e.j.agents.codex.erreur_fin), `fin d'erreur : ${e.j.agents.codex.erreur_fin}`);
+    // Les chemins (sortie, livrables, dossier_garde) portent le nom d'agent de leur dossier : ils servent à ouvrir, relancer et confronter, et n'attribuent aucun constat.
+    const valeurs = Object.entries(x).filter(([k]) => !["sortie", "livrables", "dossier_garde", "copies_non_verifiees"].includes(k)).map(([, v]) => v);
+    ok(!NOM_MODELE.test(JSON.stringify(valeurs)) && !NOM_MODELE.test(JSON.stringify(r.j.croisement)), `une valeur du résumé ou du croisement nomme un modèle : ${JSON.stringify(valeurs).match(NOM_MODELE)}`);
+    ok(r.j.revelation && r.j.revelation.fichier === join(c.travail, "revelation-trio.json") && existsSync(r.j.revelation.fichier), `révélation : ${JSON.stringify(r.j.revelation)}`);
+    const rev = JSON.parse(readFileSync(r.j.revelation.fichier, "utf8"));
+    ok(rev.agents.codex.modele === "faux" && rev.agents.codex.controle_extraits.total === 6 && rev.agents.codex.controle_extraits.verifies === 3 && rev.agents.codex.controle_extraits.introuvables === 3 && rev.agents.codex.constats === 2, `comptes de la révélation : ${JSON.stringify(rev.agents.codex)}`);
+    ok(!/"(total|verifies|introuvables|non_verifiables)"\s*:/.test(r.brut) && !r.brut.includes('"faux"'), "la sortie standard porte un compte ou le modèle d'un agent");
   });
 }
 
