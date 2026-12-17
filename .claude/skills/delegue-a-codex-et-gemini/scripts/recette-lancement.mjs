@@ -1474,6 +1474,81 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
   }
 }
 
+// ——— T16 (lot trio-l2g, revue 20261217a) — la base scellée : les contrôles avant envoi se jouent une fois pour les 2 agents ———
+// Le lanceur appelé seul garde ses 2 contrôles (porte des noms, oracle des secrets). `--a-blanc` rend l'empreinte de ce que ces contrôles jugent (`empreinte_base` :
+// fichiers de la vue et leur contenu, demande de l'appelant, constats acceptés ; jamais le texte écrit par le lanceur propre à chaque agent) ; avec
+// `--base-scellee <f.json>` (écrit par trio.mjs), le lanceur ne rejoue pas les contrôles quand son empreinte concorde, et les rejoue sinon. La porte et l'oracle
+// de ces cas comptent leurs appels dans un fichier.
+{
+  const compteur = join(T, "compteur-t16.txt");
+  const compte = (quoi) => `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(compteur)}, "${quoi}\\n");\nprocess.stdout.write(JSON.stringify({ verdict: "PASS", findings: [], non_juge: [] }));\nprocess.exit(0);\n`;
+  const lignes = () => (existsSync(compteur) ? readFileSync(compteur, "utf8").split("\n").filter(Boolean) : []);
+  const compter = (quoi) => lignes().filter((l) => l === quoi).length;
+  const remettre = () => rmSync(compteur, { force: true });
+  const lanceur = copieSkill("t16", { avecSkillMd: true, porte: compte("noms"), secrets: compte("secrets") });
+  const sceau = (nom, a, plus = {}) => { const f = join(T, `sceau-${nom}.json`); writeFileSync(f, JSON.stringify({ version: 1, empreinte: a.j.empreinte_base, controle_noms: a.j.controle_noms, controle_secrets: a.j.controle_secrets, ...plus })); return f; };
+  const p = poste();
+  const d = dossier("t16", { "note.md": "Une note à relire.\n" });
+  check("T16 ROUGE→VERT : sans --base-scellee, le lanceur joue la porte des noms et l'oracle des secrets (1 appel chacun par lancement) ; --a-blanc rend empreinte_base, la même pour les 2 agents et à chaque appel, une autre quand le dossier change", () => {
+    remettre();
+    const a = relire(p, d, ["--a-blanc"], { lanceur });
+    ok(a.code === 0 && a.j.verdict === "A_BLANC" && compter("noms") === 1 && compter("secrets") === 1, `1er appel : exit ${a.code} ${a.j.verdict} ${a.j.message || ""} ; noms ${compter("noms")}, secrets ${compter("secrets")}`);
+    ok(/^[0-9a-f]{64}$/.test(a.j.empreinte_base || ""), `empreinte_base : ${a.j.empreinte_base}`);
+    ok(relire(p, d, ["--a-blanc"], { lanceur }).j.empreinte_base === a.j.empreinte_base, "l'empreinte change d'un appel à l'autre");
+    ok(relire(p, d, ["--a-blanc"], { lanceur, agent: "antigravity" }).j.empreinte_base === a.j.empreinte_base, "l'empreinte dépend de l'agent");
+    ok(relire(p, dossier("t16-autre", { "note.md": "Une autre note.\n" }), ["--a-blanc"], { lanceur }).j.empreinte_base !== a.j.empreinte_base, "un dossier différent a la même empreinte");
+    const c = (nom, texte) => relire(p, d, ["--a-blanc"], { lanceur, consigne: consigne(nom, texte) }).j.empreinte_base;
+    ok(c("t16-c1", "Relis note.md à charge.") !== c("t16-c2", "Relis note.md avec indulgence."), "une autre consigne de l'appelant a la même empreinte");
+    const acceptes = join(T, "acceptes-t16.json"); writeFileSync(acceptes, JSON.stringify([{ fichier: "note.md", ligne: 1, regle: "generic-api-key", motif: "valeur factice d'une fixture de recette, sans service" }]));
+    ok(relire(p, d, ["--a-blanc", "--secrets-acceptes", acceptes], { lanceur }).j.empreinte_base !== a.j.empreinte_base, "les constats acceptés n'entrent pas dans l'empreinte");
+    const i1 = p.lancer(["image", "--agent", "codex", "--dossier", dossier("t16-img", {}), "--prompt", "un phare", "--nom", "phare.png", "--a-blanc"], { lanceur }).j.empreinte_base;
+    const i2 = p.lancer(["image", "--agent", "antigravity", "--dossier", dossier("t16-img2", {}), "--prompt", "un phare", "--nom", "phare.png", "--a-blanc"], { lanceur }).j.empreinte_base;
+    ok(/^[0-9a-f]{64}$/.test(i1 || "") && i1 === i2, `image : la consigne propre à chaque agent entre dans l'empreinte (${i1} / ${i2})`);
+  });
+  check("T16 ROUGE→VERT : avec une base scellée dont l'empreinte concorde, le lanceur ne joue NI la porte des noms NI l'oracle des secrets (0 appel), l'agent est lancé, la sortie dit la base utilisée et reprend les 2 verdicts ; concevoir et image aussi", () => {
+    remettre();
+    const a = relire(p, d, ["--a-blanc"], { lanceur });
+    const f = sceau("ok", a);
+    remettre();
+    const t = trace("t16-reuse");
+    const r = relire(p, d, ["--base-scellee", f], { lanceur, env: { RECETTE_TRACE: t } });
+    ok(r.code === 0 && r.j.verdict === "PASS" && existsSync(t), `exit ${r.code} ${r.j.verdict} ${r.j.message || ""} ; agent lancé : ${existsSync(t)}`);
+    ok(compter("noms") === 0 && compter("secrets") === 0, `contrôles rejoués : noms ${compter("noms")}, secrets ${compter("secrets")}`);
+    ok(r.j.base_scellee === "utilisée" && r.j.controle_noms.verdict === "PASS" && r.j.controle_noms.base_scellee === true && r.j.controle_secrets.verdict === "PASS" && r.j.controle_secrets.base_scellee === true, `sortie : ${r.j.base_scellee} ${JSON.stringify([r.j.controle_noms, r.j.controle_secrets])}`);
+    const c = p.lancer(["concevoir", "--agent", "codex", "--dossier", d, "--consigne", consigne("t16-cv", "Refais note.md."), "--a-blanc"], { lanceur });
+    remettre();
+    const cr = p.lancer(["concevoir", "--agent", "antigravity", "--dossier", d, "--consigne", consigne("t16-cv", "Refais note.md."), "--base-scellee", sceau("concevoir", c)], { lanceur, env: { RECETTE_TRACE: trace("t16-cv") } });
+    ok(cr.j.base_scellee === "utilisée" && compter("noms") === 0 && compter("secrets") === 0, `concevoir : ${cr.j.base_scellee} noms ${compter("noms")}, secrets ${compter("secrets")} ${cr.j.message || ""}`);
+    const im = p.lancer(["image", "--agent", "codex", "--dossier", dossier("t16-im", {}), "--prompt", "un phare", "--nom", "phare.png", "--a-blanc"], { lanceur });
+    remettre();
+    const ir = p.lancer(["image", "--agent", "antigravity", "--dossier", dossier("t16-im2", {}), "--prompt", "un phare", "--nom", "phare.png", "--base-scellee", sceau("image", im)], { lanceur, env: { RECETTE_TRACE: trace("t16-im") } });
+    ok(ir.j.base_scellee === "utilisée" && compter("noms") === 0 && compter("secrets") === 0, `image : ${ir.j.base_scellee} noms ${compter("noms")}, secrets ${compter("secrets")} ${ir.j.message || ""}`);
+  });
+  check("T16 ROUGE→VERT : une empreinte qui ne concorde pas (dossier modifié depuis le sceau), un fichier de sceau absent, illisible, d'une autre version ou dont un verdict n'est pas sûr (secrets FAIL, noms REFUS) : le lanceur rejoue ses 2 contrôles et le dit, il ne laisse jamais partir sur un sceau douteux", () => {
+    remettre();
+    const a = relire(p, d, ["--a-blanc"], { lanceur });
+    const modifie = dossier("t16-modifie", { "note.md": "Une note modifiée après le sceau.\n" });
+    const illisible = join(T, "sceau-illisible.json"); writeFileSync(illisible, "{ pas du JSON");
+    const cas = [["empreinte différente", modifie, sceau("ok2", a), /empreinte/], ["fichier absent", d, join(T, "sceau-absent.json"), /illisible|absent/], ["fichier illisible", d, illisible, /illisible|absent/],
+      ["autre version", d, sceau("version", a, { version: 2 }), /version|contenu/], ["secrets non PASS", d, sceau("fail", a, { controle_secrets: { verdict: "FAIL" } }), /contenu|verdict/],
+      ["noms REFUS", d, sceau("refus", a, { controle_noms: { verdict: "REFUS" } }), /contenu|verdict/]];
+    for (const [nom, dossierCas, f, motif] of cas) {
+      remettre();
+      const r = relire(p, dossierCas, ["--base-scellee", f], { lanceur, env: { RECETTE_TRACE: trace(`t16-${nom.replace(/\W/g, "")}`) } });
+      ok(compter("noms") === 1 && compter("secrets") === 1 && typeof r.j.base_scellee === "string" && /^écartée/.test(r.j.base_scellee) && motif.test(r.j.base_scellee) && !(r.j.controle_secrets || {}).base_scellee, `${nom} : noms ${compter("noms")}, secrets ${compter("secrets")}, base_scellee « ${r.j.base_scellee} », exit ${r.code} ${r.j.message || ""}`);
+    }
+  });
+  check("T16 ROUGE→VERT : --base-scellee n'ouvre aucune voie qui contourne un refus — un dossier qui porte un nom interdit refuse l'envoi (code 2) même avec une base scellée sur un dossier propre : l'empreinte diffère, la porte réelle rejoue", () => {
+    const propre = dossier("t16-propre", { "note.md": "Une note sans nom.\n" });
+    // La porte et l'oracle réels du skill frère (table de noms fictive du banc), sans compteur.
+    const a = relire(p, propre, ["--a-blanc"]);
+    ok(a.code === 0 && a.j.verdict === "A_BLANC" && a.j.controle_noms.verdict === "PASS", `à blanc réel : exit ${a.code} ${a.j.message || ""}`);
+    const sale = dossier("t16-sale", { "note.md": `Le client ${NOM_FICTIF} demande une relecture.\n` });
+    const r = relire(p, sale, ["--base-scellee", sceau("sale", a)]);
+    ok(r.code === 2 && r.j.verdict === "REFUS" && r.j.controle_noms && r.j.controle_noms.verdict === "REFUS" && sansLeNom(r), `exit ${r.code} ${r.j.verdict} ${r.j.message || ""}`);
+  });
+}
+
 rmSync(T, { recursive: true, force: true });
 console.log(`lancement : ${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

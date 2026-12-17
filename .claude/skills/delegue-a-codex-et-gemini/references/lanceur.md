@@ -314,6 +314,19 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
   neuf se crée sous le dossier temporaire du poste. Son chemin s'écrit sur la sortie d'erreur dès sa création (V7).
 - Relaie `--delai`, `--modele` et `--effort` au lanceur (V3) ; ils ne font pas partie de la signature de la demande et peuvent
   changer d'une reprise à l'autre. Pose `AGENT_TIERS_DEMANDE` et `AGENT_TIERS_ESSAI` pour le journal (V25).
+- Joue UNE fois les contrôles avant envoi quand 2 agents partent (T16, revue 20261217a). Le lanceur appelé seul garde la porte des
+  noms et l'oracle des secrets ; `trio.mjs` joue un seul `agent-tiers.mjs … --a-blanc` sur une copie jetable de l'entrée
+  (`<travail>/base-controles/`, retirée ensuite) avec les options de la demande, et, si le lanceur rend `A_BLANC`, écrit
+  `<travail>/base-scellee.json` : `empreinte_base` du lanceur et ses 2 verdicts. Les lanceurs reçoivent `--base-scellee <ce fichier>`,
+  recalculent l'empreinte de ce que les 2 contrôles jugent (chaque fichier de la vue et son contenu, la demande de l'appelant, les
+  constats acceptés ; pas le texte que le lanceur écrit propre à chaque agent) et ne reprennent les verdicts que si elle concorde, relances
+  comprises. Une empreinte qui diffère, un fichier illisible ou des verdicts douteux (secrets non PASS) font rejouer les contrôles :
+  la sortie du lanceur dit `base_scellee` « utilisée » ou « écartée : <motif> », `controle_noms` et `controle_secrets` portent
+  `base_scellee: true` quand ils viennent du sceau. Un à blanc refusé ne scelle rien : chaque lanceur joue ses contrôles et refuse
+  lui-même. Un seul agent à lancer : aucun à blanc. La sortie de `trio.mjs` porte `base_scellee` `{scellee, empreinte}` ou
+  `{scellee: false, verdict}`. L'extraction de l'annexe reste jouée par chaque lanceur, qui la pose dans la copie de son agent.
+  Non jugé : le préambule et le rappel d'outil propres à chaque agent, écrits par le lanceur, ne repassent pas les contrôles pour
+  le second agent ; une entrée modifiée entre le sceau et le lancement d'un lanceur change l'empreinte et fait rejouer les contrôles.
 - Lance les agents en parallèle par le lanceur, appelé en sous-processus. Relance une fois un FAIL au délai (`delai_atteint`), à
   `--delai` égal à 2 × `delai_s`, un PARTIEL de relecture dont `preuve_lecture.ok` est faux, un FAIL d'aveu (`aveu_erreur`), et, en `relire`, un FAIL au
   statut `json illisible` ou `erreur de protocole` (T8, revue 20261217a) ; tout autre verdict se rend tel quel, et un PARTIEL au délai garde ses livrables (V7).

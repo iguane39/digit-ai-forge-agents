@@ -75,6 +75,14 @@ const mode = process.env["FAUX_" + String(agent).toUpperCase()] || "pass";
 const essai = lire().filter((x) => x.agent === agent && x.geste === geste).length + 1;
 const lister = (d, p = "") => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? lister(path.join(d, e.name), p + e.name + "/") : [p + e.name]));
 const debut = Date.now(), contenu = lister(dossier);
+// T16 (lot trio-l2g) : à blanc, le lanceur rend l'empreinte de la base et les verdicts des 2 contrôles ; FAUX_A_BLANC=refus rend un REFUS (code 2). L'appel se note sans clé agent :
+// il ne compte pas comme un geste d'agent.
+if (a.includes("--a-blanc")) {
+  const empreinte_base = require("crypto").createHash("sha256").update(geste + JSON.stringify(contenu)).digest("hex");
+  noter({ geste, a_blanc: true, agent_a_blanc: agent, contenu_base: contenu, empreinte_base, argv: a });
+  if (process.env.FAUX_A_BLANC === "refus") rendre({ verdict: "REFUS", geste, message: "porte des noms refusée (recette)", controle_noms: { verdict: "REFUS" } }, 2);
+  rendre({ verdict: "A_BLANC", geste, agent, empreinte_base, controle_noms: { verdict: "PASS", fichiers: contenu.length }, controle_secrets: { verdict: "PASS", fichiers: contenu.length + 1 } }, 0);
+}
 const recus = { demande: process.env.AGENT_TIERS_DEMANDE ?? null, essai_env: process.env.AGENT_TIERS_ESSAI ?? null };
 const base = { geste, agent, modele: "faux", dossier, fichiers_ecrits: [] };
 const constats = (propre) => ({ propositions: [{ titre: "Le défaut commun aux deux relecteurs", gravite: "grave", fichier: "doc.md", ligne: 3, extrait: "ligne trois du document" }, { titre: propre, gravite: "majeur", fichier: "doc.md", ligne: agent === "codex" ? 40 : 90, extrait: "autre ligne" }] });
@@ -906,6 +914,42 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const rev = JSON.parse(readFileSync(r.j.revelation.fichier, "utf8"));
     ok(rev.agents.codex.modele === "faux" && rev.agents.codex.controle_extraits.total === 6 && rev.agents.codex.controle_extraits.verifies === 3 && rev.agents.codex.controle_extraits.introuvables === 3 && rev.agents.codex.constats === 2, `comptes de la révélation : ${JSON.stringify(rev.agents.codex)}`);
     ok(!/"(total|verifies|introuvables|non_verifiables)"\s*:/.test(r.brut) && !r.brut.includes('"faux"'), "la sortie standard porte un compte ou le modèle d'un agent");
+  });
+}
+
+// ——— T16 (lot trio-l2g) — les contrôles avant envoi se jouent une fois pour les 2 agents : un seul « à blanc » du lanceur sur une base jetable, scellée par l'empreinte ———
+{
+  const aBlancs = (journal) => appels(journal).filter((l) => l.a_blanc);
+  const reels = (journal) => appels(journal).filter((l) => l.agent);
+  check("T16 ROUGE→VERT : 2 agents prêts, trio.mjs joue UN seul à blanc du lanceur sur une copie jetable de l'entrée (sans .git ni .env), écrit base-scellee.json (empreinte et 2 verdicts du lanceur), le passe aux 2 lanceurs par --base-scellee et retire la copie ; la sortie dit la base scellée, sans nom d'agent", () => {
+    const c = nouveau("t16-relire");
+    const r = relire(c);
+    ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${r.j.message || ""}`);
+    const blancs = aBlancs(c.journal), lances = reels(c.journal), f = join(c.travail, "base-scellee.json");
+    ok(blancs.length === 1 && lances.length === 2, `à blanc ${blancs.length} (1 attendu), lancements ${lances.length}`);
+    ok(blancs[0].contenu_base.join() === lances[0].contenu.join() && !blancs[0].contenu_base.some((x) => /\.git|\.env/.test(x)), `base jetable : ${blancs[0].contenu_base} ; copie d'un agent : ${lances[0].contenu}`);
+    ok(!blancs[0].argv.includes("--base-scellee") && !blancs[0].argv.some((x) => x.includes(`${c.travail}${process.platform === "win32" ? "\\" : "/"}codex`)), `l'appel à blanc porte un sceau ou un dossier d'agent : ${blancs[0].argv.join(" ").slice(0, 300)}`);
+    const sceau = JSON.parse(readFileSync(f, "utf8"));
+    ok(sceau.version === 1 && sceau.empreinte === blancs[0].empreinte_base && sceau.controle_noms.verdict === "PASS" && sceau.controle_secrets.verdict === "PASS" && !Number.isNaN(Date.parse(sceau.scelle_le)), `sceau : ${JSON.stringify(sceau)}`);
+    for (const l of lances) ok(l.argv.includes("--base-scellee") && l.argv[l.argv.indexOf("--base-scellee") + 1] === f, `${l.agent} : ${l.argv.join(" ").slice(0, 300)}`);
+    ok(!existsSync(join(c.travail, "base-controles")), "la copie jetable de la base n'est pas retirée");
+    ok(r.j.base_scellee && r.j.base_scellee.scellee === true && r.j.base_scellee.empreinte === sceau.empreinte && !/codex|gemini|antigravity/i.test(JSON.stringify(r.j.base_scellee)), `sortie : ${JSON.stringify(r.j.base_scellee)}`);
+    const h = nouveau("t16-concevoir"), g = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--travail", h.travail], { FAUX_JOURNAL: h.journal });
+    const m = nouveau("t16-image"), i = lancer(TRIO, ["image", "--entree", E, "--prompt", "un phare", "--nom", "phare.png", "--travail", m.travail], { FAUX_JOURNAL: m.journal });
+    ok(g.code === 0 && i.code === 0 && aBlancs(h.journal).length === 1 && aBlancs(m.journal).length === 1 && reels(h.journal).every((l) => l.argv.includes("--base-scellee")) && reels(m.journal).every((l) => l.argv.includes("--base-scellee")), "concevoir ou image : un seul à blanc, sceau aux 2 lanceurs");
+  });
+  check("T16 ROUGE→VERT : un seul agent prêt, ou un à blanc refusé par le lanceur (porte des noms, oracle des secrets) : aucun sceau n'est posé, chaque lanceur joue ses contrôles seul et le refus vient de lui ; la relance interne garde le sceau", () => {
+    const seul = nouveau("t16-seul");
+    const a = relire(seul, [], { FAUX_DISPONIBLES: "codex" });
+    ok(a.code === 0 && !aBlancs(seul.journal).length && !existsSync(join(seul.travail, "base-scellee.json")) && !reels(seul.journal)[0].argv.includes("--base-scellee") && !("base_scellee" in a.j), `un seul agent : à blanc ${aBlancs(seul.journal).length}, ${JSON.stringify(a.j.base_scellee)}`);
+    const refuse = nouveau("t16-refus");
+    const b = relire(refuse, [], { FAUX_A_BLANC: "refus" });
+    ok(aBlancs(refuse.journal).length === 1 && !existsSync(join(refuse.travail, "base-scellee.json")) && reels(refuse.journal).length === 2 && reels(refuse.journal).every((l) => !l.argv.includes("--base-scellee")), `à blanc refusé : sceau ou lancements inattendus (${reels(refuse.journal).length} lancements)`);
+    ok(b.j.base_scellee && b.j.base_scellee.scellee === false && b.j.base_scellee.verdict === "REFUS" && !("empreinte" in b.j.base_scellee), `sortie : ${JSON.stringify(b.j.base_scellee)}`);
+    const relance = nouveau("t16-relance");
+    const r = relire(relance, [], { FAUX_CODEX: "vide-puis-pass" });
+    const codex = reels(relance.journal).filter((l) => l.agent === "codex");
+    ok(r.j.agents.codex.essais === 2 && aBlancs(relance.journal).length === 1 && codex.length === 2 && codex.every((l) => l.argv.includes("--base-scellee")), `relance : essais ${r.j.agents.codex.essais}, à blanc ${aBlancs(relance.journal).length}, sceau passé aux ${codex.filter((l) => l.argv.includes("--base-scellee")).length}/${codex.length} essais`);
   });
 }
 

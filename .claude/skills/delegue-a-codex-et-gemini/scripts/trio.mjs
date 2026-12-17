@@ -62,6 +62,8 @@
  *   croisement (relire --json) : {vu_par_1, vu_par_2, constats_total, sources} ; (concevoir, image) : {livrables}.
  *   agents.<agent> : verdict, statut, motif, erreur_fin, message, avertissement, alerte_noms, essais, relance, reprise, livrables,
  *   copies_non_verifiees… ; NON_VERIFIE : agent qui n'a pas passé `etat --verifier`, avec le motif de sa sonde.
+ *   T16 (lot trio-l2g) : avec 2 agents à lancer, `base_scellee` {scellee, empreinte | verdict} : un seul `--a-blanc` du lanceur sur une copie jetable de l'entrée,
+ *   <travail>/base-scellee.json passé aux 2 lanceurs par --base-scellee (porte des noms et oracle des secrets joués une fois, voir le commentaire avant `baseScellee`).
  *   R5 (lot trio-l2g) : relire donne aussi `cloture` {commande, arbitrage, confrontation, demande, consigne} : la commande confronter.mjs --clore (T6), chemins sous
  *   <travail>, --demande <identifiant de trio-etat.json> ; jamais dans la commande de `consigne`.
  *   R3 (lot trio-l2g) : avec --annexe, agents.<agent>.reglages_annexe porte forfait_delai_s (T5) et exclusions_depot (T7) du lanceur, noms de modèle masqués.
@@ -425,6 +427,29 @@ async function tache(agent) {
   }
 }
 
+// T16 (lot trio-l2g, revue 20261217a) : les contrôles avant envoi (porte des noms, oracle des secrets) se jouent UNE fois pour les 2 agents, pas une fois chacun et
+// de nouveau à chaque relance. Quand 2 agents partent, la commande joue un seul `--a-blanc` du lanceur sur une copie jetable de l'entrée (la même copie que celle des
+// agents : sans `.git`, sans `.env`) avec les options de la demande ; si le lanceur rend A_BLANC, son empreinte (`empreinte_base`) et ses 2 verdicts s'écrivent dans
+// <travail>/base-scellee.json, passé aux lanceurs par --base-scellee. Chaque lanceur recalcule l'empreinte de ce qu'il voit et ne reprend les verdicts que si elle
+// concorde (agent-tiers.mjs) ; un à blanc refusé ne scelle rien et chaque lanceur joue ses contrôles seul, comme avant. Un seul agent : rien à partager, aucun à blanc.
+// L'extraction de l'annexe reste jouée par chaque lanceur, qui la pose dans la copie de son agent.
+let baseScellee = null;
+if (aLancer.length >= 2) {
+  const baseControles = join(travail, "base-controles"), fichierBase = join(travail, "base-scellee.json");
+  rmSync(baseControles, { recursive: true, force: true });
+  process.stderr.write("trio : contrôles avant envoi joués une fois, sur une base scellée\n");
+  copier(entree, baseControles); retirerEnv(baseControles);
+  const rb = spawnSync(process.execPath, [LANCEUR, geste, "--agent", aLancer[0], "--dossier", baseControles, ...passage, "--a-blanc"], { encoding: "utf8", timeout: 900000, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  rmSync(baseControles, { recursive: true, force: true });
+  let jb = null; try { jb = JSON.parse(rb.stdout); } catch { /* jugé ci-dessous : rien ne se scelle */ }
+  const objet = (x) => x && typeof x === "object" && !Array.isArray(x);
+  if (jb && jb.verdict === "A_BLANC" && /^[0-9a-f]{64}$/.test(jb.empreinte_base || "") && objet(jb.controle_noms) && objet(jb.controle_secrets)) {
+    writeFileSync(fichierBase, JSON.stringify({ version: 1, empreinte: jb.empreinte_base, scelle_le: new Date().toISOString(), controle_noms: jb.controle_noms, controle_secrets: jb.controle_secrets }, null, 1) + "\n");
+    passage.push("--base-scellee", fichierBase);
+    baseScellee = { scellee: true, empreinte: jb.empreinte_base };
+  } else baseScellee = { scellee: false, verdict: jb && typeof jb.verdict === "string" ? jb.verdict : "ILLISIBLE" };
+}
+
 const resultats = {};
 for (const a of finies) resultats[a] = JSON.parse(readFileSync(join(travail, "sorties", `${a}.json`), "utf8"));
 const lances = await Promise.all(aLancer.map((a) => tache(a)));
@@ -521,7 +546,7 @@ const cloture = geste === "relire" && rendus.length ? {
 // posée (les 2 lisent le même commit avec les mêmes motifs) ; jamais les fichiers cités par agent, qui restent dans sorties/<agent>.json.
 const posee = rendus.map((a) => resultats[a] && resultats[a].annexe).find((x) => x && typeof x === "object");
 const annexeSortie = annexe ? { ...annexe, ...(posee ? { fichiers: posee.fichiers, ko: posee.ko, exclus: posee.exclus, renommes: posee.renommes, ...(posee.motifs ? { motifs: posee.motifs } : {}) } : {}) } : null;
-fin(verdict, { travail, ...(etat.reponse_claude ? { reponse_claude: etat.reponse_claude } : {}), ...(annexeSortie ? { annexe: annexeSortie } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}), ...(cloture ? { cloture } : {}),
+fin(verdict, { travail, ...(etat.reponse_claude ? { reponse_claude: etat.reponse_claude } : {}), ...(annexeSortie ? { annexe: annexeSortie } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}), ...(cloture ? { cloture } : {}), ...(baseScellee ? { base_scellee: baseScellee } : {}),
   ...(revelationTrio ? { revelation: { fichier: revelationTrio, consigne: "le modèle et les comptes d'extraits de chaque agent se lisent après l'arbitrage, jamais avant" } } : {}),
   consigne: geste === "relire"
     ? `Claude scelle sa propre réponse avant de lire les sorties, puis les confronte à l'aveugle${sceauClaude ? "" : ", sa réponse à la place de l'emplacement entre chevrons"} : ${commandeConfronter}`
