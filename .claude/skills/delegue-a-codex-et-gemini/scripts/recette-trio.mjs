@@ -722,6 +722,13 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const z = relire(nouveau("commit-seul"), ["--commit", SHA1]);
     ok(z.code === 2 && /ne vont qu'avec --annexe/.test(z.j.message || ""), `--commit seul : exit ${z.code} ${z.j.message}`);
   });
+  // T3 (revue 20261217a) : la commande de confrontation porte l'annexe et le commit résolu du lancement, pas HEAD d'aujourd'hui.
+  check("T3 ROUGE→VERT : avec --annexe, la commande de confrontation de la consigne porte --annexe <dépôt> et --commit <sha résolu du lancement>, --etat et le chemin de la réponse", () => {
+    const c = nouveau("t3-annexe");
+    const r = relire(c, ANNEXE);
+    const k = r.j.consigne || "";
+    ok(r.code === 0 && /^[0-9a-f]{40}$/.test(r.j.annexe.commit) && k.includes(`--annexe "${D}" --commit ${r.j.annexe.commit}`) && k.includes(`--etat "${join(c.travail, "trio-etat.json")}"`) && k.includes(`--claude "${REPONSE}"`), `commande : ${k}`);
+  });
 }
 
 // ——— TF-3256 — --secrets-acceptes, côté commande du Trio (le lanceur juge les entrées ; recette-lancement.mjs le prouve) : trio.mjs relaie le fichier tel quel aux 2 lanceurs ———
@@ -819,6 +826,40 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     ok(s.code === 2 && /aucune empreinte/.test(s.j.message || ""), `état sans sceau : exit ${s.code} ${s.j.message}`);
     const absent = lancer(CONFRONTER, ["--claude", REP, "--dossier", E, "--etat", join(c.travail, "absent.json")]);
     ok(absent.code === 2 && /--etat/.test(absent.j.message || ""), `état absent : exit ${absent.code} ${absent.j.message}`);
+  });
+}
+
+// ——— T3 (revue 20261217a) — la commande de confrontation se donne complète, pour relire et pour concevoir ———
+{
+  const jetons = (consigne) => { const i = consigne.indexOf("node "); return [...consigne.slice(i + 5).matchAll(/"([^"]*)"|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1] : m[2])); };
+  check("T3 ROUGE→VERT : relire donne --correspondance (la table du lancement), --md, --details et --sortie sous le dossier de travail ; le seul emplacement qui reste est la réponse de Claude, quand le lancement ne l'a pas reçue", () => {
+    const table = join(T, "table-t3.txt"); writeFileSync(table, "alias-opaque.md => doc.md\n");
+    const c = nouveau("t3-relire");
+    const r = relire(c, ["--correspondance", table]);
+    const k = r.j.consigne || "", t = jetons(k), valeur = (o) => t[t.indexOf(o) + 1];
+    ok(r.code === 0 && valeur("--correspondance") === table, `--correspondance : ${k}`);
+    ok(valeur("--md") === join(c.travail, "arbitrage-tableau.md") && valeur("--details") === join(c.travail, "arbitrage-details.md") && valeur("--sortie") === join(c.travail, "confrontation.json"), `fichiers de sortie : ${k}`);
+    ok(t.filter((x) => /^<.*>$/.test(x)).join() === "<reponse-claude.json>", `emplacements restants : ${t.filter((x) => /^<.*>$/.test(x))}`);
+    const sans = nouveau("t3-sans-table");
+    ok(!/--correspondance|--annexe|--commit|--etat/.test(relire(sans).j.consigne || ""), "sans table, sans annexe et sans réponse, la commande porte des options en trop");
+    const rep = join(T, "reponse-t3.json"); writeFileSync(rep, JSON.stringify({ propositions: [] }));
+    const scelle = relire(nouveau("t3-scelle"), ["--reponse-claude", rep]);
+    ok(!/<|>/.test(scelle.j.consigne.slice(scelle.j.consigne.indexOf("node "))), `la commande d'un lancement scellé garde un emplacement : ${scelle.j.consigne}`);
+  });
+  check("T3 ROUGE→VERT : concevoir donne la commande --variantes (dossiers de livrables des tiers, --sortie sous le dossier de travail) et elle se joue : A, B, C sans nom de modèle ; sans livrable de tiers, la phrase seule", () => {
+    const c = nouveau("t3-concevoir");
+    const r = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--travail", c.travail], { FAUX_JOURNAL: c.journal });
+    const k = r.j.consigne || "", t = jetons(k);
+    ok(r.code === 0 && k.includes("--variantes") && t[t.indexOf("--codex") + 1] === join(c.travail, "livrables", "codex") && t[t.indexOf("--antigravity") + 1] === join(c.travail, "livrables", "antigravity") && t[t.indexOf("--sortie") + 1] === join(c.travail, "variantes"), `commande : ${k}`);
+    ok(t.filter((x) => /^<.*>$/.test(x)).join() === "<dossier-livrables-claude>", `emplacements restants : ${t.filter((x) => /^<.*>$/.test(x))}`);
+    const dossierClaude = join(T, "livrables-claude-t3"); mkdirSync(dossierClaude); writeFileSync(join(dossierClaude, "maquette.html"), "<html>variante de Claude</html>");
+    const commande = t.map((x) => (/^<.*>$/.test(x) ? dossierClaude : x));
+    const j = spawnSync(process.execPath, commande, { encoding: "utf8", env: { ...ENV_BASE, AGENT_TIERS_RENDER_PAGE: join(T, "absent", "render_page.py") }, timeout: 120000 });
+    let v = {}; try { v = JSON.parse(j.stdout); } catch { /* jugé */ }
+    ok(j.status === 0 && v.verdict === "PASS" && (v.variantes || []).join("") === "ABC" && readdirSync(join(c.travail, "variantes")).sort().join("") === "ABC", `exit ${j.status} ${v.verdict} ${j.stdout.slice(0, 300)} ${j.stderr.slice(-200)}`);
+    const sans = nouveau("t3-sans-livrable");
+    const s = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--travail", sans.travail], { FAUX_JOURNAL: sans.journal, FAUX_CODEX: "fail", FAUX_ANTIGRAVITY: "fail" });
+    ok(!/--variantes/.test(s.j.consigne || "") && /étiquettes A, B, C/.test(s.j.consigne || ""), `sans livrable : ${s.j.consigne}`);
   });
 }
 

@@ -17,7 +17,9 @@
  *
  * Usage :
  *   node confronter.mjs --claude <c.json> [--codex <x.json>] [--antigravity <g.json>] --dossier <d> [--correspondance <table>] [--sortie <f>] [--md <f>] [--details <f.md>]
- *        [--etat <trio-etat.json>]
+ *        [--etat <trio-etat.json>] [--annexe <dépôt git> --commit <sha>]
+ *   --annexe et --commit (T3, revue 20261217a) : le dépôt de l'annexe projet/ et son commit figé, ensemble : un extrait de Claude cité sur `projet/<chemin>` se
+ *     vérifie comme chez les tiers, dans l'annexe lue au commit par git show (jamais l'arbre de travail) ; sans eux, un tel extrait est non vérifiable.
  *   --etat : le trio-etat.json de la demande (T2, revue 20261217a) : la réponse de Claude doit porter l'empreinte SHA-256 que trio.mjs a gardée avant le
  *     lancement des agents (`reponse_claude`) ; sinon REFUS (code 2) et rien n'est écrit. La sortie porte alors `sceau_claude` {verifie, scelle_le, empreinte}.
  *   --dossier : le dossier où se lisent les fichiers que cite la réponse de Claude (l'entrée du Trio).
@@ -228,10 +230,12 @@ export function etatExtrait(constat, controle) {
  * La réponse de Claude passe par le geste `verifier-extraits` du lanceur (interface 5) : mêmes règles que `relire --json`. V14 : une entrée tierce
  * en JSON nu (sans le contrôle d'une sortie du lanceur) y passe aussi, et `--correspondance <table>` lui est relayée.
  */
-export function verifierExtraitsClaude(fichierJson, dossier, correspondance = null) {
+export function verifierExtraitsClaude(fichierJson, dossier, correspondance = null, annexe = null) {
   const l = lanceur();
   if (!existsSync(l)) return { joue: false, motif: `lanceur absent : ${l}` };
-  const r = spawnSync(process.execPath, [l, "verifier-extraits", "--json", fichierJson, "--dossier", dossier, ...(correspondance ? ["--correspondance", correspondance] : [])], { encoding: "utf8", timeout: 120000, maxBuffer: 16 * 1024 * 1024 });
+  // T3 (revue 20261217a) : l'annexe projet/ au commit figé ({ depot, commit }), pour qu'un extrait cité sur `projet/<chemin>` se vérifie comme chez les tiers.
+  const r = spawnSync(process.execPath, [l, "verifier-extraits", "--json", fichierJson, "--dossier", dossier, ...(correspondance ? ["--correspondance", correspondance] : []),
+    ...(annexe ? ["--annexe-depot", annexe.depot, "--annexe-commit", annexe.commit] : [])], { encoding: "utf8", timeout: 120000, maxBuffer: 16 * 1024 * 1024 });
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* jugé plus bas */ }
   if (!j || !j.controle_extraits || !["PASS", "PARTIEL"].includes(j.verdict))
     return { joue: false, motif: `le lanceur n'a pas rendu de contrôle des extraits (code ${r.status}${j && j.message ? ` : ${j.message}` : ""})` };
@@ -263,7 +267,7 @@ export function detailMarkdown({ groupes, etiquette }) {
 }
 
 /** Le tableau d'arbitrage, en Markdown : seules les étiquettes y paraissent. */
-export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation, sourcesEcartees = [], details = null }) {
+export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation, sourcesEcartees = [], details = null, annexe = null }) {
   const lignes = [];
   const lettres = (g) => g.sources.map((s) => etiquette[s]).sort().join(", ");
   const extraits = (g) => g.membres.map((m) => `${etiquette[m.source]} ${m.etat_extrait}`).sort().join(" ; ");
@@ -274,6 +278,7 @@ export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation
     `Sources : ${Object.values(etiquette).sort().join(", ")}, tirées au hasard. La correspondance se lit après l'arbitrage, champ \`revelation\` de ${revelation}.`, "",
     `Matrice : vu par 3 : ${mat.vu_par_3} ; vu par 2 : ${mat.vu_par_2} ; vu par 1 : ${mat.vu_par_1}.`, "",
     ...(details ? [`Détail anonyme de chaque constat, par étiquette (titre, lieu, extrait, preuve, proposition) : ${details}.`, ""] : []),
+    ...(annexe ? [`Les extraits cités sur projet/ se vérifient dans l'annexe au commit ${annexe.commit.slice(0, 12)}, lue par git show.`, ""] : []),
     ...(sourcesEcartees.length ? [`Source(s) écartée(s), hors des groupes et de la matrice : ${sourcesEcartees.map((x) => `${x.etiquette} (verdict ${x.verdict} du lanceur)`).join(", ")}.`, ""] : []),
     `Contrôle des extraits de la réponse de Claude : ${ctlClaude.joue ? `${ctlClaude.verdict} (${ctlClaude.controle_extraits.verifies ?? 0} vérifié(s), ${(ctlClaude.controle_extraits.introuvables || []).length} introuvable(s), ${(ctlClaude.controle_extraits.non_verifiables || []).length} non vérifiable(s))` : `non joué : ${ctlClaude.motif}`}.`, "",
     "Règles : un constat vu par une seule source se recompte à la source avant d'être retenu. Aucun constat posé sur un extrait introuvable n'est retenu. Un défaut grave écarté remonte au porteur, avec sa preuve. La colonne Preuve cite le fichier et la ligne relus, ou la mesure rejouée.", "",
@@ -376,7 +381,7 @@ function principal() {
   const args = process.argv.slice(2);
   const refus = (message) => { process.stdout.write(JSON.stringify({ verdict: "REFUS", message }, null, 1) + "\n"); process.exit(2); };
   const variantes = args.includes("--variantes");
-  const CONNUES = variantes ? ["--claude", "--codex", "--antigravity", "--sortie", "--revelation"] : ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md", "--details", "--etat"];
+  const CONNUES = variantes ? ["--claude", "--codex", "--antigravity", "--sortie", "--revelation"] : ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md", "--details", "--etat", "--annexe", "--commit"];
   for (let i = 0; i < args.length; i += 2) {
     if (args[i] === "--variantes") { i--; continue; }
     if (!CONNUES.includes(args[i])) refus(`option inconnue${variantes ? " avec --variantes" : ""} : ${args[i]} (attendues : ${variantes ? "--variantes, " : ""}${CONNUES.join(", ")})`);
@@ -388,6 +393,11 @@ function principal() {
   if (!opt("--dossier") || !existsSync(opt("--dossier"))) refus("--dossier attendu : le dossier où se lisent les fichiers cités");
   if (opt("--correspondance") && !existsSync(opt("--correspondance"))) refus(`--correspondance : fichier absent (${opt("--correspondance")}), la table « nom d'emprunt => chemin lisible » du lanceur`);
   const correspondance = opt("--correspondance") ? resolve(opt("--correspondance")) : null;
+  // T3 : le dépôt de l'annexe et son commit figé vont ensemble (le commit se lit dans `annexe.commit` de la sortie de trio.mjs) ; HEAD ne se devine pas ici,
+  // il a pu bouger depuis le lancement.
+  if (!!opt("--annexe") !== !!opt("--commit")) refus("--annexe et --commit vont ensemble : le dépôt de l'annexe et le commit figé du lancement (`annexe.commit` de la sortie de trio.mjs)");
+  if (opt("--annexe") && !existsSync(opt("--annexe"))) refus(`--annexe : dossier absent (${opt("--annexe")}), le dépôt git de l'annexe`);
+  const annexe = opt("--annexe") ? { depot: resolve(opt("--annexe")), commit: opt("--commit") } : null;
   const entrees = {};
   for (const s of SOURCES) {
     const f = opt(`--${s}`);
@@ -414,13 +424,13 @@ function principal() {
   // La réponse de Claude passe le contrôle des extraits du lanceur ; une sortie du lanceur passée pour Claude est ramenée à son JSON.
   let fichierClaude = resolve(opt("--claude")), tmp = null;
   if (entrees.claude.sortie_lanceur) { tmp = mkdtempSync(join(tmpdir(), "confronter-")); fichierClaude = join(tmp, "claude.json"); writeFileSync(fichierClaude, JSON.stringify(entrees.claude.json)); }
-  const ctlClaude = verifierExtraitsClaude(fichierClaude, resolve(opt("--dossier")), correspondance);
+  const ctlClaude = verifierExtraitsClaude(fichierClaude, resolve(opt("--dossier")), correspondance, annexe);
   if (tmp) rmSync(tmp, { recursive: true, force: true });
   if (ctlClaude.joue) entrees.claude.controle = ctlClaude.controle_extraits;
   // V14 : une entrée tierce en JSON nu n'a pas de contrôle de lanceur : ses extraits passent par verifier-extraits comme ceux de Claude. Un
   // contrôle non joué laisse l'état « non contrôlé » dans le tableau, sans rien conclure sur la source.
   for (const s of sources) if (s !== "claude" && !entrees[s].sortie_lanceur) {
-    const ctl = verifierExtraitsClaude(resolve(opt(`--${s}`)), resolve(opt("--dossier")), correspondance);
+    const ctl = verifierExtraitsClaude(resolve(opt(`--${s}`)), resolve(opt("--dossier")), correspondance, annexe);
     if (ctl.joue) entrees[s].controle = ctl.controle_extraits;
   }
 
@@ -457,7 +467,7 @@ function principal() {
     tableau: opt("--md") ? resolve(opt("--md")) : null, details: opt("--details") ? resolve(opt("--details")) : null,
     ...(sceauClaude ? { sceau_claude: sceauClaude } : {}),
   };
-  if (opt("--md")) writeFileSync(opt("--md"), tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation: sortie, sourcesEcartees, details: corps.details }) + "\n");
+  if (opt("--md")) writeFileSync(opt("--md"), tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation: sortie, sourcesEcartees, details: corps.details, annexe }) + "\n");
   if (opt("--details")) writeFileSync(opt("--details"), detailMarkdown({ groupes, etiquette }) + "\n");
   writeFileSync(sortie, JSON.stringify({ ...corps, comptes_par_etiquette: comptesParEtiquette, revelation: Object.fromEntries(Object.entries(etiquette).map(([s, l]) => [l, s]).sort()) }, null, 1) + "\n");
   process.stdout.write(JSON.stringify({ ...corps, revelation: { fichier: sortie, consigne: "la correspondance des étiquettes se lit après l'arbitrage, jamais avant" } }, null, 1) + "\n");

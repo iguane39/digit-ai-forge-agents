@@ -458,14 +458,25 @@ const remede = verdict === "REFUS" && rendus.some((a) => resultats[a].controle_n
 // La commande de confrontation se donne entière : chemin absolu du script, --dossier vers l'entrée, les seules sources qui ont rendu une sortie.
 const entreGuillemets = (p) => `"${p}"`;
 // T2 : avec --reponse-claude, le chemin de la réponse et l'état du Trio sont préremplis, et confronter.mjs refuse une réponse dont l'empreinte a changé.
+// T3 : la commande est complète : --correspondance et l'annexe (dépôt et commit résolu) comme le lancement, les 3 fichiers de sortie sous le dossier de travail ;
+// il ne reste d'emplacement à remplir que la réponse de Claude, quand le lancement ne l'a pas reçue.
 const commandeConfronter = [`node ${entreGuillemets(CONFRONTER)} --claude ${sceauClaude ? entreGuillemets(sceauClaude.chemin) : "<reponse-claude.json>"}`,
   ...rendus.filter((a) => existsSync(join(travail, "sorties", `${a}.json`))).map((a) => `--${a} ${entreGuillemets(join(travail, "sorties", `${a}.json`))}`),
-  `--dossier ${entreGuillemets(entree)}`, ...(sceauClaude ? [`--etat ${entreGuillemets(fichierEtat)}`] : []), "--md <tableau.md> --sortie <confrontation.json>"].join(" ");
+  `--dossier ${entreGuillemets(entree)}`, ...(o["--correspondance"] ? [`--correspondance ${entreGuillemets(resolve(o["--correspondance"]))}`] : []),
+  ...(annexe ? [`--annexe ${entreGuillemets(annexe.depot)} --commit ${annexe.commit}`] : []), ...(sceauClaude ? [`--etat ${entreGuillemets(fichierEtat)}`] : []),
+  `--md ${entreGuillemets(join(travail, "arbitrage-tableau.md"))} --details ${entreGuillemets(join(travail, "arbitrage-details.md"))} --sortie ${entreGuillemets(join(travail, "confrontation.json"))}`].join(" ");
+// T3 : en conception, la commande qui présente les variantes sous A, B, C : les dossiers de livrables des tiers qui en ont rendu, la sortie sous le dossier de travail.
+const livrablesDesTiers = rendus.filter((a) => (etat.taches[a] && etat.taches[a].livrables || []).length && existsSync(join(travail, "livrables", a)));
+const commandeVariantes = livrablesDesTiers.length
+  ? [`node ${entreGuillemets(CONFRONTER)} --variantes --claude <dossier-livrables-claude>`, ...livrablesDesTiers.map((a) => `--${a} ${entreGuillemets(join(travail, "livrables", a))}`),
+    `--sortie ${entreGuillemets(join(travail, "variantes"))}`].join(" ") : null;
 // TF-3253 : l'annexe dans la sortie, le commit d'abord (« sans --commit, HEAD, écrit dans la sortie »), puis les comptes du premier lanceur qui l'a
 // posée (les 2 lisent le même commit avec les mêmes motifs) ; jamais les fichiers cités par agent, qui restent dans sorties/<agent>.json.
 const posee = rendus.map((a) => resultats[a] && resultats[a].annexe).find((x) => x && typeof x === "object");
 const annexeSortie = annexe ? { ...annexe, ...(posee ? { fichiers: posee.fichiers, ko: posee.ko, exclus: posee.exclus, renommes: posee.renommes, ...(posee.motifs ? { motifs: posee.motifs } : {}) } : {}) } : null;
 fin(verdict, { travail, ...(etat.reponse_claude ? { reponse_claude: etat.reponse_claude } : {}), ...(annexeSortie ? { annexe: annexeSortie } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}),
   consigne: geste === "relire"
-    ? `Claude scelle sa propre réponse avant de lire les sorties, puis les confronte à l'aveugle, ses 3 fichiers à la place des emplacements entre chevrons : ${commandeConfronter}`
-    : "Les variantes se présentent sous les étiquettes A, B, C, tirées au hasard ; les auteurs se révèlent après la notation." }, code);
+    ? `Claude scelle sa propre réponse avant de lire les sorties, puis les confronte à l'aveugle${sceauClaude ? "" : ", sa réponse à la place de l'emplacement entre chevrons"} : ${commandeConfronter}`
+    : geste === "concevoir" && commandeVariantes
+      ? `Les variantes se présentent sous les étiquettes A, B, C, tirées au hasard ; les auteurs se révèlent après la notation. Le dossier des livrables de Claude à la place de l'emplacement entre chevrons : ${commandeVariantes}`
+      : "Les variantes se présentent sous les étiquettes A, B, C, tirées au hasard ; les auteurs se révèlent après la notation." }, code);

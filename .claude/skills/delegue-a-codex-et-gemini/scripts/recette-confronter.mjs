@@ -34,7 +34,7 @@ const FAUX = join(T, "faux-lanceur.cjs");
 writeFileSync(FAUX, `const fs = require("fs"), path = require("path");
 const [geste, ...a] = process.argv.slice(2);
 const opt = (x) => { const i = a.indexOf(x); return i >= 0 ? a[i + 1] : null; };
-if (process.env.FAUX_JOURNAL) fs.appendFileSync(process.env.FAUX_JOURNAL, JSON.stringify({ geste, json: opt("--json"), dossier: opt("--dossier"), correspondance: opt("--correspondance") }) + "\\n");
+if (process.env.FAUX_JOURNAL) fs.appendFileSync(process.env.FAUX_JOURNAL, JSON.stringify({ geste, json: opt("--json"), dossier: opt("--dossier"), correspondance: opt("--correspondance"), annexe_depot: opt("--annexe-depot"), annexe_commit: opt("--annexe-commit") }) + "\\n");
 if (geste !== "verifier-extraits") { process.stdout.write(JSON.stringify({ verdict: "REFUS", message: "geste inconnu" })); process.exit(2); }
 const ctl = (process.env.FAUX_CTL ? JSON.parse(process.env.FAUX_CTL) : {})[path.basename(opt("--json"))] || {};
 const introuvables = ctl.introuvables || [], non_verifiables = ctl.non_verifiables || [];
@@ -136,6 +136,25 @@ check("V14 ROUGE→VERT : --correspondance est acceptée (fichier absent refusé
   ok(r.j.constats[0].extraits[lettre] === "introuvable", `l'extrait introuvable du tiers n'est pas marqué : ${JSON.stringify(r.j.constats[0].extraits)}`);
   const absent = lancer(CONFRONTER, ["--claude", CL14, "--dossier", E, "--correspondance", join(lotV14, "absente.txt")]);
   ok(absent.code === 2 && absent.j.verdict === "REFUS", `table absente : exit ${absent.code}`);
+});
+
+check("T3 ROUGE→VERT : --annexe et --commit (T3, revue 20261217a) sont relayés à chaque appel de verifier-extraits, celui de Claude et celui d'une source tierce nue ; l'un sans l'autre ou un dépôt absent est refusé en code 2 ; le tableau dit le commit ; sans eux, aucun relais", () => {
+  const dep = join(T, "depot-t3"); mkdirSync(dep);
+  const journal = join(lotV14, "journal-t3.jsonl"), md = join(lotV14, "t3.md");
+  const r = lancer(CONFRONTER, ["--claude", CL14, "--codex", CX14, "--dossier", E, "--annexe", dep, "--commit", "abc123def4567890", "--md", md, "--sortie", join(lotV14, "t3.json")], { FAUX_JOURNAL: journal });
+  ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${r.j.message || r.j.motif || ""}`);
+  const vers = appels(journal).filter((x) => x.geste === "verifier-extraits");
+  ok(vers.length === 2 && vers.every((x) => x.annexe_depot === dep && x.annexe_commit === "abc123def4567890"), `l'annexe n'est pas relayée aux 2 appels : ${JSON.stringify(vers)}`);
+  ok(/annexe au commit abc123def456,/.test(readFileSync(md, "utf8")), "le tableau ne dit pas le commit de l'annexe");
+  const seul = lancer(CONFRONTER, ["--claude", CL14, "--dossier", E, "--annexe", dep]);
+  ok(seul.code === 2 && /--annexe et --commit vont ensemble/.test(seul.j.message || ""), `--annexe sans --commit : exit ${seul.code} ${seul.j.message}`);
+  const commitSeul = lancer(CONFRONTER, ["--claude", CL14, "--dossier", E, "--commit", "abc123"]);
+  ok(commitSeul.code === 2 && /vont ensemble/.test(commitSeul.j.message || ""), `--commit sans --annexe : exit ${commitSeul.code} ${commitSeul.j.message}`);
+  const absent = lancer(CONFRONTER, ["--claude", CL14, "--dossier", E, "--annexe", join(T, "absent-t3"), "--commit", "abc123"]);
+  ok(absent.code === 2 && /--annexe : dossier absent/.test(absent.j.message || ""), `dépôt absent : exit ${absent.code} ${absent.j.message}`);
+  const sans = join(lotV14, "journal-t3-sans.jsonl");
+  lancer(CONFRONTER, ["--claude", CL14, "--dossier", E, "--sortie", join(lotV14, "t3-sans.json")], { FAUX_JOURNAL: sans });
+  ok(appels(sans).every((x) => x.annexe_depot === null && x.annexe_commit === null), `sans --annexe, le lanceur reçoit l'annexe : ${JSON.stringify(appels(sans))}`);
 });
 
 const lotV13 = join(T, "v13"); mkdirSync(lotV13);

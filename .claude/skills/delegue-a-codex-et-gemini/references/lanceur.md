@@ -90,7 +90,10 @@ options communes : --sortie <f> · --delai <s> · --modele <id> · --effort <niv
   refusé. Les CRC et la décompression ne sont pas jugés.
 - **`verifier-extraits` (T8).** Aucun agent lancé, aucune porte des noms : le JSON donné passe
   le contrôle des extraits de `relire --json` et le geste rend `{verdict: PASS|PARTIEL, controle_extraits}`. `confronter.mjs`
-  y passe la réponse de Claude.
+  y passe la réponse de Claude. Avec `--annexe-depot <dépôt git> --annexe-commit <sha>` (ensemble), un extrait cité sur
+  `projet/<chemin>` se vérifie dans l'annexe au commit figé, lue par `git show` (chemin exact seulement, mêmes exclusions que
+  l'annexe : `.env`, `output/`, `node_modules/`, binaires, liens) ; l'arbre de travail n'est jamais lu, un fichier exclu ou absent
+  est non vérifiable (T3).
 - `--a-blanc` rend la commande construite sans rien lancer ; c'est la voie des recettes.
 
 ## Porte des noms et pseudonymisation
@@ -298,8 +301,13 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
 - Rend `{verdict, agents: {codex, antigravity}, croisement, annonce, consigne}`, sans aucun texte de constat. Le résumé de chaque
   agent recopie `motif`, `statut`, `message`, `avertissement` et `alerte_noms` du lanceur, et `erreur_fin` quand le motif
   manque. `croisement` porte `{vu_par_1, vu_par_2, constats_total, sources}` sur les seules sorties PASS ou PARTIEL, sans compte
-  par agent nommé (V9, V13), ou les livrables (`concevoir`, `image`). `consigne` donne la commande `confronter.mjs` exacte
-  (chemin absolu, `--dossier` vers l'entrée, les seules sources qui ont rendu une sortie). Verdict : PASS (0), PARTIEL (4) si un
+  par agent nommé (V9, V13), ou les livrables (`concevoir`, `image`). `consigne` donne la commande `confronter.mjs` complète
+  et exécutable telle quelle (T3) : chemin absolu, `--dossier` vers l'entrée, les seules sources qui ont rendu une sortie,
+  `--correspondance` quand le lancement l'a reçue, `--annexe` et `--commit` (le commit résolu) avec une annexe, `--etat` quand
+  `--reponse-claude` a été donnée (T2), `--md`, `--details` et `--sortie` sous le dossier de travail ; le seul emplacement qui
+  reste est `<reponse-claude.json>`, sans `--reponse-claude`. En conception, elle donne la commande
+  `confronter.mjs --variantes` (dossiers `livrables/<agent>` des tiers qui ont rendu, `--sortie <travail>/variantes`), où ne reste
+  que le dossier des livrables de Claude. Verdict : PASS (0), PARTIEL (4) si un
   agent n'a pas rendu PASS, FAIL (1) si tous ont échoué, REFUS (2), avec `remede` : `--pseudonymes` quand la porte des noms a
   refusé.
 
@@ -307,7 +315,7 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
 
 ```
 node confronter.mjs --claude <c.json> [--codex <x.json>] [--antigravity <g.json>] --dossier <d> [--correspondance <table>]
-     [--etat <trio-etat.json>] [--sortie <f>] [--md <f>] [--details <f.md>]
+     [--etat <trio-etat.json>] [--annexe <dépôt git> --commit <sha>] [--sortie <f>] [--md <f>] [--details <f.md>]
 node confronter.mjs --variantes --claude <dossier> --codex <dossier> --antigravity <dossier> --sortie <dossier> [--revelation <f>]
 ```
 
@@ -318,7 +326,9 @@ fichier, lignes à 3 près ; un nom seul ne rapproche que si l'un des 2 chemins 
 par source et par groupe ; le couple `fichier`/`ligne` se lit avant toute chaîne « fichier:ligne », jamais dans l'extrait, et les
 listes `fichiers_lus`, `preuves_lecture`, `non_verifie`, `ce_qui_tient`, `constats_ecartes` et `sources` ne sont pas des constats
 (V14). Étiquette les sources A, B, C par un tirage au hasard ; rend la matrice « vu par 1, 2 ou 3 » ; passe la réponse de Claude
-par `verifier-extraits` (avec `--correspondance` relayée) ; marque l'extrait de chaque constat. `--etat` compare, avant tout
+par `verifier-extraits` (avec `--correspondance` relayée) ; marque l'extrait de chaque constat. `--annexe <dépôt> --commit <sha>`
+(ensemble, le commit de `annexe.commit` dans la sortie de `trio.mjs`) relaient l'annexe à ce contrôle, pour la réponse de Claude et
+pour une source tierce nue : un extrait cité sur `projet/<chemin>` y est vérifié au commit figé (T3). `--etat` compare, avant tout
 travail, l'empreinte de la réponse de Claude à celle que `trio.mjs` a gardée avant le lancement (T2) : une réponse modifiée depuis est
 refusée en code 2, rien n'est écrit, et la sortie porte `sceau_claude` quand elle est tenue. `--md` écrit le tableau
 d'arbitrage à remplir ; `--details` écrit, pour chaque groupe et sous chaque étiquette, titre, lieu, extrait, preuve et

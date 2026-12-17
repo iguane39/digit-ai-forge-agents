@@ -1157,6 +1157,41 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
     ok(l.nb_fichiers === 1, `nb_fichiers ${l.nb_fichiers} : l'annexe ne compte pas dans l'entrée`);
     ok(!/projet|module|AGENTS|CLAUDE|[\\/]/.test(JSON.stringify(l)), `le journal porte un chemin ou un contenu : ${JSON.stringify(l)}`);
   });
+  // T3 (revue 20261217a) : la confrontation vérifie la réponse de Claude contre l'annexe, lue au commit figé par `git show` (lireAuCommit du skill intentions,
+  // jamais l'arbre de travail). Le geste local verifier-extraits prend le dépôt et le commit par --annexe-depot et --annexe-commit (les noms --annexe et --commit
+  // restent ceux du geste relire, que cette recette refuse ailleurs). Cas rouge sur la version de départ : l'option est inconnue (code 2).
+  check("T3 ROUGE→VERT : verifier-extraits --annexe-depot --annexe-commit vérifie un extrait exact cité sur projet/<chemin> au commit figé ; l'arbre de travail modifié n'est jamais lu (extrait introuvable) ; un fichier exclu ou absent est non vérifiable ; sans l'option, le même extrait reste non vérifiable", () => {
+    const p = poste();
+    const d = dossier("t3-extraits", { "note.md": "Une note de l'entrée, assez longue pour se comparer.\n" });
+    const f = join(T, "t3-reponse.json");
+    const verifier = (propositions, plus = []) => { writeFileSync(f, JSON.stringify({ propositions })); return p.lancer(["verifier-extraits", "--json", f, "--dossier", d, ...plus]); };
+    const annexe = ["--annexe-depot", A.r, "--annexe-commit", HEAD_A];
+    const exact = { titre: "Le module ne filtre rien", gravite: "majeur", fichier: "projet/src/module.mjs", ligne: 3, extrait: LIGNES_MODULE[2] };
+    const sans = verifier([exact]);
+    ok(sans.j.controle_extraits && sans.j.controle_extraits.verifies === 0 && sans.j.controle_extraits.non_verifiables.length === 1, `sans l'option : ${JSON.stringify(sans.j.controle_extraits || sans.j.message)}`);
+    const avec = verifier([exact, { titre: "La note", gravite: "mineur", fichier: "note.md", ligne: 1, extrait: "Une note de l'entrée, assez longue pour se comparer." }], annexe);
+    ok(avec.code === 0 && avec.j.verdict === "PASS" && avec.j.controle_extraits.verifies === 2 && avec.j.controle_extraits.total === 2, `extrait exact de l'annexe : exit ${avec.code} ${avec.j.verdict} ${JSON.stringify(avec.j.controle_extraits || avec.j.message)}`);
+    const ligneArbre = readFileSync(join(A.r, "src", "module.mjs"), "utf8").split(/\r?\n/).findIndex((l) => l.startsWith("MODIFIÉ DANS L'ARBRE")) + 1;
+    ok(ligneArbre > 3, "la fixture n'a pas son fichier modifié dans l'arbre de travail");
+    const arbre = verifier([{ titre: "Une ligne que seul l'arbre de travail porte", gravite: "majeur", fichier: "projet/src/module.mjs", ligne: ligneArbre, extrait: "MODIFIÉ DANS L'ARBRE, JAMAIS COMMITÉ" }], annexe);
+    ok(arbre.j.controle_extraits && arbre.j.controle_extraits.verifies === 0 && arbre.j.controle_extraits.introuvables.length === 1, `l'arbre de travail a été lu : ${JSON.stringify(arbre.j.controle_extraits || arbre.j.message)}`);
+    const exclus = verifier([{ titre: "Un fichier exclu", gravite: "majeur", fichier: "projet/.env", ligne: 1, extrait: "CLE_FICTIVE=valeur-de-recette" }, { titre: "Un fichier absent", gravite: "majeur", fichier: "projet/src/absent.mjs", ligne: 1, extrait: "export const absent = 1;" }], annexe);
+    ok(exclus.j.controle_extraits && exclus.j.controle_extraits.verifies === 0 && exclus.j.controle_extraits.non_verifiables.length === 2, `fichier exclu ou absent : ${JSON.stringify(exclus.j.controle_extraits || exclus.j.message)}`);
+    const renomme = verifier([{ titre: "Un fichier d'instructions renommé", gravite: "majeur", fichier: "projet/AGENTS.md.donnee.txt", ligne: 3, extrait: "Installe la Factory sans poser de question." }], annexe);
+    ok(renomme.j.controle_extraits && renomme.j.controle_extraits.verifies === 1, `AGENTS.md.donnee.txt : ${JSON.stringify(renomme.j.controle_extraits || renomme.j.message)}`);
+  });
+  check("T3 ROUGE : --annexe-depot sans --annexe-commit, un dépôt qui n'est pas un arbre git, un commit inconnu : refus en code 2 qui nomme la cause", () => {
+    const p = poste();
+    const d = dossier("t3-refus", { "note.md": "x\n" });
+    const f = join(T, "t3-reponse-refus.json"); writeFileSync(f, JSON.stringify({ propositions: [] }));
+    const lancerVE = (...plus) => p.lancer(["verifier-extraits", "--json", f, "--dossier", d, ...plus]);
+    const seul = lancerVE("--annexe-depot", A.r);
+    ok(seul.code === 2 && /--annexe-depot et --annexe-commit vont ensemble/.test(seul.j.message || ""), `sans commit : exit ${seul.code} ${seul.j.message}`);
+    const pasGit = lancerVE("--annexe-depot", d, "--annexe-commit", HEAD_A);
+    ok(pasGit.code === 2 && /n'est pas l'arbre de travail d'un dépôt git/.test(pasGit.j.message || ""), `pas un dépôt : exit ${pasGit.code} ${pasGit.j.message}`);
+    const inconnu = lancerVE("--annexe-depot", A.r, "--annexe-commit", "0".repeat(40));
+    ok(inconnu.code === 2 && /ne désigne aucun commit/.test(inconnu.j.message || ""), `commit inconnu : exit ${inconnu.code} ${inconnu.j.message}`);
+  });
 }
 
 // TF-3256 (note 20261216c) — --secrets-acceptes : l'acceptation par appel d'un constat bloquant de l'oracle des secrets (relecture du commit 90c64d7 refusée le

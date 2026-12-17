@@ -404,9 +404,10 @@ check("T2 ROUGE→VERT : --reponse-claude sans annexe : la commande de confronta
   writeFileSync(reponse, claude(LIGNES_DOC[2]));
   const r = p.trio("relire", [...RELIRE, "--reponse-claude", reponse]);
   ok(r.code === 0 && r.j.verdict === "PASS" && r.j.reponse_claude && /^[0-9a-f]{64}$/.test(r.j.reponse_claude.empreinte), `exit ${r.code} ${r.j.verdict} ${resume(r)} ${r.j.message || ""}`);
-  const md = join(p.H, "tableau.md"), conf = join(p.H, "confrontation.json");
-  const commande = commandeDeLaConsigne(r.j.consigne || "", { "--md": md, "--sortie": conf });
+  const commande = commandeDeLaConsigne(r.j.consigne || "", {});
   ok(commande && !commande.some((t) => /emplacement inattendu|<|>/.test(t)) && commande.includes(reponse) && commande.includes("--etat"), `commande non jouable telle quelle : ${(commande || []).join(" ")}`);
+  // T3 : la commande porte déjà ses fichiers de sortie sous le dossier de travail.
+  const md = commande[commande.indexOf("--md") + 1], conf = commande[commande.indexOf("--sortie") + 1];
   const jouer = () => { const c = spawnSync(process.execPath, commande, { encoding: "utf8", env: p.env, timeout: 120000 }); let j = {}; try { j = JSON.parse(c.stdout); } catch { /* jugé */ } return { code: c.status, j, err: String(c.stderr || "").slice(-200) }; };
   const bon = jouer();
   ok(bon.code === 0 && bon.j.verdict === "PASS" && bon.j.sceau_claude && bon.j.sceau_claude.verifie === true && existsSync(conf), `réponse intacte : exit ${bon.code} ${bon.j.verdict} ${bon.j.message || bon.j.motif || ""} ${bon.err}`);
@@ -439,6 +440,24 @@ check("T2 ROUGE→VERT : --reponse-claude sans annexe : la commande de confronta
     }
     const l = p.journal().filter((x) => x.geste === "relire");
     ok(l.length === 2 && l.every((x) => x.annexe_cites === 1 && x.annexe_fichiers === 2 && x.nb_fichiers === 1), `journal : ${JSON.stringify(l.map((x) => ({ f: x.annexe_fichiers, k: x.annexe_ko, c: x.annexe_cites, n: x.nb_fichiers })))}`);
+  });
+  check("T3 ROUGE→VERT : la commande de confrontation de relire --annexe se joue telle quelle contre le vrai lanceur : un extrait exact de la réponse de Claude sur projet/src/module.mjs est vérifié au commit figé, la confrontation rend PASS ; la même commande sans --annexe ni --commit laisse cet extrait non vérifiable (PARTIEL)", () => {
+    const p = poste({ env: { INTEG_CODEX: "relire-annexe", INTEG_AGY: "relire-annexe" } });
+    const reponse = join(p.H, "reponse-claude.json");
+    writeFileSync(reponse, JSON.stringify({ propositions: [
+      { titre: "La règle de relecture à charge reste vague", gravite: "majeur", fichier: "doc.md", ligne: 3, extrait: LIGNES_DOC[2] },
+      { titre: "Le module de l'annexe ne filtre pas les valeurs vides", gravite: "mineur", fichier: "projet/src/module.mjs", ligne: 3, extrait: "export function total(valeurs) { return valeurs.reduce((a, b) => a + b, 0); }" }] }));
+    const r = p.trio("relire", [...RELIRE, "--annexe", D, "--reponse-claude", reponse]);
+    ok(r.code === 0 && r.j.verdict === "PASS" && r.j.annexe && r.j.annexe.commit === SHA, `exit ${r.code} ${r.j.verdict} ${resume(r)}`);
+    const commande = commandeDeLaConsigne(r.j.consigne || "", {});
+    ok(commande && !commande.some((t) => /emplacement inattendu|<|>/.test(t)) && commande[commande.indexOf("--annexe") + 1] === D && commande[commande.indexOf("--commit") + 1] === SHA, `commande incomplète : ${(commande || []).join(" ")}`);
+    const jouer = (c) => { const x = spawnSync(process.execPath, c, { encoding: "utf8", env: p.env, timeout: 120000 }); let j = {}; try { j = JSON.parse(x.stdout); } catch { /* jugé */ } return { code: x.status, j, err: String(x.stderr || "").slice(-200) }; };
+    const avec = jouer(commande);
+    const ce = avec.j.controle_extraits_claude || {};
+    ok(avec.code === 0 && avec.j.verdict === "PASS" && ce.verifies === 2 && ce.introuvables === 0 && ce.non_verifiables === 0, `avec l'annexe : exit ${avec.code} ${avec.j.verdict} ${JSON.stringify(ce)} ${avec.j.motif || avec.j.message || ""} ${avec.err}`);
+    const sans = commande.filter((t, n) => !["--annexe", "--commit"].includes(t) && !["--annexe", "--commit"].includes(commande[n - 1]));
+    const nu = jouer(sans);
+    ok(nu.code === 4 && nu.j.verdict === "PARTIEL" && nu.j.controle_extraits_claude && nu.j.controle_extraits_claude.non_verifiables === 1, `sans l'annexe : exit ${nu.code} ${nu.j.verdict} ${JSON.stringify(nu.j.controle_extraits_claude)}`);
   });
 }
 

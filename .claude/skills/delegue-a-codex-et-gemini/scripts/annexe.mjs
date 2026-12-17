@@ -183,3 +183,39 @@ export async function extraireAnnexe({ depot, commit, motifs = [], zone }) {
   // Un renommage qui tombe sur un fichier suivi du même nom : le second venu a été compté en collision, jamais écrasé.
   return { depot, commit, entrees, fichiers: entrees.length, octets, exclus, motifs: parMotif, renommes };
 }
+
+/**
+ * T3 (revue 20261217a) : l'annexe au commit figé, pour juger les extraits d'une réponse qui cite `projet/<chemin>` (la réponse de Claude, que
+ * `confronter.mjs` passe à `verifier-extraits`). Rien ne s'écrit : `fichiers` est la liste des fichiers suivis que l'extraction retiendrait avant lecture
+ * (mêmes exclusions de chemin, de mode et de taille qu'`extraireAnnexe`, sauf les motifs --exclure, que l'appelant peut donner), sous le nom que l'agent leur
+ * voit (`projet/AGENTS.md.donnee.txt` pour un fichier d'instructions), et `lire(nom)` rend le texte d'un fichier lu par `lireAuCommit` du skill intentions
+ * (`git show <commit>:<chemin>`, jamais l'arbre de travail), ou null quand git refuse ou que la taille lue n'est pas celle du commit.
+ * Rend { depot, commit, fichiers: Map(nom → { rel, taille }), lire } ou { message }.
+ */
+export async function ouvrirAnnexeAuCommit({ depot, commit, motifs = [] }) {
+  const compiles = compilerMotifs(motifs);
+  if (compiles.message) return compiles;
+  let lireAuCommit;
+  try { ({ lireAuCommit } = await import(pathToFileURL(PREPARER_DOSSIER).href)); } catch { /* jugé ci-dessous */ }
+  if (typeof lireAuCommit !== "function") return { message: `lecture de l'annexe impossible : lireAuCommit du skill intentions est absent (${PREPARER_DOSSIER}) ; ce skill l'importe et ne le recopie pas` };
+  const ls = git(depot, ["ls-tree", "-r", "-z", "-l", "--full-tree", commit]);
+  if (ls.status !== 0) return { message: `lecture de l'annexe impossible : git ls-tree en échec au commit ${commit.slice(0, 12)}` };
+  const fichiers = new Map();
+  for (const ligne of ls.stdout.toString("utf8").split("\0")) {
+    if (!ligne) continue;
+    const tab = ligne.indexOf("\t");
+    if (tab < 0) return { message: "lecture de l'annexe impossible : une ligne de git ls-tree est illisible" };
+    const [mode, , , tailleBrute] = ligne.slice(0, tab).trim().split(/\s+/);
+    const rel = ligne.slice(tab + 1), taille = Number(tailleBrute);
+    if (!Number.isFinite(taille) || exclusionAvantLecture(rel, mode, taille, compiles)) continue;
+    const base = rel.split("/").pop();
+    fichiers.set(`${DOSSIER_ANNEXE}/${INSTRUCTIONS.test(base) ? `${rel}${SUFFIXE_DONNEE}` : rel}`, { rel, taille });
+  }
+  const lire = (nom) => {
+    const e = fichiers.get(nom);
+    if (!e) return null;
+    const sortie = lireAuCommit(depot, commit, [e.rel]);
+    return sortie && sortie.length === e.taille ? sortie.toString("utf8") : null;
+  };
+  return { depot, commit, fichiers, lire };
+}
