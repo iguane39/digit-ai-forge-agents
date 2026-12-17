@@ -162,7 +162,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, rmdirSync, renameSync, copyFileSync, unlinkSync, appendFileSync, openSync, readSync, closeSync } from "node:fs";
 import { join, resolve, dirname, isAbsolute, delimiter } from "node:path";
 import { tmpdir, homedir } from "node:os";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 // Le dossier du skill (celui de SKILL.md, references/ et scripts/).
 const DOSSIER_SKILL = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -192,6 +192,9 @@ const BANC = process.env.AGENT_TIERS_BANC || join(dirname(fileURLToPath(import.m
 // TF-2989 : la porte des noms est celle du skill frère quality-oracles, jamais une copie.
 const PORTE_NOMS = join(dirname(DOSSIER_SKILL), "quality-oracles", "scripts", "oracle-nom-client-publie.mjs");
 const TAILLE_MAX_NOMS = 5 * 1024 * 1024;
+// T15 (revue 20261217a) : la garde des formules de nommage d'une personne (TF-3107) est celle du skill frère quality-oracles, comme dans
+// intentions/scripts/envoi.mjs : importée de sa bibliothèque, jamais recopiée.
+const FORMULES_NOMMAGE = join(dirname(DOSSIER_SKILL), "quality-oracles", "scripts", "lib", "noms-texte.mjs");
 // TF-3097 : le fichier que le lanceur dépose dans le dossier jetable avec --correspondance ; son nom est réservé.
 const FICHIER_CORRESPONDANCE = "CORRESPONDANCE-CHEMINS.txt";
 // T9 : le fichier qui porte la consigne complète dans le dossier jetable, le temps du geste ; son nom est réservé.
@@ -615,6 +618,12 @@ const invite = `Ta consigne complète est dans le fichier ${FICHIER_CONSIGNE} du
   if (annexe && controleNoms.verdict === "NON_VERIFIE") {
     controleNoms = { ...controleNoms, verdict: "REFUS", annexe_non_verifiee: true, motif: `${controleNoms.motif} ; avec une annexe, une porte non vérifiée refuse l'envoi` };
     refus(`porte des noms non vérifiée avec une annexe ${DOSSIER_ANNEXE}/ (${noms.controle.motif}) : l'annexe ne part chez ${NOMS[agent]} qu'après la porte des noms. Poser la table des noms du poste (FORGE_NOMS_INTERDITS ou le canal confidentiel du parc), ou relancer sans --annexe.`);
+  }
+  // T15 : la garde des formules de nommage d'une personne, après la porte des noms (qui garde ses verdicts et ses messages) ; seul un refus de la garde modifie controle_noms.
+  const formules = await controlerFormules([...vue, ...extras], consigne);
+  if (formules) {
+    controleNoms = { ...controleNoms, verdict: "REFUS", ...formules.controle };
+    refus(formules.message);
   }
 }
 // TF-3253 : l'oracle des secrets juge ce qui part vraiment, avant tout lancement de relire, concevoir et image (et à blanc, comme la porte des noms).
@@ -1228,6 +1237,37 @@ function controlerNoms(vue, consigneTexte, situer = (l) => `ligne ${l}`) {
     const message = `nom interdit trouvé (${bloquants.length} occurrence(s)) ${dit.join(" ; ") || "à un emplacement que le lanceur ne sait pas situer"} : l'envoi à ${NOMS[agent]} est refusé. Remplacer le nom par son pseudonyme de rôle (Client-X, Produit-NN) dans le dossier jetable et la consigne${["relire", "concevoir"].includes(geste) ? ", ou passer --pseudonymes <table>" : ""}, puis relancer. Le nom n'est pas répété ici.`;
     return { controle: { verdict: "REFUS", ...base, produits, occurrences: bloquants.length }, message };
   } finally { try { rmSync(repo, { recursive: true, force: true }); } catch { /* zone temporaire */ } }
+}
+
+/**
+ * T15 (revue 20261217a, incident TF-3107 : un prénom réel écrit après « décision de » avait atteint Codex et Gemini) : la garde des formules de
+ * nommage d'une personne, `refusFormulesDeNommage` de quality-oracles (lib/noms-texte.mjs), importée et jamais recopiée, appliquée comme dans
+ * `intentions/scripts/envoi.mjs` à la VUE (contenus lus en texte, noms de fichiers) et à la consigne de l'appelant. Elle ne dépend d'aucune table : la table
+ * des noms absente du poste n'y change rien. Fermée sur panne comme la porte des noms : la porte est là et la garde manque, ou ne s'importe pas, REFUS. Sans
+ * la porte (lanceur hors d'un skill installé), rien à juger : `controlerNoms` l'a déjà dit (NON_VERIFIE). Les binaires et les fichiers de plus de 5 Mo ne
+ * sont pas lus (comptés par `controlerNoms`). Le refus dit « fichier:ligne » (« fichier n°N » quand le NOM du fichier porte lui-même la formule), jamais le mot.
+ * Rend null (rien à refuser) ou { controle: { formules, ... }, message }.
+ */
+async function controlerFormules(vue, consigneAppelant) {
+  const panne = (motif) => ({ controle: { motif }, message: `${motif} : l'envoi à ${NOMS[agent]} est refusé tant que la garde des formules de nommage ne peut pas juger le dossier et la consigne.` });
+  if (!existsSync(FORMULES_NOMMAGE)) return existsSync(PORTE_NOMS) ? panne(`garde des formules de nommage absente (${FORMULES_NOMMAGE}) alors que la porte des noms du skill quality-oracles est là`) : null;
+  let refusFormulesDeNommage = null;
+  try { ({ refusFormulesDeNommage } = await import(pathToFileURL(FORMULES_NOMMAGE).href)); } catch { /* jugé ci-dessous */ }
+  if (typeof refusFormulesDeNommage !== "function") return panne(`garde des formules de nommage illisible (${FORMULES_NOMMAGE} n'exporte pas refusFormulesDeNommage)`);
+  const aLeNom = refusFormulesDeNommage([{ nom: "(noms de fichiers)", texte: vue.map((x) => x.rel).join("\n") }]);
+  const refus = [...aLeNom];
+  vue.forEach((x, i) => {
+    const donnees = x.donnees || (statSync(x.chemin).size > TAILLE_MAX_NOMS ? null : readFileSync(x.chemin));
+    if (!donnees || donnees.includes(0)) return;
+    refus.push(...refusFormulesDeNommage([{ nom: aLeNom.length ? `fichier n°${i + 1}` : x.rel, texte: donnees.toString("utf8") }]));
+  });
+  refus.push(...refusFormulesDeNommage([{ nom: "la consigne de l'appelant", texte: consigneAppelant }]));
+  if (!refus.length) return null;
+  const lieux = refus.map((r) => r.split(" — ")[0]);
+  const emplacements = lieux.slice(0, 10).join(", ") + (lieux.length > 10 ? ` (+${lieux.length - 10})` : "");
+  const exclure = vue.some((x) => x.annexe) ? ` Pour un fichier de l'annexe ${DOSSIER_ANNEXE}/ qui n'a pas à partir : --exclure avec son chemin du dépôt, sans ${DOSSIER_ANNEXE}/.` : "";
+  return { controle: { formules: refus.length, motif: "formule de nommage d'une personne" },
+    message: `formule de nommage d'une personne trouvée (${refus.length} occurrence(s)) à : ${emplacements} : l'envoi à ${NOMS[agent]} est refusé. Reformuler sans nommer la personne (« la décision du pilot », un identifiant comme D-86), ou retirer la mention, puis relancer.${exclure} Le mot n'est pas répété ici.` };
 }
 
 /**

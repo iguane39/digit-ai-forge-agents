@@ -119,6 +119,23 @@ nombre d'occurrences et l'emplacement, jamais le nom.
   refuse l'envoi : `REFUS`, `controle_noms.annexe_non_verifiee: true`, et le message dit de poser la table ou de relancer sans
   annexe. `--pseudonymes` s'applique aux contenus et aux chemins de l'annexe, jamais au préfixe `projet/`.
 
+- **Formules de nommage d'une personne (T15, revue 20261217a).** Après la porte des noms, le lanceur applique à la vue envoyée
+  (contenus lus en texte, noms de fichiers, annexe comprise) et à la consigne de l'appelant la garde de `intentions/scripts/envoi.mjs` :
+  `refusFormulesDeNommage` de `quality-oracles` (`lib/noms-texte.mjs`), importée, jamais recopiée (incident TF-3107 : un prénom réel
+  après « décision de » avait atteint les 2 tiers). Après « décision(s) », « demande(s) », « avis », « accord(s) » ou « retour(s) »
+  suivi de « de » ou « d' », un mot qui commence par une majuscule et compte 3 lettres au moins est refusé ; restent permis un mot en
+  minuscules (« décision de la Factory »), un identifiant (« décision de D-86 ») et un sigle (« accord de CGU »). Un nom de produit
+  capitalisé est refusé aussi, un pseudonyme de rôle (`Client-A`) de même : reformuler (« la décision du pilot »).
+  - `REFUS`, code 2, `controle_noms.verdict: "REFUS"` avec `controle_noms.formules` (le nombre d'occurrences) ; le message dit
+    `fichier:ligne` (`la consigne de l'appelant:2`, `projet/docs/a.md:3`), `fichier n°N` quand le NOM d'un fichier porte lui-même la
+    formule, `(noms de fichiers):N` pour le chemin, jamais le mot. Pour un fichier de l'annexe, le remède `--exclure` est dit.
+  - Elle ne dépend d'aucune table : la table des noms absente du poste (`NON_VERIFIE`) ne la lève pas. Fermée sur panne comme la porte :
+    la porte des noms est là et `lib/noms-texte.mjs` manque ou n'exporte pas la fonction, `REFUS`. Sans la porte (lanceur hors d'un
+    skill installé), rien à juger, `NON_VERIFIE` le dit déjà. Non lus : les binaires et les fichiers de plus de 5 Mo.
+  - Mesuré le 17/12/2026 sur les 1 794 fichiers suivis de forge-agents (`9a7f2bb`) : 6 fichiers portent la formule, 13 occurrences
+    (`contre-expertise`, `experts-forge`, et 4 fichiers de `quality-oracles` : fixtures, registre, la garde elle-même et son
+    auto-test) ; ils se retirent d'une annexe par `--exclure`.
+
 ## Oracle des secrets (TF-3253)
 
 Avant tout lancement de `relire`, `concevoir` et `image`, à blanc compris, le lanceur appelle `oracle-secrets.mjs` du skill

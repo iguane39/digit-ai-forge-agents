@@ -122,7 +122,8 @@ const vivant = (pid) => { try { process.kill(pid, 0); return true; } catch (e) {
 // TF-3253 : le lanceur exige l'oracle des secrets du skill frère quality-oracles avant relire, concevoir et image ; la copie le porte, comme un skill
 // installé, sauf `secrets: false` (oracle absent) ou un script donné, qui tient lieu d'oracle.
 const QO_REEL = join(dirname(SKILL_REEL), "quality-oracles", "scripts");
-const copieSkill = (nom, { avecSkillMd = false, sansReferentiel = false, referentiel = null, porte = null, secrets = null } = {}) => {
+// T15 : la copie porte aussi la garde des formules de nommage (lib/noms-texte.mjs de quality-oracles), comme un skill installé, sauf `formules: false`.
+const copieSkill = (nom, { avecSkillMd = false, sansReferentiel = false, referentiel = null, porte = null, secrets = null, formules = true } = {}) => {
   const racine = join(T, `skills-${nom}`), s = join(racine, "delegue-a-codex-et-gemini");
   mkdirSync(join(s, "scripts"), { recursive: true }); mkdirSync(join(s, "references"), { recursive: true });
   writeFileSync(join(s, "scripts", "agent-tiers.mjs"), readFileSync(LANCEUR));
@@ -139,6 +140,10 @@ const copieSkill = (nom, { avecSkillMd = false, sansReferentiel = false, referen
     mkdirSync(join(q, "lib"), { recursive: true });
     if (typeof secrets === "string") writeFileSync(join(q, "oracle-secrets.mjs"), secrets);
     else for (const f of ["oracle-secrets.mjs", "lib/contrat.mjs", "lib/perimetre.mjs"]) writeFileSync(join(q, ...f.split("/")), readFileSync(join(QO_REEL, ...f.split("/"))));
+  }
+  if (formules !== false && existsSync(join(racine, "quality-oracles"))) {
+    mkdirSync(join(racine, "quality-oracles", "scripts", "lib"), { recursive: true });
+    copyFileSync(join(QO_REEL, "lib", "noms-texte.mjs"), join(racine, "quality-oracles", "scripts", "lib", "noms-texte.mjs"));
   }
   return join(s, "scripts", "agent-tiers.mjs");
 };
@@ -1322,6 +1327,59 @@ check("AIGUILLAGE ROUGE→VERT : verifier-extraits est un geste admis, aiguillé
     const absent = spawnSync(process.execPath, [sonde, join(seul, "annexe.mjs"), D], { encoding: "utf8", env: propre });
     let m = {}; try { m = JSON.parse(absent.stdout); } catch { /* jugé ci-dessous */ }
     ok(absent.status === 0 && /intentions/.test(m.message || "") && !/n'est pas l'arbre de travail/.test(m.message || ""), `sans le skill intentions : exit ${absent.status} ${absent.stdout} ${String(absent.stderr).slice(0, 200)}`);
+  });
+  // T15 (revue 20261217a) — la formule de nommage d'une personne (« décision de <Prénom> », TF-3107) se refuse dans le lanceur comme dans intentions/scripts/envoi.mjs :
+  // `refusFormulesDeNommage` de quality-oracles, importée, appliquée à la vue envoyée (contenus, noms de fichiers, annexe) et à la consigne de l'appelant. Le prénom du
+  // banc est inventé ; le refus ne le reproduit pas, et ne dépend d'aucune table (la table des noms absente du poste n'y change rien).
+  const PRENOM = "Quentarion";
+  const sansPrenom = (r) => !(r.sortie + r.erreur).includes(PRENOM);
+  check("T15 ROUGE→VERT : une consigne qui porte une formule de nommage d'une personne (« décision de <Prénom> ») rend REFUS (code 2, controle_noms REFUS, emplacement dit, prénom non reproduit, agent non lancé) ; reformulée, elle passe, comme les formes permises (la Factory, un identifiant, un sigle)", () => {
+    const p = poste();
+    const t = trace("t15-consigne");
+    const r = relire(p, dossier("t15-consigne", { "note.md": "Une note propre.\n" }), [], { consigne: consigne("t15-consigne", `Relis la note.\nElle suit la décision de ${PRENOM} sur ce point.`), env: { RECETTE_TRACE: t } });
+    ok(r.code === 2 && r.j.verdict === "REFUS" && r.j.controle_noms && r.j.controle_noms.verdict === "REFUS" && r.j.controle_noms.formules === 1, `exit ${r.code} ${r.j.verdict} ${JSON.stringify(r.j.controle_noms)} ${r.j.message || ""}`);
+    ok(/formule de nommage/.test(r.j.message || "") && /la consigne de l'appelant:2/.test(r.j.message || "") && sansPrenom(r) && !existsSync(t), `message : ${r.j.message} ; agent lancé : ${existsSync(t)}`);
+    const bien = relire(p, dossier("t15-reformulee", { "note.md": "Une note propre.\n" }), [], { consigne: consigne("t15-reformulee", "Relis la note.\nElle suit la décision du pilot sur ce point, la décision de la Factory, la décision de D-86, l'avis de R-58 et l'accord de CGU.") });
+    ok(bien.code === 0 && bien.j.verdict === "PASS" && bien.j.controle_noms.verdict === "PASS", `reformulée : exit ${bien.code} ${bien.j.verdict} ${JSON.stringify(bien.j.controle_noms)} ${bien.j.message || ""}`);
+  });
+  check("T15 ROUGE→VERT : une formule dans un fichier du dossier jetable, ou dans le NOM d'un fichier, refuse l'envoi : « fichier:ligne » pour un contenu, « fichier n°N » quand le nom du fichier porte lui-même la formule, jamais le prénom ni le chemin ; la reformulation passe", () => {
+    const p = poste();
+    const d = dossier("t15-fichier", { "note.md": `# Note\n\nVoir la demande de ${PRENOM} du mois dernier.\n` });
+    const r = relire(p, d);
+    ok(r.code === 2 && r.j.controle_noms.verdict === "REFUS" && r.j.controle_noms.formules === 1 && /note\.md:3/.test(r.j.message || "") && sansPrenom(r), `contenu : exit ${r.code} ${JSON.stringify(r.j.controle_noms)} ${r.j.message || ""}`);
+    const n = relire(p, dossier("t15-nom", { [`retour de ${PRENOM}.md`]: `# Note\n\nUn avis d'${PRENOM} s'y trouve.\n`, "autre.md": "x\n" }));
+    ok(n.code === 2 && n.j.controle_noms.formules === 2 && /fichier n°\d/.test(n.j.message || "") && /noms de fichiers/.test(n.j.message || "") && sansPrenom(n) && !(n.sortie + n.erreur).includes("retour de"), `nom de fichier : exit ${n.code} ${JSON.stringify(n.j.controle_noms)} ${n.j.message || ""}`);
+    const bien = relire(p, dossier("t15-fichier-bien", { "note.md": "# Note\n\nVoir la demande du client, formulée sans le nommer.\n" }));
+    ok(bien.code === 0 && bien.j.controle_noms.verdict === "PASS", `reformulé : exit ${bien.code} ${JSON.stringify(bien.j.controle_noms)} ${bien.j.message || ""}`);
+  });
+  check("T15 ROUGE→VERT : la garde vaut pour concevoir et pour image (la demande de l'appelant), et la table des noms absente du poste n'y change rien (elle ne dépend d'aucune table) : REFUS, pas NON_VERIFIE", () => {
+    const p = poste();
+    const c = p.lancer(["concevoir", "--agent", "codex", "--dossier", dossier("t15-concevoir", { "brief.md": "Une maquette.\n" }), "--consigne", consigne("t15-concevoir", `Conçois la maquette que valide l'accord de ${PRENOM}.`), "--delai", "40"]);
+    ok(c.code === 2 && c.j.controle_noms.verdict === "REFUS" && /formule de nommage/.test(c.j.message || "") && sansPrenom(c), `concevoir : exit ${c.code} ${JSON.stringify(c.j.controle_noms)} ${c.j.message || ""}`);
+    const i = p.lancer(["image", "--agent", "codex", "--dossier", dossier("t15-image", { "ref.txt": "une référence\n" }), "--prompt", `un phare, dans l'esprit de la décision de ${PRENOM}`, "--nom", "phare.png", "--delai", "40"]);
+    ok(i.code === 2 && i.j.controle_noms.verdict === "REFUS" && /formule de nommage/.test(i.j.message || "") && sansPrenom(i), `image : exit ${i.code} ${JSON.stringify(i.j.controle_noms)} ${i.j.message || ""}`);
+    const sansTable = { FORGE_NOMS_INTERDITS: join(T, "absente.json"), FORGE_PRODUITS_PSEUDO: join(T, "absente.json"), FORGE_ROOT: join(T, "racine-sans-canal") };
+    const propre = relire(p, dossier("t15-sans-table", { "note.md": "x\n" }), [], { env: sansTable });
+    ok(propre.j.verdict === "PASS" && propre.j.controle_noms.verdict === "NON_VERIFIE", `témoin, sans formule : ${propre.j.verdict} ${JSON.stringify(propre.j.controle_noms)}`);
+    const r = relire(p, dossier("t15-sans-table-formule", { "note.md": `Voir l'avis de ${PRENOM}.\n` }), [], { env: sansTable });
+    ok(r.code === 2 && r.j.controle_noms.verdict === "REFUS" && /formule de nommage/.test(r.j.message || "") && sansPrenom(r), `sans table : exit ${r.code} ${JSON.stringify(r.j.controle_noms)} ${r.j.message || ""}`);
+  });
+  check("T15 ROUGE→VERT : la garde manquante d'un skill installé (la porte des noms est là, lib/noms-texte.mjs de quality-oracles absente) refuse l'envoi comme toute panne de la porte ; avec la garde, la même copie laisse partir un dossier propre", () => {
+    const p = poste();
+    const porte = "process.stdout.write(JSON.stringify({ verdict: 'PASS', findings: [] })); process.exit(0);\n";
+    const t = trace("t15-sans-garde");
+    const sans = relire(p, dossier("t15-sans-garde", { "note.md": "x\n" }), [], { lanceur: copieSkill("t15-sans-garde", { avecSkillMd: true, porte, formules: false }), env: { RECETTE_TRACE: t } });
+    ok(sans.code === 2 && sans.j.verdict === "REFUS" && /formules de nommage/.test(sans.j.message || "") && !existsSync(t), `sans la garde : exit ${sans.code} ${sans.j.message || ""} ; agent lancé : ${existsSync(t)}`);
+    const avec = relire(p, dossier("t15-avec-garde", { "note.md": "x\n" }), [], { lanceur: copieSkill("t15-avec-garde", { avecSkillMd: true, porte }) });
+    ok(avec.code === 0 && avec.j.verdict === "PASS" && avec.j.controle_noms.verdict === "PASS", `avec la garde : exit ${avec.code} ${avec.j.verdict} ${JSON.stringify(avec.j.controle_noms)} ${avec.j.message || ""}`);
+  });
+  check("T15 ROUGE→VERT : une formule dans un fichier de l'annexe projet/ refuse l'envoi en citant « projet/<chemin>:<ligne> » et le remède --exclure ; --exclure du fichier le fait passer", () => {
+    const D = depotT7("t15-annexe", { "docs/avis.md": `# Avis\n\nSelon l'avis de ${PRENOM}, on garde la règle.\n`, "src/a.mjs": "export const a = 1;\n" });
+    const p = poste();
+    const r = relire(p, dossier("t15-annexe", { "note.md": "x\n" }), ["--annexe", D]);
+    ok(r.code === 2 && r.j.controle_noms.verdict === "REFUS" && /projet\/docs\/avis\.md:3/.test(r.j.message || "") && /--exclure/.test(r.j.message || "") && sansPrenom(r), `exit ${r.code} ${JSON.stringify(r.j.controle_noms)} ${r.j.message || ""}`);
+    const e = relire(p, dossier("t15-annexe-rejeu", { "note.md": "x\n" }), ["--annexe", D, "--exclure", "docs/avis.md"]);
+    ok(e.code === 0 && e.j.controle_noms.verdict === "PASS" && e.j.annexe.motifs["docs/avis.md"] === 1, `rejeu de --exclure : exit ${e.code} ${JSON.stringify(e.j.controle_noms)} ${e.j.message || ""}`);
   });
   check("T7 ROUGE→VERT : le gabarit de motif que propose le refus (« <à écrire : …> »), recopié tel quel dans --secrets-acceptes, est refusé en code 2 : un emplacement entre chevrons ne dit pas pourquoi la valeur est factice", () => {
     const p = poste();
