@@ -5,8 +5,8 @@ description: >
 # TF-0997 : le mot-cle du lexique RV-6 est cable cote harnais par hook-lexique (UserPromptSubmit,
 # oracles/hook-lexique.mjs du pilot) ; la description ci-dessus reste le declencheur de secours.
 metadata:
-  version: "2.16.0"
-  updated: "2026-12-05"
+  version: "2.17.0"
+  updated: "2026-12-17"
 ---
 
 # Prompt Analyzer L99
@@ -117,7 +117,8 @@ Toujours répondre en **français**, quelle que soit la langue du prompt analys�
    fiche sur 4 au quatrième banc, contre aucun au troisième. Clause 3 lue contre le bruit (3 perdus pour 1,857
    attendus, p = 0,186) : la fiche complétée et sa garde sont au défaut.
    Relecteur tiers (D-240 (b), 23/11/2026) : l'un des 2 relecteurs d'une passe peut être Codex ou Gemini,
-   lancé par `delegue-a-codex-et-gemini` ; le journal déclare son type et son modèle (B18). Sur un poste
+   lancé par `delegue-a-codex-et-gemini` (les 2 ensemble par `trio.mjs relire`, un seul après `etat --verifier`,
+   demande posée : `references/boucle.md`) ; le journal déclare son type et son modèle (B18). Sur un poste
    où aucun n'est configuré, les 2 relecteurs restent des Claude, sans erreur.
 11. **Contrat de sortie : l'oracle de forme de chaque format produit** (TF-2194) : le contrat du
    Ch8 nomme `check_html.py` pour une page HTML et `check_markdown.py` pour un Markdown, **y

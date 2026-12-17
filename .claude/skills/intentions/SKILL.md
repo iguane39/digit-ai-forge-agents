@@ -2,7 +2,7 @@
 name: intentions
 description: Rend la revue des intentions d'un produit de la Factory, relue par le Trio (Claude, Codex et Gemini) au commit figé - rôles réels et rôles à créer, intention principale et secondaires de chacun, note sur 10 par rôle, défauts prouvés par fichier et ligne, sujets à implémenter IU-nn - en un JSON source, un Markdown et une page HTML de sélection dont les coches composent le prompt de construction d'une nouvelle session. Use when / déclencher dès qu'un message commence par « Intentions », demande la « revue des intentions » ou tape « /intentions ». Ne pas déclencher pour critiquer un design (→ critique-le-design), auditer et corriger une application en production (→ audite-et-corrige-l-appli), challenger la pertinence d'une solution (→ contre-expertise), écrire des exigences (→ redige-les-exigences) ni analyser les échanges du poste (→ oeil-critique).
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # intentions — ce que chaque rôle veut faire, et ce que l'application lui répond
@@ -36,8 +36,9 @@ Le détail de chaque pas, avec ses règles, vit dans [references/procedure.md](r
 1. Allouer l'indice avant tout envoi ; le marqueur `pose.json` liste les fichiers de l'exécution.
 2. Figer le commit, copier le dossier de lecture depuis lui, pseudonymiser (tables du poste et noms du produit).
 3. Claude écrit sa relecture d'abord, au schéma [references/schema-relecture.json](references/schema-relecture.json).
-4. Codex et Gemini, ceux que `agent-tiers.mjs etat` donne disponibles, relisent par le geste `relire`, après le
-   contrôle d'envoi (noms, secrets, empreinte, ligne au journal) : [references/consigne-relecteurs.md](references/consigne-relecteurs.md).
+4. Codex et Gemini, ceux que `agent-tiers.mjs etat` donne disponibles (`etat --verifier` quand leur dernier succès
+   est périmé), relisent par le geste `relire` sous une même demande (`--demande`), après le contrôle d'envoi (noms et
+   secrets du lanceur, formules de nommage, noms du produit, empreinte, ligne au journal) : [references/consigne-relecteurs.md](references/consigne-relecteurs.md).
 5. Valider chaque sortie, fusionner, recompter à la source, retenir la médiane par rôle
    ([references/echelle.md](references/echelle.md)), numéroter les IU à la suite des revues antérieures.
 6. Écrire le JSON au schéma [references/schema-revue.json](references/schema-revue.json).
@@ -66,7 +67,7 @@ Le détail de chaque pas, avec ses règles, vit dans [references/procedure.md](r
   Markdown et la page, données de propagation, séquence des coches dans un navigateur de banc (`banc-coches.py`).
 - Socle : `check_html.py`, `render_page.py --widths 3840,2560,1920,1440,1024,768,390` en clair et en sombre,
   `oracle-filtres-tableau.mjs`, `run-oracles-design.mjs` ; sur le Markdown, `check_markdown.py` et `oracle-ecriture.mjs`.
-- Recette : `node {skilldir}/scripts/self-test.mjs` (15 cas).
+- Recette : `node {skilldir}/scripts/self-test.mjs` (16 cas).
 
 ## Ne jamais
 

@@ -433,6 +433,18 @@ cas.push(
   ['TF-3155 vert — couches.md porte la règle (fonction, candidats nommés, invérifiable jamais faux, question au porteur) au chapitre 4', regle3155(couches) && /TF-3155/.test(couches.split('### Chapitre 4')[1] || '')],
   ['TF-3155 rouge — la section retirée de couches.md est vue', !regle3155(couches.replace(/#### Une prémisse qui désigne un concept par un nom commun[\s\S]*?(?=\n#### Prémisse d'ACCÈS)/, ''))],
 );
+// T18 (revue 20261217a du Trio, 17/12/2026) : le relecteur tiers ne passe plus par le lanceur nu. Codex et Gemini lancés ensemble passent par
+// `trio.mjs relire`; un seul tiers passe par `etat --verifier`, puis par `relire` lancé avec AGENT_TIERS_DEMANDE (la demande que le journal
+// des gestes du lanceur recopie). boucle.md porte la règle en entier, SKILL.md le renvoi ; le retrait de l'un des trois éléments se voit.
+const tiersParLanceur = (t) => /trio\.mjs relire/.test(t) && /etat --verifier/.test(t) && /AGENT_TIERS_DEMANDE/.test(t);
+const avantT18 = (t) => t.replace(/etat --verifier/g, 'etat').replace(/AGENT_TIERS_DEMANDE/g, 'AGENT_TIERS_X').replace(/trio\.mjs relire/g, 'agent-tiers.mjs relire');
+cas.push(
+  ['T18 vert — boucle.md prescrit trio.mjs relire (les 2 tiers), etat --verifier et AGENT_TIERS_DEMANDE (un seul tiers)', tiersParLanceur(boucle)],
+  ['T18 vert — SKILL.md renvoie le relecteur tiers à etat --verifier et à trio.mjs', /etat --verifier/.test(skill) && /trio\.mjs/.test(skill)],
+  ['T18 rouge — boucle.md d avant (lanceur nu : agent-tiers.mjs relire --json, etat sans sonde, sans demande) est refusé', !tiersParLanceur(avantT18(boucle))],
+  ['T18 rouge — sans AGENT_TIERS_DEMANDE, la règle est refusée', !tiersParLanceur(boucle.replace(/AGENT_TIERS_DEMANDE/g, 'AGENT_TIERS_X'))],
+  ['T18 rouge — sans etat --verifier, la règle est refusée', !tiersParLanceur(boucle.replace(/etat --verifier/g, 'etat'))],
+);
 for (const [libelle, tenu] of cas) console.log(`${tenu ? 'ok  ' : 'FAIL'} ${libelle}`);
 const echecs = cas.filter(([, tenu]) => !tenu).length;
 process.exit(r.status === 0 && echecs === 0 ? 0 : 1);
