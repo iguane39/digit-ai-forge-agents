@@ -45,8 +45,8 @@ Lecteur : la session Claude Code qui exécute le skill dans un produit de la Fac
    agent disponible, `node {skilldir}/scripts/envoi.mjs controler --dossier <d> --consigne <c> --journal
    <travail>/<radical>.envois.jsonl --agent <a> --geste relire --noms-produit <travail>/noms.txt [--demande <id>]`, puis
    `node {skilldir}/scripts/envoi.mjs envoyer … --sortie <r.json> -- --json` (en arrière-plan, en parallèle).
-   La porte des noms et l'oracle des secrets sont ceux du lanceur, que `controler` joue à blanc
-   (`agent-tiers.mjs … --a-blanc`) ; `envoi.mjs` y ajoute les formules de nommage d'une personne, les noms que le
+   La porte des noms, la garde des formules de nommage d'une personne et l'oracle des secrets sont ceux du lanceur, que
+   `controler` joue à blanc (`agent-tiers.mjs … --a-blanc`) ; `envoi.mjs` y ajoute les noms que le
    produit déclare et l'empreinte du paquet. Un contrôle refusé laisse la revue à Claude seul, et elle le dit.
    Un paquet modifié après son contrôle ne part pas.
 6. **Validation.** `node {skilldir}/scripts/valider-relecture.mjs <r.json> --dossier <d>` pour chaque sortie,

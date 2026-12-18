@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// self-test.mjs — la recette du skill intentions : 16 cas nommés (section D du skill).
+// self-test.mjs — la recette du skill intentions : 17 cas nommés (section D du skill).
 //
 //   node self-test.mjs [--json]
 //
-// Exit 0 : les 16 cas PASS. 1 : un cas FAIL. 3 : aucun FAIL mais un cas n'a pas pu se jouer (navigateur de banc
+// Exit 0 : les 17 cas PASS. 1 : un cas FAIL. 3 : aucun FAIL mais un cas n'a pas pu se jouer (navigateur de banc
 // ou table des noms absents du poste), dit cas par cas. Aucun nom réel n'est écrit dans le dépôt ni affiché :
 // le cas des noms lit son nom dans la table du poste à l'exécution, l'écrit dans un dossier jetable, puis l'efface.
 import fs from 'node:fs';
@@ -395,6 +395,68 @@ cas('16. envoi : la demande et l\'essai passent au lanceur, l\'agent périmé pa
     }
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
   return faute.length ? ['FAIL', faute.join(' ; ')] : ['PASS', 'demande (donnée ou tirée au contrôle) et essai posés au lanceur et recopiés au journal ; agent périmé sondé : échec = NON_VERIFIE sans envoi, réussite = envoi ; noms et secrets refusés sur le verdict du lanceur'];
+});
+
+cas('17. envoi : la garde des formules de nommage est celle du lanceur, jouée à blanc ; envoi.mjs ne l\'appelle plus (TF-3288)', async () => {
+  const d = jetable('envoi-formules');
+  const faute = [];
+  try {
+    // Le lanceur simulé rend un verdict à blanc que la recette pilote : A_BLANC (rien à refuser) ou REFUS pour formule de nommage (forme réelle du lanceur 1.19.0).
+    const faux = path.join(d, 'faux-lanceur.mjs');
+    fs.writeFileSync(faux, [
+      "import fs from 'node:fs';",
+      "const [geste, ...reste] = process.argv.slice(2);",
+      "const note = (o) => fs.appendFileSync(process.env.FAUX_JOURNAL, JSON.stringify(o) + '\\n');",
+      "if (geste === 'etat') { console.log(JSON.stringify({ verdict: 'PRET', geste: 'etat', agents: {}, disponibles: [] })); process.exit(0); }",
+      "if (reste.includes('--a-blanc')) {",
+      "  note({ appel: 'a-blanc' });",
+      "  if (process.env.FAUX_FORMULES === 'REFUS') {",
+      "    console.log(JSON.stringify({ verdict: 'REFUS', geste, message: 'formule de nommage d\\'une personne trouvée (1 occurrence(s)) à : page.md:1 : l\\'envoi à Codex est refusé.', controle_noms: { verdict: 'REFUS', formules: 1, motif: 'formule de nommage d\\'une personne' } }));",
+      "    process.exit(2);",
+      "  }",
+      "  console.log(JSON.stringify({ verdict: 'A_BLANC', geste, controle_noms: { verdict: 'PASS' }, controle_secrets: { verdict: 'PASS' } }));",
+      "  process.exit(0);",
+      "}",
+      "note({ appel: 'geste', geste });",
+      "console.log(JSON.stringify({ verdict: 'PASS', geste }));",
+    ].join('\n') + '\n', 'utf8');
+    const paquet = path.join(d, 'paquet'); fs.mkdirSync(paquet);
+    // Une formule de nommage (« décision de » suivi d'un mot capitalisé) : la garde du lanceur la refuse, celle d'envoi.mjs la refusait avant TF-3288.
+    fs.writeFileSync(path.join(paquet, 'page.md'), 'La décision de Martine est prise.\n', 'utf8');
+    fs.writeFileSync(path.join(d, 'consigne.md'), 'Relis le dossier.\n', 'utf8');
+    const journal = path.join(d, 'j.envois.jsonl');
+    const appels = path.join(d, 'appels.jsonl');
+    const commun = ['--dossier', paquet, '--consigne', path.join(d, 'consigne.md'), '--journal', journal, '--agent', 'codex', '--geste', 'relire'];
+    const jouer = (mode, env = {}) => node([S('envoi.mjs'), mode, ...commun], { env: { ...process.env, ENVOI_LANCEUR_JS: faux, FAUX_JOURNAL: appels, ...env } });
+    const lignes = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+    const sortie = (r) => { try { return JSON.parse(r.stdout); } catch { return null; } };
+    // 1. envoi.mjs n'importe plus la garde : ni le module de quality-oracles, ni la fonction.
+    const source = fs.readFileSync(S('envoi.mjs'), 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+    if (/refusFormulesDeNommage|noms-texte/.test(source)) faute.push('envoi.mjs référence encore refusFormulesDeNommage ou noms-texte (hors commentaires)');
+    // 2. Cas rouge de l'ancien comportement : le lanceur simulé ne voit aucune formule (A_BLANC), le paquet en porte une. Le contrôle suit le lanceur : autorisé.
+    // Avant TF-3288, envoi.mjs refusait ici de son propre chef (exit 1).
+    const delegue = jouer('controler');
+    if (delegue.status !== 0 || sortie(delegue)?.verdict !== 'AUTORISE' || !lignes(appels).some((a) => a.appel === 'a-blanc')) faute.push(`lanceur sans refus : contrôle rendu ${delegue.status} (0 et AUTORISE attendus : envoi.mjs ne juge plus la formule lui-même)`);
+    // 3. Cas vert : le lanceur refuse la formule ; le contrôle refuse sur son verdict, le motif est celui du lanceur, la ligne du journal est « refusé » et le paquet ne part pas.
+    fs.rmSync(journal, { force: true }); fs.rmSync(appels, { force: true });
+    const refuse = jouer('controler', { FAUX_FORMULES: 'REFUS' });
+    const s = sortie(refuse);
+    const ligne = lignes(journal).pop();
+    if (refuse.status !== 1 || !s || s.verdict !== 'REFUSE') faute.push(`formule refusée par le lanceur : contrôle rendu ${refuse.status}, verdict ${s && s.verdict} (1 et REFUSE attendus)`);
+    else if (!/formule de nommage/.test(s.lanceur && s.lanceur.motif)) faute.push('le refus ne porte pas le motif du lanceur');
+    if (!ligne || ligne.statut !== 'refusé' || !ligne.lanceur_a_blanc || ligne.lanceur_a_blanc.verdict !== 'REFUS') faute.push(`ligne du journal : ${JSON.stringify(ligne && { statut: ligne.statut, lanceur: ligne.lanceur_a_blanc && ligne.lanceur_a_blanc.verdict })} (« refusé » et REFUS attendus)`);
+    fs.rmSync(appels, { force: true });
+    const envoi = jouer('envoyer', { FAUX_FORMULES: 'REFUS' });
+    if (envoi.status !== 3 || lignes(appels).some((a) => a.appel === 'geste')) faute.push(`envoi après un contrôle refusé : exit ${envoi.status} (3 attendu) ou geste lancé`);
+    // 4. De bout en bout, avec le vrai lanceur joué à blanc (agent simulé par AGENT_TIERS_CODEX_JS, aucun appel réel) : il refuse la formule sans dépendre de la table des noms du poste.
+    fs.writeFileSync(path.join(d, 'faux-codex.js'), '// agent simulé : jamais lancé à blanc\n', 'utf8');
+    const reel = node([S('envoi.mjs'), 'controler', ...commun], { env: { ...process.env, ENVOI_LANCEUR_JS: '', AGENT_TIERS_CODEX_JS: path.join(d, 'faux-codex.js') } });
+    const sr = sortie(reel);
+    if (reel.status !== 1 || !sr || sr.verdict !== 'REFUSE' || !/formule de nommage/.test(sr.lanceur && sr.lanceur.motif)) faute.push(`vrai lanceur à blanc : contrôle rendu ${reel.status}, motif « ${String(sr && sr.lanceur && sr.lanceur.motif).slice(0, 80)} » (1, REFUSE et « formule de nommage » attendus)`);
+    // 5. Le mot n'est jamais répété : ni dans la sortie, ni dans le journal.
+    if (/Martine/.test(reel.stdout) || /Martine/.test(fs.readFileSync(journal, 'utf8'))) faute.push('le mot de la formule est répété dans la sortie ou le journal');
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+  return faute.length ? ['FAIL', faute.join(' ; ')] : ['PASS', 'formule de nommage : refusée sur le verdict du lanceur (simulé puis réel, joué à blanc), journal « refusé » ; lanceur sans refus : envoi.mjs n\'en juge plus ; garde absente du source d\'envoi.mjs'];
 });
 
 const resultats = [];
