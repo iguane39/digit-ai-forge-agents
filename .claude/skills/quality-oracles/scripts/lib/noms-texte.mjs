@@ -24,6 +24,11 @@ const PORTE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'ora
 // y est refusé aussi (« décision de Digit-AI ») : le refus est voulu, la reformulation le lève (« la décision du pilot »).
 // Le refus ne reproduit PAS le mot : le constat va dans un journal, et y recopier un prénom serait le faire entrer dans un
 // second fichier. Il dit où : « <fichier>:<ligne> ».
+// Revue ISTO du Trio, boucle 2 (18/12/2026) : « l'avis de Codex », écrit dans le SKILL.md de contre-expertise, a fait refuser
+// l'envoi d'une relecture du Trio aux 2 tiers. Codex, Gemini et Antigravity nomment des outils, jamais une personne : ils
+// passent. « Claude » reste refusé, c'est aussi un prénom ; « l'avis du modèle Claude » ou « l'avis de Claude » au pilot
+// se reformulent.
+const OUTILS_NON_PERSONNES = new Set(['Codex', 'Gemini', 'Antigravity']);
 const RE_FORMULE_NOMMEE = /(?:[Dd][ée]cisions?|[Dd]emandes?|[Aa]vis|[Aa]ccords?|[Rr]etours?)(?:\s+de\s+|\s+d['’])([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{2,})/gu;
 
 /** @param {{ nom: string, texte: string }[]} sources  un texte par fichier : le refus dit « fichier:ligne ». */
@@ -32,6 +37,7 @@ export function refusFormulesDeNommage(sources) {
   for (const { nom, texte } of sources) {
     const t = String(texte || '');
     for (const m of t.matchAll(RE_FORMULE_NOMMEE)) {
+      if (OUTILS_NON_PERSONNES.has(m[1])) continue;
       const debutMot = m.index + m[0].length - m[1].length;
       const ligne = t.slice(0, debutMot).split('\n').length;
       const formule = m[0].slice(0, m[0].length - m[1].length).replace(/\s+/g, ' ').trim();

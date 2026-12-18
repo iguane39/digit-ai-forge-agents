@@ -6074,15 +6074,18 @@ else {
   const mots = ['Zorglub', 'Ysolde', 'Quentin', 'Xavier', 'Mélusine', 'Brünhild'];
   const verte = refusFormulesDeNommage([{ nom: 'v.md', texte: [
     'la décision de la Factory', 'une décision de l\'humain', 'décision de D-86', 'avis de R-58', 'accord de CGU',
-    'retour de 3 jours', 'demande de renseignements', 'Avis de passage', 'accord de principe', 'décision de' ].join('\n') }]);
+    'retour de 3 jours', 'demande de renseignements', 'Avis de passage', 'accord de principe', 'décision de',
+    'l\'avis de Codex', 'le retour de Gemini', 'demande d\'Antigravity' ].join('\n') }]);
+  const claudeRefuse = refusFormulesDeNommage([{ nom: 'c.md', texte: 'avis de Claude' }]).length === 1;
   const jugee = jugerNoms(sources.map((s) => s.texte).join('\n'), { sources });
   if (JSON.stringify(lieux) !== JSON.stringify(attendus))
     ko('TF-3107 (rouge) : les refus doivent dire fichier et ligne ' + JSON.stringify(attendus) + ' — obtenu ' + JSON.stringify(lieux));
   else if (refus.some((r) => mots.some((m) => r.includes(m)))) ko('TF-3107 : un refus reproduit le mot capitalisé : ' + JSON.stringify(refus));
+  else if (!claudeRefuse) ko('revue ISTO du Trio : « avis de Claude » reste refusé, Claude est aussi un prénom');
   else if (verte.length) ko('TF-3107 (verte) : minuscules, identifiants, sigle et chiffres derrière les formules ne se refusent pas — obtenu ' + JSON.stringify(verte));
   else if (jugee.constats.filter((c) => /^(src|docs)\/\S+:\d+ — « /.test(c)).length !== attendus.length)
     ko('TF-3107 : jugerNoms doit rendre ces refus dans ses constats, table des noms lue ou non — obtenu ' + JSON.stringify(jugee.constats));
-  else ok('TF-3107 : « décision/demande/avis/accord/retour de » + mot capitalisé = 6 refus sur 2 fichiers, dits « fichier:ligne » sans reproduire le mot ; 10 formules à minuscule, identifiant, sigle ou chiffre : 0 refus ; jugerNoms les rend');
+  else ok('TF-3107 : « décision/demande/avis/accord/retour de » + mot capitalisé = 6 refus sur 2 fichiers, dits « fichier:ligne » sans reproduire le mot ; 10 formules à minuscule, identifiant, sigle ou chiffre et 3 noms d\'outils (Codex, Gemini, Antigravity) : 0 refus ; « avis de Claude » refusé ; jugerNoms les rend');
 }
 
 // TF-2363 — oracle-visual-diff range références et historique sous le .oracles/ commun aux journaux, au-dessus du segment
