@@ -13,7 +13,7 @@ description: >
   juger un livrable par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un
   produit (→ integre-openai-gemini).
 metadata:
-  version: "1.22.0"
+  version: "1.23.0"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir, dessiner et transcrire
@@ -25,12 +25,12 @@ Contrat des commandes : [references/lanceur.md](references/lanceur.md). Origine 
 
 Consigne du porteur du 05/12/2026 : « lorsque je parle du Trio, j'évoque l'utilisation de Claude, Gemini & Codex pour travailler
 ensemble sur mes demandes ». Intention reformulée, à valider par le porteur (D-305) : un livrable meilleur que celui de Claude
-seul. Cinq stratégies la servent ([references/CASCADE.json](references/CASCADE.json)), lues par `trio.mjs bilan [--objet porteur]` :
+seul. Cinq stratégies la servent ([references/CASCADE.json](references/CASCADE.json)), lues par `trio.mjs bilan --objet porteur [--depuis] [--jusqua] [--version]` :
 
 - **STR-1 meilleur livrable** : des apports que Claude seul n'aurait pas eus (`apport_propre`, `apport_livre`).
-- **STR-2 plus de choix** : conception et image rendent des variantes utilisables (`conception_aboutie`, `image_aboutie`).
-- **STR-3 coût proportionné** : une demande se clôt, en peu de gestes et dans un délai mesuré (`cloture`, `duree_mediane_s`).
-- **STR-4 jugement juste** : Claude n'écarte pas sans preuve les constats des tiers (`ecart_tiers`, `graves_ecartes`).
+- **STR-2 plus de choix** : conception et image rendent des variantes utilisables (`conception_utilisable`, `variante_tiers_retenue`, `image_aboutie`).
+- **STR-3 coût proportionné** : une demande se clôt, en peu de gestes et dans un délai mesuré (`cloture`, `arbitrables`, `livraison`, `duree_mediane_s`).
+- **STR-4 jugement juste** : Claude n'écarte pas sans preuve les constats des tiers (`ecart_tiers`, `ecart_claude`, `ecarts_sans_preuve`, `graves_remontes`).
 - **STR-5 évolution prouvée** : chaque évolution a un effet mesuré, lu dans les revues (`non_mesure`).
 
 Une évolution du skill nomme la stratégie qu'elle sert (STR-1 à STR-5) ; un challenge du Trio rend aussi ses retraits.
@@ -65,20 +65,21 @@ Chacun travaille de son côté ; Claude confronte les apports à l'aveugle, puis
 ```
 node {skilldir}/scripts/trio.mjs relire --entree <dossier> --consigne <f.md> --json --travail <hors dépôt> --reponse-claude <f.json>
 node {skilldir}/scripts/trio.mjs clore --travail <dossier>
-node {skilldir}/scripts/trio.mjs concevoir --entree <dossier> --consigne <brief.md> --livrables maquette.html,DIRECTION.md
+node {skilldir}/scripts/trio.mjs livrer --travail <dossier> --appliques <n,n> --oracle <nom> --verdict PASS
+node {skilldir}/scripts/trio.mjs concevoir --entree <dossier> --consigne <brief.md> --livrables maquette.html,DIRECTION.md [--variantes <N>]
 ```
 
-`--objet challenge|banc|recette` hors du travail du porteur (défaut `porteur`) : le bilan les sépare.
+Toute demande dit son objet : `--objet porteur` pour votre travail, `challenge`, `banc` ou `recette` sinon ; sans lui, `non_dit`, que le bilan compte à part.
 
 **Arbitrer à l'aveugle, en 3 temps (STR-3, STR-4).**
 
 1. Claude écrit et scelle sa réponse en JSON de constats, puis lance `trio.mjs relire … --reponse-claude <f>`, qui n'affiche aucun
    constat et enchaîne `confronter.mjs` : constats regroupés sous A, B, C tirées au hasard. `arbitrer` donne le tableau, le
    détail et le fichier d'arbitrage ; un échec se dit dans `arbitrer.motif`, `consigne` le rejoue.
-2. Claude arbitre chaque défaut grave et majeur, preuve relue à la source. Rien ne se retient sur un extrait introuvable ; un
-   défaut grave écarté par Claude remonte au porteur, avec sa preuve. L'arbitrage peut dire sa `livraison` (constats appliqués, oracle,
-   verdict) ; le tableau entre dans toute restitution.
-3. `trio.mjs clore --travail <dossier>` écrit la ligne du journal d'arbitrage et rend la révélation.
+2. Claude arbitre chaque défaut grave et majeur, preuve relue à la source ; `rejoint: <n>` fond un même défaut vu sous 2 titres. Rien ne se
+   retient sur un extrait introuvable ; écarter exige une `preuve`, et un défaut grave écarté par Claude remonte au porteur (`remonte`).
+3. `trio.mjs clore --travail <dossier>` écrit et garde la ligne du journal d'arbitrage, puis rend la révélation ; sans retour arbitrable,
+   rien ne se confronte. Après la correction et l'oracle du domaine, `trio.mjs livrer` déclare les groupes appliqués (STR-1).
 
 En conception, `confronter.mjs --variantes` présente les variantes sous A, B, C (captures à 375 et 1280 px), notées sur une
 rubrique figée avant de les voir.

@@ -28,7 +28,7 @@ options communes : --sortie <f> · --delai <s> · --modele <id> · --effort <niv
   appel. Chez Antigravity l'effort vit aussi dans le nom du modèle (`gemini-4-neon-high`). Le défaut prend le suffixe de l'effort demandé, un `--modele` à suffixe donne
   son effort quand `--effort` manque, et un suffixe qui contredit `--effort` est refusé en code 2. `image` tourne à `medium`, `transcrire` à `high` (choix du porteur du
   16/12/2026 tant qu'aucune réunion réelle n'est mesurée).
-- **Délai.** 600 s pour `concevoir`, 900 s pour `transcrire`, 400 s pour `image` ; pour `relire` 400 s plus 1 s par 4 Ko du dossier, plus le forfait d'annexe, 1 800 s au
+- **Délai.** 900 s pour `concevoir` (en essai depuis la 1.23.0, 600 s avant ; `delai_s` au journal pour comparer), 900 s pour `transcrire`, 400 s pour `image` ; pour `relire` 400 s plus 1 s par 4 Ko du dossier, plus le forfait d'annexe, 1 800 s au
   plus. `--delai` explicite prime. Au délai plus une marge, le lanceur arrête l'arbre de processus de l'agent. Un délai atteint, même par `print_timeout` d'Antigravity,
   porte `delai_atteint: true`, le statut `delai depasse` et un motif qui donne le remède (`--delai` doublé).
 - **Environnement de l'agent.** `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GOOGLE_GENAI_API_KEY` et `ANTHROPIC_API_KEY` sont retirées de l'environnement des
@@ -49,7 +49,8 @@ options communes : --sortie <f> · --delai <s> · --modele <id> · --effort <niv
 - **`verifier-extraits`.** Aucun agent, aucune porte des noms : le JSON donné passe le contrôle et rend `{verdict: PASS|PARTIEL, controle_extraits}` ; `confronter.mjs` y passe la
   réponse de Claude. Avec `--annexe-depot <dépôt> --annexe-commit <sha>` (ensemble), un extrait cité sur `projet/<chemin>` se vérifie au commit figé par `git show` (chemin exact seulement ; fichier exclu ou absent : non vérifiable).
 - **Oracles de design et banc de chargement (`concevoir`).** Le lanceur joue lui-même `render_page.py` et `run-oracles-design.mjs` (trouvé sans `FORGE_ROOT`, par la racine
-  déduite du skill) sur chaque page. Un oracle qui plante ou rend une sortie illisible donne une page FAIL et un `concevoir` PARTIEL. Un code 2 dit « non jugé » : sans
+  déduite du skill) sur chaque page qui ressort, PARTIEL et délai atteint compris (STR-2). Une page n'est PASS que si chaque oracle applicable rend PASS,
+  sinon `NON_JOUE` ; la sortie porte `oracles_design_verdict` (PASS, FAIL, NON_JOUE, SANS_OBJET), le journal `oracles_design`, `livrables_attendus` et `livrables_livres`. Un oracle qui plante ou rend une sortie illisible donne une page FAIL et un `concevoir` PARTIEL. Un code 2 dit « non jugé » : sans
   verdict ou en SKIP il est sauté, avec PASS ou FAIL il est planté, comme à la borne par page épuisée. `controle.oracles_design` résume joués, sautés, plantés. `charger-page.py` ouvre la
   page dans un navigateur isolé, contexte hors ligne (`offline=True`) : un code 1 sans erreur, ou un JSON sans liste `erreurs`, rend « non vérifié : navigateur de banc incohérent ».
 - **Image.** Le PNG se lit bloc par bloc jusqu'à `IEND`, 64 Mo au plus ; un fichier tronqué est refusé, CRC et décompression ne sont pas jugés. L'outil d'image d'Antigravity écrit un
@@ -71,7 +72,8 @@ règles jointes comprises. Un nom de la table refuse l'envoi : code 2, `REFUS`, 
   « nom d'emprunt => chemin lisible » dans le dossier, sous `CORRESPONDANCE-CHEMINS.txt`.
 - **Panne de la porte.** Porte absente, git en échec ou sortie illisible : `REFUS`. Table absente du poste, ou lanceur hors d'un skill installé (C-2) :
   `NON_VERIFIE` en code 0, rien n'est envoyé, annexe ou pas, à blanc compris ; `message` dit que Claude fait le geste seul, comme pour un agent absent.
-  Fichiers non lus (binaires, plus de 5 Mo) : `PARTIEL`, qui les compte, et l'envoi part avec `alerte_noms`.
+  Une image binaire part non lue : `PARTIEL` et `alerte_noms`. En `relire`, `concevoir` et `image`, un binaire non image ou un fichier de plus de 5 Mo ne part
+  pas (C-2) : retiré avant les contrôles et listé dans `retires_non_verifies` {fichier, cause} ; `transcrire` garde son audio.
 - **Formules de nommage d'une personne.** Après la porte, le lanceur applique à la vue envoyée (contenus, noms de fichiers, annexe) et à la consigne `refusFormulesDeNommage`
   de `quality-oracles`, importée, jamais recopiée. Après « décision(s) », « demande(s) », « avis », « accord(s) » ou « retour(s) » suivi de « de » ou « d' », un mot à
   majuscule de 3 lettres au moins est refusé. Restent permis un mot en minuscules, un identifiant (`D-86`) et un sigle (`CGU`) ; un nom de produit capitalisé et un pseudonyme
@@ -124,7 +126,7 @@ Le dossier jetable reste la règle ; l'annexe s'y ajoute, à consulter et non à
 | `PARTIEL` (4) | `relire --json` | aucune preuve de lecture ; ou plus de 20 % des extraits introuvables ou non vérifiables, ou 3 introuvables au moins | `json`, `preuve_lecture`, `controle_extraits`, `motif` |
 | `FAIL` (1) | `relire` | un fichier d'entrée modifié ou supprimé pendant la relecture ; un fichier neuf n'ajoute qu'un `avertissement` | `motif` |
 | `FAIL` (1) | `relire` | JSON illisible (le JSON brut se lit avant tout bloc de code) ; chez Antigravity, permission refusée (aucun contournement) ou enveloppe JSON illisible : erreur de protocole, distincte d'un échec du modèle | `reponse`, `outil_refuse`, `motif` |
-| `PASS`/`PARTIEL`/`FAIL` | `concevoir --json` | réponse non JSON mais livrables écrits, ou JSON valide mais vide (`{"livrables":[],"notes":""}`) : le compte rendu n'est jamais le livrable, les fichiers et les oracles de design jugent ; sans fichier écrit, FAIL | `json_illisible`, `json_vide`, `avertissement` |
+| `PARTIEL`/`FAIL` | `concevoir --json` | réponse finale en prose, tous les livrables écrits : PARTIEL (TF-3275, 1.23.0) ; réponse non JSON mais livrables écrits, ou JSON valide mais vide (`{"livrables":[],"notes":""}`) : le compte rendu n'est jamais le livrable, les fichiers et les oracles de design jugent ; sans fichier écrit, FAIL | `json_illisible`, `json_vide`, `avertissement` |
 | `FAIL` ou `PARTIEL` | `concevoir` | livrable déclaré manquant ou resté identique à l'entrée : FAIL, PARTIEL si d'autres sont exploitables | `livrables_manquants`, `livrables_inchanges` |
 | `PARTIEL` (4) | `concevoir` | gabarit non rempli, erreur JavaScript au chargement, banc en panne ; page en FAIL à `render_page.py` ou `run-oracles-design.mjs`, ou oracle planté (oracles absents : PASS, `controle` le dit) | `livrables_suspects`, `emplacements_non_remplis`, `erreurs_chargement`, `oracles_design` {joue, motif, resultats} |
 | `FAIL` (1) | `image` | fichier absent, vide, sans signature PNG ou tronqué avant `IEND` ; un PNG valide donne ses dimensions | `motif` |
@@ -154,16 +156,26 @@ node trio.mjs clore --travail <dossier> [--arbitrage <f>] [--sortie <f>]
 node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]
 ```
 
-- **Objet (STR-1, STR-3).** `--objet` dit pour qui la demande est faite : `porteur` (défaut, la sortie dit `objet_par_defaut: true`), `challenge`, `banc` ou `recette`.
+- **Objet (STR-1, STR-3).** `--objet` dit pour qui la demande est faite : `porteur`, `challenge`, `banc` ou `recette` ; sans lui, `non_dit` (refusé s'il est écrit).
   `trio-etat.json` le garde, une reprise exige le même, le lanceur le reçoit par `AGENT_TIERS_OBJET` et les 2 journaux le recopient. Les recettes posent `recette`.
-- **Confrontation enchaînée (STR-3).** Avec `--reponse-claude`, `relire` joue lui-même la confrontation à la fin du lancement : `confrontation.json`, `arbitrage-tableau.md`
+- **Confrontation enchaînée (STR-3).** Seulement si un tiers a rendu PASS ou PARTIEL. Avec `--reponse-claude`, `relire` joue lui-même la confrontation à la fin du lancement : `confrontation.json`, `arbitrage-tableau.md`
   et `arbitrage-details.md` sous `--travail`, et `arbitrer` {verdict, tableau, details, fichier_arbitrage, confrontation, commande_clore, consigne}, sans texte de constat ni
   correspondance. Une confrontation qui n'aboutit pas laisse le verdict des agents tel quel : `arbitrer` porte {verdict, motif}, `consigne` garde la commande à rejouer.
-- **Clôture (STR-3).** `trio.mjs clore --travail <d> [--arbitrage <f>]` lit `trio-etat.json`, exige la confrontation et `arbitrage.json`, joue `confronter.mjs --clore`
+- **Clôture (STR-3).** Idempotente par demande et empreinte de la confrontation ; la révélation ne sort qu'une fois la clôture écrite et gardée dans l'état.
+  `trio.mjs clore --travail <d> [--arbitrage <f>]` lit `trio-etat.json`, exige la confrontation et `arbitrage.json`, joue `confronter.mjs --clore`
   avec `--demande` et `--objet`, puis rend `ligne`, `correspondance` (étiquette → membre) et `revelation`. Code 2 sans état, confrontation ou arbitrage valable ; rien d'écrit.
-- **Bilan (STR-1 à STR-4).** `trio.mjs bilan` lit les 2 journaux et rend, par stratégie, chaque indicateur {numerateur, denominateur, valeur, source} : `apport_propre`,
-  `apport_livre` ; `conception_aboutie`, `image_aboutie` ; `cloture`, `duree_mediane_s` ; `ecart_tiers`, `graves_ecartes`. STR-5 se lit dans les revues (`non_mesure`).
-  Sans ligne, `valeur` vaut null avec un `motif`. `--objet` et `--depuis` filtrent.
+- **Bilan (STR-1 à STR-5).** `trio.mjs bilan [--objet] [--depuis AAAA-MM-JJ] [--jusqua AAAA-MM-JJ] [--version x.y.z]` lit les 2 journaux et rend, sous les noms
+  de `CASCADE.json`, chaque indicateur {numerateur, denominateur, valeur, source} : STR-1 `apport_livre` (lignes de livraison dont un groupe appliqué vient des
+  seuls tiers, oracle PASS), `apport_propre` ; STR-2 `conception_utilisable` (compte atteint et toutes les pages en PASS), `variante_tiers_retenue`, `image_aboutie` ;
+  STR-3 `cloture` (relectures closes sur relectures à retour arbitrable), `arbitrables`, `livraison`, `duree_mediane_s` par geste ; STR-4 `ecart_tiers`, `ecart_claude`,
+  `ecarts_sans_preuve` (0 par construction), `graves_remontes`. Une demande compte sur le dernier essai de chaque agent. `--jusqua` et `--version` servent le rejeu
+  avant et après une évolution (STR-5). Sans ligne, `valeur` vaut null avec un `motif` ; `journaux.lignes_non_dit` avertit des demandes sans objet.
+- **Livraison (STR-1).** `trio.mjs livrer --travail <d> [--appliques n,…] [--variante A|B|C] --oracle <nom> --verdict PASS|PARTIEL|FAIL|NON_JOUE`, après `clore`
+  (en conception et en image, après la présentation sous A, B, C), écrit une ligne `type: "livraison"` : groupes appliqués, `appliques_tiers`,
+  `appliques_seuls_tiers`, `variante_retenue`. Un groupe non retenu est refusé. `confronter.mjs --bilan` compte ces lignes à part.
+- **Compte et ressortie (STR-2).** `--variantes <N>` (concevoir, 1 à 20, exige `--livrables`) demande `<nom>-1.<ext>` … `<nom>-N.<ext>` à chaque agent ;
+  `--livrables-claude <dossier>` compte ceux de Claude. Le résumé porte `compte {attendu, livre}` par agent et pour la demande ; un compte court rend PARTIEL.
+  Avec `--livrables`, seuls les fichiers nommés ressortent ; les autres se listent dans `fichiers_non_ressortis`.
 - **Porte non vérifiée (C-2).** Un lanceur en `NON_VERIFIE` n'a rien envoyé : l'agent compte comme non vérifié ; un à blanc `NON_VERIFIE` ne laisse lancer aucun agent, et
   sans agent lancé la sortie rend `CLAUDE_SEUL` en code 0.
 - **Sceau de la réponse de Claude (`relire`).** `--reponse-claude <fichier>` s'admet avec toute relecture arbitrée ; `--annexe` l'exige. Le fichier ne part jamais aux agents :
@@ -231,7 +243,9 @@ node confronter.mjs --bilan
   Noms de modèle et identifiants de `modeles-tiers.json` y sont masqués, sauf un nom pris entre 2 caractères de chemin ou d'identifiant (`delegue-a-codex-et-gemini/scripts/trio.mjs:200`).
   Verdict : PASS (0) ; PARTIEL (4) dès qu'un extrait de Claude est introuvable, non vérifiable ou non contrôlé, ou qu'une source est écartée ; REFUS (2) sur un usage faux.
 - **Journal d'arbitrage.** `--clore` se joue après l'arbitrage, jamais avant : il lit `revelation` dans la confrontation et ajoute UNE ligne par demande à `agents-tiers-arbitrage.jsonl`,
-  à côté du journal des gestes, coupé par `AGENT_TIERS_JOURNAL=0` ; une écriture qui échoue ne change pas le verdict. La ligne porte aussi `objet`, `tiers` {groupes,
+  à côté du journal des gestes, coupé par `AGENT_TIERS_JOURNAL=0` ; une écriture qui échoue ne change pas le verdict. Dans le fichier d'arbitrage, `rejoint: <n>` fond un groupe dans un autre (cible absente, soi-même ou chaîne : code 2) ; un groupe écarté exige `preuve` (15 caractères
+  au moins, sans chevrons) ; un grave déclaré par un tiers, écarté ou déclassé, exige `remonte: true|false`. La ligne porte aussi `gravites`, `graves_tiers_ecartes`,
+  `graves_tiers_declasses`, `graves_remontes`, `fusionnes`, `objet`, `tiers` {groupes,
   retenus, ecartes, graves, graves_ecartes}, `tiers_seuls` {groupes, retenus} et `livraison` : le champ facultatif {constats_appliques, oracle, verdict PASS|PARTIEL|FAIL|NON_JOUE}
   du fichier d'arbitrage, que Claude remplit après avoir corrigé le livrable (STR-1) ; une livraison mal formée est refusée en code 2. Le fichier que Claude remplit :
 

@@ -1,7 +1,7 @@
 {
   "format": "pilot/cascade-isto@1",
   "projet": "Trio (skill delegue-a-codex-et-gemini)",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "date": "2026-12-18",
   "statut": "proposée — intention reformulée à valider par le porteur",
   "regle": "references/INTENTION.md 2.1.0 du pilot digit-ai-factory",
@@ -99,7 +99,7 @@
         "formule": "apport_livre = demandes closes avec constats appliqués et oracle PASS ÷ demandes closes (et apport_propre = demandes closes où un constat des seuls tiers est retenu ÷ demandes closes)",
         "numerateur": "demandes du porteur closes dont livraison.constats_appliques > 0 et livraison.verdict PASS",
         "denominateur": "demandes du porteur closes",
-        "source": "trio.mjs bilan --objet porteur (journal d'arbitrage)"
+        "source": "trio.mjs bilan --objet porteur (lignes de livraison écrites par trio.mjs livrer)"
       },
       "valeur_actuelle": {
         "non_mesuree": "journal d'arbitrage ouvert le 18/12/2026 avec une seule ligne, un challenge du Trio et non une demande du porteur"
@@ -128,9 +128,9 @@
       "effet": "Une demande au Trio se clôt dans le même tour, en peu de gestes de Claude et dans un délai que le porteur accepte.",
       "manque": "9 gestes de Claude dont 4 commandes recopiées par relecture ; la clôture se sautait.",
       "indicateur": {
-        "formule": "cloture = demandes closes ÷ demandes lancées ; duree_mediane_s par demande",
-        "numerateur": "demandes avec une ligne au journal d'arbitrage",
-        "denominateur": "demandes avec au moins une ligne au journal des gestes",
+        "formule": "cloture = relectures closes ÷ relectures à retour arbitrable ; arbitrables, livraison et duree_mediane_s par geste à côté",
+        "numerateur": "demandes relire closes au journal d'arbitrage",
+        "denominateur": "demandes relire où un tiers a rendu PASS ou PARTIEL",
         "source": "trio.mjs bilan"
       },
       "valeur_actuelle": {
@@ -197,7 +197,7 @@
         {
           "id": "OP-3",
           "type": "document",
-          "libelle": "champ livraison du fichier d'arbitrage (constats appliqués, oracle, verdict)"
+          "libelle": "trio.mjs livrer : groupes appliqués, part des seuls tiers, oracle et verdict (remplace le champ livraison du fichier d'arbitrage)"
         }
       ]
     },
@@ -220,13 +220,18 @@
           "id": "OP-5",
           "type": "composant",
           "libelle": "scripts/confronter.mjs --variantes"
+        },
+        {
+          "id": "OP-12",
+          "type": "composant",
+          "libelle": "trio.mjs concevoir --variantes et compte {attendu, livre} ; oracles de design sur toute page ressortie"
         }
       ]
     },
     {
       "id": "TAC-3",
       "strategie": "STR-3",
-      "moyen": "Parcours en 2 commandes : trio.mjs relire --reponse-claude enchaîne lancement et confrontation ; trio.mjs clore écrit le journal et rend la révélation.",
+      "moyen": "Parcours en 3 commandes : trio.mjs relire --reponse-claude enchaîne lancement et confrontation ; trio.mjs clore écrit le journal et rend la révélation ; trio.mjs livrer déclare ce que le livrable a pris.",
       "alternative_ecartee": "Une commande unique qui lance, confronte et clôt par un vote automatique : 1 geste, mais plus d'arbitrage sur preuve par Claude (C-4).",
       "justification": "Avec 4 commandes recopiées, aucune demande n'avait été close avant le 18/12/2026.",
       "source": "revue ISTO du 18/12/2026, constats convergents des 3 membres",
@@ -264,6 +269,11 @@
           "id": "OP-9",
           "type": "composant",
           "libelle": "scripts/confronter.mjs, tableau et détail anonymes"
+        },
+        {
+          "id": "OP-13",
+          "type": "composant",
+          "libelle": "fichier d'arbitrage : rejoint, preuve d'écart, remonte d'un grave des tiers"
         }
       ]
     },
@@ -304,6 +314,13 @@
       "niveau": "S",
       "resume": "Boucle 2 : STR-2 mesurée sur des variantes utilisables et au compte attendu, STR-4 sur les écarts sans preuve ; alternatives crédibles des 5 tactiques ; non-objectif N-3 (transcription de réunion).",
       "decision": "arbitrage de la boucle 2 du challenge ISTO du Trio, demande du porteur du 18/12/2026"
+    },
+    {
+      "version": "1.2.0",
+      "date": "2026-12-18",
+      "niveau": "T",
+      "resume": "Lot 2a fusionné (skill 1.23.0) : trio.mjs livrer devient l'opération de STR-1, STR-3 se mesure sur les relectures à retour arbitrable, compte des variantes et preuve d'écart rattachés à TAC-2 et TAC-4.",
+      "decision": "boucle 3 du challenge ISTO du Trio, 18/12/2026"
     }
   ]
 }
