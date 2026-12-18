@@ -4783,6 +4783,55 @@ else {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
+// TF-3276 (18/12/2026, retour digit-ai-marketing RA-253, décision R-58 « A20 ») — UNE AFFIRMATION SOURCÉE SE COMPTE, ELLE NE DISPARAÎT PAS
+// DU JUGEMENT. Le 17/12/2026, un post de 4 chiffres sourcés « (LinkedIn, octobre 2025) » rendait PASS (« 2 affirmation(s) chiffrée(s)
+// contrôlée(s) », 2 avertissements) et le même texte sourcé « (source : LinkedIn, octobre 2025) » rendait SKIP « aucune affirmation chiffrée
+// hors table détectée » : pourcentages, grands nombres, dates d'engagement et motifs du profil n'entraient au compte que NON sourcés, de sorte
+// qu'une source posée retirait le chiffre du jugement, et la règle RR3 d'oracle-run-reseau lit un SKIP comme un PASS. Désormais ces chiffres
+// se comptent sourcés ou non (comme montants, TJM et charges le faisaient déjà) : la forme « (source : …) » rend PASS avec le compte et sans
+// avertissement. Les mêmes chiffres sans source gardent leur avertissement et le même compte ; un montant sans source reste bloquant ;
+// un texte sans aucun chiffre reste SKIP. La paire de fixtures (manifest : claims-source-parenthese) rejoue le sens vert et le sens rouge.
+{
+  const ORA = path.join(SKILLDIR, 'scripts', 'oracle-claims.mjs');
+  const FX = path.join(SKILLDIR, 'fixtures');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-claims-3276-'));
+  const juger = (nom, contenu) => {
+    const f = path.join(tmp, nom); fs.writeFileSync(f, contenu, 'utf8');
+    const r = spawnSync(process.execPath, [ORA, f, '--profil', path.join(SKILLDIR, 'profils', 'digit-ai.json')], { encoding: 'utf8', timeout: 60000 });
+    try { return JSON.parse(r.stdout); } catch { return null; }
+  };
+  const compte = (j) => { const m = j && j.findings[0] && /^(\d+) affirmation\(s\) chiffrée\(s\) contrôlée\(s\)/.exec(j.findings[0].msg); return m ? Number(m[1]) : null; };
+  const avertissements = (j) => ((j && j.findings) || []).filter(f => f.sev === 'warn').length;
+  try {
+    const vert = fs.readFileSync(path.join(FX, 'claims-source-parenthese-green.md'), 'utf8');
+    // (A) « (source : …) » : les 3 chiffres (2 pourcentages, 1 grand nombre) sont comptés, sourcés, sans avertissement
+    const a = juger('source-parenthese.md', vert);
+    !a || a.verdict !== 'PASS' || compte(a) !== 3 || avertissements(a) !== 0
+      ? ko(`TF-3276 (A) « (source : LinkedIn, octobre 2025) » : attendu PASS avec 3 affirmations comptées et 0 avertissement, obtenu ${a && a.verdict} compte ${compte(a)} avertissements ${avertissements(a)} ${JSON.stringify(a && a.non_juge.filter(x => /aucune affirmation/.test(x)))}`)
+      : ok('TF-3276 (A) « (source : LinkedIn, octobre 2025) » : PASS, 3 affirmations chiffrées comptées (2 pourcentages et un grand nombre), 0 avertissement — plus de SKIP');
+    // (B) la même phrase sans le mot « source » : même compte, mais 3 avertissements (la forme change l'avertissement, plus le périmètre jugé)
+    const b = juger('sans-mot-source.md', vert.replace(/\(source : LinkedIn, octobre 2025\)/g, '(LinkedIn, octobre 2025)'));
+    !b || b.verdict !== 'PASS' || compte(b) !== 3 || avertissements(b) !== 3 || compte(a) !== compte(b)
+      ? ko(`TF-3276 (B) « (LinkedIn, octobre 2025) » : attendu PASS, 3 affirmations comptées et 3 avertissements, comme la forme « (source : …) » pour le compte ; obtenu ${b && b.verdict} compte ${compte(b)} avertissements ${avertissements(b)}`)
+      : ok('TF-3276 (B) « (LinkedIn, octobre 2025) » : PASS, même compte (3) que la forme « (source : …) », mais 3 avertissements — le périmètre jugé ne dépend plus de la forme de la source');
+    // (C) sens rouge : un montant sans source reste bloquant, même au milieu de chiffres sourcés
+    const c = juger('montant-sans-source.md', fs.readFileSync(path.join(FX, 'claims-source-parenthese-red.md'), 'utf8'));
+    !c || c.verdict !== 'FAIL' || !c.findings.some(f => f.sev === 'bloquant' && /montant « 45 000 € » sans source/.test(f.msg))
+      ? ko(`TF-3276 (C) montant sans source parmi des chiffres sourcés : attendu FAIL sur « 45 000 € », obtenu ${c && c.verdict}`)
+      : ok('TF-3276 (C) un montant sans source reste bloquant (FAIL sur « 45 000 € ») parmi des chiffres sourcés par « (source : …) »');
+    // (D) une date d'engagement sourcée se compte aussi (elle était écartée du compte comme les pourcentages)
+    const d = juger('date-engagement.md', '# Planning\n\nLa livraison est prévue au 15/01/2027 (source : plan de projet validé en comité).\n');
+    !d || d.verdict !== 'PASS' || compte(d) !== 1 || avertissements(d) !== 0
+      ? ko(`TF-3276 (D) date d'engagement sourcée : attendu PASS avec 1 affirmation comptée et 0 avertissement, obtenu ${d && d.verdict} compte ${compte(d)}`)
+      : ok('TF-3276 (D) une date d\'engagement sourcée par « (source : …) » est comptée (PASS, 1 affirmation, 0 avertissement)');
+    // (E) sens vert du SKIP : un texte sans aucun chiffre reste SKIP, motivé
+    const e = juger('sans-chiffre.md', '# Note\n\nLe poste évolue vite et les équipes s\'adaptent (source : LinkedIn, octobre 2025).\n');
+    !e || e.verdict !== 'SKIP' || !e.non_juge.some(x => /aucune affirmation chiffrée hors table détectée/.test(x))
+      ? ko(`TF-3276 (E) texte sans chiffre : attendu SKIP motivé « aucune affirmation chiffrée hors table détectée », obtenu ${e && e.verdict} ${JSON.stringify(e && e.findings)}`)
+      : ok('TF-3276 (E) un texte sans aucun chiffre reste SKIP, motivé « aucune affirmation chiffrée hors table détectée »');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
 // TF-1701 (lot Produit-82 20261014b, RA-2) — GITLEAKS LISAIT LES EMPREINTES D'UN JOURNAL D'ORACLES
 // COMME DES CLÉS. Sa règle `generic-api-key` accusait les empreintes SHA-256 indexées par des chemins
 // contenant `make_htpasswd` ou `masquer_secrets`, et oracle-secrets rendait FAIL sur la preuve d'un run.

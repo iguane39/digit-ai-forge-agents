@@ -280,12 +280,15 @@ lines.forEach((l, i) => {
       const engage = /[€$]/.test(l) || /\bTJM\b/i.test(l);                              // contexte d'engagement
       findings.push({ sev: engage ? 'bloquant' : 'warn', msg: `charge « ${m[0].trim()} » non sourcée${engage ? ' (contexte d\'engagement € / TJM)' : ''}`, where: base + ':' + (i + 1) });
     }
-    if (ENGAGE.test(l) && DATEVAL.test(l)) { checked++; findings.push({ sev: 'warn', msg: `date d'engagement non sourcée : « ${l.trim().slice(0, 80)} »`, where: base + ':' + (i + 1) }); }
-    for (const m of l.matchAll(PCT)) { checked++; findings.push({ sev: 'warn', msg: `pourcentage « ${m[0]} » non sourcé`, where: base + ':' + (i + 1) }); }
-    for (const m of l.matchAll(BIG)) { if (inMoney(m) || /^\d{4}$/.test(m[0].trim())) continue; checked++; findings.push({ sev: 'warn', msg: `nombre « ${m[0].trim()} » non sourcé`, where: base + ':' + (i + 1) }); }
-    for (const rx of PROFIL_BLOQ) for (const m of l.matchAll(rx)) { checked++; findings.push({ sev: 'bloquant', msg: `motif bloquant du profil : « ${m[0].trim().slice(0, 60)} » non sourcé`, where: base + ':' + (i + 1) }); }
-    for (const rx of PROFIL_WARN) for (const m of l.matchAll(rx)) { checked++; findings.push({ sev: 'warn', msg: `motif du profil : « ${m[0].trim().slice(0, 60)} » non sourcé`, where: base + ':' + (i + 1) }); }
   }
+  // TF-3276 (RA-253) — une affirmation SOURCÉE se compte comme les autres : seul son avertissement tombe. Avant, la date d'engagement, le
+  // pourcentage, le grand nombre et les motifs du profil n'entraient au compte que non sourcés ; un texte dont tous les chiffres portaient
+  // « (source : … ) » rendait SKIP « aucune affirmation chiffrée », et le même texte sourcé « (LinkedIn, octobre 2025) » rendait PASS.
+  if (ENGAGE.test(l) && DATEVAL.test(l)) { checked++; if (!sourced) findings.push({ sev: 'warn', msg: `date d'engagement non sourcée : « ${l.trim().slice(0, 80)} »`, where: base + ':' + (i + 1) }); }
+  for (const m of l.matchAll(PCT)) { checked++; if (!sourced) findings.push({ sev: 'warn', msg: `pourcentage « ${m[0]} » non sourcé`, where: base + ':' + (i + 1) }); }
+  for (const m of l.matchAll(BIG)) { if (inMoney(m) || /^\d{4}$/.test(m[0].trim())) continue; checked++; if (!sourced) findings.push({ sev: 'warn', msg: `nombre « ${m[0].trim()} » non sourcé`, where: base + ':' + (i + 1) }); }
+  for (const rx of PROFIL_BLOQ) for (const m of l.matchAll(rx)) { checked++; if (!sourced) findings.push({ sev: 'bloquant', msg: `motif bloquant du profil : « ${m[0].trim().slice(0, 60)} » non sourcé`, where: base + ':' + (i + 1) }); }
+  for (const rx of PROFIL_WARN) for (const m of l.matchAll(rx)) { checked++; if (!sourced) findings.push({ sev: 'warn', msg: `motif du profil : « ${m[0].trim().slice(0, 60)} » non sourcé`, where: base + ':' + (i + 1) }); }
 });
 
 // TF-2358 (lot du produit marketing du 09/11/2026, seq 342) — LES MONTANTS D'UN TABLEAU SANS TOTAL

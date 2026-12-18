@@ -707,6 +707,25 @@
    ]
   },
   {
+   "nom": "claims-source-parenthese",
+   "commentaire": "TF-3276 (RA-253, 17/12/2026) — une affirmation chiffree suivie de « (source : ... ) » compte comme sourcee : la VERTE porte trois chiffres (deux pourcentages, un grand nombre) chacun suivi de « (source : LinkedIn, octobre 2025) » et rend PASS, 3 affirmations comptees, 0 avertissement (avant : SKIP « aucune affirmation chiffree hors table detectee », alors que la forme « (LinkedIn, octobre 2025) » du meme texte rendait PASS). La ROUGE a la meme forme, a une difference pres : un montant (45 000 EUR) n'a pas de source, FAIL bloquant.",
+   "cmd": [
+    "node",
+    "{skilldir}/scripts/oracle-claims.mjs",
+    "{fixture}",
+    "--profil",
+    "{skilldir}/profils/digit-ai.json"
+   ],
+   "red": "claims-source-parenthese-red.md",
+   "green": "claims-source-parenthese-green.md",
+   "attendu_red": [
+    "FAIL"
+   ],
+   "attendu_green": [
+    "PASS"
+   ]
+  },
+  {
    "nom": "claims-source-de-section-html",
    "commentaire": "TF-1902, meme paire en HTML : le titre est un h2, la source un paragraphe sous le titre. Les reperes de rang des titres ne decalent aucun numero de ligne.",
    "cmd": [
