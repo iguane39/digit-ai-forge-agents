@@ -1,0 +1,309 @@
+{
+  "format": "pilot/cascade-isto@1",
+  "projet": "Trio (skill delegue-a-codex-et-gemini)",
+  "version": "1.1.0",
+  "date": "2026-12-18",
+  "statut": "proposée — intention reformulée à valider par le porteur",
+  "regle": "references/INTENTION.md 2.1.0 du pilot digit-ai-factory",
+  "intention": {
+    "citations": [
+      {
+        "texte": "lorsque je parle du Trio, j'évoque l'utilisation de Claude, Gemini & Codex pour travailler ensemble sur mes demandes",
+        "source": "consigne du porteur du 05/12/2026, references/historique.md, section « Le Trio »"
+      },
+      {
+        "texte": "C'est bien l'objectif du challenge du Trio.",
+        "source": "réponse du porteur sur la version corrigée d'un document challengé, TF-3133"
+      },
+      {
+        "texte": "Ne faire travailler les autres LLMs que s'ils sont configurés sur le poste. Si aucun autre LLM n'est configuré, ne pas remonter d'erreurs, travailler uniquement avec Claude.",
+        "source": "consigne du porteur du 23/11/2026, SKILL.md"
+      },
+      {
+        "texte": "Boucle 3 fois sur le challenge du Trio par le Trio pour améliorer drastiquement son fonctionnement. Prends de la hauteur sur les intentions de son fonctionnement et la méthode ISTO qui va avec.",
+        "source": "demande du porteur du 18/12/2026"
+      }
+    ],
+    "reformulation": "Sur ses demandes, le porteur reçoit un livrable meilleur que celui de Claude seul parce que Codex et Gemini y ont travaillé : des défauts que Claude ne voit pas sont trouvés et corrigés, des variantes qu'il n'aurait pas eues sont proposées. Le gain se paie sur ses abonnements, sans dépense, sans nom de client chez un tiers, et pour un coût en temps et en gestes qui ne l'efface pas.",
+    "validation": {
+      "date": "à valider",
+      "par": "porteur de la Factory",
+      "trace": "à poser : décision réservée dans la revue du challenge ISTO du Trio du 18/12/2026"
+    }
+  },
+  "parties_prenantes": [
+    {
+      "id": "PP-1",
+      "role": "porteur de la Factory, demandeur",
+      "intention": "un résultat meilleur sur ses demandes, sans dépense ni fuite",
+      "utilisateur_final": true
+    },
+    {
+      "id": "PP-2",
+      "role": "Claude, pilote du Trio",
+      "intention": "un parcours court qu'il tient sans oubli, et des tiers dont il peut vérifier chaque constat",
+      "utilisateur_final": false
+    }
+  ],
+  "arbitrage": "L'intention du porteur prime. Ce qui est garanti à Claude : un parcours outillé de bout en bout, sans commande à recopier, et un droit d'écarter un constat sur preuve.",
+  "contraintes": [
+    {
+      "id": "C-1",
+      "enonce": "Les tiers travaillent sur les abonnements du porteur, jamais sur une clé d'API payante, sauf accord du porteur sur la dépense.",
+      "source": "RP-231 (« Pourquoi tu utilises les APIs alors que j'ai mes comptes Google & Codex connectés ? »), D-298 (b)"
+    },
+    {
+      "id": "C-2",
+      "enonce": "Aucun nom de client ni secret ne part chez un tiers ; sans porte des noms vérifiée, rien ne part.",
+      "source": "D-295 (b), porte des noms du pilot, revue ISTO du 18/12/2026"
+    },
+    {
+      "id": "C-3",
+      "enonce": "Configuré ou rien : un agent absent ou non vérifié laisse Claude faire seul, sans erreur signalée.",
+      "source": "consigne du porteur du 23/11/2026"
+    },
+    {
+      "id": "C-4",
+      "enonce": "Claude reste le pilote et juge tout résultat d'un tiers avant usage ; les tiers n'écrivent ni code ni commit dans un dépôt.",
+      "source": "D-240 (b), 23/11/2026"
+    },
+    {
+      "id": "C-5",
+      "enonce": "Dépense, publication et geste irréversible restent au porteur.",
+      "source": "R-29, R-38 et R-58 du pilot"
+    }
+  ],
+  "non_objectifs": [
+    {
+      "id": "N-1",
+      "enonce": "Remplacer l'oracle du domaine : un tiers ne juge jamais seul un livrable.",
+      "motif": "la loi de qualité exige un oracle exécuté ; un relecteur tiers est un regard, pas une preuve"
+    },
+    {
+      "id": "N-2",
+      "enonce": "Faire travailler les tiers pour eux-mêmes : un geste qui ne sert aucune stratégie ci-dessous se retire.",
+      "motif": "le skill a été multiplié par 7 en 4 jours sans mesure de l'effet (revue ISTO du 18/12/2026)"
+    },
+    {
+      "id": "N-3",
+      "enonce": "La transcription de réunion n'est pas un geste du Trio : un seul tiers y travaille, sans confrontation.",
+      "motif": "elle sert la contrainte C-1 (abonnement plutôt que clé d'API, RP-231), aucune stratégie du Trio ; sa sortie du skill est proposée (revue ISTO du 18/12/2026, boucle 2)"
+    }
+  ],
+  "strategies": [
+    {
+      "id": "STR-1",
+      "effet": "Le livrable remis au porteur intègre des apports que Claude seul n'aurait pas eus : défauts trouvés par les tiers et corrigés.",
+      "manque": "Avant le 18/12/2026, aucun outil ne disait si une demande au Trio avait changé le livrable ; les revues comptaient l'apport des tiers à la main.",
+      "indicateur": {
+        "formule": "apport_livre = demandes closes avec constats appliqués et oracle PASS ÷ demandes closes (et apport_propre = demandes closes où un constat des seuls tiers est retenu ÷ demandes closes)",
+        "numerateur": "demandes du porteur closes dont livraison.constats_appliques > 0 et livraison.verdict PASS",
+        "denominateur": "demandes du porteur closes",
+        "source": "trio.mjs bilan --objet porteur (journal d'arbitrage)"
+      },
+      "valeur_actuelle": {
+        "non_mesuree": "journal d'arbitrage ouvert le 18/12/2026 avec une seule ligne, un challenge du Trio et non une demande du porteur"
+      },
+      "cible": "jalon 1 : chaque demande du porteur au Trio close avec sa livraison ; jalon 2 : la valeur du premier mois mesuré, sans baisser ensuite"
+    },
+    {
+      "id": "STR-2",
+      "effet": "En conception et en image, le porteur choisit entre des variantes réellement différentes et utilisables, au nombre qu'il a demandé.",
+      "manque": "7 gestes concevoir réels sur 7 en FAIL au 17/12/2026 ; l'incident RT-68 (3 maquettes livrées pour 18 attendues).",
+      "indicateur": {
+        "formule": "conception_utilisable = conceptions dont tous les livrables attendus sont présents et dont les oracles de design rendent PASS ÷ conceptions lancées ; variante_tiers_retenue = conceptions où la variante choisie vient d'un tiers ÷ conceptions présentées ; idem image_aboutie",
+        "numerateur": "conceptions réelles au compte attendu atteint et aux oracles de design en PASS",
+        "denominateur": "conceptions réelles lancées",
+        "source": "trio.mjs bilan --objet porteur (journal des gestes : livrables attendus et livrés, verdict des oracles de design)"
+      },
+      "valeur_actuelle": {
+        "valeur": "0 sur 9 utilisables sans retouche (7 FAIL jusqu'au 17/12, puis 2 PARTIEL le 18/12) ; variante d'un tiers retenue 1 sur 1",
+        "mesuree_le": "2026-12-18",
+        "source": "journal des gestes ; geste concevoir réel du 18/12/2026, 09:27 à 09:38"
+      },
+      "cible": "toute conception réelle rend au moins une variante jugée ; 0 sur 7 ne se répète pas"
+    },
+    {
+      "id": "STR-3",
+      "effet": "Une demande au Trio se clôt dans le même tour, en peu de gestes de Claude et dans un délai que le porteur accepte.",
+      "manque": "9 gestes de Claude dont 4 commandes recopiées par relecture ; la clôture se sautait.",
+      "indicateur": {
+        "formule": "cloture = demandes closes ÷ demandes lancées ; duree_mediane_s par demande",
+        "numerateur": "demandes avec une ligne au journal d'arbitrage",
+        "denominateur": "demandes avec au moins une ligne au journal des gestes",
+        "source": "trio.mjs bilan"
+      },
+      "valeur_actuelle": {
+        "valeur": "1 demande close sur 30 identifiants de demande au journal",
+        "mesuree_le": "2026-12-18",
+        "source": "journal des gestes et journal d'arbitrage du poste"
+      },
+      "cible": "toute demande du porteur lancée est close ; 2 commandes de Claude par relecture"
+    },
+    {
+      "id": "STR-4",
+      "effet": "Claude arbitre sans écarter sans preuve les constats des tiers, en particulier sur ses propres livrables.",
+      "manque": "Le masquage vise une préférence entre Codex et Gemini ; le biais de l'auteur qui arbitre les critiques de son propre travail n'était pas mesuré.",
+      "indicateur": {
+        "formule": "ecarts_sans_preuve = constats des tiers écartés sans preuve ÷ constats des tiers écartés (cible 0) ; graves_remontes = graves des tiers écartés et remontés au porteur ÷ graves des tiers écartés",
+        "numerateur": "constats des tiers écartés sans preuve écrite",
+        "denominateur": "constats des tiers écartés",
+        "source": "trio.mjs bilan (journal d'arbitrage, champ preuve de chaque écart)"
+      },
+      "valeur_actuelle": {
+        "valeur": "3 constats des tiers écartés sur 48 présentés en 2 boucles, 1 grave ; preuves écrites dans la revue, pas encore au journal",
+        "mesuree_le": "2026-12-18",
+        "source": "journal d'arbitrage du poste, demandes 6b9580b894b6 et 592bc23eb229"
+      },
+      "cible": "chaque constat grave des tiers écarté remonte au porteur avec sa preuve"
+    },
+    {
+      "id": "STR-5",
+      "effet": "Chaque évolution du Trio a un effet mesuré sur une stratégie ci-dessus, et le dispositif ne grossit pas plus vite que ce qu'il rend.",
+      "manque": "89 propositions en 3 challenges, aucun retrait de règle, d'option ou de script ; 2 043 lignes le 14/12/2026, 14 293 le 18/12/2026.",
+      "indicateur": {
+        "formule": "evolutions_prouvees = propositions mises en œuvre dont l'effet est confirmé au rejeu ÷ propositions mises en œuvre",
+        "numerateur": "propositions dont l'indicateur de stratégie a bougé au rejeu",
+        "denominateur": "propositions mises en œuvre",
+        "source": "revues du challenge du Trio (section retraits et rejeu)"
+      },
+      "valeur_actuelle": {
+        "non_mesuree": "les revues des 15 et 17/12/2026 ne rejouent aucun indicateur après correction"
+      },
+      "cible": "chaque challenge rend ses retraits et rejoue les indicateurs touchés"
+    }
+  ],
+  "tactiques": [
+    {
+      "id": "TAC-1",
+      "strategie": "STR-1",
+      "moyen": "Relecture à charge par Codex et Gemini, chacun de son côté, constats prouvés par extrait retrouvé dans le dossier ; Claude applique les constats retenus au livrable et le fait juger par l'oracle du domaine.",
+      "alternative_ecartee": "Un seul tiers relit, à l'effort medium : moins de temps, mais un seul regard extérieur et aucune mesure de rappel faite.",
+      "justification": "Les 3 challenges du Trio ont trouvé 19 propositions sur 25 par les seuls tiers (revue 20261217a) ; un même modèle répète ses angles morts.",
+      "source": "revue 20261217a du pilot ; consigne TF-3133",
+      "statut_justification": "sourcée",
+      "exigences": [],
+      "autres_elements": [
+        {
+          "id": "OP-1",
+          "type": "composant",
+          "libelle": "scripts/agent-tiers.mjs relire, contrôle des extraits et preuve de lecture"
+        },
+        {
+          "id": "OP-2",
+          "type": "composant",
+          "libelle": "scripts/trio.mjs relire, lancement parallèle et relance unique"
+        },
+        {
+          "id": "OP-3",
+          "type": "document",
+          "libelle": "champ livraison du fichier d'arbitrage (constats appliqués, oracle, verdict)"
+        }
+      ]
+    },
+    {
+      "id": "TAC-2",
+      "strategie": "STR-2",
+      "moyen": "Même brief pour 3 concepteurs, livrables ressortis et jugés par les oracles de design, variantes présentées sous A, B, C.",
+      "alternative_ecartee": "Claude produit seul 3 variantes : plus rapide, mais au geste réel du 18/12/2026 les 2 variantes des tiers ont été notées au-dessus de la sienne.",
+      "justification": "Au banc image du 23/11/2026, la relecture aveugle a noté l'image de Claude 5 et celles de Codex et Gemini 9.",
+      "source": "references/historique.md, section « Image »",
+      "statut_justification": "sourcée",
+      "exigences": [],
+      "autres_elements": [
+        {
+          "id": "OP-4",
+          "type": "composant",
+          "libelle": "scripts/agent-tiers.mjs concevoir et image"
+        },
+        {
+          "id": "OP-5",
+          "type": "composant",
+          "libelle": "scripts/confronter.mjs --variantes"
+        }
+      ]
+    },
+    {
+      "id": "TAC-3",
+      "strategie": "STR-3",
+      "moyen": "Parcours en 2 commandes : trio.mjs relire --reponse-claude enchaîne lancement et confrontation ; trio.mjs clore écrit le journal et rend la révélation.",
+      "alternative_ecartee": "Une commande unique qui lance, confronte et clôt par un vote automatique : 1 geste, mais plus d'arbitrage sur preuve par Claude (C-4).",
+      "justification": "Avec 4 commandes recopiées, aucune demande n'avait été close avant le 18/12/2026.",
+      "source": "revue ISTO du 18/12/2026, constats convergents des 3 membres",
+      "statut_justification": "sourcée",
+      "exigences": [],
+      "autres_elements": [
+        {
+          "id": "OP-6",
+          "type": "commande_mep",
+          "libelle": "trio.mjs clore"
+        },
+        {
+          "id": "OP-7",
+          "type": "indicateur_exploitation",
+          "libelle": "trio.mjs bilan : indicateurs STR-1 à STR-4, champ objet des 2 journaux"
+        }
+      ]
+    },
+    {
+      "id": "TAC-4",
+      "strategie": "STR-4",
+      "moyen": "Réponse de Claude scellée avant lecture des tiers, confrontation à étiquettes, part des constats des tiers écartés mesurée, grave écarté remonté au porteur.",
+      "alternative_ecartee": "Un arbitre Claude neuf, distinct de l'auteur du livrable : enlève le biais de l'auteur, mais coûte un agent de plus par demande ; à éprouver sur les graves disputés.",
+      "justification": "Un juge Claude notait seul Claude face aux 2 autres modèles (biais relevé par Gemini le 05/12/2026). Le biais de l'auteur qui arbitre les critiques de son propre livrable se mesure par ecarts_sans_preuve.",
+      "source": "references/historique.md",
+      "statut_justification": "sourcée",
+      "exigences": [],
+      "autres_elements": [
+        {
+          "id": "OP-8",
+          "type": "composant",
+          "libelle": "sceau de la réponse de Claude dans trio-etat.json"
+        },
+        {
+          "id": "OP-9",
+          "type": "composant",
+          "libelle": "scripts/confronter.mjs, tableau et détail anonymes"
+        }
+      ]
+    },
+    {
+      "id": "TAC-5",
+      "strategie": "STR-5",
+      "moyen": "Le challenge du Trio se joue en ISTO : chaque proposition nomme sa stratégie, chaque revue rend ses retraits et rejoue les indicateurs touchés.",
+      "alternative_ecartee": "Une revue de régression seule (recettes vertes) : moins chère, mais elle ne dit rien de l'effet chez le porteur.",
+      "justification": "Les 3 challenges additifs ont multiplié le skill par 7 sans mesure d'effet.",
+      "source": "revue ISTO du 18/12/2026",
+      "statut_justification": "sourcée",
+      "exigences": [],
+      "autres_elements": [
+        {
+          "id": "OP-10",
+          "type": "document",
+          "libelle": "SKILL.md, règle « une évolution nomme sa stratégie ; un challenge rend ses retraits »"
+        },
+        {
+          "id": "OP-11",
+          "type": "document",
+          "libelle": "references/CASCADE.json, cette cascade"
+        }
+      ]
+    }
+  ],
+  "historique": [
+    {
+      "version": "1.0.0",
+      "date": "2026-12-18",
+      "niveau": "I",
+      "resume": "Première cascade ISTO du Trio, reconstruite par les 3 membres à la boucle 1 du challenge ISTO.",
+      "decision": "demande du porteur du 18/12/2026 ; validation de l'intention à poser"
+    },
+    {
+      "version": "1.1.0",
+      "date": "2026-12-18",
+      "niveau": "S",
+      "resume": "Boucle 2 : STR-2 mesurée sur des variantes utilisables et au compte attendu, STR-4 sur les écarts sans preuve ; alternatives crédibles des 5 tactiques ; non-objectif N-3 (transcription de réunion).",
+      "decision": "arbitrage de la boucle 2 du challenge ISTO du Trio, demande du porteur du 18/12/2026"
+    }
+  ]
+}
