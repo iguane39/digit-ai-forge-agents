@@ -241,7 +241,7 @@ constats bloquants par page, contre 0 à 3 chez Claude, parce que leur consigne 
 la comparaison mesurait en partie la connaissance des oracles. Récidive (TF-3186, 14/12/2026) : sur 6 slides de
 Codex et de Gemini, `oracle-tokens` T8 et `oracle-bascule` B-T3 échouaient 6 fois sur 6, B-T1 et `oracle-surcouche`
 SC4 3 fois sur 3 chez Gemini, parce que l'extrait ne portait ni l'anneau de focus, ni la bascule, ni `color-scheme` ;
-le self-test refuse désormais un extrait qui ne cite pas ces quatre règles avec leur jeton. Le texte se corrige dans le fichier de référence,
+le self-test refuse désormais un extrait qui ne cite pas ces 4 règles avec leur jeton. Le texte se corrige dans le fichier de référence,
 jamais dans le lanceur ; un fichier absent est un refus (code 2). Non mesuré : si le bac à sable de chaque agent
 laisse tourner `render_page.py` (Playwright) et `run-oracles-design.mjs` ; la consigne dit alors d'appliquer les
 règles sans elles, et Claude rejoue les deux commandes sur chaque livrable reçu avant de le présenter.
@@ -291,7 +291,7 @@ Le détail est dans `references/corpus-transcription/README.md`.
 
 Le banc a montré 2 défauts de mesure, corrigés avec leur cas rouge :
 
-- le taux brut comptait « 17 mai » contre « dix-sept mai » comme 3 erreurs, et les nombres y pesaient 8 points sur 9 :
+- le taux brut comptait « 17 mai » contre « `dix-sept mai` » comme 3 erreurs, et les nombres y pesaient 8 points sur 9 :
   `mesurer-fidelite.mjs` rend aussi `mots_hors_nombres` ;
 - le contrôle du transcript lisait la couverture au DÉBUT du dernier tour : une tranche finie par un monologue de 225 mots,
   commencé à 3:05 sur 4:28, était dite tronquée à 69 %. Il la lit à la fin estimée du dernier tour (`fin_estimee`, 3 mots
@@ -550,6 +550,12 @@ vert après.
 
 Hors de ce skill, dans la même campagne : `prompt-analyzer-l99` 2.17.1 suit la décision D-291 (b) du pilot (TF-3284) : sur un
 message d'attente, S1 refuse et S4 rend SANS_OBJET.
+
+## Version 1.22.1 : l'historique passe oracle-ecriture en entier (TF-3302 du pilot, 18/12/2026)
+
+Ce fichier rendait FAIL à `oracle-ecriture` (règle EC-9, 2 nombres en lettres), et chaque session qui y ajoutait une section recevait
+ce FAIL sur des lignes qu'elle n'avait pas touchées. « Ces 4 règles » s'écrit en chiffres ; « `dix-sept mai` », la forme qu'un
+transcript a rendue, garde ses lettres entre accents graves, car c'est elle que le taux d'erreur comptait.
 ## Version 1.23.0 : des indicateurs qui mesurent l'effet, une conception utilisable (lot 2a du challenge ISTO, 18/12/2026)
 
 Les boucles 2 et 3 du challenge ISTO ont joué le test rétro sur la consigne puis sur le code du lot 1 (1.20.0). Leurs constats

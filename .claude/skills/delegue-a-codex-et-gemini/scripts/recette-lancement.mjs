@@ -1733,7 +1733,8 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
     writeFileSync(PRECHARGE, [
       'const fs = require("node:fs"), path = require("node:path");',
       'if (path.basename(process.argv[1] || "") === "detect") {',
-      '  if (process.env.FAUX_GITLEAKS_SANS_RAPPORT === "1") process.exit(1);   // TF-3283 : code 1 sans rapport écrit, la forme d\'un gitleaks en échec',
+      '  if (process.env.FAUX_GITLEAKS_SANS_RAPPORT === "1") { process.stderr.write("WRN leaks found: 1\\n"); process.exit(1); }   // TF-3283 : fuite annoncée, aucun rapport écrit',
+      '  if (process.env.FAUX_GITLEAKS_SANS_RAPPORT === "ftl") { process.stderr.write("FTL Report path is not writable\\n"); process.exit(1); }   // TF-3301 : erreur fatale de gitleaks',
       '  const a = process.argv.slice(2), val = (n) => a[a.indexOf(n) + 1], cible = val("-s");',
       '  const entrees = JSON.parse(fs.readFileSync(process.env.FAUX_GITLEAKS_RAPPORT, "utf8"));',
       '  const lus = entrees.map((e) => { let f = path.join(cible, e.File); for (let n = 0; n < 20; n++) { const c = path.join(cible, "c" + n, e.File); if (fs.existsSync(c)) { f = c; break; } } return { RuleID: e.RuleID, File: f, StartLine: e.StartLine, Match: "", Secret: "" }; });',
@@ -1773,16 +1774,22 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
     });
     // TF-3283 : sous charge, un gitleaks qui sort en code 1 sans rapport lisible rend, par oracle-secrets, un constat bloquant sans fichier ni règle ; le lanceur refuse
     // (fermé sur panne) et le dit, avec un motif (un REFUS sans motif a rendu « motif undefined » le 17/12/2026). Un constat localisé ne porte jamais cette mention.
-    check("TF-3283 ROUGE→VERT : un gitleaks (simulé) en code 1 sans rapport lisible rend un REFUS qui le dit (constat sans emplacement, motif posé) ; un vrai constat localisé reste un REFUS sans cette mention", () => {
+    check("TF-3283 ROUGE→VERT : un gitleaks (simulé) qui annonce une fuite sans rapport lisible rend un REFUS qui le dit (constat sans emplacement, motif posé) ; un vrai constat localisé reste un REFUS sans cette mention", () => {
       const p = poste();
       const d = dossier("sans-rapport", DOS);
       const g = simule("sans-rapport", []);
       const r = relire(p, d, ["--a-blanc"], { env: { ...g.env, FAUX_GITLEAKS_SANS_RAPPORT: "1" } });
       const c = r.j.controle_secrets || {};
       ok(r.code === 2 && r.j.verdict === "REFUS" && c.verdict === "REFUS" && c.sans_emplacement === true && c.constats === 1, `exit ${r.code} ${JSON.stringify(c)} ${r.j.message || ""}`);
-      ok(/aucun constat n'est localisé/.test(r.j.message || "") && /gitleaks en échec sous charge/.test(r.j.message || "") && r.j.motif === r.j.message, `message : ${r.j.message} ; motif : ${r.j.motif}`);
+      ok(/aucun constat n'est localisé/.test(r.j.message || "") && /fuites sans rapport lisible/.test(r.j.message || "") && r.j.motif === r.j.message, `message : ${r.j.message} ; motif : ${r.j.motif}`);
       const reel = relire(p, d, ["--a-blanc"], simule("avec-constat", [G("aws-access-token", "src/conf.txt", 3)]));
       ok(reel.code === 2 && reel.j.controle_secrets.constats === 1 && reel.j.controle_secrets.sans_emplacement === undefined && !/aucun constat n'est localisé/.test(reel.j.message || "") && typeof reel.j.motif === "string" && reel.j.motif.length > 0, `constat localisé : exit ${reel.code} ${JSON.stringify(reel.j.controle_secrets)} ${reel.j.message}`);
+    });
+    // TF-3301 : un gitleaks en erreur fatale (code 1, « FTL », sans rapport ni fuite annoncée) n'est plus une fuite pour oracle-secrets : le lanceur ne refuse plus.
+    check("TF-3301 ROUGE→VERT : un gitleaks (simulé) en erreur fatale, sans fuite annoncée, ne fait plus refuser le geste : le contrôle des secrets rend PASS", () => {
+      const p = poste();
+      const r = relire(p, dossier("ftl", DOS), ["--a-blanc"], { env: { ...simule("ftl", []).env, FAUX_GITLEAKS_SANS_RAPPORT: "ftl" } });
+      ok(r.code === 0 && r.j.controle_secrets && r.j.controle_secrets.verdict === "PASS" && !r.j.controle_secrets.sans_emplacement, `exit ${r.code} ${JSON.stringify(r.j.controle_secrets)} ${r.j.message || ""}`);
     });
   }
 }

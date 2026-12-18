@@ -182,7 +182,8 @@
  *          --commit ou --exclure sans --annexe, un dossier jetable qui porte déjà projet/, un dépôt d'annexe illisible ou une extraction en échec.
  *   TF-3283 : aucun FAIL, PARTIEL ou REFUS ne sort sans `motif` (un REFUS reprend son `message`, un FAIL non motivé reçoit statut, code et dernière ligne d'erreur,
  *   `motif_pose_par_le_lanceur: true`) ; le banc de chargement dit sa panne (délai AGENT_TIERS_BANC_S, 60 s par défaut ; plantage) ; un refus de l'oracle des secrets
- *   sans aucun constat localisé porte `controle_secrets.sans_emplacement` et le dit (gitleaks en échec sous charge, cause probable), le refus restant entier.
+ *   sans aucun constat localisé porte `controle_secrets.sans_emplacement` et le dit (fuite annoncée par gitleaks sans rapport lisible, TF-3301), le refus restant entier ;
+ *   depuis TF-3301, un gitleaks en erreur fatale sans fuite annoncée n'est plus un refus : oracle-secrets le dit au non_juge.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -1554,7 +1555,7 @@ function controlerSecrets(vueSecrets, texteFinal) {
     const sansEmplacement = detailComplet.length > 0 && detailComplet.every((d) => d.fichier === null && !d.regle);
     const exemple =acceptables.length ? JSON.stringify([{ fichier: acceptables[0].fichier, ligne: acceptables[0].ligne, regle: acceptables[0].regle, motif: "<à écrire : pourquoi la valeur est factice>", empreinte: acceptables[0].empreinte }]) : null;
     const remedes = [
-      sansEmplacement ? "aucun constat n'est localisé (ni fichier, ni ligne, ni règle) : un secret trouvé se localise, cette forme est celle d'un gitleaks en échec sous charge (code 1 sans rapport lisible dans oracle-secrets), cause probable et non prouvée ; rejouer le geste seul, une fois, avant de chercher un secret ; le refus reste entier tant que l'oracle ne rend pas PASS" : "",
+      sansEmplacement ? "aucun constat n'est localisé (ni fichier, ni ligne, ni règle) : gitleaks a annoncé des fuites sans rapport lisible (oracle-secrets, TF-3301), l'emplacement est inconnu ; rejouer le geste seul, une fois, pour l'obtenir ; le refus reste entier tant que l'oracle ne rend pas PASS" : "",
       acceptables.length ? `valeur factice sur une règle acceptable (${acceptables.length} constat(s)) : --secrets-acceptes <f.json>, un tableau JSON de la forme ${exemple}, dont le motif (${MOTIF_ACCEPTATION_MIN} caractères au moins, jamais laissé en chevrons) dit pourquoi la valeur est factice et l'empreinte lie l'acceptation à la ligne jugée ; controle_secrets.acceptes_proposes en donne toutes les entrées, motif à écrire` : "",
       perimees.size ? `${perimees.size} entrée(s) de --secrets-acceptes ne tiennent plus : la ligne a changé depuis l'acceptation (l'empreinte ne correspond plus). Relire la ligne ; si la valeur reste factice, reprendre l'entrée de controle_secrets.acceptes_proposes (empreinte à jour) avec un motif, sinon retirer le secret` : "",
       exclusables.length ? `fichier de l'annexe qui n'a pas à partir (${exclusables.length} constat(s)) : --exclure avec le chemin du dépôt, sans ${DOSSIER_ANNEXE}/, par exemple --exclure "${exclusables[0].exclure}" ; une exclusion qui revient à chaque lancement se tient dans references/reglages-annexe.json` : `--exclure <motif> n'écarte que des fichiers de l'annexe ${DOSSIER_ANNEXE}/ (avec --annexe) : aucun constat n'y est, ceux du dossier jetable ou de la consigne se retirent à la source`,
