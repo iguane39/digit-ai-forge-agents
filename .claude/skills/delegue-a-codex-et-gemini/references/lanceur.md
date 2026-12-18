@@ -2,7 +2,7 @@
 lecteur: une session Claude Code qui lance agent-tiers.mjs, trio.mjs ou confronter.mjs et lit leur verdict ; le développeur qui maintient le skill
 ---
 
-# Contrat des outils du Trio (version 1.21.0)
+# Contrat des outils du Trio (version 1.22.0)
 
 `SKILL.md` dit quand lancer et que faire du verdict ; ce fichier dit ce que chaque commande accepte, rend et refuse. L'origine d'une règle est dans `historique.md`, la chaîne audio
 dans `transcription.md`. Chaque section nomme la tactique ou la contrainte de `CASCADE.json` qu'elle sert. Tactiques : TAC-1 relecture à charge, TAC-2 variantes de conception et

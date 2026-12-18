@@ -203,8 +203,8 @@ const BANC = process.env.AGENT_TIERS_BANC || join(dirname(fileURLToPath(import.m
 // TF-2989 : la porte des noms est celle du skill frère quality-oracles, jamais une copie.
 const PORTE_NOMS = join(dirname(DOSSIER_SKILL), "quality-oracles", "scripts", "oracle-nom-client-publie.mjs");
 const TAILLE_MAX_NOMS = 5 * 1024 * 1024;
-// T15 (revue 20261217a) : la garde des formules de nommage d'une personne (TF-3107) est celle du skill frère quality-oracles, comme dans
-// intentions/scripts/envoi.mjs : importée de sa bibliothèque, jamais recopiée.
+// T15 (revue 20261217a) : la garde des formules de nommage d'une personne (TF-3107) est celle du skill frère quality-oracles,
+// importée de sa bibliothèque, jamais recopiée ; le lanceur en est le seul exécutant (TF-3288 : intentions lit son verdict à blanc).
 const FORMULES_NOMMAGE = join(dirname(DOSSIER_SKILL), "quality-oracles", "scripts", "lib", "noms-texte.mjs");
 // TF-3097 : le fichier que le lanceur dépose dans le dossier jetable avec --correspondance ; son nom est réservé.
 const FICHIER_CORRESPONDANCE = "CORRESPONDANCE-CHEMINS.txt";
@@ -237,7 +237,7 @@ const GESTES_AGENTS = ["relire", "concevoir", "image", "transcrire"];
 // Lot 1 du challenge ISTO (1.20.0) : les objets d'une demande que le journal des gestes admet (AGENT_TIERS_OBJET) ; la même liste que OBJETS de confronter.mjs,
 // que le lanceur n'importe pas (une copie du lanceur seul doit garder tous ses gestes).
 const OBJETS_DEMANDE = ["porteur", "challenge", "banc", "recette"];
-// TF-3253 : l'oracle des secrets du skill frère quality-oracles, jamais une copie (comme intentions/scripts/envoi.mjs:43-52), joué avant tout
+// TF-3253 : l'oracle des secrets du skill frère quality-oracles, jamais une copie, joué avant tout
 // lancement de ces 3 gestes ; l'annexe projet/ du geste relire et son index.
 const ORACLE_SECRETS = join(dirname(DOSSIER_SKILL), "quality-oracles", "scripts", "oracle-secrets.mjs");
 const GESTES_SECRETS = ["relire", "concevoir", "image"];
@@ -1359,8 +1359,8 @@ function controlerNoms(vue, consigneTexte, situer = (l) => `ligne ${l}`) {
 
 /**
  * T15 (revue 20261217a, incident TF-3107 : un prénom réel écrit après « décision de » avait atteint Codex et Gemini) : la garde des formules de
- * nommage d'une personne, `refusFormulesDeNommage` de quality-oracles (lib/noms-texte.mjs), importée et jamais recopiée, appliquée comme dans
- * `intentions/scripts/envoi.mjs` à la VUE (contenus lus en texte, noms de fichiers) et à la consigne de l'appelant. Elle ne dépend d'aucune table : la table
+ * nommage d'une personne, `refusFormulesDeNommage` de quality-oracles (lib/noms-texte.mjs), importée et jamais recopiée, appliquée
+ * à la VUE (contenus lus en texte, noms de fichiers) et à la consigne de l'appelant. Elle ne dépend d'aucune table : la table
  * des noms absente du poste n'y change rien. Fermée sur panne comme la porte des noms : la porte est là et la garde manque, ou ne s'importe pas, REFUS. Sans
  * la porte (lanceur hors d'un skill installé), rien à juger : `controlerNoms` l'a déjà dit (NON_VERIFIE). Les binaires et les fichiers de plus de 5 Mo ne
  * sont pas lus (comptés par `controlerNoms`). Le refus dit « fichier:ligne » (« fichier n°N » quand le NOM du fichier porte lui-même la formule), jamais le mot.
@@ -1389,7 +1389,7 @@ async function controlerFormules(vue, consigneAppelant) {
 }
 
 /**
- * TF-3253 (point 6 de la consigne du lot, comme intentions/scripts/envoi.mjs:43-52) : l'oracle des secrets du skill quality-oracles juge le dossier
+ * TF-3253 (point 6 de la consigne du lot) : l'oracle des secrets du skill quality-oracles juge le dossier
  * tel que l'agent le verra (la vue, table de correspondance et index de l'annexe compris) et la consigne posée (CONSIGNE-AGENT.md), copiés dans la
  * zone du lanceur avant toute écriture dans le dossier (T12) : les chemins y gardent leur forme, et la règle des fichiers de test de l'oracle s'applique
  * comme dans le dossier. Un verdict autre que PASS, un code de sortie incohérent, un oracle absent ou une sortie illisible rendent REFUS : aucune voie
