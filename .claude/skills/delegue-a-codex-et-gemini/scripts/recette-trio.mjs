@@ -1186,13 +1186,14 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const bon = livrer(["--variante", lettre]), l = bon.j.ligne || {};
     ok(bon.code === 0 && l.type === "livraison" && l.geste === "concevoir" && l.variante_retenue === "codex" && l.objet === "recette" && l.verdict === "PASS" && !("appliques" in l) && lignesArbitrage().length === avant + 1, `livrer : exit ${bon.code} ${bon.brut.slice(0, 300)}`);
   });
-  check("STR-1 et STR-3 ROUGE→VERT : --objet (porteur par défaut, dit objet_par_defaut) se garde dans trio-etat.json et passe au lanceur par AGENT_TIERS_OBJET ; un objet inconnu est refusé ; les recettes posent recette", () => {
+  // Lot 2a du challenge ISTO (changement 6) met à jour ce cas : sans --objet, l'objet n'est plus présumé porteur, il vaut non_dit (dans la signature, comme tout objet autre que porteur).
+  check("STR-1 et STR-3 ROUGE→VERT, mis à jour par le changement 6 : --objet (non_dit par défaut, dit objet_par_defaut) se garde dans trio-etat.json et passe au lanceur par AGENT_TIERS_OBJET ; un objet inconnu est refusé ; les recettes posent recette", () => {
     const d = nouveau("objet-defaut");
     const r0 = spawnSync(process.execPath, [TRIO, "relire", "--entree", E, "--consigne", C, "--json", "--travail", d.travail], { encoding: "utf8", env: { ...ENV_BASE, TRIO_LANCEUR_JS: FAUX, FAUX_JOURNAL: d.journal }, timeout: 120000 });
     let j0 = {}; try { j0 = JSON.parse(r0.stdout); } catch { /* jugé */ }
     const e0 = JSON.parse(readFileSync(join(d.travail, "trio-etat.json"), "utf8"));
-    ok(r0.status === 0 && j0.objet === "porteur" && j0.objet_par_defaut === true && e0.objet === "porteur" && !("objet" in e0.signature), `défaut : exit ${r0.status} ${j0.objet} ${j0.objet_par_defaut} ; état ${e0.objet}`);
-    ok(appels(d.journal).filter((l) => l.agent).every((l) => l.objet === "porteur"), `AGENT_TIERS_OBJET reçu : ${JSON.stringify(appels(d.journal).map((l) => l.objet))}`);
+    ok(r0.status === 0 && j0.objet === "non_dit" && j0.objet_par_defaut === true && e0.objet === "non_dit" && e0.signature.objet === "non_dit", `défaut : exit ${r0.status} ${j0.objet} ${j0.objet_par_defaut} ; état ${e0.objet}`);
+    ok(appels(d.journal).filter((l) => l.agent).every((l) => l.objet === "non_dit"), `AGENT_TIERS_OBJET reçu : ${JSON.stringify(appels(d.journal).map((l) => l.objet))}`);
     const c = nouveau("objet-recette");
     const r = relire(c);
     const e = etatTrio(c);
@@ -1202,6 +1203,42 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     ok(x.code === 2 && /--objet/.test(x.j.message || "") && !appels(k.journal).length, `objet inconnu : exit ${x.code} ${x.j.message}`);
     const seul = relire(nouveau("objet-claude-seul"), [], { FAUX_DISPONIBLES: "" });
     ok(seul.j.verdict === "CLAUDE_SEUL" && seul.j.objet === "recette", `CLAUDE_SEUL : ${seul.j.objet}`);
+  });
+  check("Changement 6 (STR-1, STR-3) ROUGE→VERT : une reprise avec un autre objet, ou sans --objet sur une demande qui en a un, est refusée (code 2) sans rien relancer ; la commande de secours de cloture porte --objet ; un objet non dit se clôt sous non_dit", () => {
+    const c = nouveau("objet-reprise");
+    ok(relire(c).code === 0, "premier lancement en échec");
+    const n0 = appels(c.journal).filter((l) => l.agent).length;
+    const autre = relire(c, ["--reprendre", "--objet", "challenge"]);
+    const sans = spawnSync(process.execPath, [TRIO, "relire", "--entree", E, "--consigne", C, "--json", "--travail", c.travail, "--reprendre"], { encoding: "utf8", env: { ...ENV_BASE, TRIO_LANCEUR_JS: FAUX, FAUX_JOURNAL: c.journal }, timeout: 120000 });
+    let js = {}; try { js = JSON.parse(sans.stdout); } catch { /* jugé */ }
+    ok(autre.code === 2 && /objet challenge/.test(autre.j.message || "") && /--objet recette/.test(autre.j.message || ""), `autre objet : exit ${autre.code} ${autre.j.message}`);
+    ok(sans.status === 2 && /objet non_dit/.test(js.message || "") && /--objet recette/.test(js.message || "") && appels(c.journal).filter((l) => l.agent).length === n0, `sans --objet : exit ${sans.status} ${js.message}`);
+    const jetonsDe = (commande) => { const i = commande.indexOf("node "); return [...commande.slice(i + 5).matchAll(/"([^"]*)"|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1] : m[2])); };
+    const t = jetonsDe((relire(nouveau("objet-cloture")).j.cloture || {}).commande || "");
+    ok(t[t.indexOf("--objet") + 1] === "recette", `commande de secours : ${t.join(" ")}`);
+    // Une demande sans objet dit se clôt par trio.mjs clore, qui passe --objet non_dit à confronter.mjs --clore.
+    const d = nouveau("objet-non-dit-clore");
+    const r = spawnSync(process.execPath, [TRIO, "relire", "--entree", E, "--consigne", C, "--json", "--travail", d.travail, "--reponse-claude", REP_CLAUDE], { encoding: "utf8", env: { ...ENV_BASE, TRIO_LANCEUR_JS: FAUX, FAUX_JOURNAL: d.journal }, timeout: 120000 });
+    let jr = {}; try { jr = JSON.parse(r.stdout); } catch { /* jugé */ }
+    const conf = JSON.parse(readFileSync(jr.arbitrer.confrontation, "utf8"));
+    writeFileSync(jr.arbitrer.fichier_arbitrage, JSON.stringify({ groupes: conf.constats.map((g) => ({ n: g.n, decision: "retenu" })) }));
+    const k = lancer(TRIO, ["clore", "--travail", d.travail]);
+    ok(k.code === 0 && k.j.ligne.objet === "non_dit" && k.j.objet === "non_dit", `clore non dit : exit ${k.code} ${k.brut.slice(0, 200)}`);
+  });
+  check("Changement 6 (STR-1, STR-3) ROUGE→VERT : bilan compte les lignes de la période sans objet dit (non_dit, null ou absent), quel que soit --objet, et avertit dès qu'il y en a ; --objet non_dit les retient ; sans elles, aucun avertissement", () => {
+    const dir = join(T, "bilan-non-dit"); mkdirSync(dir, { recursive: true });
+    const ts = "2026-12-18T10:00:00.000Z";
+    const g = (demande, objet) => ({ ts, geste: "relire", agent: "codex", modele: "faux", effort: null, duree_s: 60, verdict: "PASS", statut: "ok", extraits: null, fichiers_ecrits: 0, version_skill: "1.20.0", delai_s: 400, taille_entree_ko: 1, nb_fichiers: 1, essai: 1, demande, ...(objet === undefined ? {} : { objet }) });
+    writeFileSync(join(dir, "agents-tiers-journal.jsonl"), [g("n1", "porteur"), g("n2", "non_dit"), g("n3", null), g("n4")].map((l) => JSON.stringify(l)).join("\n") + "\n");
+    writeFileSync(join(dir, "agents-tiers-arbitrage.jsonl"), JSON.stringify({ ts, geste: "relire", version_skill: "1.20.0", demande: "n2", objet: "non_dit", groupes: 1, retenus: 1, ecartes: 0, graves_ecartes: 0, par_membre: { claude: {} } }) + "\n");
+    const b = lancer(TRIO, ["bilan", "--objet", "porteur"], { FORGE_UTILISATEUR_DIR: dir });
+    ok(b.code === 0 && b.j.journaux.gestes === 1 && JSON.stringify(b.j.journaux.lignes_non_dit) === JSON.stringify({ gestes: 3, arbitrage: 1 }) && (b.j.avertissements || []).some((x) => /non_dit/.test(x) && /4 ligne/.test(x)), `bilan porteur : ${JSON.stringify([b.j.journaux, b.j.avertissements])}`);
+    const nd = lancer(TRIO, ["bilan", "--objet", "non_dit"], { FORGE_UTILISATEUR_DIR: dir });
+    ok(nd.code === 0 && nd.j.journaux.gestes === 3 && nd.j.journaux.arbitrage === 1, `bilan non_dit : ${JSON.stringify(nd.j.journaux || nd.j.message)}`);
+    const propre = join(T, "bilan-dit"); mkdirSync(propre, { recursive: true });
+    writeFileSync(join(propre, "agents-tiers-journal.jsonl"), JSON.stringify(g("n1", "porteur")) + "\n");
+    const p = lancer(TRIO, ["bilan"], { FORGE_UTILISATEUR_DIR: propre });
+    ok(p.code === 0 && !("avertissements" in p.j) && p.j.journaux.lignes_non_dit.gestes === 0, `sans ligne non dite : ${JSON.stringify([p.j.journaux, p.j.avertissements])}`);
   });
   check("STR-1 à STR-4 ROUGE→VERT : trio.mjs bilan lit les 2 journaux et rend chaque indicateur {numerateur, denominateur, valeur, source}, filtré par --objet et --depuis ; une clôture rejouée compte une fois ; STR-5 dans non_mesure ; sans ligne, valeur null et un motif", () => {
     const dir = join(T, "bilan-poste"); mkdirSync(dir, { recursive: true });

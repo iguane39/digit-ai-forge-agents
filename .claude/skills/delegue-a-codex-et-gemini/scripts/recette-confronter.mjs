@@ -663,6 +663,14 @@ check("Changement 4 (STR-1) ROUGE→VERT : --bilan ne compte pas une ligne de li
   const b = lancer(CONFRONTER, ["--bilan"], env);
   ok(b.code === 0 && b.j.lignes === 1 && b.j.ignorees === 0 && b.j.livraisons === 1 && b.j.par_geste.relire && b.j.par_geste.relire.demandes === 1, `bilan : exit ${b.code} ${b.brut.slice(0, 300)}`);
 });
+check("Changement 6 (STR-1, STR-3) ROUGE→VERT : --clore --objet non_dit (l'objet d'une demande lancée sans --objet, que trio.mjs clore passe) inscrit non_dit dans la ligne ; un objet inconnu reste refusé", () => {
+  const tout = { groupes: conf6.j.constats.map((c) => ({ n: c.n, decision: "retenu" })) };
+  const a = lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-2a-${++n}.json`, tout), "--confrontation", CONF6, "--objet", "non_dit"], ENV2A);
+  ok(a.code === 0 && a.j.ligne.objet === "non_dit", `--objet non_dit : exit ${a.code} ${a.brut.slice(0, 200)}`);
+  const b = lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-2a-${++n}.json`, { ...tout, objet: "non_dit" }), "--confrontation", CONF6], ENV2A);
+  ok(b.code === 0 && b.j.ligne.objet === "non_dit", `objet non_dit dans l'arbitrage : exit ${b.code} ${b.brut.slice(0, 200)}`);
+  ok(lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-2a-${++n}.json`, tout), "--confrontation", CONF6, "--objet", "autre"], ENV2A).code === 2, "un objet inconnu accepté");
+});
 
 rmSync(T, { recursive: true, force: true });
 console.log(`confronter-l2b : ${pass} PASS, ${fail} FAIL`);

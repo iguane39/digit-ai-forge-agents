@@ -681,15 +681,29 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
     ok(l[0].extraits && l[0].extraits.total === 1 && l[0].extraits.verifies === 1 && l[0].extraits.introuvables === 0, JSON.stringify(l[0].extraits));
     const brut = JSON.stringify(l[0]);
     ok(!brut.includes(d) && !brut.includes(d.replace(/\\/g, "\\\\")) && !/secret|brouillon|t14-/.test(brut), `chemin ou contenu dans le journal : ${brut}`);
-    ok(l[0].objet === null, `sans AGENT_TIERS_OBJET, l'objet doit être null : ${l[0].objet}`);
+    // Lot 2a du challenge ISTO (changement 6) : sans --objet ni AGENT_TIERS_OBJET, l'objet n'est plus nul mais non_dit, que le bilan compte à part.
+    ok(l[0].objet === "non_dit", `sans --objet ni AGENT_TIERS_OBJET, l'objet doit être non_dit : ${l[0].objet}`);
   });
-  check("Lot 1 du challenge ISTO (STR-1, STR-3) ROUGE→VERT : la ligne du journal porte l'objet que pose AGENT_TIERS_OBJET (porteur, challenge, banc, recette) ; toute autre valeur, un chemin compris, donne null", () => {
+  check("Lot 1 du challenge ISTO (STR-1, STR-3) ROUGE→VERT, mis à jour par le changement 6 : la ligne du journal porte l'objet que pose AGENT_TIERS_OBJET (porteur, challenge, banc, recette) ; toute autre valeur, un chemin compris, donne non_dit", () => {
     const p = poste();
     relire(p, dossier("objet-recette", { "note.md": "x\n" }), [], { env: { AGENT_TIERS_OBJET: "recette" } });
     relire(p, dossier("objet-challenge", { "note.md": "x\n" }), [], { env: { AGENT_TIERS_OBJET: "challenge" } });
     relire(p, dossier("objet-chemin", { "note.md": "x\n" }), [], { env: { AGENT_TIERS_OBJET: join(T, "un-chemin") } });
     const l = journal(p);
-    ok(l.length === 3 && l.map((x) => x.objet).join() === "recette,challenge," && l[2].objet === null && !JSON.stringify(l).includes("un-chemin"), `objets : ${JSON.stringify(l.map((x) => x.objet))}`);
+    ok(l.length === 3 && l.map((x) => x.objet).join() === "recette,challenge,non_dit" && !JSON.stringify(l).includes("un-chemin"), `objets : ${JSON.stringify(l.map((x) => x.objet))}`);
+  });
+  check("Changement 6 (STR-1, STR-3) ROUGE→VERT : le lanceur accepte --objet pour chaque geste d'agent ; il prime sur AGENT_TIERS_OBJET ; un objet inconnu, ou non_dit, est refusé (code 2) avant tout lancement ; etat ne l'admet pas", () => {
+    const p = poste();
+    const a = relire(p, dossier("objet-option", { "note.md": "x\n" }), ["--objet", "banc"]);
+    const b = relire(p, dossier("objet-prime", { "note.md": "x\n" }), ["--objet", "challenge"], { env: { AGENT_TIERS_OBJET: "recette" } });
+    ok(a.code === 0 && b.code === 0, `--objet : exit ${a.code} ${a.j.message || ""} / ${b.code} ${b.j.message || ""}`);
+    const t = trace("objet-inconnu");
+    const c = relire(p, dossier("objet-inconnu", { "note.md": "x\n" }), ["--objet", "autre"], { env: { RECETTE_TRACE: t } });
+    const d = relire(p, dossier("objet-non-dit", { "note.md": "x\n" }), ["--objet", "non_dit"]);
+    ok(c.code === 2 && /--objet/.test(c.j.message || "") && !existsSync(t) && d.code === 2, `objet refusé : exit ${c.code} ${c.j.message} / ${d.code}`);
+    ok(p.lancer(["etat", "--objet", "porteur"]).code === 2, "etat admet --objet");
+    const l = journal(p).filter((x) => x.verdict !== "REFUS");
+    ok(l.length === 2 && l.map((x) => x.objet).join() === "banc,challenge", `objets : ${JSON.stringify(journal(p).map((x) => [x.verdict, x.objet]))}`);
   });
   check("T14 ROUGE : AGENT_TIERS_JOURNAL=0, --a-blanc et etat n'écrivent rien ; un refus s'écrit avec son verdict", () => {
     const p = poste();

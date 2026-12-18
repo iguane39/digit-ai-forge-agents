@@ -518,6 +518,10 @@ export const fichierArbitrage = () => join(dossierUtilisateur(), "agents-tiers-a
 // le verdict de la livraison qu'un fichier d'arbitrage peut déclarer.
 export const fichierGestes = () => join(dossierUtilisateur(), "agents-tiers-journal.jsonl");
 export const OBJETS = ["porteur", "challenge", "banc", "recette"];
+// Lot 2a du challenge ISTO (STR-1, STR-3, changement 6) : l'objet d'une demande se dit. Sans --objet, il vaut non_dit, que les 2 journaux recopient et que le bilan compte à
+// part (`lignes_non_dit`, avec un avertissement) ; une ligne sans objet, ou d'un objet inconnu, se lit non_dit. --objet n'admet que OBJETS : non_dit ne se choisit pas.
+export const OBJET_NON_DIT = "non_dit";
+export const OBJETS_JOURNAL = [...OBJETS, OBJET_NON_DIT];
 export const VERDICTS_LIVRAISON = ["PASS", "PARTIEL", "FAIL", "NON_JOUE"];
 const versionSkill = () => {
   try {
@@ -551,7 +555,7 @@ function arbitrer(arbitrage, confrontation) {
   const demande = typeof arbitrage.demande === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(arbitrage.demande) ? arbitrage.demande : null;
   if (arbitrage.demande !== undefined && arbitrage.demande !== null && demande === null) throw new Error("demande : un identifiant de 1 à 64 caractères (lettres, chiffres, _ et -) est attendu, jamais un chemin ni un nom");
   const objet = arbitrage.objet === undefined || arbitrage.objet === null ? null : arbitrage.objet;
-  if (objet !== null && !OBJETS.includes(objet)) throw new Error(`objet : ${OBJETS.join(", ")} est attendu`);
+  if (objet !== null && !OBJETS_JOURNAL.includes(objet)) throw new Error(`objet : ${OBJETS_JOURNAL.join(", ")} est attendu`);
   let livraison = null;
   if (arbitrage.livraison !== undefined && arbitrage.livraison !== null) {
     const l = arbitrage.livraison;
@@ -688,16 +692,23 @@ export function bilanArbitrage(lignes) {
 /**
  * Lot 1 du challenge ISTO (1.20.0) : les indicateurs des stratégies STR-1 à STR-4 de la cascade du Trio (references/CASCADE.json), lus dans le journal des gestes
  * (`gestes`) et le journal d'arbitrage (`arbitrages`) ; STR-5 se lit dans les revues (`non_mesure`). Chaque indicateur rend { numerateur, denominateur, valeur,
- * source } ; sans ligne, `valeur` null et un `motif`, jamais une erreur. Filtres : `objet` (une valeur de OBJETS : une ligne d'un autre objet, ou sans objet, est
- * écartée) et `depuis` (AAAA-MM-JJ, minuit à l'heure du poste). Une demande close une seconde fois ne compte qu'une fois : sa dernière ligne d'arbitrage l'emporte.
+ * source } ; sans ligne, `valeur` null et un `motif`, jamais une erreur. Filtres : `objet` (une valeur de OBJETS_JOURNAL : une ligne d'un autre objet est écartée ; lot 2a,
+ * une ligne sans objet se lit non_dit) et `depuis` (AAAA-MM-JJ, minuit à l'heure du poste). Lot 2a : `journaux.lignes_non_dit` compte les lignes de la période sans objet
+ * dit, quel que soit le filtre, et `avertissements` le dit dès qu'il y en a une. Une demande close une seconde fois ne compte qu'une fois : sa dernière ligne d'arbitrage l'emporte.
  * Les demandes du Trio sont celles de relire, concevoir et image ; une transcription (Gemini seul) n'en est pas une. Une ligne d'arbitrage d'avant la 1.20.0, sans
  * `tiers` ni `tiers_seuls`, ne se compte pas dans `apport_propre` ni dans STR-4 (`journaux.arbitrage_sans_comptes_des_tiers`). Non jugé : une demande close dont les
  * gestes ne sont pas au journal (journal coupé), qui n'entre pas dans `cloture`.
  */
 export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = null } = {}) {
   const borne = depuis ? Date.parse(`${depuis}T00:00:00`) : null;
-  const garde = (l) => l !== null && typeof l === "object" && !Array.isArray(l) && (!objet || l.objet === objet) && (borne === null || Date.parse(l.ts) >= borne);
+  // Lot 2a (changement 6) : une ligne sans objet, ou d'un objet inconnu, se lit non_dit ; --objet non_dit la retient, tout autre objet l'écarte.
+  const objetDe = (l) => (OBJETS.includes(l.objet) ? l.objet : OBJET_NON_DIT);
+  const dansLaPeriode = (l) => l !== null && typeof l === "object" && !Array.isArray(l) && (borne === null || Date.parse(l.ts) >= borne);
+  const garde = (l) => dansLaPeriode(l) && (!objet || objetDe(l) === objet);
   const G = gestes.filter((l) => garde(l) && GESTES_JOURNAL.includes(l.geste));
+  // Les lignes de la période dont l'objet n'est pas dit, quel que soit le filtre --objet : le bilan les compte et avertit (elles peuvent porter le travail du porteur).
+  const nonDit = { gestes: gestes.filter((l) => dansLaPeriode(l) && GESTES_JOURNAL.includes(l.geste) && objetDe(l) === OBJET_NON_DIT).length,
+    arbitrage: arbitrages.filter((l) => dansLaPeriode(l) && GESTES_JOURNAL.includes(l.geste) && objetDe(l) === OBJET_NON_DIT).length };
   const parDemande = new Map(), sansDemande = [];
   for (const l of arbitrages.filter((x) => garde(x) && GESTES_JOURNAL.includes(x.geste) && x.par_membre && typeof x.par_membre === "object")) {
     if (typeof l.demande === "string" && l.demande) parDemande.set(l.demande, l); else sansDemande.push(l);
@@ -741,7 +752,8 @@ export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = nul
   const gravesEcartes = indicateur(somme("graves_ecartes"), somme("graves"), "journal d'arbitrage : groupes graves vus par un tiers au moins et écartés / groupes graves vus par un tiers au moins (tiers)", "aucun constat grave des tiers arbitré au journal d'arbitrage");
   return {
     filtres: { objet, depuis },
-    journaux: { gestes: G.length, arbitrage: A.length, arbitrage_sans_comptes_des_tiers: A.length - avecTiers.length },
+    journaux: { gestes: G.length, arbitrage: A.length, arbitrage_sans_comptes_des_tiers: A.length - avecTiers.length, lignes_non_dit: nonDit },
+    ...(nonDit.gestes + nonDit.arbitrage ? { avertissements: [`${nonDit.gestes + nonDit.arbitrage} ligne(s) de la période sans objet dit (non_dit : ${nonDit.gestes} au journal des gestes, ${nonDit.arbitrage} au journal d'arbitrage) : elles ne comptent sous aucun objet dit ; une demande se lance avec --objet porteur, challenge, banc ou recette`] } : {}),
     strategies: {
       "STR-1": { apport_propre: apportPropre, apport_livre: apportLivre },
       "STR-2": { conception_aboutie: abouti("concevoir"), image_aboutie: abouti("image") },
@@ -787,7 +799,8 @@ function principalArbitrage(args, refus) {
   // qui en porte un autre est refusé, comme pour la demande.
   if (args.includes("--objet")) {
     const x = args[args.indexOf("--objet") + 1];
-    if (!OBJETS.includes(x)) refus(`--objet : ${OBJETS.join(", ")} est attendu`);
+    // Lot 2a (changement 6) : `trio.mjs clore` passe aussi non_dit, l'objet d'une demande lancée sans --objet.
+    if (!OBJETS_JOURNAL.includes(x)) refus(`--objet : ${OBJETS_JOURNAL.join(", ")} est attendu`);
     if (arbitrage && typeof arbitrage === "object" && arbitrage.objet !== undefined && arbitrage.objet !== null && arbitrage.objet !== x) refus(`--objet ${x} : le fichier d'arbitrage porte un autre objet : la clôture ne mêle pas deux objets`);
     if (arbitrage && typeof arbitrage === "object" && !Array.isArray(arbitrage)) arbitrage.objet = x;
   }
