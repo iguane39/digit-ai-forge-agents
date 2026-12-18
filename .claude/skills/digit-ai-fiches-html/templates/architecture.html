@@ -7,32 +7,46 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Digit-AI — Architecture {{SCOPE}} · {{CLIENT}}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;800;900&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&display=swap" rel="stylesheet">
+<!-- A4 : {{INDICE_VERSION}} = indice daté du nommage socle ({YYYYMMDD}{a,b,c…}, le même que le nom de fichier). -->
+<title>Digit-AI — Architecture {{SCOPE}} · {{CLIENT}} — {{INDICE_VERSION}}</title>
+<meta name="color-scheme" content="light">
+<!-- A2 — favicon-lettre en data: URI ; remplacer D par l'initiale du client. -->
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563EB'/%3E%3Ctext x='32' y='44' font-family='Segoe UI,Roboto,sans-serif' font-size='38' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
+<!-- Polices : AUCUN chargement réseau (A1/D-10), comme le socle digit-ai-page-html. La charte est celle des
+     présentations (Montserrat en titres, Inter en corps) : elle s'affiche si installée, Roboto et DM Sans
+     restent en premier repli, puis la pile système (tokens --head / --sans / --mono). -->
 <style>
   :root{
-    --blue:#2563EB; --blue-700:#1d4ed8; --blue-50:#eff6ff; --blue-100:#ffffff;
-    --bg:#FAFBFF; --surface:#ffffff;
-    --ink:#0f172a; --ink-2:#334155; --muted:#475569; --faint:#475569;
-    --line:#e6eaf2; --line-2:#d6def0;
-    --amber:#92400e; --amber-fill:#fffbeb; --amber-line:#fde9c8;
-    --teal:#0f766e;  --teal-fill:#effdfb;  --teal-line:#c7f0ea;
-    --green:#15803d; --green-fill:#f2fcf5; --green-line:#cfeedd;
+    color-scheme:light;
+    /* Tokens du socle (digit-ai-page-html/references/charte-et-tokens.md), repris tels quels. */
+    --blue:#2563EB; --bg:#FAFBFF; --surface:#FFFFFF; --card:#FFFFFF;
+    --ink:#0F172A; --muted:#64748B; --faint:#94A3B8; --line:#E6EAF2;
+    --amber:#D97706; --amber-fill:#FFFBEB; --amber-line:#FDE9C8;
+    --teal:#0E9488;  --teal-fill:#EFFDFB;  --teal-line:#C7F0EA;
+    --green:#15803D; --green-fill:#F2FCF5; --green-line:#CFEEDD;
+    --red:#B91C1C;   --red-fill:#FEF2F2;   --red-line:#F6CFCF;
+    --green-solid:#166534; --teal-solid:#0F5F8F; --amber-solid:#92400E;
+    --red-solid:#B91C1C;   --slate-solid:#4B5563; --violet-solid:#7E22CE;
     --r:12px; --r-sm:8px;
-    --sans:"DM Sans",system-ui,-apple-system,Segoe UI,sans-serif;
-    --head:"Roboto",system-ui,sans-serif;
+    --w:clamp(75vw,1680px,92vw);
+    --head:"Montserrat","Roboto",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --sans:"Inter","DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --mono:"JetBrains Mono",ui-monospace,"Consolas",monospace;
+    --annee-ref:"2026";
+    /* Tokens propres aux fiches (references/charte.md), absents du socle. Le texte ambre et teal se pose sur
+       --amber-solid et --teal-solid : --amber et --teal du socle restent des fonds, des filets et des puces. */
+    --ink-2:#334155; --line-2:#D6DEF0;
+    --blue-700:#1D4ED8; --blue-50:#EFF6FF; --blue-100:#FFFFFF;
   }
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:var(--sans);background:var(--bg);color:var(--ink-2);
     line-height:1.55;-webkit-font-smoothing:antialiased;padding:40px 24px 64px}
-  .wrap{max-width:1120px;margin:0 auto}
+  .wrap{max-width:var(--w);margin:0 auto}
   header{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;
     flex-wrap:wrap;padding-bottom:18px;border-bottom:2px solid var(--blue)}
   .brand{display:flex;align-items:center;gap:11px}
   .mark{width:30px;height:30px;border-radius:8px;background:var(--blue);position:relative;flex:none}
-  .mark::after{content:"";position:absolute;inset:9px;border-radius:3px;background:#fff;opacity:.92}
+  .mark::after{content:"";position:absolute;inset:9px;border-radius:3px;background:var(--surface);opacity:.92}
   .brand .name{font-family:var(--head);font-weight:800;font-size:20px;color:var(--ink);letter-spacing:-.02em;line-height:1}
   .brand .tag{font-size:12px;color:var(--muted);margin-top:3px}
   .meta{text-align:right;font-size:12.5px;color:var(--muted);line-height:1.5}
@@ -41,6 +55,15 @@
   .title h1{font-family:var(--head);font-weight:800;font-size:27px;color:var(--ink);letter-spacing:-.02em;line-height:1.2}
   .title h1 span{color:var(--blue)}
   .lead{font-size:15px;color:var(--muted);max-width:80ch;margin-top:8px}
+  /* L25 — sommaire visible en permanence : collant au-dessus de 900 px, en bande au-dessous. */
+  nav.toc{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 20px;margin:26px 0 0}
+  nav.toc.colle{position:sticky;top:max(0px,env(safe-area-inset-top,0px));z-index:10;max-height:38vh;overflow:auto}
+  nav.toc ol{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 24px}
+  nav.toc li{font-size:13px}
+  nav.toc a{color:var(--blue-700);font-family:var(--head);font-weight:700}
+  nav.toc .toc-d{display:block;font-family:var(--sans);font-weight:400;font-size:12px;color:var(--muted)}
+  section{scroll-margin-top:170px}
+  .ch-apprend{font-size:13.5px;color:var(--muted);margin:-6px 0 16px}
   .sec-head{display:flex;align-items:center;gap:12px;margin:38px 0 18px}
   .sec-head h2{font-family:var(--head);font-weight:700;font-size:16px;color:var(--ink);text-transform:uppercase;letter-spacing:.06em}
   .sec-head .rule{flex:1;height:1px;background:var(--line-2)}
@@ -54,8 +77,8 @@
   .diagram{margin-top:4px}
   .zone{border-radius:14px;padding:16px 18px 18px}
   .z-ws{background:var(--surface);border:1px solid var(--line-2)}
-  .z-gcp{background:linear-gradient(180deg,#f4f8ff,#eef4ff);border:1.5px solid var(--blue-100)}
-  .z-ext{background:#fcfcfd;border:1.5px dashed var(--line-2)}
+  .z-gcp{background:var(--blue-50);border:1.5px solid var(--blue-100)}
+  .z-ext{background:var(--bg);border:1.5px dashed var(--line-2)}
   .zlabel{font-family:var(--head);font-weight:700;font-size:11px;letter-spacing:.07em;
     text-transform:uppercase;color:var(--muted);margin-bottom:12px;display:flex;align-items:center;gap:8px}
   .zlabel::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--faint)}
@@ -71,7 +94,7 @@
   .fl{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--muted);
     background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:5px 12px}
   .fl svg{flex:none}
-  .fl.up{color:var(--teal);border-color:var(--teal-line);background:var(--teal-fill)}
+  .fl.up{color:var(--teal-solid);border-color:var(--teal-line);background:var(--teal-fill)}
   .fl.down{color:var(--blue-700);border-color:var(--blue-100);background:var(--blue-50)}
   .pipe{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap;margin-bottom:12px}
   .pnode{flex:1;min-width:150px;background:var(--surface);border:1px solid var(--blue-100);
@@ -79,10 +102,10 @@
   .pnode b{display:block;font-family:var(--head);font-weight:700;font-size:13px;color:var(--ink)}
   .pnode span{font-size:11px;color:var(--muted)}
   .pnode.ai{background:var(--blue);border-color:var(--blue)}
-  .pnode.ai b{color:#fff}.pnode.ai span{color:#ffffff}
+  .pnode.ai b{color:var(--surface)}.pnode.ai span{color:var(--surface)}
   .pnode.human{background:var(--amber-fill);border-color:var(--amber-line)}
-  .pnode.human b{color:var(--amber)}
-  .parr{display:flex;align-items:center;color:var(--faint);flex:none}
+  .pnode.human b{color:var(--amber-solid)}
+  .parr{display:flex;align-items:center;color:var(--muted);flex:none}
   .parr.bi{color:var(--blue)}
   .infra{display:flex;gap:8px;flex-wrap:wrap;border-top:1px dashed var(--blue-100);padding-top:12px}
   .ichip{font-size:11.5px;color:var(--ink-2);background:var(--surface);border:1px solid var(--line);
@@ -92,13 +115,18 @@
     padding:11px 12px 12px;margin-bottom:12px}
   .loopwrap .pipe{margin-bottom:0}
   .looplabel{font-family:var(--head);font-weight:700;font-size:10.5px;letter-spacing:.06em;
-    text-transform:uppercase;color:var(--teal);margin-bottom:9px;display:flex;align-items:center;gap:7px}
+    text-transform:uppercase;color:var(--teal-solid);margin-bottom:9px;display:flex;align-items:center;gap:7px}
   .pnode.learn{border-color:var(--teal-line)}
-  .pnode.learn b{color:var(--teal)}
-  .parr.loopa{color:var(--teal)}
+  .pnode.learn b{color:var(--teal-solid)}
+  .parr.loopa{color:var(--teal-solid)}
   .dlegend{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:12px}
   .dlegend span{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:7px}
   .dlegend i{width:11px;height:11px;border-radius:3px;display:inline-block}
+  /* Pastilles de la légende : couleurs en tokens, jamais en attribut style. */
+  .dlegend .sw-amber{background:var(--amber-fill);border:1px solid var(--amber-line)}
+  .dlegend .sw-ai{background:var(--blue)}
+  .dlegend .sw-loop{background:var(--teal-fill);border:1.5px dashed var(--teal-line)}
+  .dlegend .sw-phase2{background:var(--green-fill);border:1px dashed var(--green-line)}
   .agrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:16px;align-items:start}
   .acard{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:18px}
   .acard .ahead{display:flex;align-items:center;gap:10px;margin-bottom:10px}
@@ -129,30 +157,42 @@
   .risks{display:flex;flex-direction:column;gap:10px}
   .risk{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);
     padding:13px 16px;display:flex;gap:13px;align-items:flex-start}
-  .risk .rn{font-family:var(--head);font-weight:800;font-size:13px;color:var(--amber);
+  .risk .rn{font-family:var(--head);font-weight:800;font-size:13px;color:var(--amber-solid);
     background:var(--amber-fill);border:1px solid var(--amber-line);width:26px;height:26px;
     border-radius:7px;display:grid;place-items:center;flex:none;margin-top:1px}
   .risk b{font-family:var(--head);font-weight:700;font-size:13.5px;color:var(--ink);display:block;margin-bottom:2px}
   .risk p{font-size:12.5px;color:var(--ink-2);line-height:1.5}
-  .risk p em{font-style:normal;color:var(--teal);font-weight:600}
+  .risk p em{font-style:normal;color:var(--teal-solid);font-weight:600}
   .pitch{background:var(--surface);border:1px solid var(--line-2);border-left:4px solid var(--blue);
     border-radius:var(--r);padding:22px 26px}
   .pitch p{font-size:14.5px;color:var(--ink-2);line-height:1.7}
   .pitch p + p{margin-top:10px}
   .pitch b{color:var(--ink);font-weight:600}
   footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);
-    display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;font-size:11.5px;color:var(--faint)}
+    display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;font-size:11.5px;color:var(--muted)}
   footer b{color:var(--muted);font-weight:600}
   @media (max-width:760px){
     body{padding:28px 14px 48px}
-    .parr{transform:rotate(90deg);align-self:center;width:100%;justify-content:center}
+    /* La flèche pivote seule (le bloc garde sa boîte) : pivoter le bloc à 100 % de large le faisait chevaucher ses voisins (V4). */
+    .parr{align-self:center;width:100%;justify-content:center;padding:4px 0}
+    .parr svg{transform:rotate(90deg);margin:4px 0}
     .pipe{flex-direction:column}
   }
+  /* Repli du tableau en cartes sous 900 px (socle, composants.md § 6) : chaque td porte son data-label. */
+  .twrap{overflow-x:visible}
+  @media screen and (max-width:900px){
+    .twrap{overflow-x:auto}
+    table.dec{min-width:0}
+    table.repli-cartes thead{display:none}
+    table.repli-cartes tr{display:block;border:1px solid var(--line);border-radius:8px;margin:0 0 12px;padding:8px 12px;break-inside:avoid}
+    table.repli-cartes td{display:grid;grid-template-columns:minmax(9ch,38%) 1fr;gap:8px;border:0;padding:4px 0;white-space:normal}
+    table.repli-cartes td::before{content:attr(data-label);font-weight:700;color:var(--muted)}
+    table.repli-cartes td:not([data-label])::before{content:none}
+  }
   @media print{
-    body{padding:10mm;background:#fff}
+    body{padding:10mm;background:var(--surface)}
     .zone,.acard,.risk,.pitch,.twrap{break-inside:avoid}
   }
-@media(max-width:480px){table{display:block;overflow-x:auto;max-width:100%}}
 </style>
 </head>
 <body>
@@ -175,17 +215,35 @@
     <p class="lead">{{LEAD — périmètre, environnement client, lien avec le schéma fonctionnel et le socle}}</p>
   </div>
 
+  <!-- L25 — sommaire : une entrée par chapitre, avec son annonce .toc-d (12 caractères au moins). -->
+  <nav class="toc colle" aria-label="Sommaire">
+    <ol>
+      <li><a href="#sec-principe">Le principe directeur<span class="toc-d">Les trois piliers sur lesquels repose l'architecture.</span></a></li>
+      <li><a href="#sec-schema">Schéma de l'architecture<span class="toc-d">Les zones, les flux entre elles et les composants transverses.</span></a></li>
+      <li><a href="#sec-arbitrages">Les cinq arbitrages structurants<span class="toc-d">L'option recommandée pour chaque choix, et celles écartées.</span></a></li>
+      <li><a href="#sec-decisions">Tableau des décisions<span class="toc-d">Chaque composant retenu, ses alternatives écartées et sa justification.</span></a></li>
+      <li><a href="#sec-risques">Risques techniques et mitigations<span class="toc-d">Les cinq risques, du plus critique au moins critique.</span></a></li>
+      <li><a href="#sec-argumentaire">Argumentaire en langage dirigeant<span class="toc-d">Le message à tenir en rendez-vous, sans jargon.</span></a></li>
+    </ol>
+  </nav>
+
+  <main>
   <!-- ============ 1 · PRINCIPE ============ -->
+  <section id="sec-principe">
   <div class="sec-head"><span class="n">1</span><h2>Le principe directeur</h2><span class="rule"></span></div>
+  <p class="ch-apprend">Vous apprenez ici les trois idées qui commandent tous les choix techniques de cette architecture.</p>
   <div class="principle">
     <!-- Toujours exactement 3 piliers -->
     <div class="pchip"><b>{{PILIER_1}}</b><span>{{1_2_PHRASES}}</span></div>
     <div class="pchip"><b>{{PILIER_2}}</b><span>{{1_2_PHRASES}}</span></div>
     <div class="pchip"><b>{{PILIER_3}}</b><span>{{1_2_PHRASES}}</span></div>
   </div>
+  </section>
 
   <!-- ============ 2 · SCHÉMA ============ -->
+  <section id="sec-schema">
   <div class="sec-head"><span class="n">2</span><h2>Schéma de l'architecture</h2><span class="rule"></span></div>
+  <p class="ch-apprend">Vous apprenez ici où vivent les données, quels flux relient les zones et qui valide quoi.</p>
 
   <div class="diagram">
 
@@ -200,7 +258,7 @@
 
     <div class="flowband">
       <!-- .fl down = flux descendant (bleu) · .fl up = flux remontant (teal). DUPLIQUER selon les flux. -->
-      <div class="fl down"><svg width="11" height="13" viewBox="0 0 11 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 1v10"/><path d="m1.5 7.5 4 4 4-4"/></svg>{{LIBELLE_FLUX}}</div>
+      <div class="fl down"><svg aria-hidden="true" width="11" height="13" viewBox="0 0 11 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 1v10"/><path d="m1.5 7.5 4 4 4-4"/></svg>{{LIBELLE_FLUX}}</div>
     </div>
 
     <div class="zone z-gcp">
@@ -210,21 +268,21 @@
         <!-- Pipeline : pnode neutre · pnode.ai (moteur IA, bleu plein) · pnode.human (validation, ambre).
              Flèche simple ou .parr.bi pour bidirectionnelle. DUPLIQUER pipes (2-3 max). -->
         <div class="pnode"><b>{{ETAPE_1}}</b><span>{{DETAIL}}</span></div>
-        <div class="parr"><svg width="22" height="14" viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 7h17"/><path d="m14 2.5 5 4.5-5 4.5"/></svg></div>
+        <div class="parr"><svg role="img" aria-label="puis" width="22" height="14" viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 7h17"/><path d="m14 2.5 5 4.5-5 4.5"/></svg></div>
         <div class="pnode ai"><b>{{MOTEUR_IA}}</b><span>{{DETAIL — ex. Vertex AI · Claude}}</span></div>
-        <div class="parr"><svg width="22" height="14" viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 7h17"/><path d="m14 2.5 5 4.5-5 4.5"/></svg></div>
+        <div class="parr"><svg role="img" aria-label="puis" width="22" height="14" viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 7h17"/><path d="m14 2.5 5 4.5-5 4.5"/></svg></div>
         <div class="pnode human"><b>{{VALIDATION}}</b><span>{{DETAIL — supervision humaine}}</span></div>
       </div>
 
       <!-- OPTIONNEL : boucle d'apprentissage (encart teal pointillé) -->
       <div class="loopwrap">
         <div class="looplabel">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+          <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
           Boucle d'apprentissage — le système s'améliore, le modèle ne s'entraîne pas sur vos données
         </div>
         <div class="pipe">
           <div class="pnode learn"><b>{{CAPTURE}}</b><span>{{DETAIL}}</span></div>
-          <div class="parr loopa"><svg width="22" height="14" viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 7h17"/><path d="m14 2.5 5 4.5-5 4.5"/></svg></div>
+          <div class="parr loopa"><svg role="img" aria-label="puis" width="22" height="14" viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 7h17"/><path d="m14 2.5 5 4.5-5 4.5"/></svg></div>
           <div class="pnode learn"><b>{{DISTILLATION}}</b><span>{{DETAIL}}</span></div>
         </div>
       </div>
@@ -236,7 +294,7 @@
     </div>
 
     <div class="flowband">
-      <div class="fl down"><svg width="11" height="13" viewBox="0 0 11 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 1v10"/><path d="m1.5 7.5 4 4 4-4"/></svg>{{LIBELLE_FLUX_SORTANT}}</div>
+      <div class="fl down"><svg aria-hidden="true" width="11" height="13" viewBox="0 0 11 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 1v10"/><path d="m1.5 7.5 4 4 4-4"/></svg>{{LIBELLE_FLUX_SORTANT}}</div>
     </div>
 
     <div class="zone z-ext">
@@ -248,15 +306,18 @@
     </div>
 
     <div class="dlegend">
-      <span><i style="background:#fffbeb;border:1px solid #fde9c8"></i>{{validation / arbitrage humain}}</span>
-      <span><i style="background:#2563EB"></i>moteur IA</span>
-      <span><i style="background:#effdfb;border:1.5px dashed #c7f0ea"></i>boucle d'apprentissage (si présente)</span>
-      <span><i style="background:#f2fcf5;border:1px dashed #cfeedd"></i>phase 2</span>
+      <span><i class="sw-amber"></i>{{validation / arbitrage humain}}</span>
+      <span><i class="sw-ai"></i>moteur IA</span>
+      <span><i class="sw-loop"></i>boucle d'apprentissage (si présente)</span>
+      <span><i class="sw-phase2"></i>phase 2</span>
     </div>
   </div>
+  </section>
 
   <!-- ============ 3 · ARBITRAGES ============ -->
+  <section id="sec-arbitrages">
   <div class="sec-head"><span class="n">3</span><h2>Les cinq arbitrages structurants</h2><span class="rule"></span></div>
+  <p class="ch-apprend">Vous apprenez ici les cinq choix qui structurent la solution, l'option retenue et celles écartées.</p>
 
   <div class="agrid">
     <!-- TOUJOURS 5 arbitrages. DUPLIQUER .acard en incrémentant .num -->
@@ -271,39 +332,50 @@
   <!-- Encadré quotable : objection anticipée OU question d'ouverture du RDV -->
   <div class="objection">
     <div class="ot">{{TITRE_ENCADRE — ex. Réponse à l'objection « … »}}</div>
-    <p>« {{CITATION_PRETE_A_DIRE_EN_RDV — 3 à 5 phrases}} »</p>
+    <p>«&nbsp;{{CITATION_PRETE_A_DIRE_EN_RDV — 3 à 5 phrases}}&nbsp;»</p>
   </div>
+  </section>
 
   <!-- ============ 4 · TABLEAU ============ -->
+  <section id="sec-decisions">
   <div class="sec-head"><span class="n">4</span><h2>Tableau des décisions</h2><span class="rule"></span></div>
+  <p class="ch-apprend">Vous apprenez ici chaque composant retenu, ce qui a été écarté et la raison en une ligne.</p>
 
   <div class="twrap">
-    <table class="dec">
+    <table class="dec repli-cartes">
       <thead><tr><th>Composant</th><th>Choix</th><th>Alternatives écartées</th><th>Justification clé</th></tr></thead>
       <tbody>
         <!-- DUPLIQUER les lignes (8 à 11) — synthèse des arbitrages + composants secondaires -->
-        <tr><td>{{COMPOSANT}}</td><td>{{CHOIX}}</td><td>{{ALTERNATIVES}}</td><td>{{JUSTIFICATION_COURTE}}</td></tr>
+        <tr><td data-label="Composant">{{COMPOSANT}}</td><td data-label="Choix">{{CHOIX}}</td><td data-label="Alternatives écartées">{{ALTERNATIVES}}</td><td data-label="Justification clé">{{JUSTIFICATION_COURTE}}</td></tr>
       </tbody>
     </table>
   </div>
+  </section>
 
   <!-- ============ 5 · RISQUES ============ -->
+  <section id="sec-risques">
   <div class="sec-head"><span class="n">5</span><h2>Risques techniques &amp; mitigations</h2><span class="rule"></span></div>
+  <p class="ch-apprend">Vous apprenez ici ce qui peut mal tourner, par ordre de gravité, et ce qui le contient.</p>
 
   <div class="risks">
     <!-- TOUJOURS 5 risques, ordonnés du plus critique au moins critique. DUPLIQUER .risk en incrémentant .rn -->
-    <div class="risk"><span class="rn">1</span><div><b>{{RISQUE — le chemin critique en premier}}</b><p>{{1_PHRASE_DESCRIPTION}}. <em>Mitigation :</em> {{ACTIONS_CONCRETES}}.</p></div></div>
+    <div class="risk"><span class="rn">1</span><div><b>{{RISQUE — le chemin critique en premier}}</b><p>{{1_PHRASE_DESCRIPTION}}. <em>Mitigation&nbsp;:</em> {{ACTIONS_CONCRETES}}.</p></div></div>
   </div>
+  </section>
 
   <!-- ============ 6 · ARGUMENTAIRE ============ -->
+  <section id="sec-argumentaire">
   <div class="sec-head"><span class="n">6</span><h2>Argumentaire — en langage dirigeant</h2><span class="rule"></span></div>
+  <p class="ch-apprend">Vous apprenez ici le message à tenir en rendez-vous, dans le langage d'un dirigeant.</p>
 
   <div class="pitch">
     <!-- 3 paragraphes, zéro jargon : 1) le problème + la promesse · 2) rien ne change pour les équipes + contrôle/traçabilité · 3) pas d'enfermement + prochaine étape dérisquée -->
-    <p><b>{{ACCROCHE_1}}</b> : {{SUITE}}.</p>
-    <p><b>{{ACCROCHE_2}}</b> : {{SUITE}}.</p>
-    <p><b>{{ACCROCHE_3}}</b> : {{SUITE}}.</p>
+    <p><b>{{ACCROCHE_1}}</b>&nbsp;: {{SUITE}}.</p>
+    <p><b>{{ACCROCHE_2}}</b>&nbsp;: {{SUITE}}.</p>
+    <p><b>{{ACCROCHE_3}}</b>&nbsp;: {{SUITE}}.</p>
   </div>
+  </section>
+  </main>
 
   <footer>
     <span><b>Digit-AI</b> · L'IA à taille humaine</span>

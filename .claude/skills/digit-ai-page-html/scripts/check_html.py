@@ -5995,6 +5995,19 @@ EXEMPTIONS_DECLAREES = (
      "gabarit a trous : le titre porte « {{INDICE_VERSION}} » et l'indice date appartient au "
      "rapport PRODUIT, jamais au canevas — les autres regles A (squelette, charset, favicon, "
      "aucune requete reseau) sont tenues et restent jugees"),
+    # TF-3277 (18/12/2026) — les deux gabarits de `digit-ai-fiches-html`, passes sur la charte et les tokens du socle. MEME
+    # arbitrage que le gabarit de rapport ci-dessus, mot pour mot : ils sont a trous, leurs {{PLACEHOLDER}} SONT leur objet, et
+    # l'indice de version date du titre ({{INDICE_VERSION}}) appartient a la fiche PRODUITE. Tout le reste est tenu et reste
+    # juge : squelette, charset, favicon, aucune requete reseau (A1), largeur (L2), sommaire (L25), SVG nommes (K13a), couleurs.
+    # L'exemption s'apparie au CHEMIN : une fiche produite depuis un gabarit ne l'a pas, et se fait juger par L11 et A4 en entier.
+    ("digit-ai-fiches-html/templates/architecture.html", FAMILLE_L11_GABARIT, _MOTIF_GABARIT),
+    ("digit-ai-fiches-html/templates/architecture.html", FAMILLE_A4_VERSION,
+     "gabarit a trous : le titre porte « {{INDICE_VERSION}} » et l'indice date appartient a la fiche PRODUITE, jamais au "
+     "canevas — les autres regles A (squelette, charset, favicon, aucune requete reseau) sont tenues et restent jugees"),
+    ("digit-ai-fiches-html/templates/schema-fonctionnel-roi.html", FAMILLE_L11_GABARIT, _MOTIF_GABARIT),
+    ("digit-ai-fiches-html/templates/schema-fonctionnel-roi.html", FAMILLE_A4_VERSION,
+     "gabarit a trous : le titre porte « {{INDICE_VERSION}} » et l'indice date appartient a la fiche PRODUITE, jamais au "
+     "canevas — les autres regles A (squelette, charset, favicon, aucune requete reseau) sont tenues et restent jugees"),
 )
 
 

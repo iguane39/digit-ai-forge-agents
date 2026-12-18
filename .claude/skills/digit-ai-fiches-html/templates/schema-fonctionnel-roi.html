@@ -7,34 +7,49 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Digit-AI — Schéma Fonctionnel &amp; ROI {{SCOPE}} · {{CLIENT}}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;800;900&family=DM+Sans:opsz,wght@9..40,400;9..40,500&display=swap" rel="stylesheet">
+<!-- A4 : {{INDICE_VERSION}} = indice daté du nommage socle ({YYYYMMDD}{a,b,c…}, le même que le nom de fichier). -->
+<title>Digit-AI — Schéma Fonctionnel &amp; ROI {{SCOPE}} · {{CLIENT}} — {{INDICE_VERSION}}</title>
+<meta name="color-scheme" content="light">
+<!-- A2 — favicon-lettre en data: URI ; remplacer D par l'initiale du client. -->
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563EB'/%3E%3Ctext x='32' y='44' font-family='Segoe UI,Roboto,sans-serif' font-size='38' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
+<!-- Polices : AUCUN chargement réseau (A1/D-10), comme le socle digit-ai-page-html. La charte est celle des
+     présentations (Montserrat en titres, Inter en corps) : elle s'affiche si installée, Roboto et DM Sans
+     restent en premier repli, puis la pile système (tokens --head / --sans / --mono). -->
 <style>
   :root{
-    --blue:#2563EB; --blue-700:#1d4ed8; --blue-50:#eff6ff; --blue-100:#ffffff;
-    --bg:#FAFBFF; --surface:#ffffff;
-    --ink:#0f172a; --ink-2:#334155; --muted:#475569; --faint:#475569;
-    --line:#e6eaf2; --line-2:#d6def0;
-    --amber:#92400e; --amber-fill:#fffbeb; --amber-line:#fde9c8;
-    --crm:#2563EB;   --crm-fill:#eff6ff;   --crm-line:#cfe0fb;
-    --teal:#0f766e;  --teal-fill:#effdfb;  --teal-line:#c7f0ea;
-    --indigo:#5b53d6;--indigo-fill:#eef0fe;--indigo-line:#d8daf7;
-    --green:#15803d; --green-fill:#f2fcf5; --green-line:#cfeedd;
+    color-scheme:light;
+    /* Tokens du socle (digit-ai-page-html/references/charte-et-tokens.md), repris tels quels. */
+    --blue:#2563EB; --bg:#FAFBFF; --surface:#FFFFFF; --card:#FFFFFF;
+    --ink:#0F172A; --muted:#64748B; --faint:#94A3B8; --line:#E6EAF2;
+    --amber:#D97706; --amber-fill:#FFFBEB; --amber-line:#FDE9C8;
+    --teal:#0E9488;  --teal-fill:#EFFDFB;  --teal-line:#C7F0EA;
+    --green:#15803D; --green-fill:#F2FCF5; --green-line:#CFEEDD;
+    --red:#B91C1C;   --red-fill:#FEF2F2;   --red-line:#F6CFCF;
+    --green-solid:#166534; --teal-solid:#0F5F8F; --amber-solid:#92400E;
+    --red-solid:#B91C1C;   --slate-solid:#4B5563; --violet-solid:#7E22CE;
     --r:12px; --r-sm:8px;
-    --sans:"DM Sans",system-ui,-apple-system,Segoe UI,sans-serif;
-    --head:"Roboto",system-ui,sans-serif;
+    --w:clamp(75vw,1680px,92vw);
+    --head:"Montserrat","Roboto",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --sans:"Inter","DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --mono:"JetBrains Mono",ui-monospace,"Consolas",monospace;
+    --annee-ref:"2026";
+    /* Tokens propres aux fiches (references/charte.md), absents du socle. Le texte ambre et teal se pose sur
+       --amber-solid et --teal-solid : --amber et --teal du socle restent des fonds, des filets et des puces. */
+    --ink-2:#334155; --line-2:#D6DEF0;
+    --blue-700:#1D4ED8; --blue-50:#EFF6FF; --blue-100:#FFFFFF;
+    --crm:#2563EB;   --crm-fill:#EFF6FF;   --crm-line:#CFE0FB;
+    --indigo:#5B53D6;--indigo-fill:#EEF0FE;--indigo-line:#D8DAF7;
+    --voile:rgba(15,23,42,.22); --ombre-ia:rgba(37,99,235,.55);
   }
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:var(--sans);background:var(--bg);color:var(--ink-2);
     line-height:1.55;-webkit-font-smoothing:antialiased;padding:40px 24px 64px}
-  .wrap{max-width:1120px;margin:0 auto}
+  .wrap{max-width:var(--w);margin:0 auto}
   header{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;
     flex-wrap:wrap;padding-bottom:18px;border-bottom:2px solid var(--blue)}
   .brand{display:flex;align-items:center;gap:11px}
   .mark{width:30px;height:30px;border-radius:8px;background:var(--blue);position:relative;flex:none}
-  .mark::after{content:"";position:absolute;inset:9px;border-radius:3px;background:#fff;opacity:.92}
+  .mark::after{content:"";position:absolute;inset:9px;border-radius:3px;background:var(--surface);opacity:.92}
   .brand .name{font-family:var(--head);font-weight:800;font-size:20px;color:var(--ink);letter-spacing:-.02em;line-height:1}
   .brand .tag{font-size:12px;color:var(--muted);margin-top:3px}
   .meta{text-align:right;font-size:12.5px;color:var(--muted);line-height:1.5}
@@ -43,6 +58,15 @@
   .title h1{font-family:var(--head);font-weight:800;font-size:27px;color:var(--ink);letter-spacing:-.02em;line-height:1.2}
   .title h1 span{color:var(--blue)}
   .lead{font-size:15px;color:var(--muted);max-width:78ch;margin-top:8px}
+  /* L25 : sommaire visible en permanence, collant sous le bord haut. */
+  nav.toc{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 20px;margin:26px 0 0}
+  nav.toc.colle{position:sticky;top:max(0px,env(safe-area-inset-top,0px));z-index:10;max-height:38vh;overflow:auto}
+  nav.toc ol{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 24px}
+  nav.toc li{font-size:13px}
+  nav.toc a{color:var(--blue-700);font-family:var(--head);font-weight:700}
+  nav.toc .toc-d{display:block;font-family:var(--sans);font-weight:400;font-size:12px;color:var(--muted)}
+  section{scroll-margin-top:170px}
+  .ch-apprend{font-size:13.5px;color:var(--muted);margin:-8px 0 18px}
   .sec-head{display:flex;align-items:center;gap:12px;margin:38px 0 20px}
   .sec-head h2{font-family:var(--head);font-weight:700;font-size:16px;color:var(--ink);text-transform:uppercase;letter-spacing:.06em}
   .sec-head .rule{flex:1;height:1px;background:var(--line-2)}
@@ -54,13 +78,13 @@
   .node-source .ic{display:flex;justify-content:center;color:var(--blue);margin-bottom:8px}
   .node-source .nt{font-family:var(--head);font-weight:700;font-size:15px;color:var(--ink)}
   .node-source .ns{font-size:12.5px;color:var(--muted);margin-top:3px}
-  .varrow{display:flex;justify-content:center;color:var(--faint);padding:9px 0}
+  .varrow{display:flex;justify-content:center;color:var(--muted);padding:9px 0}
   .ia-hub{background:var(--blue);border-radius:14px;padding:22px 26px;text-align:center;
-    max-width:660px;margin:0 auto;box-shadow:0 10px 30px -12px rgba(37,99,235,.55)}
-  .ia-hub .k{font-family:var(--head);font-weight:900;font-size:23px;color:#fff;letter-spacing:-.02em;line-height:1}
-  .ia-hub .s{color:#ffffff;font-size:13.5px;margin-top:7px;letter-spacing:.01em}
+    max-width:660px;margin:0 auto;box-shadow:0 10px 30px -12px var(--ombre-ia)}
+  .ia-hub .k{font-family:var(--head);font-weight:900;font-size:23px;color:var(--surface);letter-spacing:-.02em;line-height:1}
+  .ia-hub .s{color:var(--surface);font-size:13.5px;margin-top:7px;letter-spacing:.01em}
   .ia-hub .tagm{display:inline-block;margin-top:13px;font-size:10.5px;font-weight:700;font-family:var(--head);
-    text-transform:uppercase;letter-spacing:.09em;color:#ffffff;background:rgba(255,255,255,.13);padding:4px 11px;border-radius:20px}
+    text-transform:uppercase;letter-spacing:.09em;color:var(--surface);background:var(--voile);padding:4px 11px;border-radius:20px}
   .dests{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:920px;margin:0 auto}
   .dest{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);
     padding:11px 14px;font-size:13px;color:var(--ink-2);font-weight:500;display:flex;align-items:center;gap:9px}
@@ -73,6 +97,10 @@
   .legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin:18px 0 0;justify-content:center}
   .legend span{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px}
   .legend i{width:11px;height:11px;border-radius:3px;display:inline-block}
+  /* Pastilles de la légende : couleurs en tokens, jamais en attribut style. */
+  .legend .sw-amber{background:var(--amber-fill);border:1px solid var(--amber-line)}
+  .legend .sw-crm{background:var(--crm-fill);border:1px solid var(--crm-line)}
+  .legend .sw-phase2{background:var(--green-fill);border:1px dashed var(--green-line)}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;align-items:start}
   .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:18px 18px 16px;display:flex;flex-direction:column}
   .card .chead{display:flex;align-items:center;gap:10px;padding-bottom:11px;border-bottom:1px solid var(--line);margin-bottom:13px}
@@ -83,41 +111,42 @@
   li{position:relative;padding-left:18px;font-size:13.5px;color:var(--ink-2);line-height:1.45}
   li::before{content:"";position:absolute;left:0;top:7px;width:7px;height:7px;border-radius:2px;background:var(--blue)}
   li small{display:block;color:var(--muted);font-size:11.5px;margin-top:2px}
-  .c-amber .pill{background:var(--amber-fill);color:var(--amber)} .c-amber li::before{background:var(--amber)} .c-amber .chead{border-color:var(--amber-line)}
+  .c-amber .pill{background:var(--amber-fill);color:var(--amber-solid)} .c-amber li::before{background:var(--amber)} .c-amber .chead{border-color:var(--amber-line)}
   .c-crm   .pill{background:var(--crm-fill);color:var(--crm)}     .c-crm li::before{background:var(--crm)}     .c-crm .chead{border-color:var(--crm-line)}
-  .c-teal  .pill{background:var(--teal-fill);color:var(--teal)}   .c-teal li::before{background:var(--teal)}   .c-teal .chead{border-color:var(--teal-line)}
+  .c-teal  .pill{background:var(--teal-fill);color:var(--teal-solid)}   .c-teal li::before{background:var(--teal)}   .c-teal .chead{border-color:var(--teal-line)}
   .c-indigo .pill{background:var(--indigo-fill);color:var(--indigo)} .c-indigo li::before{background:var(--indigo)} .c-indigo .chead{border-color:var(--indigo-line)}
   .c-green .pill{background:var(--green-fill);color:var(--green)}  .c-green li::before{background:var(--green)}  .c-green .chead{border-color:var(--green-line)}
   .c-green.card{border-style:dashed;border-color:var(--green-line)}
   .c-green .dir{color:var(--green);font-weight:600}
   .gband{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:22px}
-  .gstat{flex:1;min-width:175px;background:var(--blue);border-radius:12px;padding:18px 20px;color:#fff}
-  .gstat .v{font-family:var(--head);font-weight:900;font-size:27px;letter-spacing:-.02em;line-height:1}
-  .gstat .l{font-size:12.5px;color:#ffffff;margin-top:7px}
+  .gstat{flex:1;min-width:175px;background:var(--blue);border-radius:12px;padding:18px 20px;color:var(--surface)}
+  .gstat .v{font-family:var(--head);font-weight:900;font-size:27px;letter-spacing:-.02em;line-height:1;overflow-wrap:break-word}
+  .gstat .l{font-size:12.5px;color:var(--surface);margin-top:7px}
   .gstat.alt{background:var(--surface);border:1px solid var(--line-2);color:var(--ink)}
   .gstat.alt .v{color:var(--blue)} .gstat.alt .l{color:var(--muted)}
   .vcard{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:18px}
   .vh{display:flex;align-items:center;gap:9px;margin-bottom:12px}
-  .vdot{width:9px;height:9px;border-radius:3px;flex:none}
+  .vdot{width:9px;height:9px;border-radius:3px;flex:none;background:var(--blue)}
+  .vdot.d-amber{background:var(--amber)} .vdot.d-teal{background:var(--teal)} .vdot.d-indigo{background:var(--indigo)} .vdot.d-green{background:var(--green)}
   .vh h3{font-family:var(--head);font-weight:700;font-size:15px;color:var(--ink)}
   .tag2{margin-left:auto;font-family:var(--head);font-weight:700;font-size:9.5px;letter-spacing:.05em;text-transform:uppercase;padding:3px 8px;border-radius:5px;white-space:nowrap}
-  .tag-q{background:#eafaf2;color:#047857} .tag-c{background:#fff5e6;color:#b45309} .tag-k{background:var(--blue-50);color:var(--blue)}
+  .tag-q{background:var(--green-fill);color:var(--green)} .tag-c{background:var(--amber-fill);color:var(--amber-solid)} .tag-k{background:var(--blue-50);color:var(--blue)}
   .vcard .big{font-family:var(--head);font-weight:800;font-size:18px;color:var(--ink);letter-spacing:-.01em;line-height:1.25;margin-bottom:9px}
   .vcard .big span{color:var(--blue)}
   .vcard .mech{font-size:13px;color:var(--ink-2);line-height:1.45;margin-bottom:11px}
   .vcard .base{font-size:11.5px;color:var(--muted);border-top:1px dashed var(--line-2);padding-top:9px;line-height:1.45}
   .vcard .base b{color:var(--ink-2);font-weight:600;font-family:var(--head)}
-  .disclaimer{margin-top:18px;font-size:12px;color:var(--muted);background:#fcfcfd;border:1px solid var(--line);border-radius:10px;padding:13px 16px;line-height:1.55}
+  .disclaimer{margin-top:18px;font-size:12px;color:var(--muted);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:13px 16px;line-height:1.55}
   .disclaimer b{color:var(--ink-2);font-weight:600;font-family:var(--head)}
   .hypwrap{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;margin-bottom:18px}
   .hypwrap .hl{font-family:var(--head);font-weight:700;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-  .hypwrap .hl em{font-style:normal;font-weight:500;text-transform:none;letter-spacing:0;font-size:11.5px;color:var(--faint)}
+  .hypwrap .hl em{font-style:normal;font-weight:500;text-transform:none;letter-spacing:0;font-size:11.5px;color:var(--muted)}
   .hypgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
   .hyp label{display:block;font-size:11.5px;color:var(--muted);margin-bottom:4px}
   .hyp input{width:100%;font-family:var(--head);font-weight:700;font-size:15px;color:var(--ink);
     background:var(--bg);border:1px solid var(--line-2);border-radius:7px;padding:7px 10px;outline:none}
   .hyp input:focus{border-color:var(--blue)}
-  .hyp .u{font-size:10.5px;color:var(--faint);margin-top:3px}
+  .hyp .u{font-size:10.5px;color:var(--muted);margin-top:3px}
   .fixed-hyp{margin-top:12px;padding-top:11px;border-top:1px dashed var(--line-2);font-size:11.5px;color:var(--muted)}
   .fixed-hyp b{color:var(--ink-2);font-weight:600;font-family:var(--head)}
   .phase{display:flex;gap:6px;margin-bottom:18px;flex-wrap:wrap}
@@ -125,7 +154,7 @@
     background:var(--blue-50);border:1px solid var(--blue-100);color:var(--ink-2)}
   .ph b{display:block;font-family:var(--head);font-weight:700;font-size:11px;color:var(--blue);
     text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px}
-  .ph.build{background:#f5f6fa;border-color:var(--line-2)} .ph.build b{color:var(--muted)}
+  .ph.build{background:var(--bg);border-color:var(--line-2)} .ph.build b{color:var(--muted)}
   .roiwrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
   table.roi{width:100%;border-collapse:collapse;min-width:560px}
   .roi th,.roi td{padding:11px 16px;text-align:right;font-size:13.5px;border-bottom:1px solid var(--line)}
@@ -135,18 +164,29 @@
   .roi td:first-child{color:var(--muted);font-size:12.5px}
   .roi tr:last-child td{border-bottom:none}
   .roi td{font-variant-numeric:tabular-nums;color:var(--ink-2)}
-  .roi .net td{font-family:var(--head);font-weight:700;color:var(--ink);background:#fcfdff}
+  .roi .net td{font-family:var(--head);font-weight:700;color:var(--ink);background:var(--bg)}
   .roi .roir td{font-family:var(--head);font-weight:800;font-size:15px}
-  .roi td.neg{color:#b45309}.roi td.pos{color:#047857}
-  .roi th.proj,.roi td.proj{color:var(--faint);background:#fcfcfd}
+  .roi td.neg{color:var(--amber-solid)}.roi td.pos{color:var(--green)}
+  .roi th.proj,.roi td.proj{color:var(--muted);background:var(--bg)}
   .roi .roir td.proj{font-weight:700}
   .roi-stats{display:flex;gap:14px;flex-wrap:wrap;margin-top:16px}
   footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);
-    display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;font-size:11.5px;color:var(--faint)}
+    display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;font-size:11.5px;color:var(--muted)}
   footer b{color:var(--muted);font-weight:600}
   @media (max-width:760px){body{padding:28px 16px 48px}.ia-hub{padding:20px}}
-  @media print{body{padding:10mm;background:#fff}.card,.vcard,.gstat,.roiwrap,.hypwrap{break-inside:avoid}}
-@media(max-width:480px){table{display:block;overflow-x:auto;max-width:100%}}
+  /* Repli du tableau en cartes sous 900 px (socle, composants.md § 6) : chaque td porte son data-label. */
+  .roiwrap{overflow-x:visible}
+  @media screen and (max-width:900px){
+    .roiwrap{overflow-x:auto}
+    table.roi{min-width:0}
+    .roi th,.roi td{text-align:left}
+    table.repli-cartes thead{display:none}
+    table.repli-cartes tr{display:block;border:1px solid var(--line);border-radius:8px;margin:0 0 12px;padding:8px 12px;break-inside:avoid}
+    table.repli-cartes td{display:grid;grid-template-columns:minmax(9ch,38%) 1fr;gap:8px;border:0;padding:4px 0}
+    table.repli-cartes td::before{content:attr(data-label);font-weight:700;color:var(--muted)}
+    table.repli-cartes td:not([data-label])::before{content:none}
+  }
+  @media print{body{padding:10mm;background:var(--surface)}.card,.vcard,.gstat,.roiwrap,.hypwrap{break-inside:avoid}}
 </style>
 </head>
 <body>
@@ -169,8 +209,22 @@
     <p class="lead">{{LEAD_2_3_PHRASES — si brique n>1, rappeler le socle partagé}}</p>
   </div>
 
+  <!-- L25 : sommaire, une entrée par chapitre avec son annonce .toc-d (12 caractères au moins). -->
+  <nav class="toc colle" aria-label="Sommaire">
+    <ol>
+      <li><a href="#sec-flux">En un coup d'œil<span class="toc-d">Le flux de la source au moteur, puis aux destinations.</span></a></li>
+      <li><a href="#sec-fonctions">Les fonctionnalités<span class="toc-d">Les familles de fonctions, avec leur direction ou destination.</span></a></li>
+      <li><a href="#sec-gains">Estimation des gains<span class="toc-d">Les chiffres clés et chaque levier, avec la base du chiffre.</span></a></li>
+      <li><a href="#sec-roi">Proposition de ROI<span class="toc-d">Les hypothèses modifiables et le cumul des gains sur 24 mois.</span></a></li>
+    </ol>
+  </nav>
+
+  <main>
+
   <!-- ============ SECTION 1 : FLUX ============ -->
+  <section id="sec-flux">
   <div class="sec-head"><span class="n">1</span><h2>{{La brique|Le module}} en un coup d'œil</h2><span class="rule"></span></div>
+  <p class="ch-apprend">Vous apprenez ici d'où partent les données, ce que traite le moteur et où le résultat arrive.</p>
 
   <div class="entry">
     <div class="node-source">
@@ -180,8 +234,8 @@
     </div>
   </div>
 
-  <div class="varrow" aria-hidden="true">
-    <svg width="20" height="30" viewBox="0 0 20 30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v20"/><path d="m4 16 6 6 6-6"/></svg>
+  <div class="varrow">
+    <svg role="img" aria-label="est traité par" width="20" height="30" viewBox="0 0 20 30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v20"/><path d="m4 16 6 6 6-6"/></svg>
   </div>
 
   <div class="ia-hub">
@@ -190,8 +244,8 @@
     <div class="tagm">Supervision humaine — {{FORMULATION_HITL}}</div>
   </div>
 
-  <div class="varrow" aria-hidden="true">
-    <svg width="20" height="30" viewBox="0 0 20 30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v20"/><path d="m4 16 6 6 6-6"/></svg>
+  <div class="varrow">
+    <svg role="img" aria-label="alimente" width="20" height="30" viewBox="0 0 20 30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v20"/><path d="m4 16 6 6 6-6"/></svg>
   </div>
 
   <div class="dests">
@@ -205,13 +259,16 @@
 
   <div class="legend">
     <!-- Adapter aux couleurs réellement utilisées dans les cartes ci-dessous -->
-    <span><i style="background:#fffbeb;border:1px solid #fde9c8"></i>{{LIBELLE_AMBRE}}</span>
-    <span><i style="background:#eff6ff;border:1px solid #cfe0fb"></i>{{LIBELLE_BLEU}}</span>
-    <span><i style="background:#f2fcf5;border:1px dashed #cfeedd"></i>Phase 2</span>
+    <span><i class="sw-amber"></i>{{LIBELLE_AMBRE}}</span>
+    <span><i class="sw-crm"></i>{{LIBELLE_BLEU}}</span>
+    <span><i class="sw-phase2"></i>Phase 2</span>
   </div>
+  </section>
 
   <!-- ============ SECTION 2 : FONCTIONNALITÉS ============ -->
+  <section id="sec-fonctions">
   <div class="sec-head"><span class="n">2</span><h2>Les fonctionnalités</h2><span class="rule"></span></div>
+  <p class="ch-apprend">Vous apprenez ici ce que la solution fait concrètement, famille par famille.</p>
 
   <div class="grid">
     <!-- DUPLIQUER .card par famille (4 à 6). Classes couleur : c-amber, c-crm, c-indigo, c-teal, c-green (phase 2, pointillés). -->
@@ -225,9 +282,12 @@
       </ul>
     </div>
   </div>
+  </section>
 
   <!-- ============ SECTION 3 : GAINS ============ -->
+  <section id="sec-gains">
   <div class="sec-head"><span class="n">3</span><h2>Estimation des gains</h2><span class="rule"></span></div>
+  <p class="ch-apprend">Vous apprenez ici d'où viennent les gains, leur ordre de grandeur et ce qui reste à calibrer.</p>
 
   <div class="gband">
     <div class="gstat"><div class="v">{{CHIFFRE_CLE_1}}</div><div class="l">{{LIBELLE_1}}</div></div>
@@ -239,15 +299,18 @@
     <!-- DUPLIQUER .vcard (6 idéalement). Tags obligatoires selon nature du chiffre :
          tag-q "Quantifié" (volumes atelier) · tag-c "À calibrer" (hypothèse) · tag-k "Indicateur cible" (KPI, jamais d'euros inventés) -->
     <div class="vcard">
-      <div class="vh"><span class="vdot" style="background:#2563EB"></span><h3>{{LEVIER}}</h3><span class="tag2 tag-q">Quantifié</span></div>
+      <div class="vh"><span class="vdot"></span><h3>{{LEVIER}}</h3><span class="tag2 tag-q">Quantifié</span></div>
       <div class="big">{{CHIFFRE}} <span>{{MOT_ACCENT}}</span></div>
       <div class="mech">{{MECANISME_1_PHRASE}}</div>
       <div class="base"><b>Base :</b> {{SOURCE_DU_CHIFFRE — volumes atelier, hypothèses}}</div>
     </div>
   </div>
+  </section>
 
   <!-- ============ SECTION 4 : ROI ============ -->
+  <section id="sec-roi">
   <div class="sec-head"><span class="n">4</span><h2>Proposition de ROI — 3, 6 et 12 mois</h2><span class="rule"></span></div>
+  <p class="ch-apprend">Vous apprenez ici ce que la solution rapporte et coûte, mois après mois, avec vos propres chiffres.</p>
 
   <div class="hypwrap">
     <div class="hl">Hypothèses de travail <em>— champs modifiables : à calibrer en séance avec vos chiffres réels</em></div>
@@ -268,13 +331,13 @@
   </div>
 
   <div class="roiwrap">
-    <table class="roi">
+    <table class="roi repli-cartes">
       <thead><tr><th>Cumul</th><th>3 mois</th><th>6 mois</th><th>12 mois</th><th class="proj">24 mois (proj.)</th></tr></thead>
       <tbody>
-        <tr><td>Gains cumulés</td><td id="g3"></td><td id="g6"></td><td id="g12"></td><td class="proj" id="g24"></td></tr>
-        <tr><td>Coûts cumulés (build + run)</td><td id="c3"></td><td id="c6"></td><td id="c12"></td><td class="proj" id="c24"></td></tr>
-        <tr class="net"><td>Net cumulé</td><td id="n3"></td><td id="n6"></td><td id="n12"></td><td class="proj" id="n24"></td></tr>
-        <tr class="roir"><td>ROI</td><td id="r3"></td><td id="r6"></td><td id="r12"></td><td class="proj" id="r24"></td></tr>
+        <tr><td data-label="Cumul">Gains cumulés</td><td id="g3" data-label="3 mois"></td><td id="g6" data-label="6 mois"></td><td id="g12" data-label="12 mois"></td><td class="proj" id="g24" data-label="24 mois (proj.)"></td></tr>
+        <tr><td data-label="Cumul">Coûts cumulés (build + run)</td><td id="c3" data-label="3 mois"></td><td id="c6" data-label="6 mois"></td><td id="c12" data-label="12 mois"></td><td class="proj" id="c24" data-label="24 mois (proj.)"></td></tr>
+        <tr class="net"><td data-label="Cumul">Net cumulé</td><td id="n3" data-label="3 mois"></td><td id="n6" data-label="6 mois"></td><td id="n12" data-label="12 mois"></td><td class="proj" id="n24" data-label="24 mois (proj.)"></td></tr>
+        <tr class="roir"><td data-label="Cumul">ROI</td><td id="r3" data-label="3 mois"></td><td id="r6" data-label="6 mois"></td><td id="r12" data-label="12 mois"></td><td class="proj" id="r24" data-label="24 mois (proj.)"></td></tr>
       </tbody>
     </table>
   </div>
@@ -287,6 +350,7 @@
 
   <p class="disclaimer"><b>Méthode.</b> {{2_3_PHRASES — composition des gains, variable décisive, éventuel audit flash}}.
   Estimations indicatives, sans engagement de résultat.</p>
+  </section>
 
   <script>
     function fE(x){return new Intl.NumberFormat('fr-FR',{maximumFractionDigits:0}).format(Math.round(x))+'\u00A0€'}
@@ -329,6 +393,8 @@
     }
     calcROI();
   </script>
+
+  </main>
 
   <footer>
     <span><b>Digit-AI</b> · L'IA à taille humaine</span>

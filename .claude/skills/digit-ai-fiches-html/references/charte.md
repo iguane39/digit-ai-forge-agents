@@ -25,6 +25,12 @@ Tokens propres aux fiches, absents du socle (à déclarer dans le `:root` de la 
 |---|---|---|
 | `--ink-2` | `#334155` | Texte courant, un cran sous `--ink` |
 | `--indigo` (+ `-fill`, `-line`) | `#5b53d6` | Famille fonctionnelle supplémentaire |
+| `--line-2`, `--blue-700`, `--blue-50`, `--blue-100` | `#d6def0`, `#1d4ed8`, `#eff6ff`, `#ffffff` | Filet marqué, texte bleu, fond bleu clair, bordure des zones |
+| `--crm` (+ `-fill`, `-line`) | `#2563EB` | Destination CRM (schéma fonctionnel) |
+| `--voile`, `--ombre-ia` | `rgba(15,23,42,.22)`, `rgba(37,99,235,.55)` | Étiquette sur le moteur IA et ombre du moteur (schéma fonctionnel) |
+
+Les valeurs de `--amber`, `--teal`, `--muted` et `--faint` sont celles du socle, sans variante de fiche.
+Pour du texte, `--faint` (2,5:1 sur `--bg`) ne convient pas : le texte secondaire se pose sur `--muted`.
 
 Interdits : Syne, autres palettes que celle du socle, thème sombre imposé.
 
@@ -56,6 +62,9 @@ Interdits : Syne, autres palettes que celle du socle, thème sombre imposé.
 
 ## SVG réutilisables (stroke `currentColor`)
 
+Nommer chaque SVG à la copie : `aria-hidden="true"` quand le texte voisin dit déjà le flux (`.fl`, `.looplabel`),
+`role="img"` et `aria-label="puis"` (ou « alimente », « est traité par ») pour une flèche de séquence (`.parr`, `.varrow`).
+
 Flèche bas (varrow/flowband) :
 ```html
 <svg width="11" height="13" viewBox="0 0 11 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 1v10"/><path d="m1.5 7.5 4 4 4-4"/></svg>
@@ -74,8 +83,11 @@ Enveloppe / document (icône `.node-source .ic`) : rect+chevron mail ou feuille+
 
 ## Règles de mise en page
 
-- Une seule échelle de page : `.wrap{max-width:1120px}`, padding body `40px 24px 64px`.
-- Responsive : `@media (max-width:760px)` — les `.parr` pivotent à 90°, les `.pipe` passent en colonne.
+- Largeur libre : `.wrap{max-width:var(--w)}` avec `--w:clamp(75vw,1680px,92vw)` (règle L2 du socle), padding body `40px 24px 64px`. Jamais un `max-width` en px sur le conteneur.
+- Sommaire : `<nav class="toc colle" aria-label="Sommaire">` avec une entrée et une annonce `.toc-d` par chapitre (L25), chaque chapitre dans une `<section id>` qui ouvre sur un `.ch-apprend` (L7).
+- Responsive : `@media (max-width:760px)` — les `.parr` passent en colonne (la flèche pivote seule, jamais son bloc), les `.pipe` aussi ; les tableaux se replient en cartes sous 900 px (`repli-cartes`, un `data-label` par cellule).
 - Print : `@media print` avec `break-inside:avoid` sur cartes/zones/tableaux — toute fiche doit être imprimable en PDF propre.
-- Aucune requête réseau au chargement (règle A1 du socle) : tout (CSS, JS) vit dans le fichier, les polices
-  retombent sur la pile système. Écart connu : les gabarits embarquent encore un lien Google Fonts (Roboto, DM Sans), à retirer à la prochaine révision des gabarits.
+- Couleurs : jamais en dur dans un attribut `style` ni dans une règle ; les pastilles de légende sont des classes (`.sw-*`), le texte ambre ou teal se pose sur `--amber-solid` ou `--teal-solid` (les `--amber` et `--teal` du socle sont des fonds, des filets et des puces, trop clairs pour du texte).
+- SVG : un SVG décoratif porte `aria-hidden="true"`, un SVG qui informe (flèche de séquence) porte `role="img"` et un `aria-label` (K13a).
+- Aucune requête réseau au chargement (règle A1 du socle) : tout (CSS, JS) vit dans le fichier. Les polices de la charte (Montserrat, Inter) s'affichent si elles sont installées, Roboto et DM Sans restent en premier repli, puis la pile système : comme le boilerplate du socle, les gabarits ne portent ni `@font-face` ni lien vers un service de polices.
+- Les deux gabarits sont à trous : `{{INDICE_VERSION}}` au titre (A4) et les `{{PLACEHOLDER}}` (L11) sont exemptés par nom de fichier au registre `EXEMPTIONS_DECLAREES` de `check_html.py` ; la fiche produite n'est pas exemptée et se juge en entier.

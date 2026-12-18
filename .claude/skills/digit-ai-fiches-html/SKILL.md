@@ -2,7 +2,7 @@
 name: digit-ai-fiches-html
 description: Génère des fiches HTML chartées Digit-AI en deux gabarits — schéma fonctionnel & ROI (flux source→moteur IA→destinations, familles de fonctionnalités, estimation des gains, simulateur ROI paramétrable en JS) et fiche architecture (principe directeur, schéma en zones, arbitrages structurants, tableau de décisions, risques, argumentaire dirigeant). Hérite de la charte et des tokens du socle digit-ai-page-html (polices, couleurs, thème clair), applique la convention de nommage et le versioning par itérations. Déclencher dès qu'une fiche HTML, un schéma fonctionnel, une fiche architecture ou une page de gains/ROI est demandée pour un client ou prospect Digit-AI, ou pour modifier une fiche existante de ce type. Use when the user asks for a Digit-AI HTML fiche, functional schema, architecture page, or gains/ROI page for a client or prospect, or to iterate on an existing one. Ne pas déclencher pour les présentations PowerPoint (digit-ai-pptx) ni les diagnostics de prospection (digit-ai-prospection).
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Fiches HTML Digit-AI — fonctionnalités & architectures
@@ -97,3 +97,9 @@ Il ne garde que les tokens propres aux fiches, dans `references/charte.md`.
 Skill Digit-AI repris des skills synchronisés du compte le 17/12/2026 (TF-3264), jusque-là absent
 de toute forge. Retiré à la reprise : le nom du client réel des exemples, le chemin et l'outil propres
 à l'interface web de claude.ai, les valeurs de charte dupliquées du socle.
+
+**1.1.0 (18/12/2026, TF-3277).** Les deux gabarits passent sur la charte et les tokens du socle : plus de lien Google Fonts
+(règle A1), familles `--head` / `--sans` du socle, largeur libre (L2), `--amber`, `--teal`, `--muted` et `--faint` aux valeurs du socle,
+couleurs en variables, SVG nommés (K13a), sommaire et chapeaux de chapitre (L25, L7), tableaux repliés en cartes sous 900 px.
+`check_html.py` du socle rend PASS sur les deux gabarits (exemptions A4 et L11 déclarées par nom de fichier) et `render_page.py` rend PASS.
+Les 6 captures de `templates/` sont refaites.
