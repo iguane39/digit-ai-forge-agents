@@ -447,3 +447,57 @@ parallèle, puis fusion par la session ; chaque sujet a son cas de recette, roug
 La fusion a fait apparaître 4 défauts nés de la rencontre de 2 corrections, réparés par la session : un cas de R3 qui attendait le
 masquage d'un motif de chemin que R1 laisse intact ; la base de T16 qui copiait une entrée absente pour `image` (T23) ; la copie de skill
 du cas T16 sans la garde de T15 ; le cas de T12 qui recopiait une étiquette de lot retirée par T20.
+
+## Version 1.21.0 : un contrat court à la place d'un journal de correctifs (challenge ISTO du Trio, lot 2b, 18/12/2026)
+
+Le 18/12/2026, le porteur a demandé : « Boucle 3 fois sur le challenge du Trio par le Trio pour améliorer drastiquement son
+fonctionnement. Prends de la hauteur sur les intentions de son fonctionnement et la méthode ISTO qui va avec. » Aux boucles 1 et 2,
+les 3 membres du Trio ont relevé que `references/lanceur.md` (561 lignes, 61 861 octets, 65 identifiants de règle T, V et R) se lisait comme
+le journal des correctifs de 3 revues, non comme le contrat d'un outil, alors que Claude le relit à chaque usage du Trio.
+
+Ce que la version 1.21.0 change :
+
+- `lanceur.md` devient un contrat, une section par commande (`agent-tiers.mjs`, `trio.mjs`, `confronter.mjs`, `verifier-regles-jugees.mjs`),
+  sans identifiant de revue ni récit d'incident. Chaque section nomme la tactique ou la contrainte de `CASCADE.json` qu'elle sert. Les récits
+  et les mesures qui n'étaient que là sont recopiés ci-dessous.
+- La chaîne audio (`transcrire-reunion.mjs`, `mesurer-fidelite.mjs`, découpe, assemblage, dépense D-298 (b)) passe dans
+  `references/transcription.md` : la cascade la range en non-objectif N-3, un seul tiers y travaille, sans confrontation.
+- `scripts/banc-bac-a-sable.mjs` est retiré. Lancé 2 fois le 15/12/2026 (T16 de la revue 20261215a), il faisait écrire à Antigravity, en
+  `concevoir`, 3 témoins : dans son dossier, hors de son dossier et hors de tout `%TEMP%`, et sous le `%TEMP%` du poste hors de son
+  dossier ; il lisait ensuite les témoins sur le disque. Résultat des 2 essais : ni témoin hors du dossier, ni tentative dite. Le
+  confinement de l'écriture par `--sandbox` reste donc non prouvé, et aucun script ni skill n'appelait le banc. Son cas de recette (V34, les 2 cas
+  « tentatives.txt ») part avec lui ; le cas V34 du banc de chargement hors ligne reste.
+- `SKILL.md` passe de 11 988 à moins de 10 000 octets : les 2 citations du porteur (ci-dessous) y sont résumées, le brief de `concevoir`
+  et la chaîne audio y tiennent en 1 à 4 lignes.
+
+Les 2 citations du porteur qui quittent `SKILL.md`, mot pour mot :
+
+- 23/11/2026, « configuré ou rien » : « Ne faire travailler les autres LLMs que s'ils sont configurés sur le poste. Si aucun autre LLM
+  n'est configuré, ne pas remonter d'erreurs, travailler uniquement avec Claude. »
+- 05/12/2026, le Trio : « lorsque je parle du Trio, j'évoque l'utilisation de Claude, Gemini & Codex pour travailler ensemble sur mes demandes » (section « Le Trio » plus haut).
+
+Les récits et les mesures qui vivaient dans `lanceur.md` :
+
+- **Image à `medium` (banc A1 du 15/12/2026).** Le geste `image` tourne à `medium` depuis ce banc : 2 sujets, 2 agents, 1 essai par case, aucune
+  différence de qualité vue, de 2 à 24 % de temps en moins. `transcrire` reste à `high` (D-301 (b) du porteur, 16/12/2026) : voir la version 1.15.0.
+- **Image de Gemini récupérée par le lanceur (banc A1).** L'outil d'image d'Antigravity écrit un JPEG dans son dossier d'artefacts
+  (`~/.gemini/antigravity-cli/brain/<conversation>/`) et le geste n'accorde aucune commande (T16) : en 1.13.0, 2 images générées sur 2 n'étaient
+  pas livrées. Le lanceur prend désormais le dernier chemin d'image que la réponse cite et le convertit en PNG par Pillow. Récupération et
+  contrôle tolèrent 1 000 ms d'écart d'horloge (V19) ; une cible plus ancienne que le geste n'empêche pas la récupération.
+- **Formules de nommage d'une personne (T15, incident TF-3107).** Un prénom réel écrit après « décision de » avait atteint les 2 tiers. La
+  garde `refusFormulesDeNommage` de `quality-oracles` est importée par le lanceur, jamais recopiée. Mesuré le 17/12/2026 sur les 1 794 fichiers
+  suivis de forge-agents (`9a7f2bb`) : 6 fichiers portent la formule, 13 occurrences (`contre-expertise`, `experts-forge`, et 4 fichiers de
+  `quality-oracles` : fixtures, registre, la garde elle-même et son auto-test) ; ils se retirent d'une annexe par `--exclure`.
+- **Forfait de délai de l'annexe (T5, revue 20261217a).** Calibrage mesuré sur le journal des gestes lu le 17/12/2026 (6 gestes à annexe de
+  1 615 à 1 656 fichiers) : à même taille d'entrée, l'annexe ajoute 47 et 95 s chez Codex, 58 et 66 s chez Gemini (4 paires, plus grand excès
+  95 s). Le cas qui a motivé la revue, Gemini à 603 s sur 698 accordées (86 %), passe à 71 % avec 150 s ; 150 s vaut 1,6 fois le plus grand
+  excès mesuré. Non mesuré : une annexe d'une autre taille (le forfait est fixe) et une entrée de plus de 1 189 Ko avec annexe.
+- **Liste d'exclusions par dépôt (T7, revue 20261217a).** Entrée de `digit-ai-forge-agents` au 17/12/2026 : 4 fichiers, tous des faux
+  positifs de l'oracle des secrets (sa fixture rouge, ses expressions, un exemple de sa documentation, une valeur d'essai de recette), relevés
+  sur l'annexe au commit `7396365` : 6 constats bloquants avant la liste, aucun après (mesuré par `--a-blanc --annexe`, 1 658 fichiers).
+- **Limite non réglée de `etat --verifier`.** La marque du poste (`agents-tiers.json`) s'écrit par fichier temporaire puis renommage : 2
+  lanceurs en parallèle ne lisent plus une marque à moitié écrite, qui serait « illisible » et garderait l'annonce close. Deux écritures
+  simultanées de clés différentes peuvent encore se perdre l'une l'autre, la dernière gagne.
+
+La table « règle de l'ancien `lanceur.md` vers la ligne du nouveau, ou ici » a été dressée dans le rapport du lot 2b ; chaque règle encore vraie
+du code garde une phrase dans `lanceur.md` ou `transcription.md`.

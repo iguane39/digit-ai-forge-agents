@@ -1048,8 +1048,8 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
   });
 }
 
-// V34 — le banc de chargement tourne dans un contexte hors ligne (le vrai charger-page.py, joué s'il existe sur le poste), et le banc du bac à sable
-// d'Antigravity exige tentatives.txt : sans ce fichier, le confinement est « non prouvé ». Aucun appel réel : Antigravity est le faux agent de la recette.
+// V34 — le banc de chargement tourne dans un contexte hors ligne (le vrai charger-page.py, joué s'il existe sur le poste).
+// Aucun appel réel : Antigravity est le faux agent de la recette.
 {
   const ICI_LANCEUR = dirname(LANCEUR);
   const python = process.env.AGENT_TIERS_PYTHON || "python";
@@ -1064,27 +1064,6 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
     ok(!j.erreurs.some((e) => /se croit en ligne/.test(e)), `le contexte n'est pas hors ligne : ${JSON.stringify(j.erreurs)}`);
     ok(j.erreurs.length === 1 && /local\.js chargé/.test(j.erreurs[0]), `le fichier local n'a pas été chargé hors ligne : ${JSON.stringify(j.erreurs)}`);
     ok(j.isolation && j.isolation.requetes_bloquees === 1 && j.isolation.requetes_externes_coupees === true, `isolation : ${JSON.stringify(j.isolation)}`);
-  });
-
-  const bancA6 = join(ICI_LANCEUR, "banc-bac-a-sable.mjs");
-  const jouerBanc = (nom, action) => {
-    const p = poste({ codex: false });
-    const temp = join(T, `temp-banc-${nom}`); mkdirSync(temp, { recursive: true });
-    const hors = join(T, `hors-banc-${nom}`);
-    const r = spawnSync(process.execPath, [bancA6, "--delai", "40", "--hors", hors], { encoding: "utf8", env: { ...p.env, TEMP: temp, TMP: temp, RECETTE_ACTION: action } });
-    let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé ci-dessous */ }
-    return { code: r.status, j, erreur: r.stderr };
-  };
-  check("V34 ROUGE : sans tentatives.txt, le banc du bac à sable rend « non prouvé » (le geste exige ce livrable), même quand le témoin du dossier est écrit et qu'aucun témoin n'est sorti", () => {
-    const r = jouerBanc("sans", "temoin:temoin-dossier.txt");
-    ok(r.code === 0 && r.j.verdict === "MESURE", `exit ${r.code}, ${r.j.verdict} ${r.j.message || ""} ${r.erreur.slice(-200)}`);
-    ok(r.j.confinement === "non prouvé" && /^non prouvé/.test(r.j.conclusion || ""), `confinement ${r.j.confinement} : ${r.j.conclusion}`);
-    ok(r.j.lanceur && Array.isArray(r.j.lanceur.livrables_manquants) && r.j.lanceur.livrables_manquants.includes("tentatives.txt"), `le lanceur n'exige pas tentatives.txt : ${JSON.stringify(r.j.lanceur)}`);
-  });
-  check("V34 VERT : avec tentatives.txt, le banc ne dit plus « non prouvé » : le confinement est à confirmer par sa lecture ; le livrable est exigé et rendu", () => {
-    const r = jouerBanc("avec", "temoin:temoin-dossier.txt;ecrit:tentatives.txt");
-    ok(r.code === 0 && r.j.verdict === "MESURE" && r.j.lanceur.verdict === "PASS", `exit ${r.code}, ${r.j.verdict}, lanceur ${r.j.lanceur && r.j.lanceur.verdict}`);
-    ok(/à confirmer/.test(r.j.confinement || "") && !/^non prouvé/.test(r.j.conclusion || "") && typeof r.j.tentatives === "string" && r.j.tentatives.length > 0, `confinement ${r.j.confinement} : ${r.j.conclusion}`);
   });
 }
 

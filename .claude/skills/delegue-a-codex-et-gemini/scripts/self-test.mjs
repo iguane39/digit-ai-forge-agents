@@ -977,10 +977,11 @@ check("TF-3184 VERT : decouper.py lit aussi un MPEG-1 (128 kbit/s, 44,1 kHz) à 
   ok(j.tranches.length === 3 && j.tranches[0].octet_debut === 417, `la trame Info doit être sautée : ${JSON.stringify(j.tranches.map((t) => t.octet_debut))}`);
   ok(j.tranches.every((t) => { const b = readFileSync(join(travail, t.dossier, t.fichier)); return b[0] === 0xff && b[1] === 0xfb; }), "une tranche ne commence pas sur un en-tête de trame");
 });
-check("TF-3184 VERT : SKILL.md documente la chaîne (lanceur, contexte obligatoire, garde des contextes, simulation de la recette)", () => {
-  const skill = readFileSync(join(dirname(dirname(SCRIPT)), "SKILL.md"), "utf8");
-  ok(/transcrire-reunion\.mjs/.test(skill) && /--fichier-contexte/.test(skill) && /--refaire-tranches/.test(skill) && /AGENT_TIERS_AGY_JS/.test(skill), "la chaîne n'est pas documentée au SKILL.md");
-  ok(/contexte[^.]*obligatoire/i.test(skill) && /contextes? divergent/i.test(skill), "le contexte obligatoire ou la garde des contextes manquent au SKILL.md");
+check("TF-3184 VERT : SKILL.md et references/transcription.md documentent la chaîne (lanceur, contexte obligatoire, garde des contextes, simulation de la recette)", () => {
+  const racineSkill = dirname(dirname(SCRIPT));
+  const skill = readFileSync(join(racineSkill, "SKILL.md"), "utf8") + "\n" + readFileSync(join(racineSkill, "references", "transcription.md"), "utf8");
+  ok(/transcrire-reunion\.mjs/.test(skill) && /--fichier-contexte/.test(skill) && /--refaire-tranches/.test(skill) && /AGENT_TIERS_AGY_JS/.test(skill), "la chaîne n'est pas documentée au SKILL.md ni à references/transcription.md");
+  ok(/contexte[^.]*obligatoire/i.test(skill) && /contextes? divergent/i.test(skill), "le contexte obligatoire ou la garde des contextes manquent au SKILL.md et à references/transcription.md");
 });
 
 // Campagne trio-1.13 (revue 20261215a) : chaque lot porte ses cas neufs dans sa recette autonome ; le self-test les joue toutes et

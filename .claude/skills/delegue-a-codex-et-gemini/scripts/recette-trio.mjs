@@ -687,6 +687,7 @@ if (existsSync(DESIGN_REEL)) {
 const lireDoc = (f) => readFileSync(join(SKILL, f), "utf8").replace(/\r\n/g, "\n");
 const SKILL_MD = lireDoc("SKILL.md"), LANCEUR_MD = lireDoc(join("references", "lanceur.md"));
 const INSTALLER_MD = lireDoc(join("references", "installer-codex-et-gemini.md")), HISTORIQUE_MD = lireDoc(join("references", "historique.md"));
+const TRANSCRIPTION_MD = lireDoc(join("references", "transcription.md"));
 check("T26 ROUGE→VERT : SKILL.md pèse moins de 12 000 octets et porte la table « verdict, cause, geste de Claude » ; un texte de 28 317 octets est refusé", () => {
   const leger = (t) => Buffer.byteLength(t, "utf8") < 12000;
   ok(!leger("x".repeat(28317)), "le prédicat accepte 28 Ko : le rouge ne prouve rien");
@@ -723,14 +724,14 @@ check("T29 ROUGE→VERT : la procédure d'installation et SKILL.md disent la mê
   ok(/--verifier/.test(INSTALLER_MD) && /Logged in using an API key/.test(INSTALLER_MD), "la procédure ne dit pas que la vérification du poste refuse une connexion par clé");
 });
 check("Documentation : chaque ajout des lots v1, v2 et a, et des T8, T12 à T18, est nommé dans SKILL.md ou references/lanceur.md", () => {
-  const DOCS = SKILL_MD + "\n" + LANCEUR_MD;
+  const DOCS = SKILL_MD + "\n" + LANCEUR_MD + "\n" + TRANSCRIPTION_MD;
   const attendus = [
     [/trio\.mjs/, "commande trio (T13)"], [/voie par défaut d'une demande au Trio/, "trio, voie par défaut"],
     [/confronter\.mjs/, "confronter (T8)"], [/sous A, B, C/, "variantes sous A, B, C (T8)"], [/défaut grave écarté par Claude remonte au porteur/, "grave écarté remonté (T8)"],
     [/tableau d'arbitrage/, "tableau d'arbitrage (T8)"], [/remède par défaut/, "--pseudonymes, remède par défaut (T12)"],
     [/agents-tiers-journal\.jsonl/, "journal des gestes (T14)"], [/AGENT_TIERS_JOURNAL=0/, "journal coupé (T14)"],
     [/etat \[--verifier\]/, "etat --verifier (T15)"], [/Consigne par fichier/, "consigne par fichier (T9)"], [/Contrôle strict des options/, "contrôle strict (T20)"],
-    [/banc-bac-a-sable\.mjs[^)]*2 essais/, "mesure du banc (T16), reportée par la session"], [/commandes pour `concevoir` seul/, "moindre privilège d'Antigravity (T16)"],
+    [/`--sandbox` : non prouvé/, "confinement de l'écriture non prouvé (T16, le banc est retiré)"], [/commandes pour `concevoir` seul/, "moindre privilège d'Antigravity (T16)"],
     [/verifier-extraits/, "geste verifier-extraits"], [/joue lui-même `render_page\.py` et `run-oracles-design\.mjs`/, "oracles de design côté pilote (T18)"],
     [/oracles_design/, "verdict oracles_design"], [/verifier-regles-jugees\.mjs/, "vérificateur des règles jugées (T18)"],
     [/preuve de lecture/, "preuve de lecture (T1)"], [/livrable déclaré manquant/, "livrables manquants (T3)"], [/PNG/, "image PNG (T3)"],
@@ -749,7 +750,7 @@ check("Documentation : chaque ajout des lots v1, v2 et a, et des T8, T12 à T18,
 check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaque ajout de la campagne trio-1.14 documenté", () => {
   ok(!/sans que l'auteur de ce fichier ait vu leur code/.test(LANCEUR_MD), "lanceur.md avoue encore une doc écrite sans voir le code");
   ok(!/\(lots? v[12]|lot v[12]\)|\(lot a\)|interface \d/.test(LANCEUR_MD), "lanceur.md garde des marques internes de lot ou d'interface");
-  const DOCS = SKILL_MD + "\n" + LANCEUR_MD;
+  const DOCS = SKILL_MD + "\n" + LANCEUR_MD + "\n" + TRANSCRIPTION_MD;
   const attendus = [
     [/delai_atteint/, "délai atteint (V7)"], [/1 s par 4 Ko/, "délai de relire selon la taille (V3)"], [/preuves_lecture/, "preuve de lecture par contenu (V4)"],
     [/15 caractères/, "extraits de 15 caractères (V6)"], [/livrables_inchanges/, "livrable inchangé (V2)"], [/aveu_erreur/, "aveu d'erreur (V7)"],
