@@ -2,21 +2,22 @@
   "objet": "Délais des sous-recettes que self-test.mjs joue (TF-3289). Un délai atteint est un verdict non prononcé, jamais un FAIL d'assertion. SELF_TEST_DELAI_FACTEUR multiplie tous les délais.",
   "mesure": {
     "date": "2026-12-18",
-    "source": "tentative de mesure de chaque sous-recette seule, par l'agent du lot tf-l3a (campagne TF-3283 à TF-3289) : recette-verdicts.mjs n'avait pas fini après 45 min (10:27 à 11:12) et la mesure a été arrêtée par PID ; les 5 autres sous-recettes n'ont pas été jouées. Chiffres rapportés (non rejoués) : recette-lancement.mjs environ 13 min en parallèle de 2 autres recettes (agent du lot trio-l2g, 17/12/2026), self-test.mjs entier 1 h 31 (agent du lot trio-l2f, 17/12/2026).",
-    "charge_du_poste": "au plafond de 8 tâches du poste (processus-par-pid.mjs, FORGE_TACHES_MAX) et une porte de version stable de la Factory en cours, jusqu'à 11:45 le 18/12/2026 : aucune durée n'a pu être mesurée seule.",
-    "a_refaire": "après 11:45, une sous-recette à la fois : `node scripts/self-test.mjs` imprime désormais la durée de chaque sous-recette sur sa ligne (« N s sur M s accordées ») ; reporter ces durées en mesure_s et ramener delai_s à marge.facteur fois mesure_s."
+    "source": "durées imprimées par `node scripts/self-test.mjs --exiger tout` sur la version 1.22.0 (branche tf-fusion4 de forge-agents, commit 4a7aaad), joué de 14:08:30 à 14:34:38 le 18/12/2026 : le self-test joue ses 6 sous-recettes l'une après l'autre, chacune seule de son skill, 0 FAIL sur l'ensemble.",
+    "charge_du_poste": "porte de version stable de la Factory finie avant 14:01 ; d'autres sessions Claude Code restaient ouvertes sur le poste, leur charge n'a pas été relevée. Une seule mesure : la variance entre un poste au repos et un poste chargé reste inconnue.",
+    "a_refaire": "quand 3 mesures existent, dont une sous charge déclarée : reporter la plus longue en mesure_s et revoir marge.facteur."
   },
   "marge": {
     "facteur": 3,
-    "motif": "facteur posé faute de mesure de la variance d'une même recette entre un poste au repos et un poste chargé (17/12/2026 : 900 s ont suffi au repos et manqué sous 7 recettes parallèles, écart non chiffré) ; à revoir quand 3 mesures seules existent."
+    "plancher_s": 300,
+    "motif": "facteur posé faute de mesure de la variance d'une même recette entre un poste au repos et un poste chargé (17/12/2026 : 900 s ont suffi au repos et manqué sous 7 recettes parallèles, écart non chiffré) ; chaque délai vaut le plus grand de 3 fois la mesure et du plancher de 300 s, arrondi à la minute supérieure : une recette de 19 s ne doit pas tomber en délai atteint pour un poste chargé une minute."
   },
   "defaut_s": 3600,
   "recettes": {
-    "recette-verdicts.mjs": { "mesure_s": null, "provenance": "non mesurée seule : plus de 2700 s sous charge (arrêtée à 45 min sans avoir fini)", "delai_s": 7200 },
-    "recette-lancement.mjs": { "mesure_s": null, "provenance": "non mesurée seule : environ 780 s en parallèle de 2 autres recettes (rapporté le 17/12/2026, non rejoué)", "delai_s": 3600 },
-    "recette-chaine-audio.mjs": { "mesure_s": null, "provenance": "non mesurée : aucune durée connue", "delai_s": 3600 },
-    "recette-trio.mjs": { "mesure_s": null, "provenance": "non mesurée : aucune durée connue", "delai_s": 3600 },
-    "recette-confronter.mjs": { "mesure_s": null, "provenance": "non mesurée : aucune durée connue", "delai_s": 3600 },
-    "recette-integration.mjs": { "mesure_s": null, "provenance": "non mesurée : aucune durée connue", "delai_s": 3600 }
+    "recette-verdicts.mjs": { "mesure_s": 294, "provenance": "mesurée le 18/12/2026 dans self-test --exiger tout (94 PASS, 0 FAIL)", "delai_s": 900 },
+    "recette-lancement.mjs": { "mesure_s": 386, "provenance": "mesurée le 18/12/2026 dans self-test --exiger tout (128 PASS, 0 FAIL)", "delai_s": 1200 },
+    "recette-chaine-audio.mjs": { "mesure_s": 244, "provenance": "mesurée le 18/12/2026 dans self-test --exiger tout (46 PASS, 0 FAIL)", "delai_s": 780 },
+    "recette-trio.mjs": { "mesure_s": 111, "provenance": "mesurée le 18/12/2026 dans self-test --exiger tout (74 PASS, 0 FAIL)", "delai_s": 360 },
+    "recette-confronter.mjs": { "mesure_s": 19, "provenance": "mesurée le 18/12/2026 dans self-test --exiger tout (33 PASS, 0 FAIL)", "delai_s": 300 },
+    "recette-integration.mjs": { "mesure_s": 280, "provenance": "mesurée le 18/12/2026 dans self-test --exiger tout (42 PASS, 0 FAIL)", "delai_s": 840 }
   }
 }
