@@ -743,7 +743,10 @@ const commandeVariantes = livrablesDesTiers.length
 // l'arbitrage et la confrontation sous le dossier de travail, et la demande de trio-etat.json passée à confronter.mjs, qui l'inscrit dans la ligne du
 // journal d'arbitrage : cette ligne se relie ainsi au journal des gestes, qui porte la même demande (V25), sans que Claude recopie l'identifiant.
 const fichierArbitrage = join(travail, "arbitrage.json"), fichierConfrontation = join(travail, "confrontation.json");
-const cloture = geste === "relire" && rendus.length ? {
+// Lot 2a du challenge ISTO (STR-3, changement 7) : rien à confronter ni à clore sans un retour arbitrable, un tiers au moins en PASS ou PARTIEL ; sur des REFUS ou un double
+// FAIL (dont la confrontation écarte les sources, V13), ni la confrontation enchaînée, ni le champ cloture, ni la commande de confrontation de consigne.
+const arbitrables = rendus.filter((a) => ["PASS", "PARTIEL"].includes(resultats[a].verdict));
+const cloture = geste === "relire" && arbitrables.length ? {
   // Lot 2a (changement 6) : la commande de secours porte l'objet de la demande, comme `trio.mjs clore`.
   commande: `node ${entreGuillemets(CONFRONTER)} --clore ${entreGuillemets(fichierArbitrage)} --confrontation ${entreGuillemets(fichierConfrontation)} --demande ${etat.demande} --objet ${objetDemande}`,
   arbitrage: fichierArbitrage, confrontation: fichierConfrontation, demande: etat.demande,
@@ -753,7 +756,7 @@ const cloture = geste === "relire" && rendus.length ? {
 // sans commande à recopier. `arbitrer` rend ses chemins (tableau, détail, fichier d'arbitrage à écrire) et la commande de clôture ; jamais le texte d'un constat ni la
 // correspondance des étiquettes. Une confrontation qui n'aboutit pas laisse le verdict des agents tel quel : `arbitrer.motif` le dit, la commande de `consigne` la rejoue.
 let arbitrer = null;
-if (geste === "relire" && sceauClaude && rendus.length) {
+if (geste === "relire" && sceauClaude && arbitrables.length) {
   const rc = spawnSync(process.execPath, [CONFRONTER, ...optionsConfronter.flatMap(([k, v]) => [k, v])], { encoding: "utf8", timeout: 300000, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   let jc = null; try { jc = JSON.parse(rc.stdout); } catch { /* jugé ci-dessous */ }
   const aboutie = jc && ["PASS", "PARTIEL"].includes(jc.verdict) && [tableauArbitrage, detailsArbitrage, sortieConfrontation].every((f) => existsSync(f));
@@ -777,6 +780,8 @@ fin(verdict, { travail, objet: objetDemande, ...(objetParDefaut ? { objet_par_de
   // Lot 1 du challenge ISTO : aucun agent n'a rien reçu (absent, ou non vérifié, porte des noms comprise) : Claude fait le geste seul, comme au départ sans agent.
   consigne: verdict === "CLAUDE_SEUL"
     ? "Aucun agent n'a reçu le geste (absent, ou non vérifié : le motif de chacun est dans agents) : Claude fait le geste seul. Ce n'est pas un échec du geste."
+    : geste === "relire" && !arbitrables.length
+    ? `Aucun tiers n'a rendu de retour arbitrable (PASS ou PARTIEL) : il n'y a rien à confronter ni à clore. Claude relit seul, ou relance un agent (--relancer <agent>) une fois son motif lu dans agents${remede ? " (remède de la porte des noms : champ remede)" : ""}.`
     : geste === "relire" && arbitrer
     ? `${arbitrer.tableau ? "La confrontation à l'aveugle est faite : Claude arbitre (champ arbitrer). Pour la rejouer" : "La confrontation enchaînée n'a pas abouti (arbitrer.motif) : Claude la rejoue"} : ${commandeConfronter}`
     : geste === "relire"

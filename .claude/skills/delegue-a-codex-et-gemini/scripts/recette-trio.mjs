@@ -1240,6 +1240,18 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const p = lancer(TRIO, ["bilan"], { FORGE_UTILISATEUR_DIR: propre });
     ok(p.code === 0 && !("avertissements" in p.j) && p.j.journaux.lignes_non_dit.gestes === 0, `sans ligne non dite : ${JSON.stringify([p.j.journaux, p.j.avertissements])}`);
   });
+  check("Changement 7 (STR-3) ROUGE→VERT : sans retour arbitrable (2 FAIL, ou 2 REFUS), ni confrontation enchaînée, ni champ cloture, ni commande de confrontation : la consigne dit qu'il n'y a rien à confronter ; un seul tiers en PASS suffit à confronter", () => {
+    const ff = nouveau("sans-retour-fail");
+    const a = relire(ff, ["--reponse-claude", REP_CLAUDE], { FAUX_CODEX: "fail", FAUX_ANTIGRAVITY: "fail" });
+    ok(a.code === 1 && a.j.verdict === "FAIL" && !("cloture" in a.j) && !("arbitrer" in a.j) && !existsSync(join(ff.travail, "confrontation.json")) && /rien à confronter/.test(a.j.consigne || "") && !/confronter\.mjs/.test(a.j.consigne || ""),
+      `2 FAIL : exit ${a.code} ${a.j.verdict} ${JSON.stringify([a.j.cloture, a.j.arbitrer])} ${a.j.consigne}`);
+    const rr = nouveau("sans-retour-refus");
+    const b = relire(rr, ["--reponse-claude", REP_CLAUDE], { FAUX_CODEX: "refus", FAUX_ANTIGRAVITY: "refus" });
+    ok(b.code === 2 && b.j.verdict === "REFUS" && !("cloture" in b.j) && !("arbitrer" in b.j) && /rien à confronter/.test(b.j.consigne || "") && /--pseudonymes/.test(b.j.remede || ""), `2 REFUS : exit ${b.code} ${b.j.verdict} ${b.j.consigne}`);
+    const un = nouveau("un-retour");
+    const c = relire(un, ["--reponse-claude", REP_CLAUDE], { FAUX_ANTIGRAVITY: "fail" });
+    ok(c.code === 4 && c.j.verdict === "PARTIEL" && c.j.cloture && c.j.arbitrer && c.j.arbitrer.tableau && existsSync(join(un.travail, "confrontation.json")), `1 PASS et 1 FAIL : exit ${c.code} ${JSON.stringify(c.j.arbitrer)}`);
+  });
   check("STR-1 à STR-4 ROUGE→VERT : trio.mjs bilan lit les 2 journaux et rend chaque indicateur {numerateur, denominateur, valeur, source}, filtré par --objet et --depuis ; une clôture rejouée compte une fois ; STR-5 dans non_mesure ; sans ligne, valeur null et un motif", () => {
     const dir = join(T, "bilan-poste"); mkdirSync(dir, { recursive: true });
     const ts = "2026-12-15T10:00:00.000Z", vieux = "2026-12-01T10:00:00.000Z";
