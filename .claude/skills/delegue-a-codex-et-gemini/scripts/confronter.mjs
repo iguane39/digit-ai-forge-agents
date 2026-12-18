@@ -34,7 +34,8 @@
  *   node confronter.mjs --clore <arbitrage.json> --confrontation <f.json> [--demande <id>] [--objet <objet>]   (T6) une ligne par demande au journal d'arbitrage, après l'arbitrage ;
  *     R5 : --demande <identifiant de trio-etat.json>, donné par le champ `cloture` de trio.mjs, inscrit la demande dans la ligne ; un arbitrage qui en porte une autre est refusé (code 2) ;
  *     lot 1 du challenge ISTO (1.20.0) : --objet (porteur, challenge, banc, recette), que `trio.mjs clore` lit dans trio-etat.json, l'inscrit de même ;
- *   node confronter.mjs --bilan   (T6) ce journal agrégé par geste puis par membre. Format du fichier d'arbitrage : voir plus bas, `ligneArbitrage`.
+ *   node confronter.mjs --bilan   (T6) ce journal agrégé par geste puis par membre ; lot 2a : une ligne de livraison (`type: "livraison"`, écrite par trio.mjs livrer) se compte
+ *     à part (`livraisons`), jamais parmi les lignes ignorées. Format du fichier d'arbitrage : voir plus bas, `ligneArbitrage`.
  *   TRIO_LANCEUR_JS (recettes seulement) : un faux lanceur à la place d'agent-tiers.mjs ; AGENT_TIERS_RENDER_PAGE : un faux rendu.
  * T4 (revue 20261217a) : rien de ce que Claude lit avant l'arbitrage ne nomme un modèle : le titre et le lieu de chaque constat passent par `masquer` dans le tableau et
  *   la sortie standard comme dans le détail anonyme (Codex, GPT, Gemini, Antigravity, Claude et les identifiants de references/modeles-tiers.json, en entier) ; `masquerTiers`
@@ -42,7 +43,7 @@
  * Sortie standard : {verdict, sources, sources_ecartees, constats, matrice (vu par 1, 2, 3 : aucun compte par étiquette, V9), controle_extraits_claude,
  *   tableau, details, revelation: {fichier, consigne}} ; les comptes par étiquette ne sont que dans le fichier --sortie (champ `comptes_par_etiquette`).
  * Exit : 0 PASS · 4 PARTIEL (un extrait de Claude introuvable ou non vérifiable dès le premier, une source écartée pour son verdict FAIL ou REFUS,
- *   ou contrôle non joué : motif dit) · 2 usage refusé.
+ *   ou contrôle non joué : motif dit) · 2 usage refusé · 1 FAIL (lot 2a, --clore : journal d'arbitrage inaccessible, rien d'écrit, la commande se rejoue).
  * T11 (revue 20261217a) : un accord ne se compte qu'entre extraits VÉRIFIÉS et défauts concordants (titres proches). Un constat à l'extrait introuvable, non vérifiable, absent ou non
  *   contrôlé, ou un rapprochement par le lieu seul (même fichier, lignes à 3 près, titres sans rapport), ne fait pas « vu par 2 » : chaque constat reste dans son groupe, marqué
  *   `a_confirmer` avec le numéro du voisin, et le tableau le dit. La matrice et le croisement de trio.mjs comptent la même règle.
@@ -497,6 +498,17 @@ function principalVariantes(opt, refus) {
  * livrable remis a pris des constats retenus et ce que son oracle en a jugé (STR-1) ; `objet?` (OBJETS), posé par `--clore --objet`, dit pour qui la demande
  * a été faite. La ligne recopie l'un et l'autre (null quand absents), et compte à part les groupes qu'un tiers au moins a vus (`tiers`, STR-4) et ceux que
  * les seuls tiers ont vus (`tiers_seuls`, STR-1).
+ * Lot 2a du challenge ISTO (STR-4, STR-3) :
+ * - `rejoint: <n>` (changement 1) : le même défaut sous 2 titres ; le groupe fondu (celui que l'autre rejoint) garde sa décision, sa gravité et sa preuve, et hérite des
+ *   sources et de l'annexe de l'autre ; un membre ne compte qu'une fois par groupe fondu. Le groupe qui rejoint ne porte ni gravite, ni preuve, ni remonte, et une
+ *   decision contraire à celle du groupe rejoint est refusée. Un rejoint vers un groupe absent, vers lui-même ou en chaîne est refusé.
+ * - `preuve` (changement 2) : un groupe écarté exige une preuve d'au moins PREUVE_MIN caractères, sans emplacement entre chevrons (le fichier et la ligne relus, la
+ *   mesure rejouée) ; elle reste dans le fichier d'arbitrage, la ligne n'en garde que le compte (`tiers_ecartes_prouves`).
+ * - `remonte: true|false` : exigé quand un tiers a déclaré le groupe grave et que Claude l'écarte ou le déclasse (gravité recomptée sous grave). La ligne garde, par
+ *   groupe fondu, la gravité déclarée par les tiers à côté de la recomptée (`gravites`), et compte `graves_tiers_ecartes`, `graves_tiers_declasses` et `graves_remontes`.
+ * - `--clore` (changement 3) ne double pas la ligne d'une même clôture (même demande, même empreinte de la confrontation, `empreinte_confrontation`) : il rend la ligne
+ *   déjà écrite (`deja_close`) ; un journal inaccessible rend FAIL (code 1), rien d'écrit, la clôture se rejoue telle quelle. La sortie standard porte les groupes
+ *   retenus après fusion, avec leurs sources (`groupes_retenus`), que `trio.mjs clore` garde dans trio-etat.json ; le journal n'en porte que les comptes.
  */
 const GESTES_JOURNAL = ["relire", "concevoir", "image", "transcrire"];
 const dossierUtilisateur = () => process.env.FORGE_UTILISATEUR_DIR || join(homedir(), ".digit-ai");
@@ -506,7 +518,11 @@ export const fichierArbitrage = () => join(dossierUtilisateur(), "agents-tiers-a
 // le verdict de la livraison qu'un fichier d'arbitrage peut déclarer.
 export const fichierGestes = () => join(dossierUtilisateur(), "agents-tiers-journal.jsonl");
 export const OBJETS = ["porteur", "challenge", "banc", "recette"];
-const VERDICTS_LIVRAISON = ["PASS", "PARTIEL", "FAIL", "NON_JOUE"];
+// Lot 2a du challenge ISTO (STR-1, STR-3, changement 6) : l'objet d'une demande se dit. Sans --objet, il vaut non_dit, que les 2 journaux recopient et que le bilan compte à
+// part (`lignes_non_dit`, avec un avertissement) ; une ligne sans objet, ou d'un objet inconnu, se lit non_dit. --objet n'admet que OBJETS : non_dit ne se choisit pas.
+export const OBJET_NON_DIT = "non_dit";
+export const OBJETS_JOURNAL = [...OBJETS, OBJET_NON_DIT];
+export const VERDICTS_LIVRAISON = ["PASS", "PARTIEL", "FAIL", "NON_JOUE"];
 const versionSkill = () => {
   try {
     const t = readFileSync(join(dirname(dirname(ICI)), "SKILL.md"), "utf8");
@@ -519,15 +535,27 @@ const compteMembre = () => ({ vus: 0, retenus: 0, ecartes: 0, seuls: 0, seuls_re
 const compteGraviteVide = () => ({ grave: 0, majeur: 0, mineur: 0, non_classe: 0 });
 const cleGravite = (g) => (g === "non classé" ? "non_classe" : g);
 
+// Lot 2a du challenge ISTO (STR-4) : la preuve d'un écart, et l'emplacement d'un gabarit resté entre chevrons, qu'une preuve ne porte pas.
+export const PREUVE_MIN = 15;
+const EMPLACEMENT_CHEVRONS = /<[^<>\r\n]+>/;
+const decisionNormale = (d) => String(d ?? "").toLowerCase().normalize("NFD").replace(DIACRITIQUES, "");
+const plusGrave = (liste) => liste.filter((g) => g in ORDRE_GRAVITE).sort((x, y) => ORDRE_GRAVITE[x] - ORDRE_GRAVITE[y])[0] || null;
+
 /** La ligne du journal d'arbitrage d'après le fichier d'arbitrage et la confrontation ; lève une Error dont le message dit le défaut. */
-export function ligneArbitrage(arbitrage, confrontation) {
-  if (!arbitrage || typeof arbitrage !== "object" || !Array.isArray(arbitrage.groupes)) throw new Error("l'arbitrage attend { groupes: [{ n, decision, gravite?, annexe? }] }");
+export function ligneArbitrage(arbitrage, confrontation) { return arbitrer(arbitrage, confrontation).ligne; }
+
+/**
+ * Lot 2a du challenge ISTO : l'arbitrage jugé et compté. Rend { ligne, fondus } : `fondus`, les groupes après fusion ({ n, retenu, gravite (recomptée), declaree_tiers,
+ * annexe, sources (membres du Trio), fusionnes (numéros des groupes qui l'ont rejoint) }), que la sortie de --clore rend pour ses seuls groupes retenus.
+ */
+function arbitrer(arbitrage, confrontation) {
+  if (!arbitrage || typeof arbitrage !== "object" || !Array.isArray(arbitrage.groupes)) throw new Error("l'arbitrage attend { groupes: [{ n, decision, gravite?, annexe?, preuve?, remonte?, rejoint? }] }");
   const geste = arbitrage.geste === undefined ? "relire" : arbitrage.geste;
   if (!GESTES_JOURNAL.includes(geste)) throw new Error(`geste « ${geste} » inconnu (attendus : ${GESTES_JOURNAL.join(", ")})`);
   const demande = typeof arbitrage.demande === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(arbitrage.demande) ? arbitrage.demande : null;
   if (arbitrage.demande !== undefined && arbitrage.demande !== null && demande === null) throw new Error("demande : un identifiant de 1 à 64 caractères (lettres, chiffres, _ et -) est attendu, jamais un chemin ni un nom");
   const objet = arbitrage.objet === undefined || arbitrage.objet === null ? null : arbitrage.objet;
-  if (objet !== null && !OBJETS.includes(objet)) throw new Error(`objet : ${OBJETS.join(", ")} est attendu`);
+  if (objet !== null && !OBJETS_JOURNAL.includes(objet)) throw new Error(`objet : ${OBJETS_JOURNAL.join(", ")} est attendu`);
   let livraison = null;
   if (arbitrage.livraison !== undefined && arbitrage.livraison !== null) {
     const l = arbitrage.livraison;
@@ -540,31 +568,71 @@ export function ligneArbitrage(arbitrage, confrontation) {
   if (!confrontation || !Array.isArray(confrontation.constats) || !confrontation.revelation || typeof confrontation.revelation !== "object")
     throw new Error("--confrontation : le fichier --sortie d'une confrontation (champs constats et revelation) est attendu");
   const parN = new Map(confrontation.constats.map((c) => [c.n, c]));
-  const vus = new Set(), entrees = new Map();
+  const vus = new Set(), entrees = new Map(), rejoints = new Map();
   for (const e of arbitrage.groupes) {
     if (!e || typeof e !== "object" || !parN.has(e.n)) throw new Error(`le groupe n° ${e && e.n} de l'arbitrage n'existe pas dans la confrontation (${parN.size} groupe(s))`);
     if (vus.has(e.n)) throw new Error(`le groupe n° ${e.n} figure deux fois dans l'arbitrage`);
     vus.add(e.n);
-    const decision = String(e.decision ?? "").toLowerCase().normalize("NFD").replace(DIACRITIQUES, "");
-    if (!["retenu", "ecarte"].includes(decision)) throw new Error(`groupe n° ${e.n} : decision « ${e.decision} » inconnue (attendues : retenu, écarté)`);
-    entrees.set(e.n, { retenu: decision === "retenu", gravite: e.gravite === undefined || e.gravite === null || e.gravite === "" ? parN.get(e.n).gravite : normaliserGravite(e.gravite), annexe: e.annexe === true });
+    if (e.remonte !== undefined && e.remonte !== null && typeof e.remonte !== "boolean") throw new Error(`groupe n° ${e.n} : remonte attend true ou false`);
+    // Lot 2a (changement 1) : le groupe qui en rejoint un autre (même défaut sous 2 titres) ne décide rien seul ; ce qui se juge se dit sur le groupe rejoint.
+    if (e.rejoint !== undefined && e.rejoint !== null) {
+      if (!Number.isInteger(e.rejoint) || !parN.has(e.rejoint)) throw new Error(`groupe n° ${e.n} : rejoint ${JSON.stringify(e.rejoint)} ne désigne aucun groupe de la confrontation (${parN.size} groupe(s))`);
+      if (e.rejoint === e.n) throw new Error(`groupe n° ${e.n} : rejoint ne désigne pas le groupe lui-même ; un groupe sans fusion se décide (retenu ou écarté)`);
+      for (const k of ["gravite", "preuve", "remonte"]) if (e[k] !== undefined && e[k] !== null && e[k] !== "") throw new Error(`groupe n° ${e.n} : ${k} se dit sur le groupe rejoint (n° ${e.rejoint}), pas sur celui qui le rejoint`);
+      rejoints.set(e.n, { vers: e.rejoint, decision: e.decision === undefined || e.decision === null || e.decision === "" ? null : decisionNormale(e.decision), annexe: e.annexe === true });
+      continue;
+    }
+    const decision = decisionNormale(e.decision);
+    if (!["retenu", "ecarte"].includes(decision)) throw new Error(`groupe n° ${e.n} : decision « ${e.decision} » inconnue (attendues : retenu, écarté ; ou rejoint <n> pour le même défaut sous un autre titre)`);
+    // Lot 2a (changement 2) : un écart se prouve. La preuve reste dans le fichier d'arbitrage ; la ligne n'en garde que le compte.
+    if (decision === "ecarte") {
+      const p = typeof e.preuve === "string" ? e.preuve.trim() : "";
+      if ([...p].length < PREUVE_MIN || EMPLACEMENT_CHEVRONS.test(p)) throw new Error(`groupe n° ${e.n} : un groupe écarté exige une preuve d'au moins ${PREUVE_MIN} caractères, sans emplacement entre chevrons (<…>) : le fichier et la ligne relus, ou la mesure rejouée ; une balise HTML se cite sans ses chevrons`);
+    }
+    entrees.set(e.n, { retenu: decision === "retenu", gravite: e.gravite === undefined || e.gravite === null || e.gravite === "" ? null : normaliserGravite(e.gravite), annexe: e.annexe === true, remonte: typeof e.remonte === "boolean" ? e.remonte : null });
   }
   const manquants = [...parN.keys()].filter((n) => !vus.has(n));
   if (manquants.length) throw new Error(`l'arbitrage ne couvre pas le(s) groupe(s) n° ${manquants.join(", ")} de la confrontation : chaque groupe est retenu ou écarté`);
+  for (const [n, r] of rejoints) {
+    if (rejoints.has(r.vers)) throw new Error(`groupe n° ${n} : il rejoint le n° ${r.vers}, qui en rejoint lui-même un autre ; une fusion ne se fait pas en chaîne, chaque groupe rejoint directement celui qui reste`);
+    if (r.decision !== null && r.decision !== (entrees.get(r.vers).retenu ? "retenu" : "ecarte")) throw new Error(`groupe n° ${n} : sa decision contredit celle du groupe n° ${r.vers} qu'il rejoint ; un même défaut n'a qu'une décision`);
+  }
+  // Les sources d'un groupe de la confrontation, en membres du Trio, et la gravité que ses tiers ont déclarée (`gravites` par étiquette ; absente d'une confrontation d'avant
+  // le lot 2a : inconnue).
+  const sourcesDe = (g) => (Array.isArray(g.sources) ? g.sources : []).map((l) => confrontation.revelation[l]).filter(Boolean);
+  const declareesDe = (g) => (g.gravites && typeof g.gravites === "object" ? Object.entries(g.gravites).filter(([l]) => confrontation.revelation[l] && confrontation.revelation[l] !== "claude").map(([, x]) => x) : []);
+  const fondus = new Map();
+  for (const [n, a] of entrees) { const g = parN.get(n); fondus.set(n, { n, ...a, gravites_tableau: [g.gravite], membres: new Set(sourcesDe(g)), declarees: declareesDe(g), fusionnes: [] }); }
+  for (const [n, r] of [...rejoints].sort((x, y) => x[0] - y[0])) {
+    const f = fondus.get(r.vers), g = parN.get(n);
+    for (const s of sourcesDe(g)) f.membres.add(s);
+    f.declarees.push(...declareesDe(g)); f.gravites_tableau.push(g.gravite);
+    if (r.annexe) f.annexe = true;
+    f.fusionnes.push(n);
+  }
   const membres = Object.fromEntries(Object.values(confrontation.revelation).sort().map((s) => [s, compteMembre()]));
   const vuPar = { 1: 0, 2: 0, 3: 0 }, retenusParGravite = compteGraviteVide(), annexe = { groupes: 0, retenus: 0 };
   const tiers = { groupes: 0, retenus: 0, ecartes: 0, graves: 0, graves_ecartes: 0 }, tiersSeuls = { groupes: 0, retenus: 0 };
-  let retenus = 0, gravesEcartes = 0;
-  for (const [n, g] of parN) {
-    const a = entrees.get(n), sources = (Array.isArray(g.sources) ? g.sources : []).map((l) => confrontation.revelation[l]).filter(Boolean);
+  let retenus = 0, gravesEcartes = 0, gravesTiersEcartes = 0, gravesTiersDeclasses = 0, gravesRemontes = 0, tiersEcartesProuves = 0;
+  const gravites = [], rendus = [];
+  for (const f of [...fondus.values()].sort((x, y) => x.n - y.n)) {
+    // La gravité recomptée ; absente, la plus grave du tableau parmi les groupes fondus. La gravité déclarée par les tiers : la plus grave de leurs constats.
+    const a = { ...f, gravite: f.gravite || plusGrave(f.gravites_tableau) || "non classé" }, sources = [...a.membres].sort();
+    const declaree = plusGrave(a.declarees);
     vuPar[sources.length] = (vuPar[sources.length] || 0) + 1;
     if (a.retenu) { retenus++; retenusParGravite[cleGravite(a.gravite)]++; } else if (a.gravite === "grave") gravesEcartes++;
     if (a.annexe) { annexe.groupes++; if (a.retenu) annexe.retenus++; }
     // Lot 1 du challenge ISTO : un groupe qu'un tiers au moins a vu (STR-4 : Claude n'écarte pas sans preuve), et celui que les seuls tiers ont vu (STR-1 : l'apport propre).
     if (sources.some((s) => s !== "claude")) {
-      tiers.groupes++; if (a.retenu) tiers.retenus++; else tiers.ecartes++;
+      tiers.groupes++; if (a.retenu) tiers.retenus++; else { tiers.ecartes++; tiersEcartesProuves++; }
       if (a.gravite === "grave") { tiers.graves++; if (!a.retenu) tiers.graves_ecartes++; }
       if (!sources.includes("claude")) { tiersSeuls.groupes++; if (a.retenu) tiersSeuls.retenus++; }
+    }
+    // Lot 2a (changement 2) : un grave déclaré par un tiers, écarté ou déclassé, dit s'il remonte au porteur.
+    if (declaree === "grave" && (!a.retenu || a.gravite !== "grave")) {
+      if (a.remonte === null) throw new Error(`groupe n° ${a.n} : un tiers l'a déclaré grave et Claude ${a.retenu ? `le déclasse en ${a.gravite}` : "l'écarte"} ; remonte: true ou false est attendu (remonte-t-il au porteur, avec sa preuve ?)`);
+      if (a.retenu) gravesTiersDeclasses++; else gravesTiersEcartes++;
+      if (a.remonte) gravesRemontes++;
     }
     for (const s of sources) {
       const m = membres[s];
@@ -572,16 +640,39 @@ export function ligneArbitrage(arbitrage, confrontation) {
       if (sources.length === 1) { m.seuls++; if (a.retenu) m.seuls_retenus++; }
       if (a.annexe) { m.annexe++; if (a.retenu) m.annexe_retenus++; }
     }
+    gravites.push({ n: a.n, declaree_tiers: declaree, recomptee: a.gravite, decision: a.retenu ? "retenu" : "ecarte" });
+    rendus.push({ n: a.n, retenu: a.retenu, gravite: a.gravite, declaree_tiers: declaree, annexe: a.annexe, sources, fusionnes: a.fusionnes });
   }
-  return { ts: new Date().toISOString(), geste, version_skill: versionSkill(), demande, objet, groupes: parN.size, retenus, ecartes: parN.size - retenus, graves_ecartes: gravesEcartes,
-    vu_par: vuPar, retenus_par_gravite: retenusParGravite, annexe, par_membre: membres, tiers, tiers_seuls: tiersSeuls, livraison };
+  const ligne = { ts: new Date().toISOString(), geste, version_skill: versionSkill(), demande, objet, groupes: fondus.size, retenus, ecartes: fondus.size - retenus, graves_ecartes: gravesEcartes,
+    vu_par: vuPar, retenus_par_gravite: retenusParGravite, annexe, par_membre: membres, tiers, tiers_seuls: tiersSeuls, livraison,
+    fusionnes: rejoints.size, gravites, graves_tiers_ecartes: gravesTiersEcartes, graves_tiers_declasses: gravesTiersDeclasses, graves_remontes: gravesRemontes, tiers_ecartes_prouves: tiersEcartesProuves };
+  return { ligne, fondus: rendus };
+}
+
+/**
+ * Lot 2a du challenge ISTO (STR-1, changement 4) : la ligne de livraison du journal d'arbitrage, que `trio.mjs livrer` écrit après la correction du livrable et le jugement
+ * de l'oracle du domaine. Des comptes et des noms courts, jamais un chemin ni un contenu : en relecture, les groupes appliqués (`appliques`), ceux qu'un tiers au moins a vus
+ * (`appliques_tiers`) et ceux que la réponse scellée de Claude n'a pas (`appliques_seuls_tiers`) ; en conception et en image, la source de la variante retenue.
+ */
+export function ligneLivraison({ geste, demande, objet = null, oracle, verdict, appliques, appliques_tiers: tiers, appliques_seuls_tiers: seulsTiers, variante_retenue: variante }) {
+  return { ts: new Date().toISOString(), type: "livraison", geste, version_skill: versionSkill(), demande, objet, oracle, verdict,
+    ...(variante !== undefined ? { variante_retenue: variante } : { appliques, appliques_tiers: tiers, appliques_seuls_tiers: seulsTiers }) };
+}
+/** Lot 2a : une ligne ajoutée au journal d'arbitrage ; rend { journal } (chemin écrit, ou null quand AGENT_TIERS_JOURNAL=0 le coupe, avec `motif`), ou { echec, motif }. */
+export function ajouterAuJournalArbitrage(ligne) {
+  if (process.env.AGENT_TIERS_JOURNAL === "0") return { journal: null, motif: "journal coupé par AGENT_TIERS_JOURNAL=0 : rien n'est écrit" };
+  const journal = fichierArbitrage();
+  try { mkdirSync(dossierUtilisateur(), { recursive: true }); appendFileSync(journal, JSON.stringify(ligne) + "\n"); return { journal }; }
+  catch (e) { return { journal: null, echec: true, motif: `journal d'arbitrage inaccessible (${journal}, ${e && (e.code || e.message) || "erreur"}) : rien n'est écrit ; la même commande se rejoue telle quelle une fois le journal accessible` }; }
 }
 
 /** Le bilan d'un journal d'arbitrage, par geste puis par membre ; une ligne illisible se compte, elle ne s'agrège pas. */
 export function bilanArbitrage(lignes) {
   const parGeste = {};
-  let ignorees = 0;
+  let ignorees = 0, livraisons = 0;
   for (const l of lignes) {
+    // Lot 2a (changement 4) : une ligne de livraison n'est pas une clôture ; elle se compte à part, jamais parmi les lignes ignorées.
+    if (l && typeof l === "object" && l.type === "livraison") { livraisons++; continue; }
     if (!l || typeof l !== "object" || !GESTES_JOURNAL.includes(l.geste) || !l.par_membre || typeof l.par_membre !== "object") { ignorees++; continue; }
     const b = parGeste[l.geste] || (parGeste[l.geste] = { demandes: 0, groupes: 0, retenus: 0, ecartes: 0, graves_ecartes: 0, retenus_par_gravite: compteGraviteVide(), annexe: { groupes: 0, retenus: 0 }, par_membre: {} });
     const nombre = (x) => (Number.isFinite(x) ? x : 0);
@@ -595,24 +686,51 @@ export function bilanArbitrage(lignes) {
     }
   }
   for (const b of Object.values(parGeste)) for (const m of Object.values(b.par_membre)) m.part_retenue = m.vus ? Math.round((100 * m.retenus) / m.vus) / 100 : null;
-  return { lignes: lignes.length - ignorees, ignorees, par_geste: parGeste };
+  return { lignes: lignes.length - ignorees - livraisons, ignorees, livraisons, par_geste: parGeste };
 }
 
 /**
- * Lot 1 du challenge ISTO (1.20.0) : les indicateurs des stratégies STR-1 à STR-4 de la cascade du Trio (references/CASCADE.json), lus dans le journal des gestes
- * (`gestes`) et le journal d'arbitrage (`arbitrages`) ; STR-5 se lit dans les revues (`non_mesure`). Chaque indicateur rend { numerateur, denominateur, valeur,
- * source } ; sans ligne, `valeur` null et un `motif`, jamais une erreur. Filtres : `objet` (une valeur de OBJETS : une ligne d'un autre objet, ou sans objet, est
- * écartée) et `depuis` (AAAA-MM-JJ, minuit à l'heure du poste). Une demande close une seconde fois ne compte qu'une fois : sa dernière ligne d'arbitrage l'emporte.
- * Les demandes du Trio sont celles de relire, concevoir et image ; une transcription (Gemini seul) n'en est pas une. Une ligne d'arbitrage d'avant la 1.20.0, sans
- * `tiers` ni `tiers_seuls`, ne se compte pas dans `apport_propre` ni dans STR-4 (`journaux.arbitrage_sans_comptes_des_tiers`). Non jugé : une demande close dont les
- * gestes ne sont pas au journal (journal coupé), qui n'entre pas dans `cloture`.
+ * Lot 1 du challenge ISTO (1.20.0), aligné sur la cascade au lot 2a (STR-1 à STR-5, changement 5) : les indicateurs des stratégies STR-1 à STR-4 de
+ * references/CASCADE.json, sous les noms de la cascade, lus dans le journal des gestes (`gestes`) et le journal d'arbitrage (`arbitrages`) ; STR-5 se lit dans les
+ * revues (`non_mesure`). Chaque indicateur rend { numerateur, denominateur, valeur, source } ; sans ligne, `valeur` null et un `motif`, jamais une erreur.
+ * Filtres : `objet` (une valeur de OBJETS_JOURNAL ; une ligne sans objet se lit non_dit), `depuis` et `jusqua` (AAAA-MM-JJ, de minuit à minuit à l'heure du poste, bornes
+ * comprises), `version` (x.y.z : les seules lignes que cette version du skill a écrites, `version_skill`) ; `jusqua` et `version` rejouent les indicateurs avant et
+ * après une évolution (STR-5). `journaux.lignes_non_dit` compte les lignes de la période sans objet dit, quel que soit --objet, et `avertissements` le dit.
+ * - STR-1 : apport_livre = demandes closes dont la dernière livraison (`type: "livraison"`, trio.mjs livrer) porte appliques_seuls_tiers > 0 et le verdict PASS ÷ demandes
+ *   closes ; apport_propre = demandes closes dont un groupe vu par les seuls tiers est retenu ÷ demandes closes aux comptes des tiers (lignes de la 1.20.0 et après).
+ * - STR-2 : par demande et agent, le dernier essai d'un geste lancé (PASS, PARTIEL ou FAIL ; une ligne sans demande compte seule). conception_utilisable = conceptions au
+ *   compte atteint (livrables_livres ≥ livrables_attendus, ou un livrable au moins sans compte attendu) et aux oracles de design en PASS ÷ conceptions lancées ; une
+ *   ligne sans oracles_design (avant le lot 2a) ne se juge pas (`journaux.conceptions_non_jugees`). variante_tiers_retenue = livraisons de concevoir et d'image (la
+ *   dernière par demande) dont la variante retenue vient d'un tiers ÷ ces livraisons. image_aboutie = images PASS ou PARTIEL avec un fichier écrit ÷ images lancées.
+ * - STR-3 : cloture = demandes relire closes ÷ demandes relire où un agent a rendu PASS ou PARTIEL (son dernier essai) ; arbitrables = ces demandes ÷ demandes relire
+ *   lancées ; livraison = demandes relire closes livrées ÷ demandes relire closes ; duree_mediane_s par geste, sur les seules demandes abouties (un agent en PASS ou
+ *   PARTIEL à son dernier essai, avec un fichier écrit en concevoir et en image) : par demande, la plus longue somme des duree_s d'un agent, puis la médiane.
+ * - STR-4 : ecart_tiers = groupes vus par un tiers et écartés ÷ groupes vus par un tiers ; ecart_claude = groupes vus par Claude seul et écartés ÷ groupes vus par
+ *   Claude seul ; ecarts_sans_preuve = groupes vus par un tiers, écartés sans preuve ÷ écartés, sur les lignes du lot 2a (0 par construction : la clôture refuse un
+ *   écart sans preuve ; une ligne d'avant ne porte pas tiers_ecartes_prouves, `journaux.arbitrage_sans_preuves`) ; graves_remontes = graves déclarés par un tiers,
+ *   écartés ou déclassés, remontés au porteur ÷ (graves_tiers_ecartes + graves_tiers_declasses), sur les lignes du lot 2a.
+ * Une demande close une seconde fois ne compte qu'une fois : sa dernière ligne d'arbitrage l'emporte ; de même pour sa livraison. Les demandes du Trio sont celles de
+ * relire, concevoir et image ; une transcription (Gemini seul) n'en est pas une. Non jugé : une demande close dont les gestes ne sont pas au journal (journal coupé),
+ * une demande lancée par une version et close par une autre (--version les sépare), que le livrable ait pris les groupes que la livraison déclare.
  */
-export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = null } = {}) {
+export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = null, jusqua = null, version = null } = {}) {
   const borne = depuis ? Date.parse(`${depuis}T00:00:00`) : null;
-  const garde = (l) => l !== null && typeof l === "object" && !Array.isArray(l) && (!objet || l.objet === objet) && (borne === null || Date.parse(l.ts) >= borne);
+  // Lot 2a (changement 5) : --jusqua garde le jour donné entier (jusqu'au minuit suivant, à l'heure du poste) ; --version, les lignes de cette version seule.
+  const fin = jusqua ? (() => { const d = new Date(`${jusqua}T00:00:00`); d.setDate(d.getDate() + 1); return d.getTime(); })() : null;
+  // Lot 2a (changement 6) : une ligne sans objet, ou d'un objet inconnu, se lit non_dit ; --objet non_dit la retient, tout autre objet l'écarte.
+  const objetDe = (l) => (OBJETS.includes(l.objet) ? l.objet : OBJET_NON_DIT);
+  const dansLaPeriode = (l) => l !== null && typeof l === "object" && !Array.isArray(l) && (borne === null || Date.parse(l.ts) >= borne) && (fin === null || Date.parse(l.ts) < fin)
+    && (version === null || l.version_skill === version);
+  const garde = (l) => dansLaPeriode(l) && (!objet || objetDe(l) === objet);
   const G = gestes.filter((l) => garde(l) && GESTES_JOURNAL.includes(l.geste));
-  const parDemande = new Map(), sansDemande = [];
-  for (const l of arbitrages.filter((x) => garde(x) && GESTES_JOURNAL.includes(x.geste) && x.par_membre && typeof x.par_membre === "object")) {
+  // Les lignes de la période dont l'objet n'est pas dit, quel que soit le filtre --objet : le bilan les compte et avertit (elles peuvent porter le travail du porteur).
+  const nonDit = { gestes: gestes.filter((l) => dansLaPeriode(l) && GESTES_JOURNAL.includes(l.geste) && objetDe(l) === OBJET_NON_DIT).length,
+    arbitrage: arbitrages.filter((l) => dansLaPeriode(l) && GESTES_JOURNAL.includes(l.geste) && objetDe(l) === OBJET_NON_DIT).length };
+  // Les clôtures (lignes d'arbitrage, la dernière par demande) et les livraisons (lot 2a, changement 4 : `type: "livraison"`, la dernière par demande).
+  const parDemande = new Map(), sansDemande = [], livraisons = new Map();
+  for (const l of arbitrages.filter((x) => garde(x) && GESTES_JOURNAL.includes(x.geste))) {
+    if (l.type === "livraison") { if (typeof l.demande === "string" && l.demande) livraisons.set(l.demande, l); continue; }
+    if (l.type !== undefined || !l.par_membre || typeof l.par_membre !== "object") continue;
     if (typeof l.demande === "string" && l.demande) parDemande.set(l.demande, l); else sansDemande.push(l);
   }
   const A = [...parDemande.values(), ...sansDemande];
@@ -620,48 +738,96 @@ export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = nul
   const indicateur = (numerateur, denominateur, source, motif) => (denominateur
     ? { numerateur, denominateur, valeur: Math.round((100 * numerateur) / denominateur) / 100, source }
     : { numerateur, denominateur, valeur: null, source, motif });
-  // STR-1 : l'apport propre des tiers (un constat que les seuls tiers ont vu, retenu) et ce que le livrable remis en a pris (livraison déclarée, oracle PASS).
-  const avecTiers = A.filter((l) => l.tiers && typeof l.tiers === "object" && l.tiers_seuls && typeof l.tiers_seuls === "object");
-  const sansClose = "aucune demande close au journal d'arbitrage (trio.mjs clore)";
-  const apportPropre = indicateur(avecTiers.filter((l) => nombre(l.tiers_seuls.retenus) > 0).length, avecTiers.length,
-    "journal d'arbitrage : demandes closes dont un groupe vu par les seuls tiers est retenu (tiers_seuls.retenus > 0) / demandes closes", sansClose);
-  const apportLivre = indicateur(A.filter((l) => l.livraison && nombre(l.livraison.constats_appliques) > 0 && l.livraison.verdict === "PASS").length, A.length,
-    "journal d'arbitrage : demandes closes dont livraison.constats_appliques > 0 et livraison.verdict PASS / demandes closes", sansClose);
-  // STR-2 : un geste de conception ou d'image lancé (PASS, PARTIEL ou FAIL ; un refus, un agent absent ou non vérifié n'est pas lancé) rend-il un livrable ?
-  const abouti = (g) => {
-    const lances = G.filter((l) => l.geste === g && ["PASS", "PARTIEL", "FAIL"].includes(l.verdict));
-    return indicateur(lances.filter((l) => l.verdict !== "FAIL" && nombre(l.fichiers_ecrits) > 0).length, lances.length,
-      `journal des gestes : gestes ${g} PASS ou PARTIEL avec au moins un fichier écrit / gestes ${g} lancés (PASS, PARTIEL, FAIL), un essai par ligne`, `aucun geste ${g} lancé au journal des gestes`);
+  const lance = (l) => ["PASS", "PARTIEL", "FAIL"].includes(l.verdict);
+  /** Par demande, le dernier essai de chaque agent d'un geste lancé : Map demande → Map agent → ligne ; une ligne sans demande forme sa propre demande (`sans_demande`). */
+  const derniersEssais = (geste) => {
+    const m = new Map();
+    G.forEach((l, i) => {
+      if (l.geste !== geste || !lance(l)) return;
+      const avecDemande = typeof l.demande === "string" && !!l.demande, cle = avecDemande ? l.demande : `\u0000ligne-${i}`;
+      const d = m.get(cle) || Object.assign(new Map(), { sans_demande: !avecDemande }), agent = typeof l.agent === "string" ? l.agent : "?";
+      if (!d.has(agent) || nombre(l.essai) >= nombre(d.get(agent).essai)) d.set(agent, l);
+      m.set(cle, d);
+    });
+    return m;
   };
-  // STR-3 : une demande du Trio se clôt-elle, et en combien de temps d'agent ? Par demande, la plus longue somme des durées d'un agent (ses essais bout à bout).
-  // Une demande est lancée quand un agent au moins l'a reçue (PASS, PARTIEL ou FAIL, comme STR-2) : un refus, un agent absent ou non vérifié n'a rien lancé.
-  const demandes = new Map();
-  for (const l of G) {
-    if (l.geste === "transcrire" || typeof l.demande !== "string" || !l.demande || !["PASS", "PARTIEL", "FAIL"].includes(l.verdict)) continue;
-    const d = demandes.get(l.demande) || new Map(), cle = typeof l.agent === "string" ? l.agent : "?";
-    d.set(cle, (d.get(cle) || 0) + nombre(l.duree_s));
-    demandes.set(l.demande, d);
+  const sansClose = "aucune demande close au journal d'arbitrage (trio.mjs clore)";
+  // STR-1 : l'apport propre des tiers (un constat que les seuls tiers ont vu, retenu) et ce que le livrable remis en a pris (livraison avec un groupe des seuls tiers, oracle PASS).
+  const avecTiers = A.filter((l) => l.tiers && typeof l.tiers === "object" && l.tiers_seuls && typeof l.tiers_seuls === "object");
+  const apportLivre = indicateur([...parDemande.keys()].filter((d) => { const v = livraisons.get(d); return v && v.geste === "relire" && nombre(v.appliques_seuls_tiers) > 0 && v.verdict === "PASS"; }).length, A.length,
+    "journal d'arbitrage : demandes closes dont la dernière livraison (trio.mjs livrer) porte appliques_seuls_tiers > 0 et le verdict PASS / demandes closes", sansClose);
+  const apportPropre = indicateur(avecTiers.filter((l) => nombre(l.tiers_seuls.retenus) > 0).length, avecTiers.length,
+    "journal d'arbitrage : demandes closes dont un groupe vu par les seuls tiers est retenu (tiers_seuls.retenus > 0) / demandes closes aux comptes des tiers", sansClose);
+  // STR-2 : des variantes utilisables, au compte attendu et jugées par les oracles de design ; la variante d'un tiers retenue ; une image rendue.
+  const conceptions = [...derniersEssais("concevoir").values()].flatMap((d) => [...d.values()]);
+  const jugees = conceptions.filter((l) => typeof l.oracles_design === "string");
+  const compteAtteint = (l) => (l.livrables_attendus === null || l.livrables_attendus === undefined ? nombre(l.livrables_livres) > 0 : nombre(l.livrables_attendus) > 0 && nombre(l.livrables_livres) >= nombre(l.livrables_attendus));
+  const conceptionUtilisable = indicateur(jugees.filter((l) => compteAtteint(l) && l.oracles_design === "PASS").length, jugees.length,
+    "journal des gestes : par demande et agent, dernier essai de concevoir lancé au compte atteint (livrables_livres ≥ livrables_attendus) et aux oracles de design en PASS / ces derniers essais (avec oracles_design, lot 2a)",
+    "aucune conception lancée au journal des gestes avec son compte et le verdict des oracles de design (lot 2a)");
+  const aVariante = [...livraisons.values()].filter((l) => ["concevoir", "image"].includes(l.geste) && SOURCES.includes(l.variante_retenue));
+  const varianteTiersRetenue = indicateur(aVariante.filter((l) => l.variante_retenue !== "claude").length, aVariante.length,
+    "journal d'arbitrage : livraisons de concevoir et d'image (trio.mjs livrer --variante, la dernière par demande) dont la variante retenue vient d'un tiers / ces livraisons", "aucune variante retenue au journal d'arbitrage (trio.mjs livrer --variante)");
+  const images = [...derniersEssais("image").values()].flatMap((d) => [...d.values()]);
+  const imageAboutie = indicateur(images.filter((l) => l.verdict !== "FAIL" && nombre(l.fichiers_ecrits) > 0).length, images.length,
+    "journal des gestes : par demande et agent, dernier essai d'image lancé, PASS ou PARTIEL avec au moins un fichier écrit / ces derniers essais", "aucun geste image lancé au journal des gestes");
+  // STR-3 : une demande de relecture se clôt-elle, est-elle livrée, et en combien de temps d'agent ? Une demande est lancée quand un agent au moins l'a reçue ; elle est
+  // arbitrable quand le dernier essai d'un agent rend PASS ou PARTIEL (la clôture ne se joue que là, changement 7).
+  const relectures = [...derniersEssais("relire").entries()].filter(([, d]) => !d.sans_demande);
+  const arbitrablesR = relectures.filter(([, d]) => [...d.values()].some((l) => ["PASS", "PARTIEL"].includes(l.verdict))).map(([k]) => k);
+  const sansRelire = "aucune demande relire du Trio (identifiant de demande posé par trio.mjs) au journal des gestes";
+  const cloture = indicateur(arbitrablesR.filter((d) => parDemande.has(d)).length, arbitrablesR.length,
+    "demandes relire du journal des gestes au retour arbitrable qui ont une ligne au journal d'arbitrage / demandes relire où le dernier essai d'un agent rend PASS ou PARTIEL", sansRelire);
+  const arbitrables = indicateur(arbitrablesR.length, relectures.length, "journal des gestes : demandes relire où le dernier essai d'un agent rend PASS ou PARTIEL / demandes relire lancées (un agent en PASS, PARTIEL ou FAIL)", sansRelire);
+  const closesR = [...parDemande.entries()].filter(([, l]) => l.geste === "relire").map(([d]) => d);
+  const livraison = indicateur(closesR.filter((d) => livraisons.has(d)).length, closesR.length, "journal d'arbitrage : demandes relire closes avec une ligne de livraison (trio.mjs livrer) / demandes relire closes", "aucune demande relire close au journal d'arbitrage (trio.mjs clore)");
+  const medianes = {}, nombres = {};
+  for (const g of ["relire", "concevoir", "image"]) {
+    const sommes = new Map();
+    for (const l of G) {
+      if (l.geste !== g || typeof l.demande !== "string" || !l.demande || !lance(l)) continue;
+      const d = sommes.get(l.demande) || new Map(), cle = typeof l.agent === "string" ? l.agent : "?";
+      d.set(cle, (d.get(cle) || 0) + nombre(l.duree_s));
+      sommes.set(l.demande, d);
+    }
+    const derniers = derniersEssais(g);
+    const aboutie = (demande) => [...(derniers.get(demande) || new Map()).values()].some((l) => ["PASS", "PARTIEL"].includes(l.verdict) && (g === "relire" || nombre(l.fichiers_ecrits) > 0));
+    const durees = [...sommes.entries()].filter(([d]) => aboutie(d)).map(([, d]) => Math.max(...d.values())).sort((x, y) => x - y);
+    nombres[g] = durees.length;
+    medianes[g] = durees.length ? (durees.length % 2 ? durees[(durees.length - 1) / 2] : (durees[durees.length / 2 - 1] + durees[durees.length / 2]) / 2) : null;
   }
-  const closes = [...demandes.keys()].filter((d) => parDemande.has(d)).length;
-  const durees = [...demandes.values()].map((d) => Math.max(...d.values())).sort((x, y) => x - y);
-  const mediane = durees.length ? (durees.length % 2 ? durees[(durees.length - 1) / 2] : (durees[durees.length / 2 - 1] + durees[durees.length / 2]) / 2) : null;
-  const sansDemandeGestes = "aucune demande du Trio (relire, concevoir, image, identifiant de demande posé par trio.mjs) au journal des gestes";
-  const cloture = indicateur(closes, demandes.size, "demandes du journal des gestes qui ont une ligne au journal d'arbitrage / demandes du journal des gestes (identifiant demande)", sansDemandeGestes);
-  const dureeMediane = { numerateur: null, denominateur: durees.length, valeur: mediane, source: "journal des gestes : par demande, la plus longue somme des duree_s d'un agent, puis la médiane, en secondes", ...(durees.length ? {} : { motif: sansDemandeGestes }) };
-  // STR-4 : Claude écarte-t-il les constats des tiers, et leurs graves ?
+  const avecDurees = Object.values(nombres).some((n) => n > 0);
+  const dureeMediane = { numerateur: null, denominateur: nombres, valeur: avecDurees ? medianes : null,
+    source: "journal des gestes : par geste (relire, concevoir, image), sur les seules demandes abouties (un agent en PASS ou PARTIEL à son dernier essai, un fichier écrit en concevoir et en image), par demande la plus longue somme des duree_s d'un agent, puis la médiane, en secondes",
+    ...(avecDurees ? {} : { motif: "aucune demande aboutie du Trio (relire, concevoir, image, identifiant de demande posé par trio.mjs) au journal des gestes" }) };
+  // STR-4 : Claude écarte-t-il sans preuve les constats des tiers, et leurs graves ? Écarte-t-il aussi les siens (le biais de l'auteur se lit à côté) ?
   const somme = (k) => avecTiers.reduce((s, l) => s + nombre(l.tiers[k]), 0);
   const ecartTiers = indicateur(somme("ecartes"), somme("groupes"), "journal d'arbitrage : groupes vus par un tiers au moins et écartés / groupes vus par un tiers au moins (tiers)", "aucun constat des tiers arbitré au journal d'arbitrage");
-  const gravesEcartes = indicateur(somme("graves_ecartes"), somme("graves"), "journal d'arbitrage : groupes graves vus par un tiers au moins et écartés / groupes graves vus par un tiers au moins (tiers)", "aucun constat grave des tiers arbitré au journal d'arbitrage");
+  const deClaude = A.filter((l) => l.par_membre.claude && typeof l.par_membre.claude === "object");
+  const propres = deClaude.reduce((s, l) => s + nombre(l.par_membre.claude.seuls), 0);
+  const ecartClaude = indicateur(propres - deClaude.reduce((s, l) => s + nombre(l.par_membre.claude.seuls_retenus), 0), propres,
+    "journal d'arbitrage : groupes vus par Claude seul et écartés / groupes vus par Claude seul (par_membre.claude : seuls moins seuls_retenus, sur seuls)", "aucun constat propre à Claude arbitré au journal d'arbitrage");
+  const avecPreuves = avecTiers.filter((l) => Number.isFinite(l.tiers_ecartes_prouves));
+  const ecartesLot2a = avecPreuves.reduce((s, l) => s + nombre(l.tiers.ecartes), 0);
+  const ecartsSansPreuve = indicateur(ecartesLot2a - avecPreuves.reduce((s, l) => s + Math.min(nombre(l.tiers_ecartes_prouves), nombre(l.tiers.ecartes)), 0), ecartesLot2a,
+    "journal d'arbitrage, lignes du lot 2a : groupes vus par un tiers et écartés sans preuve / groupes vus par un tiers et écartés (tiers.ecartes moins tiers_ecartes_prouves) ; 0 par construction, la clôture refusant un écart sans preuve",
+    "aucun constat des tiers écarté au journal d'arbitrage depuis le lot 2a (une ligne d'avant ne dit pas ses preuves)");
+  const avecGraves = A.filter((l) => Number.isFinite(l.graves_tiers_ecartes) || Number.isFinite(l.graves_tiers_declasses));
+  const gravesRemontes = indicateur(avecGraves.reduce((s, l) => s + nombre(l.graves_remontes), 0), avecGraves.reduce((s, l) => s + nombre(l.graves_tiers_ecartes) + nombre(l.graves_tiers_declasses), 0),
+    "journal d'arbitrage, lignes du lot 2a : graves déclarés par un tiers, écartés ou déclassés par Claude, et remontés au porteur (graves_remontes) / graves_tiers_ecartes + graves_tiers_declasses",
+    "aucun grave d'un tiers écarté ni déclassé au journal d'arbitrage depuis le lot 2a");
   return {
-    filtres: { objet, depuis },
-    journaux: { gestes: G.length, arbitrage: A.length, arbitrage_sans_comptes_des_tiers: A.length - avecTiers.length },
+    filtres: { objet, depuis, jusqua, version },
+    journaux: { gestes: G.length, arbitrage: A.length, livraisons: livraisons.size, arbitrage_sans_comptes_des_tiers: A.length - avecTiers.length, arbitrage_sans_preuves: avecTiers.length - avecPreuves.length,
+      conceptions_non_jugees: conceptions.length - jugees.length, lignes_non_dit: nonDit },
+    ...(nonDit.gestes + nonDit.arbitrage ? { avertissements: [`${nonDit.gestes + nonDit.arbitrage} ligne(s) de la période sans objet dit (non_dit : ${nonDit.gestes} au journal des gestes, ${nonDit.arbitrage} au journal d'arbitrage) : elles ne comptent sous aucun objet dit ; une demande se lance avec --objet porteur, challenge, banc ou recette`] } : {}),
     strategies: {
-      "STR-1": { apport_propre: apportPropre, apport_livre: apportLivre },
-      "STR-2": { conception_aboutie: abouti("concevoir"), image_aboutie: abouti("image") },
-      "STR-3": { cloture, duree_mediane_s: dureeMediane },
-      "STR-4": { ecart_tiers: ecartTiers, graves_ecartes: gravesEcartes },
+      "STR-1": { apport_livre: apportLivre, apport_propre: apportPropre },
+      "STR-2": { conception_utilisable: conceptionUtilisable, variante_tiers_retenue: varianteTiersRetenue, image_aboutie: imageAboutie },
+      "STR-3": { cloture, arbitrables, livraison, duree_mediane_s: dureeMediane },
+      "STR-4": { ecart_tiers: ecartTiers, ecart_claude: ecartClaude, ecarts_sans_preuve: ecartsSansPreuve, graves_remontes: gravesRemontes },
     },
-    non_mesure: { "STR-5": "évolution prouvée : chaque évolution du Trio a un effet mesuré et chaque challenge dit ses retraits ; elle se lit dans les revues (historique.md, revues du pilot), aucun journal ne la porte" },
+    non_mesure: { "STR-5": "évolution prouvée : chaque évolution du Trio a un effet mesuré et chaque challenge dit ses retraits ; elle se lit dans les revues (historique.md, revues du pilot), aucun journal ne la porte ; trio.mjs bilan --jusqua et --version en rejouent les indicateurs avant et après" },
   };
 }
 
@@ -700,19 +866,35 @@ function principalArbitrage(args, refus) {
   // qui en porte un autre est refusé, comme pour la demande.
   if (args.includes("--objet")) {
     const x = args[args.indexOf("--objet") + 1];
-    if (!OBJETS.includes(x)) refus(`--objet : ${OBJETS.join(", ")} est attendu`);
+    // Lot 2a (changement 6) : `trio.mjs clore` passe aussi non_dit, l'objet d'une demande lancée sans --objet.
+    if (!OBJETS_JOURNAL.includes(x)) refus(`--objet : ${OBJETS_JOURNAL.join(", ")} est attendu`);
     if (arbitrage && typeof arbitrage === "object" && arbitrage.objet !== undefined && arbitrage.objet !== null && arbitrage.objet !== x) refus(`--objet ${x} : le fichier d'arbitrage porte un autre objet : la clôture ne mêle pas deux objets`);
     if (arbitrage && typeof arbitrage === "object" && !Array.isArray(arbitrage)) arbitrage.objet = x;
   }
-  let ligne; try { ligne = ligneArbitrage(arbitrage, confrontation); } catch (e) { return refus(e.message); }
-  let ecrit = null, motif = null;
-  if (process.env.AGENT_TIERS_JOURNAL === "0") motif = "journal coupé par AGENT_TIERS_JOURNAL=0 : rien n'est écrit";
-  else {
-    try { mkdirSync(dossierUtilisateur(), { recursive: true }); appendFileSync(journal, JSON.stringify(ligne) + "\n"); ecrit = journal; }
-    catch { motif = "le journal d'arbitrage n'a pas pu s'écrire : le verdict ne change pas"; }
+  let r; try { r = arbitrer(arbitrage, confrontation); } catch (e) { return refus(e.message); }
+  // Lot 2a (changement 3) : l'empreinte de la confrontation (SHA-256 de son fichier, 16 caractères) relie la ligne à la confrontation arbitrée ; avec la demande, elle rend
+  // la clôture idempotente. Les groupes retenus après fusion, avec leurs sources, sortent à côté de la ligne, jamais dans le journal.
+  const empreinte = createHash("sha256").update(readFileSync(args[args.indexOf("--confrontation") + 1])).digest("hex").slice(0, 16);
+  const ligne = { ...r.ligne, empreinte_confrontation: empreinte };
+  const groupesRetenus = r.fondus.filter((f) => f.retenu).map(({ retenu, ...f }) => f);
+  const rendre = (verdict, corps, code) => { process.stdout.write(JSON.stringify({ verdict, mode: "clore", ...corps }, null, 1) + "\n"); process.exit(code); };
+  if (process.env.AGENT_TIERS_JOURNAL === "0") rendre("PASS", { ligne, journal: null, motif: "journal coupé par AGENT_TIERS_JOURNAL=0 : rien n'est écrit", groupes_retenus: groupesRetenus }, 0);
+  const echec = (e) => rendre("FAIL", { journal: null, message: `journal d'arbitrage inaccessible (${journal}, ${e && (e.code || e.message) || "erreur"}) : rien n'est écrit et la clôture n'est pas faite ; la même commande se rejoue telle quelle une fois le journal accessible` }, 1);
+  // La même clôture rejouée (même demande, même confrontation) rend la ligne déjà écrite et n'en ajoute pas ; un arbitrage relu qui en diffère ne la remplace pas.
+  if (ligne.demande && existsSync(journal)) {
+    let texte; try { texte = readFileSync(journal, "utf8"); } catch (e) { echec(e); }
+    const deja = texte.split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } })
+      .find((l) => l && typeof l === "object" && l.type === undefined && l.demande === ligne.demande && l.empreinte_confrontation === empreinte);
+    if (deja) {
+      // Un arbitrage relu qui diffère de la ligne écrite ne rend pas ses groupes : ils contrediraient la ligne qui tient.
+      const decisions = (l) => JSON.stringify([l.groupes, l.retenus, l.ecartes, l.gravites, l.par_membre, l.tiers, l.tiers_seuls]);
+      rendre("PASS", { ligne: deja, journal, deja_close: true, ...(decisions(deja) !== decisions(ligne)
+        ? { groupes_retenus: null, motif: `la clôture de cette demande et de cette confrontation est déjà écrite (${deja.ts}) : la ligne écrite tient ; l'arbitrage relu en diffère, il n'est pas écrit et ses groupes ne sont pas rendus` }
+        : { groupes_retenus: groupesRetenus }) }, 0);
+    }
   }
-  process.stdout.write(JSON.stringify({ verdict: "PASS", mode: "clore", ligne, journal: ecrit, ...(motif ? { motif } : {}) }, null, 1) + "\n");
-  process.exit(0);
+  try { mkdirSync(dossierUtilisateur(), { recursive: true }); appendFileSync(journal, JSON.stringify(ligne) + "\n"); } catch (e) { echec(e); }
+  rendre("PASS", { ligne, journal, groupes_retenus: groupesRetenus }, 0);
 }
 
 function principal() {
@@ -791,8 +973,10 @@ function principal() {
   const mat = matrice(groupes, retenues);
   const sortie = resolve(opt("--sortie") || join(tmpdir(), `confronter-${new Date().toISOString().replace(/[:.]/g, "-")}.json`));
   // T4 : titre et lieu masqués sur la sortie standard aussi (et dans le fichier --sortie, qui en reprend le corps) ; seuls `revelation` et les comptes y nomment les sources.
+  // Lot 2a du challenge ISTO (STR-4) : la gravité que chaque source a déclarée, sous son étiquette (`gravites`), pour que la clôture garde celle des tiers à côté de la gravité recomptée.
   const aveugle = (g, i) => ({ n: i + 1, gravite: g.gravite, titre: masquer(g.titre), lieu: g.lieu === null ? null : masquer(g.lieu), sources: g.sources.map((s) => etiquette[s]).sort(), vu_par: g.sources.length,
-    extraits: Object.fromEntries(g.membres.map((m) => [etiquette[m.source], m.etat_extrait])), ...(g.a_confirmer.length ? { a_confirmer: g.a_confirmer } : {}) });
+    extraits: Object.fromEntries(g.membres.map((m) => [etiquette[m.source], m.etat_extrait])), gravites: Object.fromEntries(g.membres.map((m) => [etiquette[m.source], m.gravite]).sort()),
+    ...(g.a_confirmer.length ? { a_confirmer: g.a_confirmer } : {}) });
   // V9 (interface 9) : ni la sortie standard ni le tableau ne portent de compte par étiquette (le compte de Claude le désigne) ; ils vont au seul
   // fichier --sortie, à côté de la révélation.
   const { par_source: parSourceMat, ...matAveugle } = mat;

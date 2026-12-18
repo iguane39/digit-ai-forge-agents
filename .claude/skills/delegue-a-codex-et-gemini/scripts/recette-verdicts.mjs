@@ -693,10 +693,11 @@ check("T18 VERT : oracles non joués (joue faux) → PASS qui le dit dans contro
   ok(c.j.verdict === "PASS" && c.appels.length === 0 && c.j.controle.oracles_design === undefined, `coupé : ${c.j.verdict}, appels ${c.appels.length}`);
 });
 // V5 (campagne trio-1.14) met à jour la dernière partie de ce cas : un plantage des oracles laissait PASS (« non joués ») ; il rend désormais PARTIEL,
-// aucune page n'étant jugée.
-check("T18, mis à jour par V5 : les oracles ne sont pas appelés quand le contrôle des livrables a déjà un défaut (branche PASS seule), ni sans page HTML ; un plantage des oracles rend PARTIEL et le dit", () => {
-  const a = avecOracles("deja-suspect", { joue: true, resultats: [] }, { ecrits: { "maquette.html": PAGE_OK + "<style>/*__CHARTE_CSS__*/</style>", "DIRECTION.md": "# D" } });
-  ok(a.j.verdict === "PARTIEL" && a.appels.length === 0, `${a.j.verdict} appels ${a.appels.length}`);
+// aucune page n'étant jugée. Le lot 2a du challenge ISTO (STR-2, changement 8) met à jour la première : la page d'un livrable déjà suspect ressort, les oracles
+// la jugent donc aussi (avant : jamais appelés hors de la branche PASS).
+check("T18, mis à jour par V5 et par le changement 8 : les oracles jugent la page quand le contrôle des livrables a déjà un défaut (PARTIEL qui dit les deux), jamais sans page HTML ; un plantage des oracles rend PARTIEL et le dit", () => {
+  const a = avecOracles("deja-suspect", { joue: true, resultats: [{ page: "maquette.html", verdict: "FAIL", bloquants: 2 }] }, { ecrits: { "maquette.html": PAGE_OK + "<style>/*__CHARTE_CSS__*/</style>", "DIRECTION.md": "# D" } });
+  ok(a.j.verdict === "PARTIEL" && a.appels.length === 1 && a.appels[0].pages.join() === "maquette.html" && /emplacement/i.test(a.j.motif || "") && /oracles de design rendent FAIL/.test(a.j.motif || "") && a.j.oracles_design_verdict === "FAIL", `${a.j.verdict} appels ${a.appels.length} ${a.j.motif}`);
   const b = avecOracles("sans-page", { joue: true, resultats: [] }, { ecrits: { "style.css": "body{}", "DIRECTION.md": "# D" }, livrables: "style.css,DIRECTION.md" });
   ok(b.j.verdict === "PASS" && b.appels.length === 0, `${b.j.verdict} appels ${b.appels.length}`);
   const c = avecOracles("plante", "pas un objet {", { ecrits: { "maquette.html": PAGE_OK, "DIRECTION.md": "# D" } });
@@ -847,7 +848,8 @@ check("V7 VERT (V3) : un geste qui finit dans le délai porte delai_s (délai ac
   ok(r.j.verdict === "PASS" && r.j.delai_s === 40 && r.j.delai_atteint === undefined, `${r.j.verdict} ${r.j.delai_s} ${r.j.delai_atteint}`);
   const d = join(T, "dossier-v7-blanc"); mkdirSync(d); writeFileSync(join(d, "note.md"), NOTE_MD);
   const b = poste("v7-blanc")(SCRIPT, "concevoir", "--agent", "codex", "--dossier", d, "--consigne", C, "--a-blanc");
-  ok(b.code === 0 && b.j.delai_s === 600, `a-blanc : ${b.j.verdict} ${b.j.delai_s}`);
+  // Lot 2a du challenge ISTO (STR-2, changement 10) : le délai par défaut de concevoir passe de 600 à 900 s, en essai.
+  ok(b.code === 0 && b.j.delai_s === 900, `a-blanc : ${b.j.verdict} ${b.j.delai_s}`);
 });
 check("V7 ROUGE (interface 3) : le FAIL d'un aveu d'erreur porte aveu_erreur: true ; une erreur à côté d'un constat vérifié n'en porte pas", () => {
   const a = relire("codex", enJson({ relecteur: "Codex", note_sur_100: 0, propositions: [], erreur: "sans commande" }), { fichiers: { "note.md": NOTE_MD } });
@@ -869,17 +871,19 @@ check("V3 ROUGE : le délai par défaut de relire vaut 400 s plus 1 s par 4 Ko d
   const ligne = "a".repeat(1023) + "\n";
   const moyen = blancRelire("moyen", { "gros.txt": ligne.repeat(400) });
   ok(moyen.code === 0 && printTimeout(moyen) === "500s" && moyen.j.delai_s === 500, `400 Ko : ${printTimeout(moyen)} ${moyen.j.delai_s} ${moyen.j.message || ""}`);
-  const enorme = blancRelire("enorme", { "enorme.txt": ligne.repeat(6 * 1024) });
-  ok(enorme.code === 0 && printTimeout(enorme) === "1800s" && enorme.j.delai_s === 1800, `6 Mo : ${printTimeout(enorme)} ${enorme.j.delai_s}`);
+  // Lot 2a du challenge ISTO (contrainte C-2, changement 13) : un fichier de plus de 5 Mo ne part plus ; les 6 Mo du dossier tiennent donc en 2 fichiers de 3 Mo.
+  const enorme = blancRelire("enorme", { "enorme-1.txt": ligne.repeat(3 * 1024), "enorme-2.txt": ligne.repeat(3 * 1024) });
+  ok(enorme.code === 0 && printTimeout(enorme) === "1800s" && enorme.j.delai_s === 1800 && !enorme.j.retires_non_verifies, `6 Mo : ${printTimeout(enorme)} ${enorme.j.delai_s} ${JSON.stringify(enorme.j.retires_non_verifies)}`);
   const explicite = blancRelire("explicite", { "gros.txt": ligne.repeat(400) }, ["--delai", "45"]);
   ok(printTimeout(explicite) === "45s" && explicite.j.delai_s === 45, `--delai 45 : ${printTimeout(explicite)}`);
   const petit = blancRelire("petit", { "note.md": NOTE_MD });
   ok(printTimeout(petit) === "401s", `petit dossier : ${printTimeout(petit)}`);
 });
-check("V3 VERT : les autres gestes gardent leur délai par défaut (concevoir 600 s, transcrire 900 s, image 400 s)", () => {
+// Lot 2a du challenge ISTO (STR-2, changement 10) : concevoir passe à 900 s par défaut, en essai (600 s jusqu'à la 1.21.0).
+check("V3 VERT, mis à jour par le changement 10 : les autres gestes gardent leur délai par défaut (concevoir 900 s, transcrire 900 s, image 400 s)", () => {
   const d = join(T, "dossier-v3-autres"); mkdirSync(d); writeFileSync(join(d, "extrait.mp3"), "ID3 audio factice"); writeFileSync(join(d, "gros.txt"), "a".repeat(800 * 1024));
   const p = poste("v3-autres");
-  ok(printTimeout(p(SCRIPT, "concevoir", "--agent", "antigravity", "--dossier", d, "--consigne", C, "--a-blanc")) === "600s", "concevoir");
+  ok(printTimeout(p(SCRIPT, "concevoir", "--agent", "antigravity", "--dossier", d, "--consigne", C, "--a-blanc")) === "900s", "concevoir");
   ok(printTimeout(p(SCRIPT, "transcrire", "--agent", "antigravity", "--dossier", d, "--audio", "extrait.mp3", "--a-blanc")) === "900s", "transcrire");
   ok(printTimeout(p(SCRIPT, "image", "--agent", "antigravity", "--dossier", d, "--prompt", "un phare", "--nom", "p.png", "--a-blanc")) === "400s", "image");
 });
@@ -997,7 +1001,8 @@ check("V20 ROUGE : sans FORGE_ROOT, jouerOraclesDesign trouve run-oracles-design
   const o = jouerAvecSkill(skill, { FORGE_ROOT: null, AGENT_TIERS_ORACLES_DESIGN: "1", AGENT_TIERS_RENDER_PAGE: join(T, "render-absent.py") }, d, ["maquette.html"]);
   ok(o && o.joue === true && o.resultats[0].oracles.run_oracles_design && o.resultats[0].oracles.run_oracles_design.verdict === "PASS", JSON.stringify(o));
   ok(o.resultats[0].oracles.render_page && o.resultats[0].oracles.render_page.verdict === "SKIP" && /absent/.test(o.resultats[0].oracles.render_page.motif || ""), `render_page sauté non dit : ${JSON.stringify(o.resultats[0].oracles)}`);
-  ok(o.resultats[0].verdict === "PASS", JSON.stringify(o.resultats[0]));
+  // Lot 2a du challenge ISTO (STR-2, changement 8) : un oracle absent laisse la page NON_JOUE, jamais PASS (avant : PASS dès qu'un oracle passait).
+  ok(o.resultats[0].verdict === "NON_JOUE", JSON.stringify(o.resultats[0]));
 });
 check("V20 ROUGE : le résumé de concevoir nomme l'oracle sauté (run-oracles-design.mjs absent) à côté de celui qui a jugé", () => {
   const r = avecOracles("v20-resume", { joue: true, motif: "1 page(s) jugée(s)", resultats: [{ page: "maquette.html", verdict: "PASS", bloquants: 0, oracles: { render_page: { verdict: "PASS", bloquants: 0 }, run_oracles_design: { verdict: "SKIP", bloquants: null, motif: "absent (C:/parc/digit-ai-forge-design/oracles/run-oracles-design.mjs)" } } }] });

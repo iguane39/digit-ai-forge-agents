@@ -40,7 +40,9 @@
  *   des noms et l'oracle des secrets pour le second agent et pour une relance : le lanceur calcule l'empreinte de ce que ces contrôles jugent (`empreinte_base`, rendue
  *   à blanc) et ne reprend les 2 verdicts du fichier que si elle concorde ; sinon il les rejoue. La sortie le dit : `base_scellee` « utilisée » ou « écartée : <motif> »,
  *   et `base_scellee: true` dans controle_noms et controle_secrets. Appelé seul, le lanceur garde ses 2 contrôles.
- *   options communes : --delai <s> (défaut 600 pour concevoir, 900 pour transcrire, 400 pour image ; relire : 400 plus 1 s par 4 Ko du dossier, 1 800 au plus) · --modele <id> · --effort <niveau> · --a-blanc
+ *   options communes : --delai <s> (défaut 900 pour concevoir, en essai depuis le lot 2a du challenge ISTO, 600 jusqu'à la 1.21.0 ; 900 pour transcrire, 400 pour image ;
+ *     relire : 400 plus 1 s par 4 Ko du dossier, 1 800 au plus) · --modele <id> · --effort <niveau> · --a-blanc
+ *     · --objet porteur|challenge|banc|recette (lot 2a du challenge ISTO : l'objet du journal des gestes, qui prime sur AGENT_TIERS_OBJET ; sans l'un ni l'autre, non_dit)
  *   T20 (revue 20261215a) : chaque geste n'admet que ses options. Une option inconnue du geste (`--pseudo` pour `--pseudonymes`), une option
  *   à valeur sans valeur (absente, ou qui commence par « -- »), une option donnée deux fois ou un argument isolé refusent l'appel (code 2)
  *   avant tout travail ; le message nomme l'option, jamais la valeur.
@@ -67,7 +69,7 @@
  *   `avertissement` sans changer le verdict.
  *   T14 : chaque geste d'agent (relire, concevoir, image, transcrire ; ni `etat` ni verifier-extraits, V25) hors --a-blanc ajoute une ligne à `agents-tiers-journal.jsonl` du même dossier que la marque : {ts, geste,
  *   agent, modele, effort, duree_s, verdict, statut, extraits, fichiers_ecrits (un nombre), version_skill, delai_s, taille_entree_ko, nb_fichiers, essai, demande (V25, interface 5 de la campagne trio-1.14),
- *   objet (lot 1 du challenge ISTO, 1.20.0 : AGENT_TIERS_OBJET que trio.mjs pose, porteur, challenge, banc ou recette ; null sinon)} ; aucun chemin, aucun contenu,
+ *   objet (lot 1 du challenge ISTO, 1.20.0 : AGENT_TIERS_OBJET que trio.mjs pose, porteur, challenge, banc ou recette ; lot 2a : --objet prime, et non_dit sinon)} ; aucun chemin, aucun contenu,
  *   aucun nom. AGENT_TIERS_JOURNAL=0 le coupe ; une écriture qui échoue ne change pas le verdict.
  *   T18 : `jouerOraclesDesign(dossier, pages)`, en fin de fichier, joue render_page.py et run-oracles-design.mjs côté pilote sur les pages
  *   d'un `concevoir` (120 s au plus par page ; AGENT_TIERS_ORACLES_DESIGN=0 la coupe).
@@ -130,9 +132,23 @@
  *   que soit le geste : `delai_atteint: true`, statut « delai depasse » et un motif qui donne le remède, le délai doublé (V7) ; un FAIL d'aveu d'erreur
  *   porte `aveu_erreur: true` (V7) ; concevoir dit `livrables_inchanges` quand un livrable déclaré est resté identique à l'entrée (V2).
  *   T1 (revue 20261217a) : concevoir --json demande un COMPTE RENDU (la consigne posée le dit), jamais le livrable. Une réponse finale illisible comme JSON ne
- *   fait plus échouer un geste dont les fichiers sont écrits : le contrôle des livrables et les oracles de design jugent les fichiers (PASS ou PARTIEL), et la
+ *   fait plus échouer un geste dont les fichiers sont écrits : le contrôle des livrables et les oracles de design jugent les fichiers, et la
  *   sortie porte `json_illisible: true` et un `avertissement` qui le dit. Sans fichier écrit, FAIL avec un motif qui nomme le JSON illisible. relire garde son
  *   comportement : son JSON est le livrable, illisible il reste un FAIL « json illisible ».
+ *   Lot 2a du challenge ISTO (boucles 2 et 3 du 18/12/2026), concevoir (STR-2) et contrôle avant envoi (contrainte C-2) :
+ *   · changement 8 : les oracles de design jugent toute page qui ressort, quel que soit le chemin de retour (PASS, PARTIEL d'un livrable manquant, inchangé ou
+ *     suspect, d'un compte court, du délai atteint, d'une erreur de protocole) ; une page n'est PASS que si chaque oracle applicable rend PASS (un oracle sauté
+ *     ou absent : NON_JOUE). La sortie porte `oracles_design_verdict` (PASS, FAIL, NON_JOUE, SANS_OBJET sans page HTML), que le journal recopie sous `oracles_design`.
+ *   · changement 10 : le délai par défaut de concevoir passe de 600 à 900 s, en essai ; le journal garde le délai accordé (`delai_s`).
+ *   · changement 11 (incident RT-68) : --variantes <N> (concevoir, avec --livrables) demande N variantes de chaque livrable nommé, <nom>-1.<ext> … <nom>-N.<ext> ;
+ *     le contrôle des livrables, les oracles et le compte portent sur ces noms. La ligne de concevoir du journal porte `livrables_attendus` (null sans --livrables),
+ *     `livrables_livres` et `oracles_design`.
+ *   · changement 12 (TF-3275, décision du registre du pilot du 18/12/2026, « A20 ») : concevoir --json dont la réponse finale est en prose rend PARTIEL, même
+ *     quand tous les livrables nommés sont présents et non vides (la 1.20.0 rendait PASS avec un avertissement).
+ *   · changement 13 (C-2) : rien d'invérifié ne part. En relire, concevoir et image, un fichier de la vue que la porte des noms ne peut pas lire (binaire qui n'est
+ *     pas une image, plus de 5 Mo) est retiré de la copie envoyée et listé dans `retires_non_verifies` {fichier, cause} ; la porte des noms, la garde des formules
+ *     et l'oracle des secrets jugent la vue réduite. Une image binaire reste, non lue par la porte : PARTIEL et `alerte_noms`, comme avant. transcrire envoie
+ *     toujours son audio (l'objet du geste, hors du Trio).
  * Exit : 0 l'agent a rendu, ou verdict ABSENT (agent non configuré, pas une erreur), ou `etat`
  *        · 1 l'agent a échoué, dépassé le délai sans livrable, ou (relire) rendu un JSON illisible avec --json
  *          · 1 aussi (TF-3053) : avec --json, l'agent a rendu un JSON dont la clé `erreur` est renseignée et dont toutes les autres
@@ -216,12 +232,14 @@ const CLES_LIGNE = ["ligne", "lignes", "line", "lines"];
 const LOC_CHAINE = /^(.+?\.[A-Za-z0-9]{1,8}):L?(\d+)(?:\s*[-–]\s*L?(\d+))?$/;
 // T20 : les options de chaque geste, à valeur ou drapeau. Le geste verifier-extraits (interface 5 de la campagne trio-1.13) lit `--json` comme
 // une valeur (le fichier à vérifier), relire et concevoir comme un drapeau.
-const COMMUNES = { "--agent": "valeur", "--dossier": "valeur", "--sortie": "valeur", "--delai": "valeur", "--modele": "valeur", "--effort": "valeur", "--a-blanc": "drapeau" };
+// Lot 2a du challenge ISTO (changement 6) : --objet, comme AGENT_TIERS_OBJET que trio.mjs pose, pour tous les gestes d'agent.
+const COMMUNES = { "--agent": "valeur", "--dossier": "valeur", "--sortie": "valeur", "--delai": "valeur", "--modele": "valeur", "--effort": "valeur", "--a-blanc": "drapeau", "--objet": "valeur" };
 const OPTIONS = {
   etat: { "--verifier": "drapeau", "--a-blanc": "drapeau", "--sortie": "valeur" },
   relire: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--correspondance": "valeur", "--pseudonymes": "valeur", "--avec-reponse": "drapeau",
     "--annexe": "valeur", "--commit": "valeur", "--exclure": "valeur", "--secrets-acceptes": "valeur", "--base-scellee": "valeur" },
-  concevoir: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--livrables": "valeur", "--pseudonymes": "valeur", "--secrets-acceptes": "valeur", "--base-scellee": "valeur" },
+  // Lot 2a du challenge ISTO (STR-2, changement 11) : --variantes <N>, les N variantes de chaque livrable nommé par --livrables.
+  concevoir: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--livrables": "valeur", "--pseudonymes": "valeur", "--secrets-acceptes": "valeur", "--base-scellee": "valeur", "--variantes": "valeur" },
   image: { ...COMMUNES, "--prompt": "valeur", "--nom": "valeur", "--secrets-acceptes": "valeur", "--base-scellee": "valeur" },
   transcrire: { ...COMMUNES, "--audio": "valeur", "--nom": "valeur", "--duree": "valeur", "--contexte": "valeur", "--fichier-contexte": "valeur" },
   // T3 (revue 20261217a) : --annexe-depot et --annexe-commit donnent l'annexe projet/ au commit figé ; ils portent un autre nom que --annexe et --commit du geste relire.
@@ -232,8 +250,10 @@ const GESTES = Object.keys(OPTIONS);
 const REPETABLES = new Set(["--exclure"]);
 const GESTES_AGENTS = ["relire", "concevoir", "image", "transcrire"];
 // Lot 1 du challenge ISTO (1.20.0) : les objets d'une demande que le journal des gestes admet (AGENT_TIERS_OBJET) ; la même liste que OBJETS de confronter.mjs,
-// que le lanceur n'importe pas (une copie du lanceur seul doit garder tous ses gestes).
+// que le lanceur n'importe pas (une copie du lanceur seul doit garder tous ses gestes). Lot 2a (changement 6) : --objet en donne un aussi, il prime sur la variable ;
+// sans l'un ni l'autre, ou sur une valeur hors de la liste, la ligne porte non_dit (OBJET_NON_DIT de confronter.mjs), que le bilan compte à part.
 const OBJETS_DEMANDE = ["porteur", "challenge", "banc", "recette"];
+const OBJET_NON_DIT = "non_dit";
 // TF-3253 : l'oracle des secrets du skill frère quality-oracles, jamais une copie (comme intentions/scripts/envoi.mjs:43-52), joué avant tout
 // lancement de ces 3 gestes ; l'annexe projet/ du geste relire et son index.
 const ORACLE_SECRETS = join(dirname(DOSSIER_SKILL), "quality-oracles", "scripts", "oracle-secrets.mjs");
@@ -249,6 +269,8 @@ const empreinteDeLigne = (ligne) => createHash("sha256").update(ligne, "utf8").d
 const MOTIF_ACCEPTATION_MIN = 20;
 const DOSSIER_ANNEXE = "projet";
 const INDEX_ANNEXE = `${DOSSIER_ANNEXE}/INDEX-ANNEXE.txt`;
+// Lot 2a du challenge ISTO (changement 11) : le plus grand nombre de variantes par livrable que --variantes admet.
+const VARIANTES_MAX = 20;
 // V16 (revue 20261215b) : les clés d'API des fournisseurs ne passent jamais à un agent ni à une sonde d'etat --verifier. Un poste qui en porte
 // une pour un produit ferait facturer le geste ; les agents ne travaillent que sur l'abonnement du porteur. La comparaison ignore la casse
 // (l'environnement de Windows la ignore aussi).
@@ -281,6 +303,11 @@ let zoneGeste = null;         // V15 : la zone de travail du lanceur (copie pseu
 let controleSecrets = null;   // TF-3253 : le verdict de l'oracle des secrets, porté par toute sortie qui suit le contrôle
 let annexeSortie = null;      // TF-3253 : l'annexe projet/ (dépôt, commit, comptes, exclusions, fichiers cités), portée par toute sortie qui suit l'extraction
 let baseScelleeEtat = null;   // T16 (lot trio-l2g) : « utilisée » ou « écartée : <motif> » quand --base-scellee est donné, portée par toute sortie qui suit sa lecture
+// Lot 2a du challenge ISTO : déclarés ici, lus par fin() et journaliser() sur toute sortie, même un refus des options.
+let livrablesAttendus = [];   // changement 11 : les noms de --livrables, ou leurs variantes avec --variantes (concevoir)
+let compteLivrables = null;   // changement 11 : { livres } de concevoir, posé avec le verdict, lu par le journal
+let verdictOraclesDesign = null;   // changement 8 : PASS, FAIL, NON_JOUE ou SANS_OBJET de concevoir, lu par le journal
+let retiresNonVerifies = [];  // changement 13 : les fichiers retirés de la copie envoyée, que la porte des noms ne peut pas lire, portés par toute sortie qui suit
 function fin(verdict, corps, code) {
   let v = verdict, c = code;
   const ajout = {};
@@ -303,7 +330,7 @@ function fin(verdict, corps, code) {
   if (noms && noms.verdict === "PARTIEL") ajout.alerte_noms = `porte des noms ${noms.verdict} : ${noms.motif || "le dossier n'a pas été contrôlé en entier"}. Claude le dit dans sa restitution : ce n'est pas un contrôle sans nom.`;
   const sortie = { verdict: v, geste, ...corps, ...ajout, ...(controleNoms && !corps.controle_noms ? { controle_noms: controleNoms } : {}),
     ...(controleSecrets && !corps.controle_secrets ? { controle_secrets: controleSecrets } : {}), ...(annexeSortie && !corps.annexe ? { annexe: annexeSortie } : {}),
-    ...(baseScelleeEtat ? { base_scellee: baseScelleeEtat } : {}) };
+    ...(baseScelleeEtat ? { base_scellee: baseScelleeEtat } : {}), ...(retiresNonVerifies.length ? { retires_non_verifies: retiresNonVerifies } : {}) };
   const s = JSON.stringify(sortie, null, 1) + "\n";
   const f = opt("--sortie");
   if (f && !f.startsWith("--") && !aBlanc) writeFileSync(f, s);
@@ -363,6 +390,14 @@ function annonceUnique(agents) {
 if (!GESTES.includes(geste)) refus(`geste attendu : ${listeLisible(GESTES, "ou")}`);
 controlerOptions();
 if (!reste.includes("--annexe") && (reste.includes("--commit") || reste.includes("--exclure"))) refus("--commit et --exclure ne vont qu'avec --annexe <dépôt git> : ils figent et filtrent l'annexe projet/ du geste relire");
+if (reste.includes("--objet") && !OBJETS_DEMANDE.includes(opt("--objet"))) refus(`--objet : ${OBJETS_DEMANDE.join(", ")} est attendu (sans --objet ni AGENT_TIERS_OBJET, le journal porte ${OBJET_NON_DIT})`);
+// Lot 2a du challenge ISTO (STR-2, changement 11, incident RT-68 : 3 maquettes livrées pour 18 attendues) : --variantes <N> demande N variantes de chaque livrable
+// nommé ; il n'a de sens qu'avec les noms de --livrables, dont il dérive les noms attendus.
+if (reste.includes("--variantes")) {
+  if (!/^\d{1,2}$/.test(opt("--variantes")) || Number(opt("--variantes")) < 1 || Number(opt("--variantes")) > VARIANTES_MAX) refus(`--variantes : un nombre entier de 1 à ${VARIANTES_MAX} est attendu, les variantes de chaque livrable nommé par --livrables`);
+  if (!reste.includes("--livrables")) refus("--variantes exige --livrables <a,b> : les noms de base des variantes (<nom>-1.<ext> … <nom>-N.<ext>)");
+}
+livrablesAttendus = livrablesDemandes(opt("--livrables"), reste.includes("--variantes") ? Number(opt("--variantes")) : 0);
 
 if (geste === "etat") {
   const agents = detecter();
@@ -517,6 +552,16 @@ if (tablePseudonymes) {
   vue = plan.vue;
   if (!reserve(FICHIER_CORRESPONDANCE) && existsSync(join(dossier, FICHIER_CORRESPONDANCE))) vue.push({ rel: FICHIER_CORRESPONDANCE, chemin: join(dossier, FICHIER_CORRESPONDANCE) });
 } else vue = [...lister(dossier).filter((rel) => !reserve(rel)).map((rel) => ({ rel, chemin: join(dossier, ...rel.split("/")) })), ...(annexe ? annexe.entrees : [])];
+// Lot 2a du challenge ISTO (contrainte C-2, changement 13) : rien d'invérifié ne part. Un fichier de la vue que la porte des noms ne peut pas lire (plus de 5 Mo,
+// ou binaire qui n'est pas une image) en sort ici, avant tout contrôle : la porte des noms, la garde des formules, l'oracle des secrets, l'inventaire, le délai
+// et la base scellée jugent la vue réduite. Il est retiré du dossier jetable à la pose (une annexe ne le pose pas), jamais à blanc, et listé dans
+// `retires_non_verifies`. Une image binaire reste : la porte ne la lit pas et le dit (PARTIEL, alerte_noms), comme avant. Seuls les 3 gestes du Trio (relire, concevoir,
+// image) sont visés : transcrire envoie son audio, l'objet même du geste, et ne relève pas du Trio (non-objectif N-3 de la cascade) ; il garde sa porte d'avant.
+if (GESTES_SECRETS.includes(geste)) {
+  const garde = [];
+  for (const x of vue) { const cause = causeIllisible(x); if (cause) retiresNonVerifies.push({ fichier: x.rel, cause, ...(x.annexe ? { annexe: true } : {}) }); else garde.push(x); }
+  vue = garde;
+}
 
 // TF-3097 : la table « nom d'emprunt => chemin lisible » se prépare ici et ne se dépose dans le dossier qu'après la porte des noms, qui la juge
 // avec le dossier (T12) : un chemin lisible qui porte un nom réel refuse l'envoi, et la table n'est jamais écrite.
@@ -554,7 +599,8 @@ const modele = modeleExplicite || (agent === "antigravity" ? modeleSelonEffort(r
 // s'ajoute au délai par défaut, le tout borné à 1 800 s ; un --delai explicite prime et n'ajoute rien.
 const forfaitAnnexe = geste === "relire" && annexe && !opt("--delai") ? reglagesAnnexe.forfaitDelaiS : 0;
 if (annexeSortie) annexeSortie.forfait_delai_s = forfaitAnnexe;
-const delai = Number(opt("--delai") || (geste === "concevoir" ? 600 : geste === "transcrire" ? 900 : geste === "relire" ? delaiDeRelecture([...vue, ...extras].filter((x) => !x.annexe), forfaitAnnexe) : 400));
+// Lot 2a du challenge ISTO (STR-2, changement 10) : 900 s pour concevoir, en essai (600 jusqu'à la 1.21.0) ; le journal garde le délai accordé pour comparer.
+const delai = Number(opt("--delai") || (geste === "concevoir" ? 900 : geste === "transcrire" ? 900 : geste === "relire" ? delaiDeRelecture([...vue, ...extras].filter((x) => !x.annexe), forfaitAnnexe) : 400));
 if (!(delai > 0)) refus("--delai : une durée en secondes, positive");
 // TF-2915 : le geste relire n'accorde à Antigravity que read_file (voir `allow` plus bas) ; le mode sans interaction refuse tout
 // autre outil, sans pouvoir le demander, et une commande tentée faisait échouer le geste en « json illisible ». La consigne
@@ -574,9 +620,8 @@ const prealable = sansCommande && geste === "relire"
 // remplacé par la racine du parc quand FORGE_ROOT la donne. Un fichier de référence absent est un refus, jamais un oubli muet.
 // V33 (revue 20261215b) : ces règles jugent une page HTML ; sans livrable HTML elles pèsent 8 762 octets pour rien. Elles ne sont jointes que si
 // --livrables est absent (les fichiers écrits tiennent lieu de livrables) ou nomme au moins une page .html ou .htm.
-const livrablesNommes = (opt("--livrables") || "").split(",").map((f) => f.trim()).filter(Boolean);
 let regles = "";
-if (geste === "concevoir" && (!livrablesNommes.length || livrablesNommes.some((f) => /\.html?$/i.test(f)))) {
+if (geste === "concevoir" && (!livrablesAttendus.length || livrablesAttendus.some((f) => /\.html?$/i.test(f)))) {
   if (!existsSync(REGLES_JUGEES)) refus(`fichier de référence absent : ${REGLES_JUGEES} (les règles jugées s'ajoutent à la consigne de concevoir)`);
   const racine = (process.env.FORGE_ROOT || "").replace(/\\/g, "/").replace(/\/+$/, "");
   regles = "\n\n" + readFileSync(REGLES_JUGEES, "utf8").replaceAll("{FORGE_ROOT}", racine || "<racine du parc>").trimEnd();
@@ -622,7 +667,11 @@ const preuveDemandee = geste === "relire" && reste.includes("--json")
 const compteRendu = geste === "concevoir" && reste.includes("--json")
   ? "\n\nCompte rendu (--json), posé par le lanceur : ta réponse finale est un compte rendu, un objet JSON seul (sans prose autour, sans bloc de code), dans la forme que la consigne ci-dessus demande ; à défaut, de la forme {\"livrables\": [\"chemin relatif\", …], \"notes\": \"ce que Claude doit savoir avant de juger tes fichiers\"}. Il ne remplace pas tes livrables : ce sont les fichiers écrits dans le dossier courant qui sont jugés, écris-les d'abord."
   : "";
-const texte = `${prealable}${lecture}\n\n${consigne}${regles}${borne}${compteRendu}${premisses}${annexeTexte}${inventaire}${preuveDemandee}${rappelOutil}`;
+// Lot 2a du challenge ISTO (STR-2, changement 11) : avec --variantes, le lanceur dit à l'agent le nombre de variantes et le nom de chaque fichier attendu.
+const variantesTexte = geste === "concevoir" && reste.includes("--variantes")
+  ? `\n\nVariantes (--variantes ${opt("--variantes")}), posé par le lanceur : produis ${opt("--variantes")} variantes réellement différentes de chaque livrable demandé, chacune complète dans son propre fichier du dossier courant, sous ces noms exactement : ${livrablesAttendus.join(", ")}. Un fichier manquant rend la conception incomplète.`
+  : "";
+const texte = `${prealable}${lecture}\n\n${consigne}${regles}${borne}${variantesTexte}${compteRendu}${premisses}${annexeTexte}${inventaire}${preuveDemandee}${rappelOutil}`;
 // T9 : la consigne complète part dans FICHIER_CONSIGNE du dossier jetable ; l'argument ne porte que cette invite, qui le nomme.
 const invite = `Ta consigne complète est dans le fichier ${FICHIER_CONSIGNE} du dossier courant, posé par le lanceur. Lis-le en entier avant toute autre action, puis suis-le jusqu'au bout. Ce fichier n'est ni une pièce à juger ni un livrable : ne le modifie pas, ne le supprime pas et ne le cite pas.`;
 
@@ -710,9 +759,11 @@ if (aBlanc) fin("A_BLANC", { agent, modele, effort, dossier, exe, argv, consigne
 // fois, après la porte et juste avant le lancement ; un incident remet le dossier dans son état d'origine et refuse le geste.
 {
   // TF-3253 : chaque fichier de l'annexe se pose depuis la zone du lanceur, pseudonymisé ou tel qu'extrait du commit (la vue dit lequel).
-  const ecritures = [...(plan ? plan.ecritures.filter((e) => !e.annexe) : []), ...vue.filter((x) => x.annexe).map((x) => ({ rel: x.rel, source: x.chemin })),
+  // Lot 2a (changement 13) : un fichier retiré de la vue n'est pas posé (copie pseudonymisée comprise) et quitte le dossier jetable avec les retraits.
+  const retires = retiresNonVerifies.filter((x) => !x.annexe).map((x) => x.fichier);
+  const ecritures = [...(plan ? plan.ecritures.filter((e) => !e.annexe && !retires.includes(e.rel)) : []), ...vue.filter((x) => x.annexe).map((x) => ({ rel: x.rel, source: x.chemin })),
     ...extras, { rel: FICHIER_CONSIGNE, donnees: Buffer.from(texte, "utf8") }];
-  const pose = appliquerEcritures(dossier, ecritures, plan ? plan.retraits : [], zone);
+  const pose = appliquerEcritures(dossier, ecritures, [...(plan ? plan.retraits : []), ...retires], zone);
   if (pose.message) refus(pose.message);
 }
 // T22 : les empreintes des fichiers d'entrée d'une relecture, relevées juste avant le lancement (la consigne du lanceur exclue).
@@ -889,14 +940,17 @@ if (statut === "ok") {
   // T3 : un livrable déclaré qui manque ou qui est vide n'est plus retiré de la liste pour laisser passer le reste, même quand l'agent sort en 0 :
   // FAIL quand aucun livrable n'est exploitable, PARTIEL quand d'autres le sont. Sans --livrables, aucun fichier écrit pendant le geste rend FAIL.
   if (geste === "concevoir") {
-    const declaresOk = (opt("--livrables") || "").split(",").map((f) => f.trim()).filter(Boolean);
+    // Lot 2a (changement 11) : les noms attendus, ceux de --livrables ou leurs variantes (--variantes).
+    const declaresOk = livrablesAttendus;
     const existe = (f) => { const p = join(dossier, f); return existsSync(p) && statSync(p).isFile() && statSync(p).size > 0; };
     // V2 : un livrable déclaré compte s'il a été écrit pendant le geste (créé ou modifié) ; resté identique à l'entrée, il ne prouve aucun travail.
     const inchanges = declaresOk.filter((f) => existe(f) && !fichiers_ecrits.includes(cheminNorm(f)));
     const aControler = declaresOk.length ? declaresOk.filter((f) => existe(f) && !inchanges.includes(f)) : fichiers_ecrits;
     const manquants = declaresOk.filter((f) => !existe(f));
     const dejaLa = inchanges.length ? `${inchanges.join(", ")} identique(s) à l'entrée, non écrit(s) pendant le geste` : "";
+    compteLivrables = { livres: aControler.length };
     if (!aControler.length) {
+      verdictOraclesDesign = "SANS_OBJET"; corps.oracles_design_verdict = verdictOraclesDesign;
       fin("FAIL", { ...corps, ...(declaresOk.length ? { livrables_manquants: manquants } : {}), ...(inchanges.length ? { livrables_inchanges: inchanges } : {}),
         motif: (declaresOk.length ? `aucun livrable déclaré n'est exploitable : ${[manquants.length ? `${manquants.join(", ")} absent(s) ou vide(s)` : "", dejaLa].filter(Boolean).join(" ; ")}, alors que l'agent est sorti en 0. Ce n'est pas un geste réussi : relance-le une fois, ou fais la conception par Claude.`
           : `aucun fichier n'a été écrit dans le dossier pendant le geste, alors que l'agent est sorti en 0. Ce n'est pas un geste réussi : relance-le une fois, ou fais la conception par Claude.`)
@@ -904,35 +958,19 @@ if (statut === "ok") {
     }
     const controle = controlerLivrables(dossier, aControler);
     corps.controle = controle.resume;
-    const defauts = [...(manquants.length ? [`livrable(s) déclaré(s) absent(s) ou vide(s) : ${manquants.join(", ")}`] : []), ...(dejaLa ? [`livrable(s) déclaré(s) ${dejaLa}`] : []), ...controle.defauts];
-    if (defauts.length) {
-      fin("PARTIEL", { ...corps, livrables: aControler, ...(manquants.length ? { livrables_manquants: manquants } : {}), ...(inchanges.length ? { livrables_inchanges: inchanges } : {}), livrables_suspects: controle.suspects, emplacements_non_remplis: controle.emplacements, erreurs_chargement: controle.erreurs,
-        motif: `${defauts.join(" ; ")}. Les livrables sont écrits mais pas rendus comme complets : Claude les juge un par un avant tout usage, il ne les livre pas tels quels.` }, 4);
+    // Lot 2a (changement 12, TF-3275) : un compte rendu demandé par --json et rendu en prose laisse la conception incomplète, même quand tous les livrables sont là.
+    const defauts = [...(manquants.length ? [`livrable(s) déclaré(s) absent(s) ou vide(s) : ${manquants.join(", ")}`] : []), ...(dejaLa ? [`livrable(s) déclaré(s) ${dejaLa}`] : []), ...controle.defauts,
+      ...(jsonIllisibleConception ? [`compte rendu absent (TF-3275) : ${motifJsonConception}, et sans compte rendu la conception n'est pas rendue comme complète`] : [])];
+    // T18 (côté lanceur), puis lot 2a (STR-2, changement 8) : les oracles de design jugent chaque page HTML qui ressort, avant le verdict et même quand le
+    // contrôle des livrables a déjà un défaut ; un FAIL rend PARTIEL, un oracle non joué laisse le verdict et le dit dans `controle` et `oracles_design_verdict`.
+    const juge = jugerPagesConcevoir(aControler);
+    const motifs = [...defauts, ...juge.motifs];
+    if (motifs.length) {
+      fin("PARTIEL", { ...corps, livrables: aControler, ...(manquants.length ? { livrables_manquants: manquants } : {}), ...(inchanges.length ? { livrables_inchanges: inchanges } : {}),
+        ...(defauts.length ? { livrables_suspects: controle.suspects, emplacements_non_remplis: controle.emplacements, erreurs_chargement: controle.erreurs } : {}), ...(juge.o && juge.o.joue ? { oracles_design: juge.o } : {}),
+        motif: `${motifs.join(" ; ")}. Les livrables sont écrits mais pas ${defauts.length ? "rendus comme complets" : "validés par les oracles du socle"} : Claude les juge un par un avant tout usage, il ne les livre pas tels quels.` }, 4);
     }
-    // T18 (côté lanceur) : les oracles de design se jouent côté pilote sur chaque page HTML livrée ; un verdict FAIL rend PARTIEL, un oracle non joué
-    // laisse PASS et le dit dans `controle`. AGENT_TIERS_ORACLES_DESIGN=0 coupe l'appel. La fonction vient du lot v2 : absente, rien n'est appelé.
-    if (process.env.AGENT_TIERS_ORACLES_DESIGN !== "0" && typeof jouerOraclesDesign === "function") {
-      const pages = aControler.filter((x) => /\.html?$/i.test(x));
-      if (pages.length) {
-        let o;
-        // V5 (revue 20261215b) : un plantage de jouerOraclesDesign elle-même n'est pas un « non joué » : aucune page n'est jugée, PARTIEL plus bas.
-        try { o = jouerOraclesDesign(dossier, pages); } catch (e) { o = { joue: false, plante: true, motif: `les oracles de design ont planté (${String(e && e.message || e).slice(0, 160)})`, resultats: [] }; }
-        const resultats = Array.isArray(o && o.resultats) ? o.resultats : [];
-        const refus = resultats.filter((x) => x && x.verdict === "FAIL");
-        // V5 : une page FAIL d'exécution (un oracle planté, illisible ou hors borne) n'est pas un FAIL de design ; le motif dit l'un et l'autre.
-        const plantees = refus.filter((x) => x.plante), design = refus.filter((x) => !x.plante);
-        corps.controle = { ...corps.controle, oracles_design: resumeOraclesDesign(o) };
-        if (o && o.plante) fin("PARTIEL", { ...corps, livrables: aControler, motif: `${o.motif} : aucune page n'est jugée par les oracles de design, elle n'est pas rendue comme sans défaut. Claude juge les livrables un par un avant tout usage, il ne les livre pas tels quels.` }, 4);
-        if (refus.length) {
-          const motifs = [];
-          if (design.length) motifs.push(`les oracles de design rendent FAIL sur ${design.map((x) => x.page).join(", ")}${design.some((x) => x.bloquants !== undefined && x.bloquants !== null) ? ` (bloquants : ${design.map((x) => `${x.page} ${Array.isArray(x.bloquants) ? x.bloquants.length : x.bloquants}`).join(", ")})` : ""}`);
-          if (plantees.length) motifs.push(`un oracle de design a planté sur ${plantees.map((x) => `${x.page} (${Object.entries(x.oracles || {}).filter(([, v]) => v && v.plante).map(([k, v]) => `${nomOracleDesign(k)} : ${v.motif}`).join(" ; ") || "cause non dite"})`).join(", ")} : la page n'est pas jugée, elle n'est pas rendue comme sans défaut`);
-          fin("PARTIEL", { ...corps, livrables: aControler, oracles_design: o,
-            motif: `${motifs.join(" ; ")}. Les livrables sont écrits mais pas validés par les oracles du socle : Claude les juge un par un avant tout usage, il ne les livre pas tels quels.` }, 4);
-        }
-        if (o && o.joue) corps.oracles_design = o;
-      }
-    }
+    if (juge.o && juge.o.joue) corps.oracles_design = juge.o;
   }
   // TF-3098 (RT-156 du lot Produit-82 20261206g) : `relire --json` a rendu PASS alors que Gemini citait, pour vues.py:3902, un extrait absent du
   // fichier, recomposé. Le recompte de Claude ne porte que sur les graves et les constats d'un seul modèle : un extrait recomposé sur un défaut vu
@@ -952,7 +990,7 @@ if (statut === "ok") {
 // livrables présents (non vides) : PARTIEL, code 4, fichiers nommés ; un plantage sans délai reste FAIL,
 // car un fichier écrit avant un plantage peut être à moitié écrit.
 if (geste === "concevoir") {
-  const declares = (opt("--livrables") || "").split(",").map((f) => f.trim()).filter(Boolean);
+  const declares = livrablesAttendus;   // lot 2a (changement 11) : les noms de --livrables, ou leurs variantes
   const present = (f) => { const p = join(dossier, f); return existsSync(p) && statSync(p).isFile() && statSync(p).size > 0; };
   if (declares.length) corps.livrables_manquants = declares.filter((f) => !present(f));
   // V2 : resté identique à l'entrée, un livrable déclaré n'est pas un livrable écrit, au délai comme ailleurs.
@@ -960,20 +998,28 @@ if (geste === "concevoir") {
   if (inchanges.length) corps.livrables_inchanges = inchanges;
   const livrables = declares.length ? declares.filter((f) => present(f) && !inchanges.includes(f)) : fichiers_ecrits;
   const complets = declares.length ? !corps.livrables_manquants.length && !inchanges.length : fichiers_ecrits.length > 0;
+  compteLivrables = { livres: livrables.length };
+  // Lot 2a (STR-2, changement 8) : les pages de ces 2 PARTIEL ressortent ; les oracles de design les jugent comme dans la branche d'un agent qui a rendu.
+  const avecOracles = (motif) => {
+    const juge = jugerPagesConcevoir(livrables);
+    return { juge, motif: `${motif}${juge.motifs.length ? ` ${juge.motifs.join(" ; ")}.` : ""}` };
+  };
   // T23 : une enveloppe d'Antigravity illisible garde PARTIEL les livrables qui survivent à leur contrôle (présents, non vides, sans emplacement
   // de gabarit), et rend FAIL quand aucun ne survit : le geste n'a pas prouvé qu'il s'était terminé, mais ses fichiers peuvent servir.
   if (erreurProtocole && livrables.length) {
     const vides = controlerLivrables(dossier, livrables, false);
-    fin("PARTIEL", { ...corps, livrables, livrables_declares: declares.length > 0, ...(vides.suspects.length ? { livrables_suspects: vides.suspects, emplacements_non_remplis: vides.emplacements } : {}),
-      motif: `${erreurProtocole} : l'enveloppe d'Antigravity est illisible, mais ${livrables.length} livrable(s) écrit(s) survivent (${livrables.join(", ")}${corps.livrables_manquants && corps.livrables_manquants.length ? `, manquant(s) : ${corps.livrables_manquants.join(", ")}` : ""}). Claude les juge un par un avant tout usage, il ne refait pas le geste.${vides.defauts.length ? ` ${vides.defauts.join(" ; ")}.` : ""}` }, 4);
+    const { juge, motif } = avecOracles(`${erreurProtocole} : l'enveloppe d'Antigravity est illisible, mais ${livrables.length} livrable(s) écrit(s) survivent (${livrables.join(", ")}${corps.livrables_manquants && corps.livrables_manquants.length ? `, manquant(s) : ${corps.livrables_manquants.join(", ")}` : ""}). Claude les juge un par un avant tout usage, il ne refait pas le geste.${vides.defauts.length ? ` ${vides.defauts.join(" ; ")}.` : ""}`);
+    fin("PARTIEL", { ...corps, livrables, livrables_declares: declares.length > 0, ...(vides.suspects.length ? { livrables_suspects: vides.suspects, emplacements_non_remplis: vides.emplacements } : {}), ...(juge.o && juge.o.joue ? { oracles_design: juge.o } : {}), motif }, 4);
   }
   if (delaiAtteint && complets) {
     delete corps.livrables_manquants;
     // TF-2916 : les emplacements de gabarit non remplis se disent aussi ici (le chargement n'est pas joué : l'agent n'a pas fini).
     const vides = controlerLivrables(dossier, livrables, false);
-    fin("PARTIEL", { ...corps, livrables, livrables_declares: declares.length > 0, ...(vides.suspects.length ? { livrables_suspects: vides.suspects, emplacements_non_remplis: vides.emplacements } : {}),
-      motif: `${motifDelai} si les livrables manquent de finition ; ${declares.length ? "les livrables déclarés" : "des fichiers"} sont écrits, souvent parce que la vérification de l'agent a dépassé le délai. Claude juge les fichiers nommés dans livrables, il ne refait pas le geste.${vides.defauts.length ? ` ${vides.defauts.join(" ; ")}.` : ""}` }, 4);
+    const { juge, motif } = avecOracles(`${motifDelai} si les livrables manquent de finition ; ${declares.length ? "les livrables déclarés" : "des fichiers"} sont écrits, souvent parce que la vérification de l'agent a dépassé le délai. Claude juge les fichiers nommés dans livrables, il ne refait pas le geste.${vides.defauts.length ? ` ${vides.defauts.join(" ; ")}.` : ""}`);
+    fin("PARTIEL", { ...corps, livrables, livrables_declares: declares.length > 0, ...(vides.suspects.length ? { livrables_suspects: vides.suspects, emplacements_non_remplis: vides.emplacements } : {}), ...(juge.o && juge.o.joue ? { oracles_design: juge.o } : {}), motif }, 4);
   }
+  // Un FAIL ne ressort aucune page (le Trio ne ressort que les livrables admis d'un FAIL, ici aucun) : rien à juger.
+  verdictOraclesDesign = "SANS_OBJET"; corps.oracles_design_verdict = verdictOraclesDesign;
 }
 fin("FAIL", corps, 1);
 
@@ -2162,9 +2208,10 @@ function journaliser(sortie) {
       nb_fichiers: entreeMesuree ? entreeMesuree.n : null,
       essai: Number.isInteger(Number(process.env.AGENT_TIERS_ESSAI)) && Number(process.env.AGENT_TIERS_ESSAI) >= 1 ? Number(process.env.AGENT_TIERS_ESSAI) : 1,
       demande: /^[A-Za-z0-9_-]{1,64}$/.test(process.env.AGENT_TIERS_DEMANDE || "") ? process.env.AGENT_TIERS_DEMANDE : null,
-      // Lot 1 du challenge ISTO (1.20.0, STR-1 et STR-3) : l'objet de la demande (AGENT_TIERS_OBJET, que trio.mjs pose : porteur, challenge, banc ou recette ;
-      // null sinon, ou pour toute autre valeur), pour que le bilan sépare le travail du porteur des bancs, des recettes et des challenges du Trio.
-      objet: OBJETS_DEMANDE.includes(process.env.AGENT_TIERS_OBJET) ? process.env.AGENT_TIERS_OBJET : null,
+      // Lot 1 du challenge ISTO (1.20.0, STR-1 et STR-3) : l'objet de la demande (AGENT_TIERS_OBJET, que trio.mjs pose : porteur, challenge, banc ou recette),
+      // pour que le bilan sépare le travail du porteur des bancs, des recettes et des challenges du Trio. Lot 2a (changement 6) : --objet prime sur la variable ;
+      // sans l'un ni l'autre, ou pour toute autre valeur, non_dit (null jusqu'à la 1.20.0).
+      objet: OBJETS_DEMANDE.includes(opt("--objet")) ? opt("--objet") : OBJETS_DEMANDE.includes(process.env.AGENT_TIERS_OBJET) ? process.env.AGENT_TIERS_OBJET : OBJET_NON_DIT,
       // TF-3253 : l'annexe projet/ en comptes seulement (fichiers, Ko, fichiers distincts cités par la sortie JSON ; null sans JSON pour les cités),
       // sur la seule ligne d'un geste à annexe : sans annexe, la ligne garde les 17 clés de l'interface (T14, V25, objet). taille_entree_ko et nb_fichiers
       // ci-dessus restent hors annexe : ils calibrent le délai, qui ne la compte pas.
@@ -2172,6 +2219,10 @@ function journaliser(sortie) {
       // TF-3256 : le seul nombre des constats de l'oracle des secrets que l'appelant a acceptés (jamais fichier, ligne, règle ni motif), sur la ligne d'un geste
       // lancé avec --secrets-acceptes seulement : sans l'option, la ligne garde ses clés.
       ...(sortie.controle_secrets && Array.isArray(sortie.controle_secrets.acceptes) ? { secrets_acceptes: sortie.controle_secrets.acceptes.length } : {}),
+      // Lot 2a du challenge ISTO (STR-2, changements 8 et 11) : sur la seule ligne de concevoir, le compte attendu (null sans --livrables), le compte livré
+      // (livrables présents, non vides et écrits pendant le geste) et le verdict des oracles de design (PASS, FAIL, NON_JOUE, SANS_OBJET), que `trio.mjs bilan` lit.
+      ...(geste === "concevoir" ? { livrables_attendus: livrablesAttendus.length ? livrablesAttendus.length : null, livrables_livres: compteLivrables ? compteLivrables.livres : 0,
+        oracles_design: verdictOraclesDesign || "SANS_OBJET" } : {}),
     };
     mkdirSync(dossierUtilisateur(), { recursive: true });
     appendFileSync(join(dossierUtilisateur(), "agents-tiers-journal.jsonl"), JSON.stringify(ligne) + "\n");
@@ -2239,7 +2290,9 @@ function jouerOraclesDesign(dossierPages, pages) {
       } else oracles.run_oracles_design = { verdict: "SKIP", bloquants: null, motif: runAbsent };
       const vs = Object.values(oracles);
       const comptes = vs.map((o) => o.bloquants).filter((n) => Number.isFinite(n));
-      resultats.push({ page, verdict: vs.some((o) => o.verdict === "FAIL") ? "FAIL" : vs.some((o) => o.verdict === "PASS") ? "PASS" : "SKIP", bloquants: comptes.length ? comptes.reduce((a, b) => a + b, 0) : null, ...(vs.some((o) => o.plante) ? { plante: true } : {}), oracles });
+      // Lot 2a du challenge ISTO (STR-2, changement 8) : une page n'est PASS que si chaque oracle applicable rend PASS ; un oracle sauté ou absent la laisse
+      // NON_JOUE (avant : PASS dès qu'un oracle passait, SKIP sinon).
+      resultats.push({ page, verdict: vs.some((o) => o.verdict === "FAIL") ? "FAIL" : vs.every((o) => o.verdict === "PASS") ? "PASS" : "NON_JOUE", bloquants: comptes.length ? comptes.reduce((a, b) => a + b, 0) : null, ...(vs.some((o) => o.plante) ? { plante: true } : {}), oracles });
     }
   } finally { try { rmSync(captures, { recursive: true, force: true }); } catch { /* zone temporaire */ } }
   return { joue: true, motif: `${resultats.length} page(s) jugée(s) par ${[avecRender ? "render_page.py" : "", avecRun ? "run-oracles-design.mjs" : ""].filter(Boolean).join(" et ")}, ${Math.round(borneMs / 1000)} s au plus par page`, resultats };
@@ -2264,11 +2317,62 @@ function resumeOraclesDesign(o) {
     }
   }
   const detail = joues.size + sautes.size + plantes.length ? ` ; oracle(s) joué(s) : ${[...joues].join(", ") || "aucun"} ; sauté(s) : ${[...sautes].join(" ; ") || "aucun"} ; planté(s) : ${plantes.join(", ") || "aucun"}` : "";
-  return `joués sur ${resultats.length} page(s) : ${refus.length ? `${refus.length} en FAIL${plantees.length ? `, dont ${plantees.length} d'exécution (oracle planté)` : ""}` : "aucun FAIL"}${detail}`;
+  // Lot 2a (changement 8) : les pages qu'un oracle sauté laisse non jugées en entier se comptent à part.
+  const nonJouees = resultats.filter((x) => x && x.verdict === "NON_JOUE").length;
+  return `joués sur ${resultats.length} page(s) : ${refus.length ? `${refus.length} en FAIL${plantees.length ? `, dont ${plantees.length} d'exécution (oracle planté)` : ""}` : "aucun FAIL"}${nonJouees ? `, ${nonJouees} non jugée(s) en entier (NON_JOUE : un oracle sauté ou absent)` : ""}${detail}`;
+}
+/**
+ * Lot 2a du challenge ISTO (STR-2, changement 8) : les oracles de design jugent les pages HTML d'un concevoir qui ressortent, sur tout chemin de retour qui en
+ * ressort (PASS, PARTIEL d'un défaut des livrables, d'un compte court, du délai atteint, d'une erreur de protocole). Rend { verdict, o, motifs } : `verdict` PASS
+ * (chaque page en PASS à chaque oracle applicable), FAIL (une page en FAIL de design ou d'exécution), NON_JOUE (oracles coupés, absents, sautés sur une page, ou
+ * plantés : aucune page n'est alors jugée), SANS_OBJET (aucune page HTML) ; `o` la sortie de jouerOraclesDesign ; `motifs` ce que le PARTIEL dit (pages en FAIL,
+ * plantage). Pose `controle.oracles_design` (le résumé) quand les oracles ne sont pas coupés, `oracles_design_verdict` dans la sortie, et le verdict que le journal lit.
+ */
+function jugerPagesConcevoir(livrables) {
+  const pages = (livrables || []).filter((x) => /\.html?$/i.test(x));
+  const rendre = (verdict, o = null, motifs = []) => { verdictOraclesDesign = verdict; corps.oracles_design_verdict = verdict; return { verdict, o, motifs }; };
+  if (!pages.length) return rendre("SANS_OBJET");
+  if (process.env.AGENT_TIERS_ORACLES_DESIGN === "0" || typeof jouerOraclesDesign !== "function") return rendre("NON_JOUE");
+  let o;
+  // V5 (revue 20261215b) : un plantage de jouerOraclesDesign elle-même n'est pas un « non joué » : aucune page n'est jugée, PARTIEL.
+  try { o = jouerOraclesDesign(dossier, pages); } catch (e) { o = { joue: false, plante: true, motif: `les oracles de design ont planté (${String(e && e.message || e).slice(0, 160)})`, resultats: [] }; }
+  const resultats = Array.isArray(o && o.resultats) ? o.resultats : [];
+  const refus = resultats.filter((x) => x && x.verdict === "FAIL");
+  // V5 : une page FAIL d'exécution (un oracle planté, illisible ou hors borne) n'est pas un FAIL de design ; le motif dit l'un et l'autre.
+  const plantees = refus.filter((x) => x.plante), design = refus.filter((x) => !x.plante);
+  corps.controle = { ...corps.controle, oracles_design: resumeOraclesDesign(o) };
+  const motifs = [];
+  if (o && o.plante) motifs.push(`${o.motif} : aucune page n'est jugée par les oracles de design, elle n'est pas rendue comme sans défaut`);
+  if (design.length) motifs.push(`les oracles de design rendent FAIL sur ${design.map((x) => x.page).join(", ")}${design.some((x) => x.bloquants !== undefined && x.bloquants !== null) ? ` (bloquants : ${design.map((x) => `${x.page} ${Array.isArray(x.bloquants) ? x.bloquants.length : x.bloquants}`).join(", ")})` : ""}`);
+  if (plantees.length) motifs.push(`un oracle de design a planté sur ${plantees.map((x) => `${x.page} (${Object.entries(x.oracles || {}).filter(([, v]) => v && v.plante).map(([k, v]) => `${nomOracleDesign(k)} : ${v.motif}`).join(" ; ") || "cause non dite"})`).join(", ")} : la page n'est pas jugée, elle n'est pas rendue comme sans défaut`);
+  const toutesPass = !!(o && o.joue) && pages.every((p) => resultats.some((x) => x && x.page === p && x.verdict === "PASS"));
+  return rendre(refus.length ? "FAIL" : toutesPass ? "PASS" : "NON_JOUE", o, motifs);
 }
 
 function sansBom(s) { return s.charCodeAt(0) === 0xFEFF ? s.slice(1) : s; }
 function cheminNorm(c) { return String(c).trim().replace(/\\/g, "/").replace(/^(\.\/)+/, ""); }
+
+/** Lot 2a du challenge ISTO (STR-2, changement 11) : les noms attendus d'un concevoir, ceux de --livrables ou, avec --variantes N, les N variantes de chacun,
+ *  `<nom>-1.<ext>` … `<nom>-N.<ext>` (sous-dossier gardé). trio.mjs en tient la même règle (il ne s'importe rien du lanceur). */
+function livrablesDemandes(liste, variantes = 0) {
+  const noms = String(liste || "").split(",").map((f) => f.trim()).filter(Boolean);
+  if (!variantes) return noms;
+  return noms.flatMap((f) => { const m = /^(.*?)(\.[^./\\]+)?$/.exec(f); return Array.from({ length: variantes }, (_, k) => `${m[1]}-${k + 1}${m[2] || ""}`); });
+}
+/** Lot 2a du challenge ISTO (contrainte C-2, changement 13) : pourquoi la porte des noms ne lirait pas ce fichier de la vue, ou null. Elle ne copie pas un fichier
+ *  de plus de 5 Mo et saute un fichier qui porte un octet nul (binaire) ; une image se reconnaît à sa signature (PNG, JPEG, GIF, WebP, ICO, AVIF ou HEIF). */
+function causeIllisible(x) {
+  const taille = x.donnees ? x.donnees.length : statSync(x.chemin).size;
+  if (taille > TAILLE_MAX_NOMS) return "plus de 5 Mo";
+  const donnees = x.donnees ? Buffer.from(x.donnees) : readFileSync(x.chemin);
+  return donnees.includes(0) && !estImage(donnees) ? "binaire non image" : null;
+}
+function estImage(b) {
+  const octets = (liste, a = 0) => b.length >= a + liste.length && liste.every((o, i) => b[a + i] === o);
+  const texte = (s, a = 0) => b.length >= a + s.length && b.toString("latin1", a, a + s.length) === s;
+  return octets([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) || octets([0xff, 0xd8, 0xff]) || texte("GIF87a") || texte("GIF89a") || (texte("RIFF") && texte("WEBP", 8))
+    || octets([0, 0, 1, 0]) || (texte("ftyp", 4) && /^(avif|avis|heic|heix|mif1|msf1)$/.test(b.length >= 12 ? b.toString("latin1", 8, 12) : ""));
+}
 
 /**
  * TF-3256 : lit le fichier de --secrets-acceptes, un tableau JSON d'entrées { fichier, ligne, regle, motif, empreinte } : `fichier` relatif au dossier jetable

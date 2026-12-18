@@ -421,17 +421,18 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
 
 // T17 — la consigne de relire liste les fichiers du dossier, pour les deux agents.
 {
+  // Lot 2a du challenge ISTO (contrainte C-2, changement 13) : un binaire qui n'est pas une image ne part plus ; le binaire de ce cas est donc une image (signature PNG).
   check("T17 ROUGE : relire liste les fichiers du dossier (chemin, taille, lignes, binaire), sous-dossier compris, pour Codex et Antigravity", () => {
     for (const agent of ["codex", "antigravity"]) {
       const p = poste();
       const d = dossier(`t17-${agent}`, { "note.md": "a\nb\n", "references/secret.md": "un\ndeux\ntrois\n" });
-      writeFileSync(join(d, "logo.bin"), Buffer.from([0, 1, 2, 3, 4]));
+      writeFileSync(join(d, "logo.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]));
       const t = trace(`t17-${agent}`);
       relire(p, d, [], { agent, env: { RECETTE_TRACE: t } });
       const c = consigneRecue(lireTrace(t));
-      ok(/Inventaire du dossier courant/.test(c) && /- references\/secret\.md \(14 octets, 3 lignes\)/.test(c) && /- note\.md \(4 octets, 2 lignes\)/.test(c) && /- logo\.bin \(5 octets, binaire\)/.test(c), `${agent} : ${c.slice(-700)}`);
+      ok(/Inventaire du dossier courant/.test(c) && /- references\/secret\.md \(14 octets, 3 lignes\)/.test(c) && /- note\.md \(4 octets, 2 lignes\)/.test(c) && /- logo\.png \(9 octets, binaire\)/.test(c), `${agent} : ${c.slice(-700)}`);
       // V29 (campagne trio-1.14) : la consigne de ce cas nomme note.md, qui passe donc en tête (la ligne d'avant l'attendait entre logo.bin et references/secret.md, tout trié) ; le reste reste trié.
-      ok(c.indexOf("- note.md") < c.indexOf("- logo.bin") && c.indexOf("- logo.bin") < c.indexOf("- references/secret.md"), `${agent} : liste non triée`);
+      ok(c.indexOf("- note.md") < c.indexOf("- logo.png") && c.indexOf("- logo.png") < c.indexOf("- references/secret.md"), `${agent} : liste non triée`);
       ok(c.lastIndexOf("Rappel d'outil") > c.indexOf("Inventaire du dossier"), `${agent} : le rappel d'outil doit rester la dernière consigne`);
     }
   });
@@ -502,14 +503,19 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
     const b = p.lancer(["relire", "--agent", "codex", "--dossier", d, "--consigne", consigne("t6-sans-table-blanc"), "--a-blanc"], { env: sansTable });
     ok(b.code === 0 && b.j.verdict === "NON_VERIFIE" && !b.j.argv, `à blanc : exit ${b.code} ${b.j.verdict}`);
   });
-  check("T6 ROUGE : un fichier binaire et un fichier de plus de 5 Mo, non lus par la porte, rendent controle_noms PARTIEL avec leur compte", () => {
+  // Lot 2a du challenge ISTO (contrainte C-2, changement 13) met à jour ce cas : seule une image binaire part encore sans être lue (PARTIEL, compté) ; un binaire qui
+  // n'est pas une image et un fichier de plus de 5 Mo ne partent plus, retirés de la copie envoyée et listés dans retires_non_verifies.
+  check("T6 ROUGE, mis à jour par le changement 13 : une image binaire, non lue par la porte, rend controle_noms PARTIEL avec son compte ; un binaire non image et un fichier de plus de 5 Mo sont retirés de la copie envoyée et listés", () => {
     const p = poste();
     const d = dossier("t6-partiel", { "note.md": "x\n" });
-    writeFileSync(join(d, "image.bin"), Buffer.from([0, 1, 2]));
+    writeFileSync(join(d, "image.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]));
+    writeFileSync(join(d, "donnees.bin"), Buffer.from([0, 1, 2]));
     writeFileSync(join(d, "gros.txt"), Buffer.alloc(5 * 1024 * 1024 + 10, 0x61));
     const r = relire(p, d);
-    ok(r.j.controle_noms && r.j.controle_noms.verdict === "PARTIEL" && r.j.controle_noms.binaires_non_lus === 1 && r.j.controle_noms.non_copies_taille === 1, JSON.stringify(r.j.controle_noms));
+    ok(r.j.controle_noms && r.j.controle_noms.verdict === "PARTIEL" && r.j.controle_noms.binaires_non_lus === 1 && !r.j.controle_noms.non_copies_taille, JSON.stringify(r.j.controle_noms));
     ok(/porte des noms PARTIEL/.test(r.j.alerte_noms || "") && r.j.verdict === "PASS", `${r.j.verdict} ${r.j.alerte_noms}`);
+    const retires = (r.j.retires_non_verifies || []).map((x) => `${x.fichier}:${x.cause}`).sort().join(" ; ");
+    ok(retires === "donnees.bin:binaire non image ; gros.txt:plus de 5 Mo" && !existsSync(join(d, "donnees.bin")) && !existsSync(join(d, "gros.txt")) && existsSync(join(d, "image.png")), `retirés : ${retires} ; restent ${JSON.stringify(lister(d))}`);
   });
   check("T6 ROUGE : un nom présent seulement dans le texte ajouté par le lanceur (règles jointes, racine du parc) refuse l'envoi", () => {
     const p = poste();
@@ -681,15 +687,29 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
     ok(l[0].extraits && l[0].extraits.total === 1 && l[0].extraits.verifies === 1 && l[0].extraits.introuvables === 0, JSON.stringify(l[0].extraits));
     const brut = JSON.stringify(l[0]);
     ok(!brut.includes(d) && !brut.includes(d.replace(/\\/g, "\\\\")) && !/secret|brouillon|t14-/.test(brut), `chemin ou contenu dans le journal : ${brut}`);
-    ok(l[0].objet === null, `sans AGENT_TIERS_OBJET, l'objet doit être null : ${l[0].objet}`);
+    // Lot 2a du challenge ISTO (changement 6) : sans --objet ni AGENT_TIERS_OBJET, l'objet n'est plus nul mais non_dit, que le bilan compte à part.
+    ok(l[0].objet === "non_dit", `sans --objet ni AGENT_TIERS_OBJET, l'objet doit être non_dit : ${l[0].objet}`);
   });
-  check("Lot 1 du challenge ISTO (STR-1, STR-3) ROUGE→VERT : la ligne du journal porte l'objet que pose AGENT_TIERS_OBJET (porteur, challenge, banc, recette) ; toute autre valeur, un chemin compris, donne null", () => {
+  check("Lot 1 du challenge ISTO (STR-1, STR-3) ROUGE→VERT, mis à jour par le changement 6 : la ligne du journal porte l'objet que pose AGENT_TIERS_OBJET (porteur, challenge, banc, recette) ; toute autre valeur, un chemin compris, donne non_dit", () => {
     const p = poste();
     relire(p, dossier("objet-recette", { "note.md": "x\n" }), [], { env: { AGENT_TIERS_OBJET: "recette" } });
     relire(p, dossier("objet-challenge", { "note.md": "x\n" }), [], { env: { AGENT_TIERS_OBJET: "challenge" } });
     relire(p, dossier("objet-chemin", { "note.md": "x\n" }), [], { env: { AGENT_TIERS_OBJET: join(T, "un-chemin") } });
     const l = journal(p);
-    ok(l.length === 3 && l.map((x) => x.objet).join() === "recette,challenge," && l[2].objet === null && !JSON.stringify(l).includes("un-chemin"), `objets : ${JSON.stringify(l.map((x) => x.objet))}`);
+    ok(l.length === 3 && l.map((x) => x.objet).join() === "recette,challenge,non_dit" && !JSON.stringify(l).includes("un-chemin"), `objets : ${JSON.stringify(l.map((x) => x.objet))}`);
+  });
+  check("Changement 6 (STR-1, STR-3) ROUGE→VERT : le lanceur accepte --objet pour chaque geste d'agent ; il prime sur AGENT_TIERS_OBJET ; un objet inconnu, ou non_dit, est refusé (code 2) avant tout lancement ; etat ne l'admet pas", () => {
+    const p = poste();
+    const a = relire(p, dossier("objet-option", { "note.md": "x\n" }), ["--objet", "banc"]);
+    const b = relire(p, dossier("objet-prime", { "note.md": "x\n" }), ["--objet", "challenge"], { env: { AGENT_TIERS_OBJET: "recette" } });
+    ok(a.code === 0 && b.code === 0, `--objet : exit ${a.code} ${a.j.message || ""} / ${b.code} ${b.j.message || ""}`);
+    const t = trace("objet-inconnu");
+    const c = relire(p, dossier("objet-inconnu", { "note.md": "x\n" }), ["--objet", "autre"], { env: { RECETTE_TRACE: t } });
+    const d = relire(p, dossier("objet-non-dit", { "note.md": "x\n" }), ["--objet", "non_dit"]);
+    ok(c.code === 2 && /--objet/.test(c.j.message || "") && !existsSync(t) && d.code === 2, `objet refusé : exit ${c.code} ${c.j.message} / ${d.code}`);
+    ok(p.lancer(["etat", "--objet", "porteur"]).code === 2, "etat admet --objet");
+    const l = journal(p).filter((x) => x.verdict !== "REFUS");
+    ok(l.length === 2 && l.map((x) => x.objet).join() === "banc,challenge", `objets : ${JSON.stringify(journal(p).map((x) => [x.verdict, x.objet]))}`);
   });
   check("T14 ROUGE : AGENT_TIERS_JOURNAL=0, --a-blanc et etat n'écrivent rien ; un refus s'écrit avec son verdict", () => {
     const p = poste();
@@ -774,7 +794,8 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
     const large = jouer({ AGENT_TIERS_RENDER_PAGE: lent, FORGE_ROOT: racine, AGENT_TIERS_ORACLES_BORNE_S: "60", AGENT_TIERS_ORACLES_DESIGN: null }, d, ["maquette.html"]);
     ok(large.resultats[0].verdict === "PASS" && large.resultats[0].oracles.run_oracles_design.verdict === "PASS" && !large.resultats[0].plante, JSON.stringify(large.resultats[0]));
   });
-  check("T12 ROUGE→VERT : un oracle qui sort en code 2 avec un JSON PASS ou FAIL est incohérent : page FAIL d'exécution ; en code 2 sans verdict, ou avec un verdict SKIP, il reste sauté", () => {
+  // Lot 2a du challenge ISTO (STR-2, changement 8) : un oracle sauté laisse la page NON_JOUE, jamais PASS ; les 2 dernières assertions de ce cas attendaient PASS.
+  check("T12 ROUGE→VERT, mis à jour par le changement 8 : un oracle qui sort en code 2 avec un JSON PASS ou FAIL est incohérent : page FAIL d'exécution ; en code 2 sans verdict, ou avec un verdict SKIP, il reste sauté et la page est NON_JOUE", () => {
     ok(src, "jouerOraclesDesign absente du lanceur");
     const rp = render("pass-t12", `process.stdout.write(JSON.stringify({ verdict: "PASS", breakpoints: { "1280": { blocking: 0 } } })); process.exit(0);\n`);
     const env = { AGENT_TIERS_RENDER_PAGE: rp, FORGE_ROOT: racine, AGENT_TIERS_ORACLES_DESIGN: null };
@@ -785,10 +806,10 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
     }
     writeFileSync(join(racine, "digit-ai-forge-design", "oracles", "run-oracles-design.mjs"), "process.exit(2);\n");
     const sansVerdict = jouer(env, d, ["maquette.html"]).resultats[0];
-    ok(sansVerdict.verdict === "PASS" && sansVerdict.oracles.run_oracles_design.verdict === "SKIP" && !sansVerdict.plante, `code 2 sans verdict : ${JSON.stringify(sansVerdict)}`);
+    ok(sansVerdict.verdict === "NON_JOUE" && sansVerdict.oracles.run_oracles_design.verdict === "SKIP" && !sansVerdict.plante, `code 2 sans verdict : ${JSON.stringify(sansVerdict)}`);
     runOracles("SKIP", 0, 2);
     const saute = jouer(env, d, ["maquette.html"]).resultats[0];
-    ok(saute.verdict === "PASS" && saute.oracles.run_oracles_design.verdict === "SKIP" && !saute.plante, `verdict SKIP en code 2 : ${JSON.stringify(saute)}`);
+    ok(saute.verdict === "NON_JOUE" && saute.oracles.run_oracles_design.verdict === "SKIP" && !saute.plante, `verdict SKIP en code 2 : ${JSON.stringify(saute)}`);
   });
   check("T18 VERT : AGENT_TIERS_ORACLES_DESIGN=0, aucun oracle sur le poste, ou aucune page HTML : joue false, avec son motif", () => {
     ok(src, "jouerOraclesDesign absente du lanceur");
