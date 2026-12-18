@@ -1027,3 +1027,17 @@ méthode n'a encore été exercée par aucune mission réelle, et ses fixtures s
 - **Preuve.** Bloc TF-3276 de la recette (5 contrôles, 3 en défaut sur `88b9569`) et paire de fixtures `claims-source-parenthese` au
   manifeste. La copie `digit-ai-forge-conception/oracles/oracle-claims.mjs` est un autre oracle (il juge `EXIGENCES.json` par son champ
   `source`) : elle n'a pas ce défaut, son verdict PASS « chiffre tracé à une source » compte déjà l'affirmation sourcée.
+
+## Correction du 18/12/2026 — oracle-secrets : gitleaks en erreur fatale n'est plus une fuite (TF-3301, v2.84.0)
+
+- **Le fait.** gitleaks sort en code 1 quand il trouve une fuite, et aussi sur une erreur fatale : cible illisible, rapport non
+  écrivable. Mesuré le 18/12/2026 sur gitleaks du poste : « FTL Report path is not writable », code 1, aucun rapport. L'oracle lisait
+  tout code 1 sans rapport lisible comme « gitleaks a détecté des secrets », bloquant sans emplacement. Le lanceur du Trio rendait
+  alors REFUS sur un dossier propre (relevé par l'agent du lot tf-l3a de la campagne TF-3283 à TF-3289).
+- **Ce qui change.** Un code 1 sans rapport lisible ne reste bloquant que si gitleaks annonce lui-même ses fuites (« leaks found: N »,
+  N de 1 ou plus) ; le constat dit alors que le rapport est illisible et que l'emplacement est inconnu. Sans cette annonce, le cas
+  se dit au `non_juge` comme les autres échecs de gitleaks (F-04) : le scanner intégré a jugé seul.
+- **Ce qui ne change pas.** Un rapport lisible est jugé constat par constat, comme avant ; les codes autres que 0 et 1 restent au
+  `non_juge` (F-04).
+- **Preuve.** Bloc TF-3301 de la recette, à côté de F-04 : faux gitleaks en code 1, une fois sur une erreur fatale, une fois sur une
+  fuite annoncée. L'ancien code rendait FAIL dans les 2 cas ; le nouveau rend PASS avec une ligne au `non_juge`, puis FAIL.

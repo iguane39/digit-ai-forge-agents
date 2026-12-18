@@ -5062,6 +5062,19 @@ else {
             : njDe(jCode0).length ? ko(`F-04 sens vert : gitleaks sorti sur 0 est dit en échec à tort (${JSON.stringify(njDe(jCode0))})`)
               : [jLancement, jCode3, jCode0].some(x => x.verdict !== 'PASS') ? ko('F-04 : le verdict d\'un fichier propre n\'est plus PASS — la ligne au non_juge ne doit pas changer le verdict')
                 : ok(`F-04 : gitleaks installé mais qui ne se lance pas (${njDe(jLancement)[0].match(/: (\S+)/)[1]}) ou sort sur le code 3 est dit au non_juge, le code 0 ne dit rien ; verdict PASS inchangé`);
+
+      // TF-3301 : gitleaks sort en 1 sur une erreur fatale, sans rapport (mesuré le 18/12/2026 : « FTL … Report path is not writable », code 1).
+      // Rouge avant : « gitleaks a détecté des secrets », bloquant sans emplacement, FAIL sur un dossier propre. Une fuite ANNONCÉE par gitleaks
+      // (« leaks found: 2 ») sans rapport lisible reste bloquante : le doute ne s'ouvre jamais du côté d'une fuite.
+      const precharge1 = path.join(tmp, 'sortie1-ftl.cjs'); fs.writeFileSync(precharge1, "if (require('node:path').basename(process.argv[1] || '') === 'detect') { process.stderr.write('3:55PM FTL Report path is not writable\\n'); process.exit(1); }\n");
+      const precharge1f = path.join(tmp, 'sortie1-fuites.cjs'); fs.writeFileSync(precharge1f, "if (require('node:path').basename(process.argv[1] || '') === 'detect') { process.stderr.write('3:55PM WRN leaks found: 2\\n'); process.exit(1); }\n");
+      const jFtl = jouer(propre, { ...sansPath({ NODE_OPTIONS: '--require=' + precharge1.split(path.sep).join('/') }), PATH: fauxExe + ';' + sys32 });
+      const jFuites = jouer(propre, { ...sansPath({ NODE_OPTIONS: '--require=' + precharge1f.split(path.sep).join('/') }), PATH: fauxExe + ';' + sys32 });
+      const bloqGl = jj => ((jj && jj.findings) || []).filter(f => f.sev === 'bloquant' && /^gitleaks /.test(f.msg));
+      !jFtl || !jFuites ? ko('TF-3301 : sortie d\'oracle-secrets illisible sous faux gitleaks en code 1')
+        : jFtl.verdict !== 'PASS' || bloqGl(jFtl).length || njDe(jFtl).length !== 1 || !/code 1 sans rapport/.test(njDe(jFtl)[0]) ? ko(`TF-3301 ROUGE : gitleaks en erreur fatale (code 1, sans rapport ni fuite annoncée) rend ${jFtl.verdict}, ${bloqGl(jFtl).length} bloquant(s), non_juge ${JSON.stringify(njDe(jFtl))} — attendu PASS, 0 bloquant, 1 ligne au non_juge`)
+          : jFuites.verdict !== 'FAIL' || bloqGl(jFuites).length !== 1 || !/rapport est illisible/.test(bloqGl(jFuites)[0].msg) ? ko(`TF-3301 sens rouge : une fuite annoncée par gitleaks sans rapport lisible rend ${jFuites.verdict}, ${bloqGl(jFuites).length} bloquant(s) — elle doit rester bloquante`)
+            : ok('TF-3301 ROUGE→VERT : gitleaks en erreur fatale (code 1 sans rapport ni fuite annoncée) est dit au non_juge, verdict PASS ; une fuite annoncée sans rapport lisible reste bloquante (FAIL)');
     }
 
     // F-05 — un lien qui ne se lit pas (jonction sous Windows : EISDIR ; lien cassé ailleurs : ENOENT) est compté et nommé au non_juge.

@@ -271,7 +271,8 @@ nommés. Une exclusion vaut pour le couple oracle et règle, jamais pour l'ident
 **Aucun verdict d'échec sans motif (TF-3283).** Tout FAIL, PARTIEL ou REFUS sort avec un `motif` lisible. Un FAIL que le geste n'a pas motivé reçoit
 un motif posé par le lanceur (statut, code de sortie, livrables manquants, dernière ligne d'erreur) et `motif_pose_par_le_lanceur: true`. Un banc qui n'a pas
 rendu dans son délai ou qui a planté se dit « panne du banc » avec sa cause (PARTIEL), jamais une erreur JavaScript. Un refus de l'oracle des secrets sans
-constat localisé le dit (`controle_secrets.sans_emplacement`) : cause probable, un gitleaks en échec sous charge ; le refus reste entier.
+constat localisé le dit (`controle_secrets.sans_emplacement`) : gitleaks a annoncé des fuites sans rapport lisible ; le refus reste entier. Un gitleaks en erreur
+fatale sans fuite annoncée n'est plus un refus (TF-3301) : `oracle-secrets` le dit à son `non_juge`.
 
 **Délais des sous-recettes (TF-3289).** `self-test.mjs` joue chaque sous-recette avec le délai de `references/delais-sous-recettes.json`. Un délai atteint
 se dit « délai atteint » pour la sous-recette nommée, avec les cas déjà rendus, et se compte à part d'un FAIL d'assertion : le self-test sort alors en code 3

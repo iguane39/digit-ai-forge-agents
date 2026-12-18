@@ -204,8 +204,13 @@ if (spawnSync(process.platform === 'win32' ? 'where' : 'which', ['gitleaks'], { 
   // bloqué, délai, signal) ou qui sort sur un autre code laissait le verdict PASS sans dire que le complément n'avait rien jugé. Il
   // est maintenant dit au non_juge, avec le code seul (ni sortie ni message : ils peuvent citer un fichier ou une valeur).
   if (g.status !== 0 && g.status !== 1) NJ.push('gitleaks installé mais en échec : ' + (g.error ? (g.error.code || 'erreur de lancement') : g.status !== null ? 'code ' + g.status : 'signal ' + g.signal) + ' — le complément gitleaks n\'a RIEN jugé (F-04), seul le scanner intégré a jugé');
-  if (g.status === 1) {
-    if (!Array.isArray(lus) || !lus.length) findings.push({ sev: 'bloquant', msg: 'gitleaks a détecté des secrets', where: (g.stdout || g.stderr || '').split('\n').slice(0, 2).join(' | ') });
+  // TF-3301 (18/12/2026) : gitleaks sort AUSSI en 1 sur une erreur fatale (« FTL », cible illisible, rapport non écrivable), sans rapport.
+  // Le code 1 sans rapport lisible était lu comme « gitleaks a détecté des secrets », bloquant sans emplacement : un faux REFUS sous charge.
+  // Seule l'annonce de gitleaks lui-même (« leaks found: N », N ≥ 1) garde ce cas bloquant ; sans elle, il se dit au non_juge comme F-04.
+  const annonceFuites = /leaks found:\s*[1-9]/i.test(String(g.stdout || '') + String(g.stderr || ''));
+  if (g.status === 1 && (!Array.isArray(lus) || !lus.length) && !annonceFuites) NJ.push('gitleaks installé mais en échec : code 1 sans rapport lisible ni fuite annoncée (erreur fatale de gitleaks, TF-3301) — le complément gitleaks n\'a RIEN jugé, seul le scanner intégré a jugé');
+  else if (g.status === 1) {
+    if (!Array.isArray(lus) || !lus.length) findings.push({ sev: 'bloquant', msg: 'gitleaks annonce des fuites mais son rapport est illisible : emplacement inconnu, à rejouer (TF-3301)', where: (g.stdout || g.stderr || '').split('\n').filter(l => /leaks found/i.test(l)).slice(0, 1).join(' ').replace(/\x1b\[[0-9;]*m/g, '').trim() || '?' });
     else for (const x of lus) {
       if (x.File && !dansPerimetre(String(x.File))) continue;     // TF-1702 : hors du contenu versionné
       const ou = String(x.File || '?') + ':' + (x.StartLine ?? '?');
