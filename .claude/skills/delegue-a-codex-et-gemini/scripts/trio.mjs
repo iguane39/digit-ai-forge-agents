@@ -62,6 +62,8 @@
  * - STR-3, STR-4 (changement 3) : `clore` ne rend la correspondance des étiquettes qu'après la ligne écrite au journal d'arbitrage et la clôture gardée dans trio-etat.json
  *   (`cloture` : empreinte de la confrontation et groupes retenus après fusion, avec leurs sources) ; un journal inaccessible rend FAIL (code 1), sans révélation, et la même
  *   commande se rejoue sans doubler la ligne (`deja_close`). Journal coupé (AGENT_TIERS_JOURNAL=0) : la clôture se garde dans l'état seul, `journal` nul.
+ * - STR-1 (changement 4) : `livrer`, geste à part joué après la correction du livrable et le jugement de l'oracle du domaine, écrit la ligne `type: "livraison"` du journal
+ *   d'arbitrage (voir la fonction `livrer`) ; la sortie de `clore` en donne la commande (`livraison`).
  *
  * Usage :
  *   node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b] [--objet <objet>]   (T23 : --entree est facultatif pour image)
@@ -78,6 +80,9 @@
  *   node trio.mjs clore --travail <dossier> [--arbitrage <f>] [--sortie <f>]   (STR-3) --arbitrage absent : <travail>/arbitrage.json ; sortie {verdict, geste, travail,
  *     demande, objet, ligne, journal, deja_close?, groupes_retenus, correspondance (étiquette → membre), revelation (contenu de revelation-trio.json)} ; code 2 sans état,
  *     confrontation ou arbitrage, ou sur un arbitrage refusé ; code 1 (lot 2a) quand le journal ou l'état ne s'écrit pas : rien n'est révélé, la commande se rejoue.
+ *   node trio.mjs livrer --travail <dossier> [--appliques <n,n,…>] [--variante A|B|C] --oracle <nom> --verdict PASS|PARTIEL|FAIL|NON_JOUE [--sortie <f>]   (lot 2a, STR-1)
+ *     relire : --appliques, après clore ; concevoir et image : --variante, après confronter.mjs --variantes. Sortie {verdict, geste, travail, demande, objet, ligne, journal} ;
+ *     code 2 avant clore, sur un groupe non retenu, une variante absente, un oracle en chemin ou un verdict inconnu ; code 1 quand le journal ne s'écrit pas.
  *   node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]   (STR-1 à STR-4) sortie {verdict PASS, geste, filtres, journaux, strategies, non_mesure}.
  * Sortie : {verdict, geste, travail, objet, objet_par_defaut?, agents: {codex, antigravity}, croisement, annonce, arbitrer?, consigne}
  *   croisement (relire --json) : {vu_par_1, vu_par_2, constats_total, sources} ; (concevoir, image) : {livrables}.
@@ -99,7 +104,8 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync
 import { join, resolve, dirname, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { extraireConstats, etatExtrait, regrouper, matrice, lanceur, masquerTiers, bilanStrategies, OBJETS, fichierArbitrage as journalArbitrage, fichierGestes as journalGestes } from "./confronter.mjs";
+import { extraireConstats, etatExtrait, regrouper, matrice, lanceur, masquerTiers, bilanStrategies, OBJETS, fichierArbitrage as journalArbitrage, fichierGestes as journalGestes,
+  VERDICTS_LIVRAISON, ligneLivraison, ajouterAuJournalArbitrage } from "./confronter.mjs";
 
 const AGENTS = ["codex", "antigravity"];
 const NOMS = { codex: "Codex", antigravity: "Gemini (par Antigravity)" };
@@ -135,7 +141,7 @@ const refus = (message) => fin("REFUS", { message }, 2);
 // Lot 1 du challenge ISTO (1.20.0) : 2 sous-gestes sans agent, chacun avec ses seules options. `clore` (STR-3) clôt l'arbitrage d'une demande sans commande à
 // recopier : l'état donne la demande et l'objet, la clôture faite, la sortie rend la révélation. `bilan` (STR-1 à STR-4) rend les indicateurs de la cascade.
 async function sousGeste() {
-  const opts = {}, connues = geste === "clore" ? ["--travail", "--arbitrage", "--sortie"] : ["--objet", "--depuis", "--sortie"];
+  const opts = {}, connues = geste === "clore" ? ["--travail", "--arbitrage", "--sortie"] : geste === "livrer" ? ["--travail", "--appliques", "--variante", "--oracle", "--verdict", "--sortie"] : ["--objet", "--depuis", "--sortie"];
   for (let i = 0; i < reste.length; i += 2) {
     if (!connues.includes(reste[i])) refus(`option inconnue avec ${geste} : ${reste[i]} (attendues : ${connues.join(", ")})`);
     if (reste[i + 1] === undefined || reste[i + 1].startsWith("--")) refus(`${reste[i]} attend une valeur`);
@@ -155,6 +161,7 @@ async function sousGeste() {
     const b = bilanStrategies(g.lignes, a.lignes, { objet: opts["--objet"] || null, depuis: opts["--depuis"] || null });
     fin("PASS", { ...b, journaux: { ...b.journaux, lignes_illisibles: { gestes: g.illisibles, arbitrage: a.illisibles }, fichiers: { gestes: journalGestes(), arbitrage: journalArbitrage() } } }, 0);
   }
+  if (geste === "livrer") await livrer(opts);
   if (!opts["--travail"]) refus("clore : --travail attendu, le dossier de travail de la demande (celui de trio.mjs relire)");
   const travailClos = resolve(opts["--travail"]), fichierEtat = join(travailClos, "trio-etat.json"), confrontation = join(travailClos, "confrontation.json");
   let e = null; try { e = JSON.parse(readFileSync(fichierEtat, "utf8")); } catch { /* jugé ci-dessous */ }
@@ -186,13 +193,69 @@ async function sousGeste() {
   try { correspondance = JSON.parse(readFileSync(confrontation, "utf8")).revelation || null; } catch { /* dite nulle */ }
   try { revelation = JSON.parse(readFileSync(join(travailClos, "revelation-trio.json"), "utf8")); } catch { /* dite nulle */ }
   fin("PASS", { travail: travailClos, demande: e.demande, objet, ligne: j.ligne, journal: j.journal, ...(j.deja_close ? { deja_close: true } : {}), ...(j.motif ? { motif: j.motif } : {}),
-    groupes_retenus: e.cloture ? e.cloture.groupes_retenus : null, correspondance, revelation }, 0);
+    groupes_retenus: e.cloture ? e.cloture.groupes_retenus : null, correspondance, revelation,
+    // Lot 2a (STR-1, changement 4) : la livraison est un geste à part, joué après la correction du livrable et le jugement de l'oracle du domaine.
+    livraison: { commande: `node "${TRIO_JS}" livrer --travail "${travailClos}" --appliques <n,n,…> --oracle <nom de l'oracle du domaine> --verdict <PASS|PARTIEL|FAIL|NON_JOUE>`,
+      consigne: "après la correction du livrable avec les groupes retenus et le jugement de l'oracle de son domaine : les numéros appliqués (groupes_retenus), l'oracle et son verdict ; --appliques absent, aucun groupe appliqué" } }, 0);
 }
-if (geste === "clore" || geste === "bilan") await sousGeste();
+
+/**
+ * Lot 2a du challenge ISTO (STR-1, changement 4) : `trio.mjs livrer --travail <d> [--appliques <n,n,…>] [--variante A|B|C] --oracle <nom> --verdict PASS|PARTIEL|FAIL|NON_JOUE`, la
+ * livraison, geste à part. Joué après la correction du livrable et le jugement de l'oracle du domaine ; il écrit au journal d'arbitrage une ligne `type: "livraison"`
+ * (ligneLivraison de confronter.mjs), avec l'objet de la demande. Relire : refusé avant `clore` ; il lit les groupes retenus après fusion de trio-etat.json et refuse un groupe
+ * non retenu (écarté, absent, ou qui en a rejoint un autre, nommé) ; il compte les groupes appliqués, ceux qu'un tiers au moins a vus (`appliques_tiers`) et ceux que la
+ * réponse scellée de Claude n'a pas (`appliques_seuls_tiers`). Conception et image : --variante lit <travail>/variantes.revelation.json (confronter.mjs --variantes) et écrit
+ * `variante_retenue` (claude, codex ou antigravity). Journal inaccessible : FAIL (code 1), rien d'écrit, la commande se rejoue ; coupé (AGENT_TIERS_JOURNAL=0) : PASS, `journal` nul.
+ * Non jugé : que le livrable ait bien pris les groupes déclarés, et que l'oracle nommé ait bien été joué (Claude le déclare) ; une seconde livraison s'ajoute, le bilan lit la dernière.
+ */
+async function livrer(opts) {
+  if (!opts["--travail"]) refus("livrer : --travail attendu, le dossier de travail de la demande");
+  const travailLivre = resolve(opts["--travail"]);
+  let e = null; try { e = JSON.parse(readFileSync(join(travailLivre, "trio-etat.json"), "utf8")); } catch { /* jugé ci-dessous */ }
+  if (!e || typeof e !== "object" || typeof e.demande !== "string") refus(`livrer : trio-etat.json absent, illisible ou sans identifiant de demande dans ${travailLivre}`);
+  if (typeof opts["--oracle"] !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(opts["--oracle"])) refus("livrer : --oracle attendu, le nom court de l'oracle du domaine qui a jugé le livrable corrigé (lettres, chiffres, point, _ et -, 64 au plus), jamais un chemin");
+  if (!VERDICTS_LIVRAISON.includes(opts["--verdict"])) refus(`livrer : --verdict attendu, ${VERDICTS_LIVRAISON.join(", ")} : le verdict de cet oracle sur le livrable remis`);
+  const g = e.signature && e.signature.geste, objetLivre = OBJETS.includes(e.objet) ? e.objet : null;
+  let compte;
+  if (g === "relire") {
+    if (opts["--variante"] !== undefined) refus("livrer : --variante va avec concevoir et image ; une relecture livre les groupes appliqués (--appliques)");
+    const cl = e.cloture;
+    if (!cl || !Array.isArray(cl.groupes_retenus)) refus("livrer : la demande n'est pas close (trio-etat.json ne garde aucune clôture) ; trio.mjs clore d'abord, puis la correction du livrable et le jugement de son oracle, puis livrer");
+    const vus = new Set(), appliques = [];
+    for (const x of opts["--appliques"] === undefined ? [] : opts["--appliques"].split(",").map((y) => y.trim())) {
+      if (!/^[1-9]\d{0,5}$/.test(x)) refus(`livrer : --appliques attend des numéros de groupe séparés par des virgules (« ${x.slice(0, 20)} » n'en est pas un)`);
+      const k = Number(x);
+      if (vus.has(k)) refus(`livrer : le groupe n° ${k} est cité deux fois dans --appliques`);
+      vus.add(k);
+      const r = cl.groupes_retenus.find((gr) => gr && gr.n === k);
+      if (!r) {
+        const fondu = cl.groupes_retenus.find((gr) => gr && Array.isArray(gr.fusionnes) && gr.fusionnes.includes(k));
+        refus(fondu ? `livrer : le groupe n° ${k} a rejoint le groupe n° ${fondu.n} à la clôture : cite le n° ${fondu.n}` : `livrer : le groupe n° ${k} n'est pas un groupe retenu de la clôture (écarté, ou absent de la confrontation) : un groupe non retenu ne se livre pas`);
+      }
+      appliques.push(r);
+    }
+    const sources = (r) => (Array.isArray(r.sources) ? r.sources : []);
+    compte = { appliques: appliques.length, appliques_tiers: appliques.filter((r) => sources(r).some((s) => s !== "claude")).length, appliques_seuls_tiers: appliques.filter((r) => !sources(r).includes("claude")).length };
+  } else if (g === "concevoir" || g === "image") {
+    if (opts["--appliques"] !== undefined) refus("livrer : --appliques va avec relire ; en conception et en image, la livraison dit la variante retenue (--variante A, B ou C)");
+    if (!/^[ABC]$/.test(opts["--variante"] || "")) refus("livrer : --variante A, B ou C attendue, la lettre sous laquelle la variante retenue a été présentée");
+    const fichierRevelation = join(travailLivre, "variantes.revelation.json");
+    let rev = null; try { rev = JSON.parse(readFileSync(fichierRevelation, "utf8")); } catch { /* jugé ci-dessous */ }
+    if (!rev || !rev.revelation || typeof rev.revelation !== "object") refus(`livrer : ${fichierRevelation} absent ou illisible : les variantes se présentent d'abord sous A, B, C (la commande confronter.mjs --variantes de la consigne)`);
+    const source = rev.revelation[opts["--variante"]];
+    if (!["claude", "codex", "antigravity"].includes(source)) refus(`livrer : la variante ${opts["--variante"]} n'existe pas dans ${fichierRevelation}`);
+    compte = { variante_retenue: source };
+  } else refus(`livrer : le geste « ${g} » de trio-etat.json ne se livre pas (relire, concevoir ou image)`);
+  const ligne = ligneLivraison({ geste: g, demande: e.demande, objet: objetLivre, oracle: opts["--oracle"], verdict: opts["--verdict"], ...compte });
+  const ecrit = ajouterAuJournalArbitrage(ligne);
+  if (ecrit.echec) fin("FAIL", { travail: travailLivre, message: ecrit.motif }, 1);
+  fin("PASS", { travail: travailLivre, demande: e.demande, objet: objetLivre, ligne, journal: ecrit.journal, ...(ecrit.motif ? { motif: ecrit.motif } : {}) }, 0);
+}
+if (geste === "clore" || geste === "bilan" || geste === "livrer") await sousGeste();
 
 // Contrôle strict des options : une option inconnue, ou à valeur sans valeur, est refusée avant tout geste.
 const o = {};
-if (!GESTES.includes(geste)) refus("geste attendu : relire, concevoir, image, clore ou bilan (transcrire passe par transcrire-reunion.mjs, Gemini seul)");
+if (!GESTES.includes(geste)) refus("geste attendu : relire, concevoir, image, clore, livrer ou bilan (transcrire passe par transcrire-reunion.mjs, Gemini seul)");
 for (let i = 0; i < reste.length; i++) {
   const a = reste[i];
   if (DRAPEAUX.includes(a)) { o[a] = true; continue; }
@@ -701,6 +764,10 @@ const annexeSortie = annexe ? { ...annexe, ...(posee ? { fichiers: posee.fichier
 fin(verdict, { travail, objet: objetDemande, ...(objetParDefaut ? { objet_par_defaut: true } : {}), ...(etat.reponse_claude ? { reponse_claude: etat.reponse_claude } : {}), ...(annexeSortie ? { annexe: annexeSortie } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}), ...(cloture ? { cloture } : {}), ...(baseScellee ? { base_scellee: baseScellee } : {}),
   ...(revelationTrio ? { revelation: { fichier: revelationTrio, consigne: "le modèle et les comptes d'extraits de chaque agent se lisent après l'arbitrage, jamais avant" } } : {}),
   ...(arbitrer ? { arbitrer } : {}),
+  // Lot 2a (STR-2, changement 4) : en conception et en image, la variante retenue se livre après sa notation ; `trio.mjs livrer --variante` lit la révélation de la présentation.
+  ...((geste === "concevoir" || geste === "image") && commandeVariantes ? { livraison: {
+    commande: `node ${entreGuillemets(TRIO_JS)} livrer --travail ${entreGuillemets(travail)} --variante <A|B|C> --oracle <nom de l'oracle du domaine> --verdict <PASS|PARTIEL|FAIL|NON_JOUE>`,
+    consigne: "après la présentation sous A, B, C (commande de consigne) et le jugement de la variante retenue par l'oracle de son domaine : sa lettre, l'oracle et son verdict" } } : {}),
   // Lot 1 du challenge ISTO : aucun agent n'a rien reçu (absent, ou non vérifié, porte des noms comprise) : Claude fait le geste seul, comme au départ sans agent.
   consigne: verdict === "CLAUDE_SEUL"
     ? "Aucun agent n'a reçu le geste (absent, ou non vérifié : le motif de chacun est dans agents) : Claude fait le geste seul. Ce n'est pas un échec du geste."
@@ -708,6 +775,7 @@ fin(verdict, { travail, objet: objetDemande, ...(objetParDefaut ? { objet_par_de
     ? `${arbitrer.tableau ? "La confrontation à l'aveugle est faite : Claude arbitre (champ arbitrer). Pour la rejouer" : "La confrontation enchaînée n'a pas abouti (arbitrer.motif) : Claude la rejoue"} : ${commandeConfronter}`
     : geste === "relire"
     ? `Claude scelle sa propre réponse avant de lire les sorties, puis les confronte à l'aveugle${sceauClaude ? "" : ", sa réponse à la place de l'emplacement entre chevrons"} : ${commandeConfronter}`
-    : geste === "concevoir" && commandeVariantes
+    : (geste === "concevoir" || geste === "image") && commandeVariantes
+      // Lot 2a (STR-2, changement 4) : image comprise, la présentation sous A, B, C écrit la révélation que `trio.mjs livrer --variante` lit (champ `livraison`).
       ? `Les variantes se présentent sous les étiquettes A, B, C, tirées au hasard ; les auteurs se révèlent après la notation. Le dossier des livrables de Claude à la place de l'emplacement entre chevrons : ${commandeVariantes}`
       : "Les variantes se présentent sous les étiquettes A, B, C, tirées au hasard ; les auteurs se révèlent après la notation." }, code);

@@ -1139,6 +1139,53 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const k2 = lancer(TRIO, ["clore", "--travail", c.travail]);
     ok(k2.code === 0 && k2.j.deja_close === true && k2.j.correspondance && lignesArbitrage().length === avant + 1, `rejouée encore : exit ${k2.code}, ${lignesArbitrage().length - avant} ligne(s) ${k2.brut.slice(0, 200)}`);
   });
+  check("Changement 4 (STR-1) ROUGE→VERT : trio.mjs livrer, après clore, écrit une ligne type livraison (objet, oracle, verdict, groupes appliqués, vus par un tiers, absents de la réponse de Claude) ; refusé avant clore, sur un groupe écarté ou fondu, un groupe répété, une variante en relecture, un oracle en chemin ou un verdict inconnu, sans rien écrire", () => {
+    const c = nouveau("livrer-relire");
+    const r = relire(c, ["--reponse-claude", REP_CLAUDE]);
+    const avant = lignesArbitrage().length;
+    const livrer = (plus) => lancer(TRIO, ["livrer", "--travail", c.travail, "--oracle", "oracle-synthese", "--verdict", "PASS", ...plus]);
+    const tot = livrer(["--appliques", "1"]);
+    ok(tot.code === 2 && /clore/.test(tot.j.message || "") && lignesArbitrage().length === avant, `avant clore : exit ${tot.code} ${tot.brut.slice(0, 200)}`);
+    // 4 groupes : le n° 1, défaut commun aux 2 tiers (grave) ; puis le constat de Claude seul et celui de chaque tiers (majeurs). Celui de Claude rejoint celui du 1er tiers.
+    const conf = JSON.parse(readFileSync(r.j.arbitrer.confrontation, "utf8")), rev = conf.revelation;
+    const seul = (pred) => conf.constats.filter((g) => g.sources.length === 1 && pred(rev[g.sources[0]])).map((g) => g.n);
+    const [nClaude] = seul((s) => s === "claude"), [nTiers1, nTiers2] = seul((s) => s !== "claude");
+    writeFileSync(r.j.arbitrer.fichier_arbitrage, JSON.stringify({ groupes: [{ n: 1, decision: "retenu" }, { n: nClaude, rejoint: nTiers1 }, { n: nTiers1, decision: "retenu" },
+      { n: nTiers2, decision: "écarté", preuve: "doc.md:90 relu : le journal porte l'horodatage" }] }));
+    const k = lancer(TRIO, ["clore", "--travail", c.travail]);
+    ok(k.code === 0 && /livrer/.test((k.j.livraison || {}).commande || ""), `clore : exit ${k.code} ${k.brut.slice(0, 300)}`);
+    const apresClore = lignesArbitrage().length;
+    const refus = { "groupe écarté": [["--appliques", String(nTiers2)], /n'est pas un groupe retenu/], "groupe fondu": [["--appliques", String(nClaude)], new RegExp(`rejoint le groupe n° ${nTiers1}`)],
+      "groupe répété": [["--appliques", "1,1"], /deux fois/], "numéro illisible": [["--appliques", "1,x"], /numéros/], "variante en relecture": [["--variante", "A"], /--variante va avec concevoir/] };
+    for (const [nom, [plus, cause]] of Object.entries(refus)) { const x = livrer(plus); ok(x.code === 2 && cause.test(x.j.message || ""), `${nom} : exit ${x.code} ${x.brut.slice(0, 200)}`); }
+    const oracle = lancer(TRIO, ["livrer", "--travail", c.travail, "--oracle", "C:\\oracles\\x.mjs", "--verdict", "PASS"]), verdict = lancer(TRIO, ["livrer", "--travail", c.travail, "--oracle", "oracle-synthese", "--verdict", "VERT"]);
+    ok(oracle.code === 2 && /--oracle/.test(oracle.j.message || "") && verdict.code === 2 && /--verdict/.test(verdict.j.message || "") && lignesArbitrage().length === apresClore, `oracle ${oracle.code}, verdict ${verdict.code}, journal ${lignesArbitrage().length - apresClore}`);
+    const bon = livrer(["--appliques", `1,${nTiers1}`]);
+    const l = bon.j.ligne || {}, etat = etatTrio(c);
+    ok(bon.code === 0 && bon.j.verdict === "PASS" && bon.j.geste === "livrer" && lignesArbitrage().length === apresClore + 1 && JSON.stringify(lignesArbitrage().pop()) === JSON.stringify(l), `livrer : exit ${bon.code} ${bon.brut.slice(0, 300)}`);
+    // Le n° 1 vient des seuls tiers ; le groupe fondu porte Claude et le 1er tiers.
+    ok(l.type === "livraison" && l.geste === "relire" && l.demande === etat.demande && l.objet === "recette" && l.oracle === "oracle-synthese" && l.verdict === "PASS"
+      && l.appliques === 2 && l.appliques_tiers === 2 && l.appliques_seuls_tiers === 1 && !("variante_retenue" in l), `ligne : ${JSON.stringify(l)}`);
+    const aucun = livrer([]);
+    ok(aucun.code === 0 && aucun.j.ligne.appliques === 0 && aucun.j.ligne.appliques_seuls_tiers === 0, `sans --appliques : exit ${aucun.code} ${aucun.brut.slice(0, 200)}`);
+  });
+  check("Changement 4 (STR-2) ROUGE→VERT : en conception, livrer --variante lit la révélation de la présentation A, B, C et écrit variante_retenue ; refusé avant la présentation, avec --appliques ou une lettre absente", () => {
+    const c = nouveau("livrer-concevoir");
+    const r = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--travail", c.travail], { FAUX_JOURNAL: c.journal });
+    ok(r.code === 0 && /livrer/.test((r.j.livraison || {}).commande || "") && /--variante/.test(r.j.livraison.commande), `concevoir : exit ${r.code} ${JSON.stringify(r.j.livraison)}`);
+    const livrer = (plus) => lancer(TRIO, ["livrer", "--travail", c.travail, "--oracle", "run-oracles-design", "--verdict", "PASS", ...plus]);
+    const avant = lignesArbitrage().length;
+    const tot = livrer(["--variante", "A"]);
+    ok(tot.code === 2 && /variantes/.test(tot.j.message || "") && lignesArbitrage().length === avant, `avant la présentation : exit ${tot.code} ${tot.brut.slice(0, 200)}`);
+    const dossierClaude = join(T, "livrables-claude-livrer"); mkdirSync(dossierClaude, { recursive: true }); writeFileSync(join(dossierClaude, "maquette.html"), "<html>variante de Claude</html>");
+    const p = spawnSync(process.execPath, [CONFRONTER, "--variantes", "--claude", dossierClaude, "--codex", join(c.travail, "livrables", "codex"), "--antigravity", join(c.travail, "livrables", "antigravity"), "--sortie", join(c.travail, "variantes")],
+      { encoding: "utf8", env: { ...ENV_BASE, AGENT_TIERS_RENDER_PAGE: join(T, "absent", "render_page.py") }, timeout: 120000 });
+    ok(p.status === 0, `présentation : exit ${p.status} ${String(p.stdout).slice(0, 200)}`);
+    const rev = JSON.parse(readFileSync(join(c.travail, "variantes.revelation.json"), "utf8")).revelation, lettre = Object.keys(rev).find((x) => rev[x] === "codex");
+    ok(livrer(["--variante", lettre, "--appliques", "1"]).code === 2 && livrer(["--variante", "D"]).code === 2 && lignesArbitrage().length === avant, "--appliques en conception, ou une lettre hors de A, B, C, acceptés");
+    const bon = livrer(["--variante", lettre]), l = bon.j.ligne || {};
+    ok(bon.code === 0 && l.type === "livraison" && l.geste === "concevoir" && l.variante_retenue === "codex" && l.objet === "recette" && l.verdict === "PASS" && !("appliques" in l) && lignesArbitrage().length === avant + 1, `livrer : exit ${bon.code} ${bon.brut.slice(0, 300)}`);
+  });
   check("STR-1 et STR-3 ROUGE→VERT : --objet (porteur par défaut, dit objet_par_defaut) se garde dans trio-etat.json et passe au lanceur par AGENT_TIERS_OBJET ; un objet inconnu est refusé ; les recettes posent recette", () => {
     const d = nouveau("objet-defaut");
     const r0 = spawnSync(process.execPath, [TRIO, "relire", "--entree", E, "--consigne", C, "--json", "--travail", d.travail], { encoding: "utf8", env: { ...ENV_BASE, TRIO_LANCEUR_JS: FAUX, FAUX_JOURNAL: d.journal }, timeout: 120000 });

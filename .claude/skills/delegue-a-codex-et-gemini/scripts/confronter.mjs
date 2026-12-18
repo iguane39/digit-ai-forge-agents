@@ -34,7 +34,8 @@
  *   node confronter.mjs --clore <arbitrage.json> --confrontation <f.json> [--demande <id>] [--objet <objet>]   (T6) une ligne par demande au journal d'arbitrage, après l'arbitrage ;
  *     R5 : --demande <identifiant de trio-etat.json>, donné par le champ `cloture` de trio.mjs, inscrit la demande dans la ligne ; un arbitrage qui en porte une autre est refusé (code 2) ;
  *     lot 1 du challenge ISTO (1.20.0) : --objet (porteur, challenge, banc, recette), que `trio.mjs clore` lit dans trio-etat.json, l'inscrit de même ;
- *   node confronter.mjs --bilan   (T6) ce journal agrégé par geste puis par membre. Format du fichier d'arbitrage : voir plus bas, `ligneArbitrage`.
+ *   node confronter.mjs --bilan   (T6) ce journal agrégé par geste puis par membre ; lot 2a : une ligne de livraison (`type: "livraison"`, écrite par trio.mjs livrer) se compte
+ *     à part (`livraisons`), jamais parmi les lignes ignorées. Format du fichier d'arbitrage : voir plus bas, `ligneArbitrage`.
  *   TRIO_LANCEUR_JS (recettes seulement) : un faux lanceur à la place d'agent-tiers.mjs ; AGENT_TIERS_RENDER_PAGE : un faux rendu.
  * T4 (revue 20261217a) : rien de ce que Claude lit avant l'arbitrage ne nomme un modèle : le titre et le lieu de chaque constat passent par `masquer` dans le tableau et
  *   la sortie standard comme dans le détail anonyme (Codex, GPT, Gemini, Antigravity, Claude et les identifiants de references/modeles-tiers.json, en entier) ; `masquerTiers`
@@ -517,7 +518,7 @@ export const fichierArbitrage = () => join(dossierUtilisateur(), "agents-tiers-a
 // le verdict de la livraison qu'un fichier d'arbitrage peut déclarer.
 export const fichierGestes = () => join(dossierUtilisateur(), "agents-tiers-journal.jsonl");
 export const OBJETS = ["porteur", "challenge", "banc", "recette"];
-const VERDICTS_LIVRAISON = ["PASS", "PARTIEL", "FAIL", "NON_JOUE"];
+export const VERDICTS_LIVRAISON = ["PASS", "PARTIEL", "FAIL", "NON_JOUE"];
 const versionSkill = () => {
   try {
     const t = readFileSync(join(dirname(dirname(ICI)), "SKILL.md"), "utf8");
@@ -644,11 +645,30 @@ function arbitrer(arbitrage, confrontation) {
   return { ligne, fondus: rendus };
 }
 
+/**
+ * Lot 2a du challenge ISTO (STR-1, changement 4) : la ligne de livraison du journal d'arbitrage, que `trio.mjs livrer` écrit après la correction du livrable et le jugement
+ * de l'oracle du domaine. Des comptes et des noms courts, jamais un chemin ni un contenu : en relecture, les groupes appliqués (`appliques`), ceux qu'un tiers au moins a vus
+ * (`appliques_tiers`) et ceux que la réponse scellée de Claude n'a pas (`appliques_seuls_tiers`) ; en conception et en image, la source de la variante retenue.
+ */
+export function ligneLivraison({ geste, demande, objet = null, oracle, verdict, appliques, appliques_tiers: tiers, appliques_seuls_tiers: seulsTiers, variante_retenue: variante }) {
+  return { ts: new Date().toISOString(), type: "livraison", geste, version_skill: versionSkill(), demande, objet, oracle, verdict,
+    ...(variante !== undefined ? { variante_retenue: variante } : { appliques, appliques_tiers: tiers, appliques_seuls_tiers: seulsTiers }) };
+}
+/** Lot 2a : une ligne ajoutée au journal d'arbitrage ; rend { journal } (chemin écrit, ou null quand AGENT_TIERS_JOURNAL=0 le coupe, avec `motif`), ou { echec, motif }. */
+export function ajouterAuJournalArbitrage(ligne) {
+  if (process.env.AGENT_TIERS_JOURNAL === "0") return { journal: null, motif: "journal coupé par AGENT_TIERS_JOURNAL=0 : rien n'est écrit" };
+  const journal = fichierArbitrage();
+  try { mkdirSync(dossierUtilisateur(), { recursive: true }); appendFileSync(journal, JSON.stringify(ligne) + "\n"); return { journal }; }
+  catch (e) { return { journal: null, echec: true, motif: `journal d'arbitrage inaccessible (${journal}, ${e && (e.code || e.message) || "erreur"}) : rien n'est écrit ; la même commande se rejoue telle quelle une fois le journal accessible` }; }
+}
+
 /** Le bilan d'un journal d'arbitrage, par geste puis par membre ; une ligne illisible se compte, elle ne s'agrège pas. */
 export function bilanArbitrage(lignes) {
   const parGeste = {};
-  let ignorees = 0;
+  let ignorees = 0, livraisons = 0;
   for (const l of lignes) {
+    // Lot 2a (changement 4) : une ligne de livraison n'est pas une clôture ; elle se compte à part, jamais parmi les lignes ignorées.
+    if (l && typeof l === "object" && l.type === "livraison") { livraisons++; continue; }
     if (!l || typeof l !== "object" || !GESTES_JOURNAL.includes(l.geste) || !l.par_membre || typeof l.par_membre !== "object") { ignorees++; continue; }
     const b = parGeste[l.geste] || (parGeste[l.geste] = { demandes: 0, groupes: 0, retenus: 0, ecartes: 0, graves_ecartes: 0, retenus_par_gravite: compteGraviteVide(), annexe: { groupes: 0, retenus: 0 }, par_membre: {} });
     const nombre = (x) => (Number.isFinite(x) ? x : 0);
@@ -662,7 +682,7 @@ export function bilanArbitrage(lignes) {
     }
   }
   for (const b of Object.values(parGeste)) for (const m of Object.values(b.par_membre)) m.part_retenue = m.vus ? Math.round((100 * m.retenus) / m.vus) / 100 : null;
-  return { lignes: lignes.length - ignorees, ignorees, par_geste: parGeste };
+  return { lignes: lignes.length - ignorees - livraisons, ignorees, livraisons, par_geste: parGeste };
 }
 
 /**

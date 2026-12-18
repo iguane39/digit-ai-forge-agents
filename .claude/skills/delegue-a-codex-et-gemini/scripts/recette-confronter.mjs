@@ -654,6 +654,15 @@ check("Changement 3 (STR-3) ROUGE→VERT : un journal d'arbitrage inaccessible r
   const bon = lancer(CONFRONTER, ["--clore", f, "--confrontation", CONF6], ENV2A);
   ok(bon.code === 0 && bon.j.verdict === "PASS" && journal2a().length === avant + 1, `rejouée : exit ${bon.code} ${bon.brut.slice(0, 200)}`);
 });
+check("Changement 4 (STR-1) ROUGE→VERT : --bilan ne compte pas une ligne de livraison (type livraison, écrite par trio.mjs livrer) parmi les lignes ignorées : elle se compte à part, et la clôture s'agrège comme avant", () => {
+  const dir = join(lotT6, "poste-2a-livraison"), env = { FORGE_UTILISATEUR_DIR: dir, AGENT_TIERS_JOURNAL: "" };
+  const k = clore2a({ demande: "f8a8b8c8d8e8", groupes: conf6.j.constats.map((c) => ({ n: c.n, decision: "retenu" })) }, env);
+  ok(k.code === 0, `clôture : exit ${k.code} ${k.brut.slice(0, 200)}`);
+  const f = join(dir, "agents-tiers-arbitrage.jsonl");
+  writeFileSync(f, readFileSync(f, "utf8") + JSON.stringify({ ts: new Date().toISOString(), type: "livraison", geste: "relire", version_skill: null, demande: "f8a8b8c8d8e8", objet: "recette", oracle: "oracle-synthese", verdict: "PASS", appliques: 2, appliques_tiers: 2, appliques_seuls_tiers: 1 }) + "\n");
+  const b = lancer(CONFRONTER, ["--bilan"], env);
+  ok(b.code === 0 && b.j.lignes === 1 && b.j.ignorees === 0 && b.j.livraisons === 1 && b.j.par_geste.relire && b.j.par_geste.relire.demandes === 1, `bilan : exit ${b.code} ${b.brut.slice(0, 300)}`);
+});
 
 rmSync(T, { recursive: true, force: true });
 console.log(`confronter-l2b : ${pass} PASS, ${fail} FAIL`);
