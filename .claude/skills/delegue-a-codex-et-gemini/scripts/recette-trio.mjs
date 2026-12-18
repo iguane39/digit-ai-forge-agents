@@ -147,6 +147,18 @@ else if (mode === "piege-copie") {
   [s, code] = [{ ...base, verdict: "PASS", statut: "ok", fichiers_ecrits: ["maquette.html"], json: null }, 0];
 }
 else if (mode === "partiel-lu") [s, code] = [{ ...base, verdict: "PARTIEL", statut: "ok", json: constats("x"), controle_extraits: { total: 5, verifies: 2, introuvables: [{ chemin: "propositions[0]" }, { chemin: "propositions[1]" }, { chemin: "propositions[1]" }], non_verifiables: [] }, motif: "3 extraits introuvables" }, 4];
+// Lot 2a du challenge ISTO (changement 9) : la maquette nommée et un fichier de notes hors de --livrables, que l'agent nomme d'après lui-même, tous 2 dans fichiers_ecrits.
+else if (mode === "deux-fichiers") {
+  fs.writeFileSync(path.join(dossier, "maquette.html"), "<html>variante</html>"); fs.writeFileSync(path.join(dossier, "notes-" + agent + ".txt"), "notes de travail");
+  [s, code] = [{ ...base, verdict: "PASS", statut: "ok", fichiers_ecrits: ["maquette.html", "notes-" + agent + ".txt"], json: null }, 0];
+}
+// Lot 2a (changement 11) : les variantes maquette-1.html … maquette-N.html de --variantes N ; « variantes-courtes » en écrit une de moins et rend PASS quand même
+// (le compte de la demande, jugé par trio.mjs, le rattrape).
+else if (mode === "variantes" || mode === "variantes-courtes") {
+  const n = Number(opt("--variantes") || 0) - (mode === "variantes-courtes" ? 1 : 0), ecrits = [];
+  for (let k = 1; k <= n; k++) { fs.writeFileSync(path.join(dossier, "maquette-" + k + ".html"), "<html>variante " + k + "</html>"); ecrits.push("maquette-" + k + ".html"); }
+  [s, code] = [{ ...base, verdict: "PASS", statut: "ok", fichiers_ecrits: ecrits, json: null, oracles_design_verdict: "NON_JOUE" }, 0];
+}
 else if (mode === "refus") [s, code] = [{ verdict: "REFUS", geste, message: "1 occurrence d'un nom de la table, fichier n°1 ligne 2", controle_noms: { verdict: "REFUS" } }, 2];
 else if (mode === "non-verifie") [s, code] = [{ verdict: "NON_VERIFIE", geste, agent, dossier, motif: "table des noms interdits absente de ce poste (recette)", message: "porte des noms non vérifiée : rien n'est envoyé à Codex, Claude fait le geste seul (recette)", controle_noms: { verdict: "NON_VERIFIE", motif: "table des noms interdits absente de ce poste (recette)" } }, 0];
 noter({ agent, geste, essai, debut, fin: Date.now(), argv: a, contenu, mode, ...recus });
@@ -470,10 +482,11 @@ check("V21 ROUGE→VERT : seules les copies créées par l'exécution s'effacent
   ok(r.code === 0 && r.j.verdict === "PASS", `reprise : exit ${r.code} ${r.j.message || ""}`);
   ok(existsSync(join(c.travail, "codex", "doc.md")) && !existsSync(join(c.travail, "antigravity")), `copies après la reprise : codex ${existsSync(join(c.travail, "codex"))}, antigravity ${existsSync(join(c.travail, "antigravity"))}`);
 });
-check("V1 ROUGE→VERT : la commande ressort l'union de fichiers_ecrits, des noms de --livrables et de --nom présents et non vides, même absents de fichiers_ecrits", () => {
+// Lot 2a du challenge ISTO (STR-2, changement 11) : 1 livrable sur les 3 nommés est un compte court ; la demande rend PARTIEL (code 4) même quand le faux lanceur dit PASS.
+check("V1 ROUGE→VERT, mis à jour par le changement 11 : la commande ressort l'union de fichiers_ecrits, des noms de --livrables et de --nom présents et non vides, même absents de fichiers_ecrits ; le compte court (1 sur 3) rend la demande PARTIEL", () => {
   const c = nouveau("v1-concevoir");
   const r = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--livrables", "maquette.html,absent.html,vide.html", "--travail", c.travail], { FAUX_JOURNAL: c.journal, FAUX_CODEX: "sans-liste", FAUX_DISPONIBLES: "codex" });
-  ok(r.code === 0 && r.j.agents && (r.j.agents.codex.livrables || []).join() === "livrables/codex/maquette.html", `exit ${r.code} ${JSON.stringify(r.j.agents && r.j.agents.codex)}`);
+  ok(r.code === 4 && r.j.verdict === "PARTIEL" && JSON.stringify(r.j.compte) === JSON.stringify({ attendu: 3, livre: 1 }) && r.j.agents && (r.j.agents.codex.livrables || []).join() === "livrables/codex/maquette.html", `exit ${r.code} ${JSON.stringify(r.j.agents && r.j.agents.codex)}`);
   ok(readFileSync(join(c.travail, "livrables", "codex", "maquette.html"), "utf8") === "<html>variante</html>" && !existsSync(join(c.travail, "codex")), "livrable non ressorti, ou copie non retirée");
   const i = nouveau("v1-image");
   const ri = lancer(TRIO, ["image", "--entree", E, "--prompt", "un phare", "--nom", "phare.png", "--travail", i.travail], { FAUX_JOURNAL: i.journal, FAUX_CODEX: "sans-liste", FAUX_DISPONIBLES: "codex" });
@@ -531,7 +544,8 @@ check("T13 ROUGE→VERT : un livrable modifié, ou disparu, entre 2 appels de --
 check("T13 ROUGE→VERT : un livrable resté identique à l'entrée ne ressort jamais, même nommé par --livrables ; la sortie le dit (livrables_inchanges), le manifeste ne le porte pas", () => {
   const c2 = nouveau("t13-inchange");
   const r2 = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--livrables", "doc.md,direction.md", "--travail", c2.travail], { FAUX_JOURNAL: c2.journal, FAUX_CODEX: "inchange", FAUX_DISPONIBLES: "codex" });
-  ok(r2.code === 0 && r2.j.agents.codex.verdict === "PASS", `exit ${r2.code} ${JSON.stringify(r2.j.agents || {})}`);
+  // Lot 2a (changement 11) : le livrable inchangé ne ressort pas, le compte est court (1 sur 2) et la demande rend PARTIEL (code 4), le faux lanceur disant PASS.
+  ok(r2.code === 4 && r2.j.verdict === "PARTIEL" && JSON.stringify(r2.j.compte) === JSON.stringify({ attendu: 2, livre: 1 }) && r2.j.agents.codex.verdict === "PASS", `exit ${r2.code} ${JSON.stringify(r2.j.agents || {})}`);
   ok((r2.j.agents.codex.livrables || []).join() === "livrables/codex/direction.md" && !existsSync(join(c2.travail, "livrables", "codex", "doc.md")), `livrables ressortis : ${JSON.stringify(r2.j.agents.codex.livrables)}`);
   ok((r2.j.agents.codex.livrables_inchanges || []).join() === "doc.md" && Object.keys(etatTrio(c2).taches.codex.manifeste.livrables).join() === "direction.md", `inchangés : ${JSON.stringify(r2.j.agents.codex.livrables_inchanges)}, manifeste ${JSON.stringify(etatTrio(c2).taches.codex.manifeste)}`);
 });
@@ -1251,6 +1265,43 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const un = nouveau("un-retour");
     const c = relire(un, ["--reponse-claude", REP_CLAUDE], { FAUX_ANTIGRAVITY: "fail" });
     ok(c.code === 4 && c.j.verdict === "PARTIEL" && c.j.cloture && c.j.arbitrer && c.j.arbitrer.tableau && existsSync(join(un.travail, "confrontation.json")), `1 PASS et 1 FAIL : exit ${c.code} ${JSON.stringify(c.j.arbitrer)}`);
+  });
+  check("Changement 9 (STR-2) ROUGE→VERT : avec --livrables, seul le fichier nommé ressort sous livrables/<agent>/ ; le fichier de notes écrit hors de --livrables n'est pas copié et se liste dans fichiers_non_ressortis, nom de l'agent masqué ; sans --livrables, rien ne se filtre", () => {
+    const c = nouveau("c9-nommes");
+    const r = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--livrables", "maquette.html", "--travail", c.travail], { FAUX_JOURNAL: c.journal, FAUX_CODEX: "deux-fichiers", FAUX_ANTIGRAVITY: "deux-fichiers" });
+    ok(r.code === 0 && r.j.verdict === "PASS", `exit ${r.code} ${r.j.verdict} ${r.j.message || ""}`);
+    for (const a of ["codex", "antigravity"]) {
+      const x = r.j.agents[a];
+      ok((x.livrables || []).join() === `livrables/${a}/maquette.html` && !existsSync(join(c.travail, "livrables", a, `notes-${a}.txt`)), `${a} : livrables ${JSON.stringify(x.livrables)}`);
+      ok((x.fichiers_non_ressortis || []).join() === "notes-[masqué].txt", `${a} : fichiers_non_ressortis ${JSON.stringify(x.fichiers_non_ressortis)}`);
+    }
+    const s = nouveau("c9-sans-liste");
+    const rs = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--travail", s.travail], { FAUX_JOURNAL: s.journal, FAUX_CODEX: "deux-fichiers", FAUX_DISPONIBLES: "codex" });
+    ok((rs.j.agents.codex.livrables || []).length === 2 && !("fichiers_non_ressortis" in rs.j.agents.codex), `sans --livrables : ${JSON.stringify(rs.j.agents.codex)}`);
+  });
+  check("Changement 11 (STR-2, incident RT-68) ROUGE→VERT : concevoir --variantes 3 relaie --variantes au lanceur et le garde dans la signature ; compte {attendu, livre} par agent et pour la demande, Claude compris avec --livrables-claude ; un compte court, d'un agent ou de Claude, rend PARTIEL (code 4) avec son motif ; refus sans --livrables, sur un dossier de Claude absent, hors de concevoir", () => {
+    const dc = join(T, "livrables-claude-c11"); mkdirSync(dc, { recursive: true });
+    for (const k of [1, 2, 3]) writeFileSync(join(dc, `maquette-${k}.html`), `<html>Claude ${k}</html>`);
+    const avec = (c, plus, env) => lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--livrables", "maquette.html", "--variantes", "3", ...plus, "--travail", c.travail], { FAUX_JOURNAL: c.journal, ...env });
+    const c = nouveau("c11-plein");
+    const r = avec(c, ["--livrables-claude", dc], { FAUX_CODEX: "variantes", FAUX_ANTIGRAVITY: "variantes" });
+    ok(r.code === 0 && r.j.verdict === "PASS" && JSON.stringify(r.j.compte) === JSON.stringify({ attendu: 9, livre: 9, claude: { attendu: 3, livre: 3 } }), `plein : exit ${r.code} ${r.j.verdict} ${JSON.stringify(r.j.compte)} ${r.j.message || ""}`);
+    ok(["codex", "antigravity"].every((a) => JSON.stringify(r.j.agents[a].compte) === JSON.stringify({ attendu: 3, livre: 3 }) && r.j.agents[a].livrables.length === 3 && r.j.agents[a].oracles_design_verdict === "NON_JOUE"), JSON.stringify(r.j.agents));
+    const recu = (appelsDe(c, "codex")[0] || { argv: [] }).argv;
+    ok(recu[recu.indexOf("--variantes") + 1] === "3" && etatTrio(c).signature.variantes === 3, `--variantes non relayé ou hors de la signature : ${recu.join(" ")}`);
+    const k = nouveau("c11-court");
+    const rk = avec(k, [], { FAUX_CODEX: "variantes", FAUX_ANTIGRAVITY: "variantes-courtes" });
+    ok(rk.code === 4 && rk.j.verdict === "PARTIEL" && JSON.stringify(rk.j.compte) === JSON.stringify({ attendu: 6, livre: 5 }) && /compte court : 5 livrable\(s\) sur 6/.test(rk.j.motif || "") && JSON.stringify(rk.j.agents.antigravity.compte) === JSON.stringify({ attendu: 3, livre: 2 }),
+      `agent court : exit ${rk.code} ${rk.j.verdict} ${JSON.stringify(rk.j.compte)} ${rk.j.motif}`);
+    rmSync(join(dc, "maquette-3.html"));
+    const rc = avec(nouveau("c11-claude-court"), ["--livrables-claude", dc], { FAUX_CODEX: "variantes", FAUX_ANTIGRAVITY: "variantes" });
+    ok(rc.code === 4 && rc.j.verdict === "PARTIEL" && JSON.stringify(rc.j.compte) === JSON.stringify({ attendu: 9, livre: 8, claude: { attendu: 3, livre: 2 } }) && /2 sur 3 chez Claude/.test(rc.j.motif || ""), `Claude court : exit ${rc.code} ${JSON.stringify(rc.j.compte)} ${rc.j.motif}`);
+    const sans = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--travail", nouveau("c11-sans-liste").travail], { FAUX_CODEX: "pass", FAUX_DISPONIBLES: "codex" });
+    ok(sans.code === 0 && JSON.stringify(sans.j.compte) === JSON.stringify({ attendu: null, livre: 1 }), `sans --livrables : ${JSON.stringify(sans.j.compte)}`);
+    ok(lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--variantes", "3", "--travail", join(T, "c11-refus-1")]).code === 2
+      && lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--livrables", "maquette.html", "--livrables-claude", join(T, "dossier-absent"), "--travail", join(T, "c11-refus-2")]).code === 2
+      && lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--livrables", "maquette.html", "--variantes", "0", "--travail", join(T, "c11-refus-3")]).code === 2
+      && lancer(TRIO, ["relire", "--entree", E, "--consigne", C, "--variantes", "2", "--travail", join(T, "c11-refus-4")]).code === 2, "un --variantes sans --livrables, à 0 ou hors de concevoir, ou un --livrables-claude absent, accepté");
   });
   check("STR-1 à STR-4 ROUGE→VERT : trio.mjs bilan lit les 2 journaux et rend chaque indicateur {numerateur, denominateur, valeur, source}, filtré par --objet et --depuis ; une clôture rejouée compte une fois ; STR-5 dans non_mesure ; sans ligne, valeur null et un motif", () => {
     const dir = join(T, "bilan-poste"); mkdirSync(dir, { recursive: true });

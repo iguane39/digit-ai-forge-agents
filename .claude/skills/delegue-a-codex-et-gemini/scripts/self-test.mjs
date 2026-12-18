@@ -774,12 +774,13 @@ const pseudo = (nom, fichiers, table, { agent = "codex", args = [], rendu = JSON
 const lu = (d, f) => (existsSync(join(d, f)) ? readFileSync(join(d, f), "utf8") : null);
 check("TF-3135 ROUGE→VERT : --pseudonymes remplace le nom dans les contenus et dans les noms de fichiers, la porte des noms laisse passer, l'agent est lancé, les comptes sont rendus sans le nom", () => {
   const note = `# Note\n\nLe client ${NOM_FICTIF} a demandé une refonte. ${NOM_FICTIF.toLowerCase()} rappelle.\n`;
-  const r = pseudo("pseudo-ok", { "note.md": note, [`${NOM_FICTIF}-vue.py`]: "x = 1\n", "propre.md": "rien", "logo.bin": Buffer.from([0, 1, 2, 3]) }, `# nom réel => nom d'emprunt\n${NOM_FICTIF} => Client-Test\n`, { rendu: pleinPour("note.md", 3, "a demandé une refonte.") });
+  // Lot 2a du challenge ISTO (contrainte C-2, changement 13) : un binaire qui n'est pas une image ne part plus ; le binaire sans nom de ce cas est donc une image (signature PNG).
+  const r = pseudo("pseudo-ok", { "note.md": note, [`${NOM_FICTIF}-vue.py`]: "x = 1\n", "propre.md": "rien", "logo.png": Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]) }, `# nom réel => nom d'emprunt\n${NOM_FICTIF} => Client-Test\n`, { rendu: pleinPour("note.md", 3, "a demandé une refonte.") });
   ok(r.code === 0 && r.j.verdict === "PASS" && r.lance, `exit ${r.code}, verdict ${r.j.verdict}, lancé ${r.lance} : ${r.j.message || ""}`);
   const n = lu(r.d, "note.md");
   ok(n === note.replace(NOM_FICTIF, "Client-Test").replace(NOM_FICTIF.toLowerCase(), "Client-Test"), `contenu : ${n}`);
   ok(lu(r.d, "Client-Test-vue.py") === "x = 1\n" && !existsSync(join(r.d, `${NOM_FICTIF}-vue.py`)), "le fichier au nom réel doit être renommé, contenu gardé");
-  ok(lu(r.d, "propre.md") === "rien" && readFileSync(join(r.d, "logo.bin")).length === 4, "un fichier sans nom reste intact, un binaire sans nom aussi");
+  ok(lu(r.d, "propre.md") === "rien" && existsSync(join(r.d, "logo.png")) && readFileSync(join(r.d, "logo.png")).length === 9, "un fichier sans nom reste intact, un binaire sans nom aussi");
   const p = r.j.pseudonymisation;
   ok(p && p.entrees === 1 && p.fichiers === 4 && p.fichiers_modifies === 1 && p.fichiers_renommes === 1 && p.remplacements === 3, JSON.stringify(p));
   ok(sansLeNom(r), `le nom est répété dans la sortie : ${JSON.stringify(r.j)}`);
