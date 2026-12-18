@@ -4296,6 +4296,16 @@ CAPTURE_TIMEOUT_DEFAUT = 30_000
 # valeur employée est publiée à chaque exécution, seuil par défaut ou seuil forcé.
 CAPTURE_HAUTEUR_MAX = 50_000  # px CSS de scrollHeight, au-delà : constat nommé, aucune tentative
 
+# TF-3292 (lot Produit-81 RETOURS 20261217f, RA-91, 18/12/2026) — LE REMEDE D'UNE PAGE TROP HAUTE NE CONTREDIT PAS LA REGLE D11.
+# Le message disait « DECOUPER la page (un document par chapitre ou par vue) » : suivi a la lettre, un produit a fait 4 fichiers HTML
+# relies, alors que la regle D11 des gabarits de documents (`gabarits/documents/README.md` du pilot) veut un document long decoupe
+# en VUES D'UN FICHIER UNIQUE. Le composant du socle est `assets/tabs.js` (onglets accessibles) ; une page de 81 425 px refaite en
+# un fichier a 4 vues tient sous 16 000 px par vue. Le geste se dit donc avec son composant et son interdit, en un seul endroit
+# que les quatre messages consomment — un message qui se reecrit a quatre endroits se recontredit a l'un d'eux.
+REMEDE_DECOUPE_COURT = ("DECOUPER la page en VUES d'un fichier unique (onglets tabs.js du socle, regle D11), "
+                        "jamais en fichiers separes")
+REMEDE_DECOUPE = f"REMEDE : {REMEDE_DECOUPE_COURT}"
+
 
 class _SautDeCapture(Exception):
     """Sortie propre du bloc de capture quand la page est au-delà du seuil (TF-1139)."""
@@ -5484,8 +5494,8 @@ def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool
                               "executions et six echelles (0,4 a 0,12) n ont produit aucune "
                               "image, dont deux arretees a la main apres plus de trente minutes. "
                               f"Les familles lues dans le DOM restent JUGEES ({FAMILLES_SANS_IMAGE}) ; "
-                              f"{FAMILLES_AVEC_IMAGE} ne sont PAS jugees faute d image. REMEDE : "
-                              "DECOUPER la page (un document par chapitre ou par vue) — c est le "
+                              f"{FAMILLES_AVEC_IMAGE} ne sont PAS jugees faute d image. "
+                              f"{REMEDE_DECOUPE} — c est le "
                               "geste, pas un reglage d echelle. `--hauteur-max` deplace la borne "
                               "pour tenter quand meme, et le seuil employe est publie"),
                 }
@@ -5751,8 +5761,8 @@ def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool
                          "msg": (f"capture MANQUANTE a {w} px : page trop haute pour etre jugee visuellement "
                                  f"({c.get('hauteur_css')} px de haut, seuil {c.get('hauteur_max')} px). Sans capture, ni V5 "
                                  "ni V6 ni V28 ni la lecture a l'oeil ne peuvent avoir lieu a cette largeur : un rendu non vu "
-                                 "n'est pas un rendu conforme. REMEDE : DECOUPER la page (un document par chapitre ou par "
-                                 "vue) ; `--hauteur-max` deplace la borne pour tenter quand meme — jamais la requalifier en PASS")})
+                                 f"n'est pas un rendu conforme. {REMEDE_DECOUPE} ; `--hauteur-max` deplace la borne pour tenter "
+                                 "quand meme — jamais la requalifier en PASS")})
     report["cap1"] = cap1
     report["verdict"] = "PASS" if blocking_total == 0 and not cap1 else "FAIL"
 
@@ -5943,13 +5953,13 @@ def run(html_path, widths: list[int], selector: str, scale: float, as_json: bool
             f"{', '.join(str(w) + ' px' for w in trop_hautes)} ({releve}). Aucune capture n a ete "
             "TENTEE a ces largeurs : sur le cas fondateur, quatre executions et six echelles "
             "(0,4 a 0,12) n ont produit aucune image, deux arretees a la main apres plus de "
-            "trente minutes. Le remede est de DECOUPER la page, pas de baisser l echelle "
+            f"trente minutes. Le remede : {REMEDE_DECOUPE_COURT} — pas de baisser l echelle "
             "(zero-defaut-visuel.md, « Seuil de hauteur »)")
     else:
         report["non_juge"].append(
             f"HAUTEUR : seuil de jugement visuel {hauteur_max} px CSS, non atteint ({releve}). "
             "Au-dela, aucune capture n est tentee et le constat est rendu immediatement — le "
-            "remede est de decouper la page. `--hauteur-max` deplace la borne")
+            f"remede : {REMEDE_DECOUPE_COURT}. `--hauteur-max` deplace la borne")
 
     # V9 dit ou elle s'arrete. WCAG 2.2 SC 1.4.11 demande 3:1 pour un objet graphique PORTEUR DE
     # SENS ; distinguer le porteur de sens du decor demande un jugement, et une sonde qui
@@ -6356,7 +6366,7 @@ def main() -> None:
                     help=f"hauteur CSS au-dela de laquelle AUCUNE capture n'est tentee (defaut "
                          f"{CAPTURE_HAUTEUR_MAX} px). Le constat est rendu immediatement, nomme "
                          "et chiffre, au lieu d'expirer apres des dizaines de minutes ; le remede "
-                         "est de DECOUPER la page, pas de baisser --scale")
+                         f"est : {REMEDE_DECOUPE_COURT} — pas de baisser --scale")
     ap.add_argument("--output", choices=["text", "json"], default="text")
     ap.add_argument("--out", type=Path, default=None, dest="out_dir",
                     help="dossier des PNG (défaut : <dossier du HTML>/.oracles/, ou un dossier "

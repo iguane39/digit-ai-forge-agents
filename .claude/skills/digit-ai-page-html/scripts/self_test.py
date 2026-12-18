@@ -6408,6 +6408,22 @@ def run_capture_tuiles():
     cas("capture au-delà du seuil · le remède annoncé est de DÉCOUPER la page",
         "DECOUPER" in (haute.get("motif") or ""), "le motif dit le geste",
         (haute.get("motif") or "")[:80], "TF-1139 remède nommé")
+    # TF-3292 (lot Produit-81 20261217f, RA-91, 18/12/2026) — le remède ne contredit pas D11. « DECOUPER la page (un document par
+    # chapitre ou par vue) », suivi à la lettre, a donné 4 fichiers HTML reliés alors que D11 veut des vues d'un fichier unique
+    # (`tabs.js`). Le libellé se juge dans le motif de la capture, dans le constat CAP-1 et dans la ligne « HAUTEUR » du non jugé :
+    # chacun dit les vues, le composant, la règle et l'interdit, et aucun ne garde l'ancienne formule.
+    rapport_remede = rapports.get("capture-page-au-dela-du-seuil.html", ({}, None))[0]
+    textes_remede = {
+        "motif de la capture": haute.get("motif") or "",
+        "constat CAP-1": " ".join(c.get("msg", "") for c in (rapport_remede.get("cap1") or [])),
+        "ligne HAUTEUR du non jugé": " ".join(str(x) for x in (rapport_remede.get("non_juge") or []) if str(x).startswith("HAUTEUR")),
+    }
+    for nom_texte, texte in textes_remede.items():
+        cas(f"capture au-delà du seuil · le remède de {nom_texte} dit : vues d'un fichier unique, tabs.js, D11, jamais des fichiers séparés (TF-3292)",
+            all(m in texte for m in ("VUES d'un fichier unique", "tabs.js", "D11", "jamais en fichiers separes"))
+            and "un document par chapitre" not in texte,
+            "VUES d'un fichier unique + tabs.js + D11 + jamais en fichiers separes, sans « un document par chapitre »",
+            texte[:140] or "texte absent", "TF-3292 libellé du remède")
     cas("capture au-delà du seuil · rendu en secondes, pas en dizaines de minutes",
         duree < 120, "< 120 s", f"{duree:.1f} s", "TF-1139 cout mesure")
     cas("page très haute SOUS le seuil · toujours capturée (sens vert)",

@@ -351,8 +351,11 @@ dans le verdict ; V5 et V6 sont déclarées non jugées. Le seuil employé et la
 sortent dans le bloc `non jugé` **à chaque exécution**, seuil atteint ou non : un auteur doit
 pouvoir lire la marge qui lui reste, pas la découvrir.
 
-**Le geste de remède est de DÉCOUPER la page** — un document par chapitre ou par vue. Ce n'est
-pas un réglage d'échelle : sur le cas fondateur, six échelles ont été essayées (0,4 / 0,35 / 0,3
+**Le geste de remède est de DÉCOUPER la page en VUES d'un fichier unique** : les onglets du socle
+(`assets/tabs.js`, règle D11 des gabarits de documents du pilot), jamais des fichiers séparés — un
+produit qui a suivi « découper la page » à la lettre a livré 4 fichiers HTML reliés, contraires à D11
+(RA-91, lot Produit-81 20261217f ; la même page refaite en un fichier à 4 vues tient sous 16 000 px
+par vue et rend PASS). Ce n'est pas un réglage d'échelle : sur le cas fondateur, six échelles ont été essayées (0,4 / 0,35 / 0,3
 / 0,25 / 0,2 / 0,12) et aucune n'a produit d'image. `--hauteur-max` déplace la borne pour tenter
 quand même, et la valeur employée est publiée.
 
