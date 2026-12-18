@@ -374,7 +374,9 @@ check("TF-2915 VERT : un JSON valide reste PASS (code 0), et un refus tenté pui
 });
 check("TF-2915 ROUGE : une prose sans JSON, sans refus de permission, reste « json illisible » (le motif ne masque pas les autres échecs)", () => {
   const r = relireFaux("prose", FAUX_AGY_PROSE, "relire", "--json");
-  ok(r.j.verdict === "FAIL" && r.j.statut === "json illisible" && !r.j.motif, `verdict ${r.j.verdict}, statut ${r.j.statut}, motif ${r.j.motif}`);
+  // TF-3283 : ce cas posait `!r.j.motif` (un FAIL sans motif) ; la garde de fin() donne désormais un motif à tout FAIL. L'intention du cas tient : le motif de
+  // permission ne masque pas l'échec, et le motif posé nomme le statut « json illisible », sans outil refusé.
+  ok(r.j.verdict === "FAIL" && r.j.statut === "json illisible" && !r.j.outil_refuse && !/permission/.test(r.j.motif || "") && /json illisible/.test(r.j.motif || ""), `verdict ${r.j.verdict}, statut ${r.j.statut}, motif ${r.j.motif}`);
 });
 check("TF-2915 VERT : la consigne de relire chez Antigravity interdit les commandes, en tête ; celle de concevoir ne l'interdit pas", () => {
   const r = relireFaux("consigne-relire", FAUX_AGY_JSON, "relire", "--json");

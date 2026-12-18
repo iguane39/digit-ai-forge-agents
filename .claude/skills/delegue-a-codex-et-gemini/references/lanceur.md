@@ -257,9 +257,15 @@ nommés. Une exclusion vaut pour le couple oracle et règle, jamais pour l'ident
 - `AGENT_TIERS_JOURNAL=0` coupe le journal des gestes et celui d'arbitrage ; `AGENT_TIERS_ORACLES_DESIGN=0` coupe les oracles de design joués après `concevoir` (recettes).
 - `AGENT_TIERS_CODEX_JS`, `AGENT_TIERS_AGY_JS`, `TRIO_LANCEUR_JS` remplacent Codex, Antigravity et `agent-tiers.mjs` (faux agents des recettes) ; `AGENT_TIERS_BANC`, `AGENT_TIERS_PYTHON`,
   `AGENT_TIERS_RENDER_PAGE`, `AGENT_TIERS_AGY_BRAIN` remplacent le navigateur de banc, Python, `render_page.py` et le dossier d'artefacts d'Antigravity.
-- `AGENT_TIERS_ORACLES_BORNE_S` (120 s par page), `AGENT_TIERS_SONDE_S` (60 s), `AGENT_TIERS_MARGE_S` (30 s au-delà du délai) bornent oracles, sonde et marge. `AGENT_TIERS_DEMANDE`,
+- `AGENT_TIERS_ORACLES_BORNE_S` (120 s par page), `AGENT_TIERS_SONDE_S` (60 s), `AGENT_TIERS_MARGE_S` (30 s au-delà du délai) et `AGENT_TIERS_BANC_S` (60 s par page chargée,
+  TF-3283 ; une valeur illisible ou nulle garde 60 s) bornent oracles, sonde, marge et banc. `AGENT_TIERS_DEMANDE`,
   `AGENT_TIERS_ESSAI` et `AGENT_TIERS_OBJET` portent la demande, l'essai et l'objet du journal ; `trio.mjs` et `transcrire-reunion.mjs` les posent. `RECETTE_SEULEMENT`, `RECETTE_CHAINE_FILTRE` et `RECETTE_CHAINE_SCRIPTS`
   ne jouent que les cas dont le nom satisfait le motif, ou rejouent la chaîne contre une version antérieure. `FORGE_DEPENSE_GO` et `FORGE_POSTE_GO` sont lues par la garde de commande du pilote,
   jamais par le lanceur (`transcription.md`).
+
+**Aucun verdict d'échec sans motif (TF-3283).** Tout FAIL, PARTIEL ou REFUS sort avec un `motif` lisible. Un FAIL que le geste n'a pas motivé reçoit
+un motif posé par le lanceur (statut, code de sortie, livrables manquants, dernière ligne d'erreur) et `motif_pose_par_le_lanceur: true`. Un banc qui n'a pas
+rendu dans son délai ou qui a planté se dit « panne du banc » avec sa cause (PARTIEL), jamais une erreur JavaScript. Un refus de l'oracle des secrets sans
+constat localisé le dit (`controle_secrets.sans_emplacement`) : cause probable, un gitleaks en échec sous charge ; le refus reste entier.
 
 `recette-integration.mjs` joue `trio.mjs` et `confronter.mjs` contre le vrai lanceur, faux Codex et faux Antigravity ; `self-test.mjs` la joue avec `--exiger tout`.

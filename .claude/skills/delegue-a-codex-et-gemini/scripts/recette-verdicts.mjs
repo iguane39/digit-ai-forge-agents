@@ -423,6 +423,37 @@ check("T5 ROUGE : une erreur JavaScript sur la 1re page ne coupe plus le contrô
   ok(r.j.verdict === "PARTIEL" && Object.keys(r.j.erreurs_chargement).join() === "a.html,b.html" && /ReferenceError/.test(r.j.motif || "") && /TypeError/.test(r.j.motif || ""), `${r.j.verdict} ${r.j.motif}`);
 });
 
+// TF-3283 — aucun verdict d'échec sans motif lisible. Le 17/12/2026, sous 7 recettes en parallèle, le cas « TF-2916 BANC RÉEL ROUGE » de self-test.mjs a rendu « verdict
+// REFUS, motif undefined » : un REFUS ne portait sa cause que dans `message`, et un FAIL sans délai ni permission refusée n'en portait aucune. La garde de fin() pose
+// un motif à tout FAIL, PARTIEL ou REFUS qui n'en a pas (`motif_pose_par_le_lanceur`), et le banc dit sa propre panne (délai, plantage) comme telle.
+const avecBancSimule = (nom, corps, env = {}) => geste("codex", "concevoir", { ecrits: PAGES, args: ["--livrables", "a.html"], env: { AGENT_TIERS_BANC: bancJs(nom, corps), ...env } });
+check("TF-3283 ROUGE→VERT : un REFUS porte son motif (celui de son message), jamais « undefined » ; un motif propre au geste n'est pas récrit", () => {
+  const r = geste("codex", "relire", { delai: 0 });
+  ok(r.j.verdict === "REFUS" && r.code === 2 && /--delai/.test(r.j.message || ""), `verdict ${r.j.verdict}, exit ${r.code}, message ${r.j.message}`);
+  ok(typeof r.j.motif === "string" && r.j.motif === r.j.message && r.j.motif_pose_par_le_lanceur === true, `motif : ${r.j.motif}`);
+  const propre = geste("codex", "image", {});
+  ok(propre.j.verdict === "FAIL" && /image non livrée/.test(propre.j.motif || "") && propre.j.motif_pose_par_le_lanceur === undefined, `${propre.j.verdict} ${propre.j.motif} ${propre.j.motif_pose_par_le_lanceur}`);
+  const reussi = geste("codex", "relire", {});
+  ok(reussi.j.verdict === "PASS" && reussi.j.motif === undefined && reussi.j.motif_pose_par_le_lanceur === undefined, `PASS : ${reussi.j.verdict} ${reussi.j.motif}`);
+});
+check("TF-3283 ROUGE→VERT : un agent qui sort en erreur sans délai ni permission refusée rend un FAIL qui dit son statut et son code de sortie (plus de FAIL muet)", () => {
+  const r = geste("codex", "relire", { apres: "process.stderr.write('Error: connexion perdue\\n'); process.exit(3);" });
+  ok(r.j.verdict === "FAIL" && r.code === 1 && r.j.statut === "echec", `verdict ${r.j.verdict}, exit ${r.code}, statut ${r.j.statut}`);
+  ok(typeof r.j.motif === "string" && /statut « echec »/.test(r.j.motif) && /code de sortie 3/.test(r.j.motif) && /connexion perdue/.test(r.j.motif) && r.j.motif_pose_par_le_lanceur === true, `motif : ${r.j.motif}`);
+});
+check("TF-3283 ROUGE→VERT : un banc qui n'a pas rendu dans son délai se dit « panne du banc, délai de N s atteint » (réglable par AGENT_TIERS_BANC_S), PARTIEL, jamais une erreur JavaScript de la page", () => {
+  const r = avecBancSimule("expire", "setTimeout(() => {}, 30000);", { AGENT_TIERS_BANC_S: "2" });
+  ok(r.j.verdict === "PARTIEL" && r.code === 4 && Object.keys(r.j.erreurs_chargement).join() === "a.html", `verdict ${r.j.verdict}, exit ${r.code}, ${JSON.stringify(r.j.erreurs_chargement)}`);
+  ok(/panne du banc, délai de 2 s atteint/.test(r.j.motif || "") && /échec de chargement de a\.html/.test(r.j.motif || "") && !/erreur\(s\) JavaScript au chargement/.test(r.j.motif || ""), `motif : ${r.j.motif}`);
+  const defaut = avecBancSimule("expire-defaut", "process.stdout.write(JSON.stringify({ disponible: true, erreurs: [] })); process.exit(0);", { AGENT_TIERS_BANC_S: "abc" });
+  ok(defaut.j.verdict === "PASS", `une valeur illisible garde le délai de 60 s : ${defaut.j.verdict} ${defaut.j.motif}`);
+});
+check("TF-3283 ROUGE→VERT : un banc qui meurt (code 7, trace sur sa sortie d'erreur) se dit « panne du banc », avec son code et sa dernière ligne d'erreur", () => {
+  const r = avecBancSimule("meurt", 'process.stderr.write("Chromium : crash au démarrage\\n"); process.exit(7);');
+  ok(r.j.verdict === "PARTIEL" && r.code === 4, `verdict ${r.j.verdict}, exit ${r.code}`);
+  ok(/panne du banc, il a planté sans rendre de verdict \(code 7\) : Chromium : crash au démarrage/.test(r.j.motif || ""), `motif : ${r.j.motif}`);
+});
+
 // Playwright simulé : un faux module `playwright.sync_api` (Python) qui rejoue des requêtes et enregistre ce que le filtre du banc décide.
 const FAUX_PW = join(T, "faux-playwright"); mkdirSync(join(FAUX_PW, "playwright"), { recursive: true });
 writeFileSync(join(FAUX_PW, "playwright", "__init__.py"), "");

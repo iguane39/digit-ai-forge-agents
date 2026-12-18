@@ -164,6 +164,9 @@
  *        · 2 aussi (TF-3253) : relire, concevoir ou image dont l'oracle des secrets ne rend pas PASS (constat bloquant, oracle absent, sortie illisible
  *          ou incohérente) : `controle_secrets` {verdict, fichiers, constats, fichiers_en_cause, duree_ms, duree_copie_ms} ; --annexe hors de relire,
  *          --commit ou --exclure sans --annexe, un dossier jetable qui porte déjà projet/, un dépôt d'annexe illisible ou une extraction en échec.
+ *   TF-3283 : aucun FAIL, PARTIEL ou REFUS ne sort sans `motif` (un REFUS reprend son `message`, un FAIL non motivé reçoit statut, code et dernière ligne d'erreur,
+ *   `motif_pose_par_le_lanceur: true`) ; le banc de chargement dit sa panne (délai AGENT_TIERS_BANC_S, 60 s par défaut ; plantage) ; un refus de l'oracle des secrets
+ *   sans aucun constat localisé porte `controle_secrets.sans_emplacement` et le dit (gitleaks en échec sous charge, cause probable), le refus restant entier.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -281,6 +284,19 @@ let zoneGeste = null;         // V15 : la zone de travail du lanceur (copie pseu
 let controleSecrets = null;   // TF-3253 : le verdict de l'oracle des secrets, porté par toute sortie qui suit le contrôle
 let annexeSortie = null;      // TF-3253 : l'annexe projet/ (dépôt, commit, comptes, exclusions, fichiers cités), portée par toute sortie qui suit l'extraction
 let baseScelleeEtat = null;   // T16 (lot trio-l2g) : « utilisée » ou « écartée : <motif> » quand --base-scellee est donné, portée par toute sortie qui suit sa lecture
+/** TF-3283 : le motif d'un verdict d'échec que le geste n'a pas motivé. REFUS : son `message`. Autre verdict : ce que le lanceur sait de la fin du geste
+ *  (statut, code, livrables, dernière ligne d'erreur), jamais un champ vide. Posé par la garde de `fin`, signalé par `motif_pose_par_le_lanceur`. */
+function motifParDefaut(v, s) {
+  if (typeof s.message === "string" && s.message.trim()) return s.message;
+  const cause = [];
+  if (s.statut) cause.push(`statut « ${s.statut} »`);
+  if (s.code !== undefined) cause.push(s.code === null ? "aucun code de sortie (processus arrêté ou non lancé)" : `code de sortie ${s.code}`);
+  if (Array.isArray(s.livrables_manquants) && s.livrables_manquants.length) cause.push(`livrable(s) manquant(s) : ${s.livrables_manquants.join(", ")}`);
+  if (Array.isArray(s.livrables_inchanges) && s.livrables_inchanges.length) cause.push(`livrable(s) resté(s) identique(s) à l'entrée : ${s.livrables_inchanges.join(", ")}`);
+  const derniere = typeof s.erreur === "string" ? s.erreur.trim().split("\n").filter(Boolean).pop() : "";
+  if (derniere) cause.push(`dernière ligne de sa sortie d'erreur : ${derniere.slice(-200)}`);
+  return `${v} sans motif propre du geste : ${cause.join(" ; ") || "aucune cause relevée par le lanceur"}. Le lanceur ne sait pas dire plus ; lire la sortie, le statut et l'erreur avant de conclure.`;
+}
 function fin(verdict, corps, code) {
   let v = verdict, c = code;
   const ajout = {};
@@ -304,6 +320,9 @@ function fin(verdict, corps, code) {
   const sortie = { verdict: v, geste, ...corps, ...ajout, ...(controleNoms && !corps.controle_noms ? { controle_noms: controleNoms } : {}),
     ...(controleSecrets && !corps.controle_secrets ? { controle_secrets: controleSecrets } : {}), ...(annexeSortie && !corps.annexe ? { annexe: annexeSortie } : {}),
     ...(baseScelleeEtat ? { base_scellee: baseScelleeEtat } : {}) };
+  // TF-3283 : aucun verdict d'échec ne sort sans `motif` lisible. Un REFUS portait sa cause dans `message` seul (le cas « TF-2916 BANC RÉEL ROUGE » du
+  // self-test lisait `motif` : « verdict REFUS, motif undefined »), et un FAIL d'agent sorti sans délai ni permission refusée n'en portait aucun.
+  if (["FAIL", "PARTIEL", "REFUS"].includes(v) && !(typeof sortie.motif === "string" && sortie.motif.trim())) Object.assign(sortie, { motif: motifParDefaut(v, sortie), motif_pose_par_le_lanceur: true });
   const s = JSON.stringify(sortie, null, 1) + "\n";
   const f = opt("--sortie");
   if (f && !f.startsWith("--") && !aBlanc) writeFileSync(f, s);
@@ -1476,8 +1495,12 @@ function controlerSecrets(vueSecrets, texteFinal) {
     const acceptables = detailComplet.filter((d) => d.acceptable && d.fichier !== null && d.ligne);
     const proposes = acceptables.slice(0, 200).map((d) => ({ fichier: d.fichier, ligne: d.ligne, regle: d.regle, motif: "", empreinte: d.empreinte }));
     const exclusables = detailComplet.filter((d) => d.exclure);
-    const exemple = acceptables.length ? JSON.stringify([{ fichier: acceptables[0].fichier, ligne: acceptables[0].ligne, regle: acceptables[0].regle, motif: "<à écrire : pourquoi la valeur est factice>", empreinte: acceptables[0].empreinte }]) : null;
+    // TF-3283 : quand gitleaks sort en code 1 sans rapport lisible (poste chargé, rapport non écrit), oracle-secrets rend un constat bloquant sans fichier, sans ligne
+    // ni règle. Le refus reste entier (fermé sur panne), mais il dit que cette forme n'est pas celle d'un secret trouvé : un secret réel se localise.
+    const sansEmplacement = detailComplet.length > 0 && detailComplet.every((d) => d.fichier === null && !d.regle);
+    const exemple =acceptables.length ? JSON.stringify([{ fichier: acceptables[0].fichier, ligne: acceptables[0].ligne, regle: acceptables[0].regle, motif: "<à écrire : pourquoi la valeur est factice>", empreinte: acceptables[0].empreinte }]) : null;
     const remedes = [
+      sansEmplacement ? "aucun constat n'est localisé (ni fichier, ni ligne, ni règle) : un secret trouvé se localise, cette forme est celle d'un gitleaks en échec sous charge (code 1 sans rapport lisible dans oracle-secrets), cause probable et non prouvée ; rejouer le geste seul, une fois, avant de chercher un secret ; le refus reste entier tant que l'oracle ne rend pas PASS" : "",
       acceptables.length ? `valeur factice sur une règle acceptable (${acceptables.length} constat(s)) : --secrets-acceptes <f.json>, un tableau JSON de la forme ${exemple}, dont le motif (${MOTIF_ACCEPTATION_MIN} caractères au moins, jamais laissé en chevrons) dit pourquoi la valeur est factice et l'empreinte lie l'acceptation à la ligne jugée ; controle_secrets.acceptes_proposes en donne toutes les entrées, motif à écrire` : "",
       perimees.size ? `${perimees.size} entrée(s) de --secrets-acceptes ne tiennent plus : la ligne a changé depuis l'acceptation (l'empreinte ne correspond plus). Relire la ligne ; si la valeur reste factice, reprendre l'entrée de controle_secrets.acceptes_proposes (empreinte à jour) avec un motif, sinon retirer le secret` : "",
       exclusables.length ? `fichier de l'annexe qui n'a pas à partir (${exclusables.length} constat(s)) : --exclure avec le chemin du dépôt, sans ${DOSSIER_ANNEXE}/, par exemple --exclure "${exclusables[0].exclure}" ; une exclusion qui revient à chaque lancement se tient dans references/reglages-annexe.json` : `--exclure <motif> n'écarte que des fichiers de l'annexe ${DOSSIER_ANNEXE}/ (avec --annexe) : aucun constat n'y est, ceux du dossier jetable ou de la consigne se retirent à la source`,
@@ -1485,7 +1508,7 @@ function controlerSecrets(vueSecrets, texteFinal) {
     ].filter(Boolean);
     const liste = detailComplet.slice(0, 10).map(dit).join(", ") + (detailComplet.length > 10 ? ` (+${detailComplet.length - 10}, controle_secrets.detail)` : "");
     return fermer(`oracle des secrets : ${restants.length} constat(s) bloquant(s) dans ${enCause.slice(0, 10).join(", ")}${enCause.length > 10 ? ` (+${enCause.length - 10})` : ""}${utilisees.size ? ` ; ${bloquants.length - restants.length} autre(s) accepté(s) par --secrets-acceptes` : ""}`,
-      { constats: restants.length, fichiers_en_cause: enCause, detail, ...(detailComplet.length > detail.length ? { detail_tronque: detailComplet.length - detail.length } : {}), ...(proposes.length ? { acceptes_proposes: proposes } : {}), ...acceptation },
+      { constats: restants.length, fichiers_en_cause: enCause, ...(sansEmplacement ? { sans_emplacement: true } : {}), detail, ...(detailComplet.length > detail.length ? { detail_tronque: detailComplet.length - detail.length } : {}), ...(proposes.length ? { acceptes_proposes: proposes } : {}), ...acceptation },
       `Remèdes, par constat : ${remedes.join(" ; ")}. La valeur n'est pas répétée ici.`, ` ; constats : ${liste}`);
   } finally { try { rmSync(racine, { recursive: true, force: true }); } catch { /* zone temporaire, que fin() retire aussi */ } }
 }
@@ -1525,8 +1548,12 @@ function citesDansAnnexe(json, dossierCite, correspondanceCite) {
 function chargerPage(fichierAbs) {
   const viaNode = /\.(c|m)?js$/i.test(BANC);
   if (!existsSync(BANC)) return { verifie: false, motif: `navigateur de banc indisponible (script de banc absent : ${BANC})` };   // prérequis absent, pas un plantage du banc
-  const r = spawnSync(viaNode ? process.execPath : (process.env.AGENT_TIERS_PYTHON || "python"), [BANC, fichierAbs], { encoding: "utf8", timeout: 60000, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PYTHONUTF8: "1" } });
-  if (r.error && r.error.code === "ETIMEDOUT") return { verifie: true, erreurs: ["chargement : le banc n'a rien rendu en 60 s (page qui boucle ou qui ne finit pas de charger)"] };
+  // TF-3283 : le délai du banc (60 s) se règle par AGENT_TIERS_BANC_S (secondes, positif), pour une recette ou un poste chargé ; une valeur illisible garde 60 s.
+  const delaiBanc = Number(process.env.AGENT_TIERS_BANC_S) > 0 ? Number(process.env.AGENT_TIERS_BANC_S) : 60;
+  const r = spawnSync(viaNode ? process.execPath : (process.env.AGENT_TIERS_PYTHON || "python"), [BANC, fichierAbs], { encoding: "utf8", timeout: delaiBanc * 1000, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PYTHONUTF8: "1" } });
+  // TF-3283 : un banc qui n'a pas rendu dans son délai se dit comme une panne du banc, avec sa cause probable (poste chargé, démarrage de Chromium lent, page qui
+  // bloque le navigateur) : ce n'est pas une erreur JavaScript de la page. Le chargement reste une erreur de CETTE page (PARTIEL, jamais « non vérifié » puis PASS).
+  if (r.error && r.error.code === "ETIMEDOUT") return { verifie: true, erreurs: [`chargement : panne du banc, délai de ${delaiBanc} s atteint sans qu'il rende son JSON (poste chargé, démarrage de Chromium lent, ou page qui bloque le navigateur ; ce n'est pas une erreur JavaScript de la page : rejouer le chargement seul avant de la juger, ou allonger AGENT_TIERS_BANC_S)`] };
   if (r.error) return { verifie: false, motif: `navigateur de banc indisponible (${r.error.code || r.error.message})` };
   let j = null; try { j = JSON.parse((r.stdout || "").trim().split("\n").pop()); } catch { /* sortie non JSON : jugée par le code */ }
   if (r.status === 3 || (j && j.disponible === false)) return { verifie: false, motif: `navigateur de banc indisponible (${(j && j.motif) || "prérequis absent"})` };
@@ -1537,7 +1564,7 @@ function chargerPage(fichierAbs) {
     if (r.status === 1 && !j.erreurs.length) return { verifie: false, motif: "navigateur de banc incohérent : code 1 sans aucune erreur dans son JSON" };
     return { verifie: true, erreurs: j.erreurs, ...(j.isolation ? { isolation: j.isolation } : {}) };
   }
-  return { verifie: true, erreurs: [`chargement : le banc a planté sans rendre de verdict (code ${r.status})${(r.stderr || "").trim() ? ` : ${(r.stderr || "").trim().split("\n").pop().slice(-160)}` : ""}`] };
+  return { verifie: true, erreurs: [`chargement : panne du banc, il a planté sans rendre de verdict (code ${r.status === null ? "aucun" : r.status}${r.signal ? `, signal ${r.signal}` : ""})${(r.stderr || "").trim() ? ` : ${(r.stderr || "").trim().split("\n").pop().slice(-160)}` : ""}`] };
 }
 /** Les livrables d'un concevoir jugés avant PASS : emplacements non remplis, puis chargement sans erreur JavaScript (si `charger`). */
 function controlerLivrables(dossier, livrables, charger = true) {
