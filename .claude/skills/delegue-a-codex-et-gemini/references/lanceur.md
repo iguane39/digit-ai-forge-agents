@@ -223,7 +223,10 @@ node confronter.mjs --bilan
   tirage au hasard ; la matrice dit « vu par 1, 2 ou 3 » ; `comptes_par_etiquette` et `revelation` ne sortent que dans le fichier `--sortie`. L'aveugle tient entre Codex et Gemini.
 - **Annexe.** `--annexe <dépôt> --commit <sha>` (ensemble) relaient l'annexe au contrôle de la réponse de Claude et d'une source tierce nue : un extrait cité sur `projet/<chemin>` se
   vérifie au commit figé. `--exclure` (répétable, avec `--annexe`) marque « hors de la vue des tiers » l'extrait exact cité sur un fichier que les tiers n'ont pas reçu : il ne fait
-  aucun accord et sort des `verifies` de Claude (`hors_vue_des_tiers` les compte).
+  aucun accord et sort des `verifies` de Claude (`hors_vue_des_tiers` les compte). Les exclusions par dépôt que le lanceur applique de lui-même (`reglages-annexe.json`)
+  ne se relaient pas : la confrontation les lit dans `annexe.exclusions_depot` des sorties des tiers, seuls comptent les motifs que tous les tiers retenus porteurs d'une
+  annexe ont appliqués, et un extrait de Claude posé sur un fichier ainsi exclu est lui aussi « hors de la vue des tiers » (TF-3286). La sortie porte
+  `exclusions_depot_lues` {depot, motifs}, le nombre de motifs lus, jamais la liste.
 - **Tableau, détail, verdict.** `--md` écrit le tableau d'arbitrage à remplir ; `--details` écrit, par groupe et sous chaque étiquette, titre, lieu, extrait, preuve et proposition.
   Noms de modèle et identifiants de `modeles-tiers.json` y sont masqués, sauf un nom pris entre 2 caractères de chemin ou d'identifiant (`delegue-a-codex-et-gemini/scripts/trio.mjs:200`).
   Verdict : PASS (0) ; PARTIEL (4) dès qu'un extrait de Claude est introuvable, non vérifiable ou non contrôlé, ou qu'une source est écartée ; REFUS (2) sur un usage faux.
