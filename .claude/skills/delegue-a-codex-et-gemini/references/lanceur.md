@@ -12,7 +12,7 @@ C-4 Claude juge, C-5 la dépense reste au porteur.
 ## agent-tiers.mjs : un geste, un agent (TAC-1, TAC-2, C-1, C-3)
 
 ```
-node agent-tiers.mjs etat [--verifier] [--a-blanc]
+node agent-tiers.mjs etat [--verifier] [--agent codex|antigravity] [--a-blanc]
 node agent-tiers.mjs relire     --agent codex|antigravity --dossier <jetable> --consigne <f.md> [--json] [--correspondance <table>] [--pseudonymes <table>] [--avec-reponse]
                                 [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]…] [--secrets-acceptes <f.json>]
 node agent-tiers.mjs concevoir  --agent codex|antigravity --dossier <jetable> --consigne <brief.md> [--json] [--livrables a,b] [--pseudonymes <table>] [--secrets-acceptes <f.json>]
@@ -133,7 +133,8 @@ Le dossier jetable reste la règle ; l'annexe s'y ajoute, à consulter et non à
 ## etat --verifier, clé d'API, journal (C-1, C-3, TAC-5)
 
 - **`etat`** dit ce qui est installé et connecté, d'après des fichiers. **`--verifier`** y ajoute une sonde réelle, 60 s au plus par agent, à l'effort `low` (Codex `-c model_reasoning_effort=low`, Antigravity suffixe `-low`), qui ne demande
-  qu'un « OK » : `agents.<agent>.verifie` {ok, motif, le}, le motif nomme le modèle sondé. Codex connecté par clé d'API (« Logged in using an API key ») rend `disponible: false`,
+  qu'un « OK » : `agents.<agent>.verifie` {ok, motif, le}, le motif nomme le modèle sondé. **`--agent codex|antigravity`** (TF-3285) ne détecte et ne sonde que l'agent
+  nommé : `agents` et `disponibles` ne portent que lui, `agent` le rappelle, `annonce` reste nulle ; une valeur autre ou absente refuse l'appel en code 2. Codex connecté par clé d'API (« Logged in using an API key ») rend `disponible: false`,
   car une clé facture chaque appel ; le lanceur n'emploie jamais de clé, sauf la transcription sur accord écrit du porteur (`transcription.md`). Le dernier succès
   (`dernier_succes`) se garde dans `~/.digit-ai/agents-tiers.json`, écrit par fichier temporaire puis renommage (un renommage en échec laisse l'ancienne marque). Codex et `agy` se cherchent aussi dans le PATH. Non réglé :
   deux écritures simultanées de clés différentes peuvent se perdre.

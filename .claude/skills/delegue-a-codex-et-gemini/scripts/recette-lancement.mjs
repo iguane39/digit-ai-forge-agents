@@ -390,6 +390,34 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
   });
 }
 
+// TF-3285 — `etat --agent` ne détecte et ne sonde que l'agent nommé : la chaîne audio, qui n'emploie que Gemini, ne fait plus sonder Codex.
+{
+  check("TF-3285 ROUGE→VERT : etat --verifier --agent antigravity ne lance pas Codex (ni `login status` ni invite) et ne rend que cet agent ; --agent codex ne lance pas Antigravity", () => {
+    const p = poste(), ta = trace("tf3285-agy"), tl = trace("tf3285-login");
+    const r = p.lancer(["etat", "--verifier", "--agent", "antigravity"], { env: { RECETTE_TRACE: ta, RECETTE_TRACE_LOGIN: tl } });
+    ok(r.code === 0 && r.j.verdict === "PRET" && r.j.agent === "antigravity", `exit ${r.code} ${r.sortie.slice(0, 300)} ${r.erreur.slice(0, 200)}`);
+    ok(Object.keys(r.j.agents).join() === "antigravity" && r.j.agents.antigravity.verifie && r.j.agents.antigravity.verifie.ok === true && r.j.disponibles.join() === "antigravity", `agents rendus : ${JSON.stringify(r.j.agents)}`);
+    const y = lireTrace(ta);
+    ok(y && y.argv.includes("--model") && !y.argv.includes("exec") && !existsSync(tl), `la sonde d'Antigravity n'a pas été jouée, ou Codex a été lancé (invite ou login status) : ${JSON.stringify(y && y.argv.slice(0, 6))}`);
+    const pc = poste(), tc = trace("tf3285-codex"), tl2 = trace("tf3285-login2");
+    const c = pc.lancer(["etat", "--verifier", "--agent", "codex"], { env: { RECETTE_TRACE: tc, RECETTE_TRACE_LOGIN: tl2 } });
+    ok(c.code === 0 && Object.keys(c.j.agents).join() === "codex" && c.j.agents.codex.verifie && c.j.agents.codex.verifie.ok === true, `codex : exit ${c.code} ${c.sortie.slice(0, 300)}`);
+    const x = lireTrace(tc);
+    ok(existsSync(tl2) && x && x.effort === "low" && x.argv.includes("exec") && !x.argv.includes("--model"), `la trace de la sonde est celle de Codex : ${JSON.stringify(x && x.argv.slice(0, 6))}`);
+  });
+  check("TF-3285 ROUGE→VERT : etat --agent ne pose pas l'annonce unique (elle parle des deux agents) ; une valeur inconnue ou absente est refusée en code 2", () => {
+    const p = poste({ codex: false, agy: false });
+    const a = p.lancer(["etat", "--agent", "codex"]);
+    ok(a.code === 0 && a.j.annonce === null && Object.keys(a.j.agents).join() === "codex", `--agent codex : exit ${a.code} ${a.sortie.slice(0, 300)}`);
+    const e = p.lancer(["etat"]);
+    ok(e.j.annonce, "l'état d'un agent a posé la marque de l'annonce : l'état complet qui suit ne la rend plus");
+    const f = p.lancer(["etat", "--agent", "gemini", "--a-blanc"]);
+    ok(f.code === 2 && f.j.verdict === "REFUS" && /--agent attendu : codex ou antigravity/.test(f.j.message || ""), `valeur fausse : exit ${f.code} ${f.sortie.slice(0, 200)}`);
+    const g = p.lancer(["etat", "--agent"]);
+    ok(g.code === 2 && g.j.verdict === "REFUS" && /--agent attend une valeur/.test(g.j.message || ""), `sans valeur : exit ${g.code} ${g.sortie.slice(0, 200)}`);
+  });
+}
+
 // T9 — la consigne passe par un fichier réservé du dossier jetable ; r.error se recopie dans `erreur`.
 {
   check("T9 ROUGE : une consigne de 40 000 caractères aboutit (PASS) ; l'argument ne porte qu'une invite courte qui nomme CONSIGNE-AGENT.md", () => {

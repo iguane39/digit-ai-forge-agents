@@ -29,7 +29,7 @@
  * (ou `FORGE_UTILISATEUR_DIR`), hors de tout dépôt.
  *
  * Usage :
- *   node agent-tiers.mjs etat [--verifier] [--a-blanc]   (--a-blanc : ne pose pas la marque de l'annonce et ne sonde rien)
+ *   node agent-tiers.mjs etat [--verifier] [--agent codex|antigravity] [--a-blanc]   (--a-blanc : ne pose pas la marque de l'annonce et ne sonde rien ; --agent : ne détecte et ne sonde que cet agent, TF-3285)
  *   node agent-tiers.mjs relire    --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--correspondance <table>] [--pseudonymes <table>] [--avec-reponse] [--sortie <f>]
  *        [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]…] [--secrets-acceptes <f.json>]
  *   node agent-tiers.mjs concevoir --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--livrables <a,b>] [--pseudonymes <table>] [--secrets-acceptes <f.json>] [--sortie <f>]
@@ -221,7 +221,7 @@ const LOC_CHAINE = /^(.+?\.[A-Za-z0-9]{1,8}):L?(\d+)(?:\s*[-–]\s*L?(\d+))?$/;
 // une valeur (le fichier à vérifier), relire et concevoir comme un drapeau.
 const COMMUNES = { "--agent": "valeur", "--dossier": "valeur", "--sortie": "valeur", "--delai": "valeur", "--modele": "valeur", "--effort": "valeur", "--a-blanc": "drapeau" };
 const OPTIONS = {
-  etat: { "--verifier": "drapeau", "--a-blanc": "drapeau", "--sortie": "valeur" },
+  etat: { "--verifier": "drapeau", "--a-blanc": "drapeau", "--sortie": "valeur", "--agent": "valeur" },
   relire: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--correspondance": "valeur", "--pseudonymes": "valeur", "--avec-reponse": "drapeau",
     "--annexe": "valeur", "--commit": "valeur", "--exclure": "valeur", "--secrets-acceptes": "valeur", "--base-scellee": "valeur" },
   concevoir: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--livrables": "valeur", "--pseudonymes": "valeur", "--secrets-acceptes": "valeur", "--base-scellee": "valeur" },
@@ -352,13 +352,17 @@ const cheminAgy = () => process.env.AGENT_TIERS_AGY_JS || (existsSync(cheminAgyP
 
 /** Installé : le binaire est là (chemin par défaut, puis PATH). Connecté : le fichier que la connexion pose existe (son contenu n'est
  *  jamais lu). Une connexion expirée, ou faite par clé d'API, ne se voit pas ici : `etat --verifier` la révèle par une sonde (T15). */
-function detecter() {
+function detecter(noms = AGENTS) {
   const codexHome = process.env.CODEX_HOME || join(homedir(), ".codex");
   const succes = (lireMarque() || {}).dernier_succes || {};
-  const codex = { installe: existsSync(cheminCodexJs()), connecte: existsSync(join(codexHome, "auth.json")) };
-  const antigravity = { installe: existsSync(cheminAgy()), connecte: existsSync(join(homedir(), ".gemini", "antigravity-cli", "settings.json")) };
-  for (const [k, a] of [["codex", codex], ["antigravity", antigravity]]) { a.disponible = a.installe && a.connecte; a.dernier_succes = typeof succes[k] === "string" ? succes[k] : null; }
-  return { codex, antigravity };
+  // TF-3285 : seuls les agents nommés se détectent (`etat --agent`) ; sans nom, les deux, dans l'ordre d'avant.
+  const detections = {
+    codex: () => ({ installe: existsSync(cheminCodexJs()), connecte: existsSync(join(codexHome, "auth.json")) }),
+    antigravity: () => ({ installe: existsSync(cheminAgy()), connecte: existsSync(join(homedir(), ".gemini", "antigravity-cli", "settings.json")) }),
+  };
+  const agents = {};
+  for (const k of noms) { const a = detections[k](); a.disponible = a.installe && a.connecte; a.dernier_succes = typeof succes[k] === "string" ? succes[k] : null; agents[k] = a; }
+  return agents;
 }
 
 /** L'annonce ne sort qu'une fois par poste, et seulement si un agent au moins manque. La marque porte `annonce_faite` ; elle peut aussi
@@ -384,14 +388,18 @@ controlerOptions();
 if (!reste.includes("--annexe") && (reste.includes("--commit") || reste.includes("--exclure"))) refus("--commit et --exclure ne vont qu'avec --annexe <dépôt git> : ils figent et filtrent l'annexe projet/ du geste relire");
 
 if (geste === "etat") {
-  const agents = detecter();
+  // TF-3285 : --agent codex|antigravity ne détecte et ne sonde que cet agent ; une valeur autre est refusée. L'annonce unique parle des deux agents :
+  // un état d'un seul agent ne la pose pas et ne la rend pas.
+  const cible = reste.includes("--agent") ? opt("--agent") : null;
+  if (reste.includes("--agent") && !AGENTS.includes(cible)) refus("--agent attendu : codex ou antigravity");
+  const agents = detecter(cible ? [cible] : AGENTS);
   let verification = null;
   if (reste.includes("--verifier")) {
     if (aBlanc) verification = "non jouée : --a-blanc ne lance aucun agent";
     else await verifierAgents(agents);
   }
-  const disponibles = AGENTS.filter((k) => agents[k].disponible);
-  fin(disponibles.length ? "PRET" : "CLAUDE_SEUL", { agents, disponibles, ...(verification ? { verification } : {}), annonce: annonceUnique(agents), procedure: PROCEDURE }, 0);
+  const disponibles = Object.keys(agents).filter((k) => agents[k].disponible);
+  fin(disponibles.length ? "PRET" : "CLAUDE_SEUL", { ...(cible ? { agent: cible } : {}), agents, disponibles, ...(verification ? { verification } : {}), annonce: cible ? null : annonceUnique(agents), procedure: PROCEDURE }, 0);
 }
 // Interface 5 de la campagne trio-1.13 : le geste verifier-extraits ne lance aucun agent et ne passe pas la porte des noms ; son corps vit en
 // fin de fichier (fonction hissée, lot v1). Tant qu'il n'y est pas, le geste est refusé, jamais lancé à vide.
@@ -1905,8 +1913,9 @@ function noterSucces(agentReussi, le = new Date().toISOString()) {
 async function verifierAgents(agents) {
   const borneS = Number(process.env.AGENT_TIERS_SONDE_S) > 0 ? Number(process.env.AGENT_TIERS_SONDE_S) : 60;
   const le = new Date().toISOString();
-  const ref = AGENTS.some((k) => agents[k].installe && agents[k].connecte) ? lireReferentiel() : null;
-  await Promise.all(AGENTS.map(async (k) => {
+  const noms = Object.keys(agents);   // TF-3285 : les agents détectés, un seul avec `etat --agent`
+  const ref = noms.some((k) => agents[k].installe && agents[k].connecte) ? lireReferentiel() : null;
+  await Promise.all(noms.map(async (k) => {
     const a = agents[k];
     if (!a.installe || !a.connecte) { a.verifie = { ok: false, motif: `${a.installe ? "installé mais non connecté" : "non installé"} : rien n'a été sondé`, le }; return; }
     const v = await (k === "codex" ? sonderCodex : sonderAntigravity)(ref.modeles[k], borneS);
