@@ -1099,7 +1099,8 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const c = nouveau("str3-clore");
     const r = relire(c, ["--reponse-claude", REP_CLAUDE]);
     const conf = JSON.parse(readFileSync(r.j.arbitrer.confrontation, "utf8"));
-    const arbitrage = (livraison) => ({ groupes: conf.constats.map((g, i) => ({ n: g.n, decision: i === 0 ? "écarté" : "retenu" })), livraison });
+    // Lot 2a du challenge ISTO (changement 2) : le groupe écarté, le défaut commun que les 2 tiers déclarent grave, porte sa preuve et dit s'il remonte au porteur.
+    const arbitrage = (livraison) => ({ groupes: conf.constats.map((g, i) => ({ n: g.n, decision: i === 0 ? "écarté" : "retenu", ...(i === 0 ? { preuve: "doc.md:3 relu : la ligne trois ne porte pas ce défaut", remonte: true } : {}) })), livraison });
     writeFileSync(r.j.arbitrer.fichier_arbitrage, JSON.stringify(arbitrage({ constats_appliques: 2, oracle: "oracle-synthese", verdict: "BOF" })));
     const avant = lignesArbitrage().length;
     const faux = lancer(TRIO, ["clore", "--travail", c.travail]);
@@ -1118,6 +1119,25 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const sansConf = relire(nouveau("str3-clore-sans-confrontation"));
     const s = lancer(TRIO, ["clore", "--travail", sansConf.j.travail]);
     ok(s.code === 2 && /confrontation/.test(s.j.message || ""), `sans confrontation : exit ${s.code} ${s.j.message}`);
+  });
+  // Lot 2a du challenge ISTO (boucles 2 et 3 du 18/12/2026) : chaque cas nomme la stratégie de la cascade qu'il sert.
+  check("Changement 3 (STR-3, STR-4) ROUGE→VERT : trio.mjs clore ne révèle qu'après la ligne écrite et la clôture gardée : journal inaccessible, FAIL (code 1) sans correspondance, sans révélation ni clôture dans l'état ; rejouée, PASS, l'état garde les groupes retenus avec leurs sources ; rejouée encore, la ligne n'est pas doublée", () => {
+    const c = nouveau("clore-persistee");
+    const r = relire(c, ["--reponse-claude", REP_CLAUDE]);
+    const conf = JSON.parse(readFileSync(r.j.arbitrer.confrontation, "utf8"));
+    writeFileSync(r.j.arbitrer.fichier_arbitrage, JSON.stringify({ groupes: conf.constats.map((g) => ({ n: g.n, decision: "retenu" })) }));
+    const fichier = join(T, "pas-un-dossier-clore"); writeFileSync(fichier, "x");
+    const ko = lancer(TRIO, ["clore", "--travail", c.travail], { FORGE_UTILISATEUR_DIR: fichier });
+    ok(ko.code === 1 && ko.j.verdict === "FAIL" && !("correspondance" in ko.j) && !("revelation" in ko.j) && /rien n'est révélé/.test(ko.j.message || "") && !etatTrio(c).cloture, `journal inaccessible : exit ${ko.code} ${ko.brut.slice(0, 300)}`);
+    const avant = lignesArbitrage().length;
+    const k = lancer(TRIO, ["clore", "--travail", c.travail]);
+    const e = etatTrio(c), cl = e.cloture || {};
+    ok(k.code === 0 && k.j.verdict === "PASS" && k.j.correspondance && k.j.revelation && lignesArbitrage().length === avant + 1, `rejouée : exit ${k.code} ${k.brut.slice(0, 300)}`);
+    ok(cl.empreinte_confrontation === k.j.ligne.empreinte_confrontation && Array.isArray(cl.groupes_retenus) && cl.groupes_retenus.length === conf.constats.length
+      && cl.groupes_retenus.every((g) => Array.isArray(g.sources) && g.sources.length && g.sources.every((x) => ["claude", "codex", "antigravity"].includes(x))), `clôture gardée : ${JSON.stringify(e.cloture)}`);
+    ok(JSON.stringify(k.j.groupes_retenus) === JSON.stringify(cl.groupes_retenus), `groupes rendus : ${JSON.stringify(k.j.groupes_retenus)}`);
+    const k2 = lancer(TRIO, ["clore", "--travail", c.travail]);
+    ok(k2.code === 0 && k2.j.deja_close === true && k2.j.correspondance && lignesArbitrage().length === avant + 1, `rejouée encore : exit ${k2.code}, ${lignesArbitrage().length - avant} ligne(s) ${k2.brut.slice(0, 200)}`);
   });
   check("STR-1 et STR-3 ROUGE→VERT : --objet (porteur par défaut, dit objet_par_defaut) se garde dans trio-etat.json et passe au lanceur par AGENT_TIERS_OBJET ; un objet inconnu est refusé ; les recettes posent recette", () => {
     const d = nouveau("objet-defaut");

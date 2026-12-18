@@ -42,7 +42,7 @@
  * Sortie standard : {verdict, sources, sources_ecartees, constats, matrice (vu par 1, 2, 3 : aucun compte par étiquette, V9), controle_extraits_claude,
  *   tableau, details, revelation: {fichier, consigne}} ; les comptes par étiquette ne sont que dans le fichier --sortie (champ `comptes_par_etiquette`).
  * Exit : 0 PASS · 4 PARTIEL (un extrait de Claude introuvable ou non vérifiable dès le premier, une source écartée pour son verdict FAIL ou REFUS,
- *   ou contrôle non joué : motif dit) · 2 usage refusé.
+ *   ou contrôle non joué : motif dit) · 2 usage refusé · 1 FAIL (lot 2a, --clore : journal d'arbitrage inaccessible, rien d'écrit, la commande se rejoue).
  * T11 (revue 20261217a) : un accord ne se compte qu'entre extraits VÉRIFIÉS et défauts concordants (titres proches). Un constat à l'extrait introuvable, non vérifiable, absent ou non
  *   contrôlé, ou un rapprochement par le lieu seul (même fichier, lignes à 3 près, titres sans rapport), ne fait pas « vu par 2 » : chaque constat reste dans son groupe, marqué
  *   `a_confirmer` avec le numéro du voisin, et le tableau le dit. La matrice et le croisement de trio.mjs comptent la même règle.
@@ -497,6 +497,17 @@ function principalVariantes(opt, refus) {
  * livrable remis a pris des constats retenus et ce que son oracle en a jugé (STR-1) ; `objet?` (OBJETS), posé par `--clore --objet`, dit pour qui la demande
  * a été faite. La ligne recopie l'un et l'autre (null quand absents), et compte à part les groupes qu'un tiers au moins a vus (`tiers`, STR-4) et ceux que
  * les seuls tiers ont vus (`tiers_seuls`, STR-1).
+ * Lot 2a du challenge ISTO (STR-4, STR-3) :
+ * - `rejoint: <n>` (changement 1) : le même défaut sous 2 titres ; le groupe fondu (celui que l'autre rejoint) garde sa décision, sa gravité et sa preuve, et hérite des
+ *   sources et de l'annexe de l'autre ; un membre ne compte qu'une fois par groupe fondu. Le groupe qui rejoint ne porte ni gravite, ni preuve, ni remonte, et une
+ *   decision contraire à celle du groupe rejoint est refusée. Un rejoint vers un groupe absent, vers lui-même ou en chaîne est refusé.
+ * - `preuve` (changement 2) : un groupe écarté exige une preuve d'au moins PREUVE_MIN caractères, sans emplacement entre chevrons (le fichier et la ligne relus, la
+ *   mesure rejouée) ; elle reste dans le fichier d'arbitrage, la ligne n'en garde que le compte (`tiers_ecartes_prouves`).
+ * - `remonte: true|false` : exigé quand un tiers a déclaré le groupe grave et que Claude l'écarte ou le déclasse (gravité recomptée sous grave). La ligne garde, par
+ *   groupe fondu, la gravité déclarée par les tiers à côté de la recomptée (`gravites`), et compte `graves_tiers_ecartes`, `graves_tiers_declasses` et `graves_remontes`.
+ * - `--clore` (changement 3) ne double pas la ligne d'une même clôture (même demande, même empreinte de la confrontation, `empreinte_confrontation`) : il rend la ligne
+ *   déjà écrite (`deja_close`) ; un journal inaccessible rend FAIL (code 1), rien d'écrit, la clôture se rejoue telle quelle. La sortie standard porte les groupes
+ *   retenus après fusion, avec leurs sources (`groupes_retenus`), que `trio.mjs clore` garde dans trio-etat.json ; le journal n'en porte que les comptes.
  */
 const GESTES_JOURNAL = ["relire", "concevoir", "image", "transcrire"];
 const dossierUtilisateur = () => process.env.FORGE_UTILISATEUR_DIR || join(homedir(), ".digit-ai");
@@ -519,9 +530,21 @@ const compteMembre = () => ({ vus: 0, retenus: 0, ecartes: 0, seuls: 0, seuls_re
 const compteGraviteVide = () => ({ grave: 0, majeur: 0, mineur: 0, non_classe: 0 });
 const cleGravite = (g) => (g === "non classé" ? "non_classe" : g);
 
+// Lot 2a du challenge ISTO (STR-4) : la preuve d'un écart, et l'emplacement d'un gabarit resté entre chevrons, qu'une preuve ne porte pas.
+export const PREUVE_MIN = 15;
+const EMPLACEMENT_CHEVRONS = /<[^<>\r\n]+>/;
+const decisionNormale = (d) => String(d ?? "").toLowerCase().normalize("NFD").replace(DIACRITIQUES, "");
+const plusGrave = (liste) => liste.filter((g) => g in ORDRE_GRAVITE).sort((x, y) => ORDRE_GRAVITE[x] - ORDRE_GRAVITE[y])[0] || null;
+
 /** La ligne du journal d'arbitrage d'après le fichier d'arbitrage et la confrontation ; lève une Error dont le message dit le défaut. */
-export function ligneArbitrage(arbitrage, confrontation) {
-  if (!arbitrage || typeof arbitrage !== "object" || !Array.isArray(arbitrage.groupes)) throw new Error("l'arbitrage attend { groupes: [{ n, decision, gravite?, annexe? }] }");
+export function ligneArbitrage(arbitrage, confrontation) { return arbitrer(arbitrage, confrontation).ligne; }
+
+/**
+ * Lot 2a du challenge ISTO : l'arbitrage jugé et compté. Rend { ligne, fondus } : `fondus`, les groupes après fusion ({ n, retenu, gravite (recomptée), declaree_tiers,
+ * annexe, sources (membres du Trio), fusionnes (numéros des groupes qui l'ont rejoint) }), que la sortie de --clore rend pour ses seuls groupes retenus.
+ */
+function arbitrer(arbitrage, confrontation) {
+  if (!arbitrage || typeof arbitrage !== "object" || !Array.isArray(arbitrage.groupes)) throw new Error("l'arbitrage attend { groupes: [{ n, decision, gravite?, annexe?, preuve?, remonte?, rejoint? }] }");
   const geste = arbitrage.geste === undefined ? "relire" : arbitrage.geste;
   if (!GESTES_JOURNAL.includes(geste)) throw new Error(`geste « ${geste} » inconnu (attendus : ${GESTES_JOURNAL.join(", ")})`);
   const demande = typeof arbitrage.demande === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(arbitrage.demande) ? arbitrage.demande : null;
@@ -540,31 +563,71 @@ export function ligneArbitrage(arbitrage, confrontation) {
   if (!confrontation || !Array.isArray(confrontation.constats) || !confrontation.revelation || typeof confrontation.revelation !== "object")
     throw new Error("--confrontation : le fichier --sortie d'une confrontation (champs constats et revelation) est attendu");
   const parN = new Map(confrontation.constats.map((c) => [c.n, c]));
-  const vus = new Set(), entrees = new Map();
+  const vus = new Set(), entrees = new Map(), rejoints = new Map();
   for (const e of arbitrage.groupes) {
     if (!e || typeof e !== "object" || !parN.has(e.n)) throw new Error(`le groupe n° ${e && e.n} de l'arbitrage n'existe pas dans la confrontation (${parN.size} groupe(s))`);
     if (vus.has(e.n)) throw new Error(`le groupe n° ${e.n} figure deux fois dans l'arbitrage`);
     vus.add(e.n);
-    const decision = String(e.decision ?? "").toLowerCase().normalize("NFD").replace(DIACRITIQUES, "");
-    if (!["retenu", "ecarte"].includes(decision)) throw new Error(`groupe n° ${e.n} : decision « ${e.decision} » inconnue (attendues : retenu, écarté)`);
-    entrees.set(e.n, { retenu: decision === "retenu", gravite: e.gravite === undefined || e.gravite === null || e.gravite === "" ? parN.get(e.n).gravite : normaliserGravite(e.gravite), annexe: e.annexe === true });
+    if (e.remonte !== undefined && e.remonte !== null && typeof e.remonte !== "boolean") throw new Error(`groupe n° ${e.n} : remonte attend true ou false`);
+    // Lot 2a (changement 1) : le groupe qui en rejoint un autre (même défaut sous 2 titres) ne décide rien seul ; ce qui se juge se dit sur le groupe rejoint.
+    if (e.rejoint !== undefined && e.rejoint !== null) {
+      if (!Number.isInteger(e.rejoint) || !parN.has(e.rejoint)) throw new Error(`groupe n° ${e.n} : rejoint ${JSON.stringify(e.rejoint)} ne désigne aucun groupe de la confrontation (${parN.size} groupe(s))`);
+      if (e.rejoint === e.n) throw new Error(`groupe n° ${e.n} : rejoint ne désigne pas le groupe lui-même ; un groupe sans fusion se décide (retenu ou écarté)`);
+      for (const k of ["gravite", "preuve", "remonte"]) if (e[k] !== undefined && e[k] !== null && e[k] !== "") throw new Error(`groupe n° ${e.n} : ${k} se dit sur le groupe rejoint (n° ${e.rejoint}), pas sur celui qui le rejoint`);
+      rejoints.set(e.n, { vers: e.rejoint, decision: e.decision === undefined || e.decision === null || e.decision === "" ? null : decisionNormale(e.decision), annexe: e.annexe === true });
+      continue;
+    }
+    const decision = decisionNormale(e.decision);
+    if (!["retenu", "ecarte"].includes(decision)) throw new Error(`groupe n° ${e.n} : decision « ${e.decision} » inconnue (attendues : retenu, écarté ; ou rejoint <n> pour le même défaut sous un autre titre)`);
+    // Lot 2a (changement 2) : un écart se prouve. La preuve reste dans le fichier d'arbitrage ; la ligne n'en garde que le compte.
+    if (decision === "ecarte") {
+      const p = typeof e.preuve === "string" ? e.preuve.trim() : "";
+      if ([...p].length < PREUVE_MIN || EMPLACEMENT_CHEVRONS.test(p)) throw new Error(`groupe n° ${e.n} : un groupe écarté exige une preuve d'au moins ${PREUVE_MIN} caractères, sans emplacement entre chevrons (<…>) : le fichier et la ligne relus, ou la mesure rejouée ; une balise HTML se cite sans ses chevrons`);
+    }
+    entrees.set(e.n, { retenu: decision === "retenu", gravite: e.gravite === undefined || e.gravite === null || e.gravite === "" ? null : normaliserGravite(e.gravite), annexe: e.annexe === true, remonte: typeof e.remonte === "boolean" ? e.remonte : null });
   }
   const manquants = [...parN.keys()].filter((n) => !vus.has(n));
   if (manquants.length) throw new Error(`l'arbitrage ne couvre pas le(s) groupe(s) n° ${manquants.join(", ")} de la confrontation : chaque groupe est retenu ou écarté`);
+  for (const [n, r] of rejoints) {
+    if (rejoints.has(r.vers)) throw new Error(`groupe n° ${n} : il rejoint le n° ${r.vers}, qui en rejoint lui-même un autre ; une fusion ne se fait pas en chaîne, chaque groupe rejoint directement celui qui reste`);
+    if (r.decision !== null && r.decision !== (entrees.get(r.vers).retenu ? "retenu" : "ecarte")) throw new Error(`groupe n° ${n} : sa decision contredit celle du groupe n° ${r.vers} qu'il rejoint ; un même défaut n'a qu'une décision`);
+  }
+  // Les sources d'un groupe de la confrontation, en membres du Trio, et la gravité que ses tiers ont déclarée (`gravites` par étiquette ; absente d'une confrontation d'avant
+  // le lot 2a : inconnue).
+  const sourcesDe = (g) => (Array.isArray(g.sources) ? g.sources : []).map((l) => confrontation.revelation[l]).filter(Boolean);
+  const declareesDe = (g) => (g.gravites && typeof g.gravites === "object" ? Object.entries(g.gravites).filter(([l]) => confrontation.revelation[l] && confrontation.revelation[l] !== "claude").map(([, x]) => x) : []);
+  const fondus = new Map();
+  for (const [n, a] of entrees) { const g = parN.get(n); fondus.set(n, { n, ...a, gravites_tableau: [g.gravite], membres: new Set(sourcesDe(g)), declarees: declareesDe(g), fusionnes: [] }); }
+  for (const [n, r] of [...rejoints].sort((x, y) => x[0] - y[0])) {
+    const f = fondus.get(r.vers), g = parN.get(n);
+    for (const s of sourcesDe(g)) f.membres.add(s);
+    f.declarees.push(...declareesDe(g)); f.gravites_tableau.push(g.gravite);
+    if (r.annexe) f.annexe = true;
+    f.fusionnes.push(n);
+  }
   const membres = Object.fromEntries(Object.values(confrontation.revelation).sort().map((s) => [s, compteMembre()]));
   const vuPar = { 1: 0, 2: 0, 3: 0 }, retenusParGravite = compteGraviteVide(), annexe = { groupes: 0, retenus: 0 };
   const tiers = { groupes: 0, retenus: 0, ecartes: 0, graves: 0, graves_ecartes: 0 }, tiersSeuls = { groupes: 0, retenus: 0 };
-  let retenus = 0, gravesEcartes = 0;
-  for (const [n, g] of parN) {
-    const a = entrees.get(n), sources = (Array.isArray(g.sources) ? g.sources : []).map((l) => confrontation.revelation[l]).filter(Boolean);
+  let retenus = 0, gravesEcartes = 0, gravesTiersEcartes = 0, gravesTiersDeclasses = 0, gravesRemontes = 0, tiersEcartesProuves = 0;
+  const gravites = [], rendus = [];
+  for (const f of [...fondus.values()].sort((x, y) => x.n - y.n)) {
+    // La gravité recomptée ; absente, la plus grave du tableau parmi les groupes fondus. La gravité déclarée par les tiers : la plus grave de leurs constats.
+    const a = { ...f, gravite: f.gravite || plusGrave(f.gravites_tableau) || "non classé" }, sources = [...a.membres].sort();
+    const declaree = plusGrave(a.declarees);
     vuPar[sources.length] = (vuPar[sources.length] || 0) + 1;
     if (a.retenu) { retenus++; retenusParGravite[cleGravite(a.gravite)]++; } else if (a.gravite === "grave") gravesEcartes++;
     if (a.annexe) { annexe.groupes++; if (a.retenu) annexe.retenus++; }
     // Lot 1 du challenge ISTO : un groupe qu'un tiers au moins a vu (STR-4 : Claude n'écarte pas sans preuve), et celui que les seuls tiers ont vu (STR-1 : l'apport propre).
     if (sources.some((s) => s !== "claude")) {
-      tiers.groupes++; if (a.retenu) tiers.retenus++; else tiers.ecartes++;
+      tiers.groupes++; if (a.retenu) tiers.retenus++; else { tiers.ecartes++; tiersEcartesProuves++; }
       if (a.gravite === "grave") { tiers.graves++; if (!a.retenu) tiers.graves_ecartes++; }
       if (!sources.includes("claude")) { tiersSeuls.groupes++; if (a.retenu) tiersSeuls.retenus++; }
+    }
+    // Lot 2a (changement 2) : un grave déclaré par un tiers, écarté ou déclassé, dit s'il remonte au porteur.
+    if (declaree === "grave" && (!a.retenu || a.gravite !== "grave")) {
+      if (a.remonte === null) throw new Error(`groupe n° ${a.n} : un tiers l'a déclaré grave et Claude ${a.retenu ? `le déclasse en ${a.gravite}` : "l'écarte"} ; remonte: true ou false est attendu (remonte-t-il au porteur, avec sa preuve ?)`);
+      if (a.retenu) gravesTiersDeclasses++; else gravesTiersEcartes++;
+      if (a.remonte) gravesRemontes++;
     }
     for (const s of sources) {
       const m = membres[s];
@@ -572,9 +635,13 @@ export function ligneArbitrage(arbitrage, confrontation) {
       if (sources.length === 1) { m.seuls++; if (a.retenu) m.seuls_retenus++; }
       if (a.annexe) { m.annexe++; if (a.retenu) m.annexe_retenus++; }
     }
+    gravites.push({ n: a.n, declaree_tiers: declaree, recomptee: a.gravite, decision: a.retenu ? "retenu" : "ecarte" });
+    rendus.push({ n: a.n, retenu: a.retenu, gravite: a.gravite, declaree_tiers: declaree, annexe: a.annexe, sources, fusionnes: a.fusionnes });
   }
-  return { ts: new Date().toISOString(), geste, version_skill: versionSkill(), demande, objet, groupes: parN.size, retenus, ecartes: parN.size - retenus, graves_ecartes: gravesEcartes,
-    vu_par: vuPar, retenus_par_gravite: retenusParGravite, annexe, par_membre: membres, tiers, tiers_seuls: tiersSeuls, livraison };
+  const ligne = { ts: new Date().toISOString(), geste, version_skill: versionSkill(), demande, objet, groupes: fondus.size, retenus, ecartes: fondus.size - retenus, graves_ecartes: gravesEcartes,
+    vu_par: vuPar, retenus_par_gravite: retenusParGravite, annexe, par_membre: membres, tiers, tiers_seuls: tiersSeuls, livraison,
+    fusionnes: rejoints.size, gravites, graves_tiers_ecartes: gravesTiersEcartes, graves_tiers_declasses: gravesTiersDeclasses, graves_remontes: gravesRemontes, tiers_ecartes_prouves: tiersEcartesProuves };
+  return { ligne, fondus: rendus };
 }
 
 /** Le bilan d'un journal d'arbitrage, par geste puis par membre ; une ligne illisible se compte, elle ne s'agrège pas. */
@@ -704,15 +771,30 @@ function principalArbitrage(args, refus) {
     if (arbitrage && typeof arbitrage === "object" && arbitrage.objet !== undefined && arbitrage.objet !== null && arbitrage.objet !== x) refus(`--objet ${x} : le fichier d'arbitrage porte un autre objet : la clôture ne mêle pas deux objets`);
     if (arbitrage && typeof arbitrage === "object" && !Array.isArray(arbitrage)) arbitrage.objet = x;
   }
-  let ligne; try { ligne = ligneArbitrage(arbitrage, confrontation); } catch (e) { return refus(e.message); }
-  let ecrit = null, motif = null;
-  if (process.env.AGENT_TIERS_JOURNAL === "0") motif = "journal coupé par AGENT_TIERS_JOURNAL=0 : rien n'est écrit";
-  else {
-    try { mkdirSync(dossierUtilisateur(), { recursive: true }); appendFileSync(journal, JSON.stringify(ligne) + "\n"); ecrit = journal; }
-    catch { motif = "le journal d'arbitrage n'a pas pu s'écrire : le verdict ne change pas"; }
+  let r; try { r = arbitrer(arbitrage, confrontation); } catch (e) { return refus(e.message); }
+  // Lot 2a (changement 3) : l'empreinte de la confrontation (SHA-256 de son fichier, 16 caractères) relie la ligne à la confrontation arbitrée ; avec la demande, elle rend
+  // la clôture idempotente. Les groupes retenus après fusion, avec leurs sources, sortent à côté de la ligne, jamais dans le journal.
+  const empreinte = createHash("sha256").update(readFileSync(args[args.indexOf("--confrontation") + 1])).digest("hex").slice(0, 16);
+  const ligne = { ...r.ligne, empreinte_confrontation: empreinte };
+  const groupesRetenus = r.fondus.filter((f) => f.retenu).map(({ retenu, ...f }) => f);
+  const rendre = (verdict, corps, code) => { process.stdout.write(JSON.stringify({ verdict, mode: "clore", ...corps }, null, 1) + "\n"); process.exit(code); };
+  if (process.env.AGENT_TIERS_JOURNAL === "0") rendre("PASS", { ligne, journal: null, motif: "journal coupé par AGENT_TIERS_JOURNAL=0 : rien n'est écrit", groupes_retenus: groupesRetenus }, 0);
+  const echec = (e) => rendre("FAIL", { journal: null, message: `journal d'arbitrage inaccessible (${journal}, ${e && (e.code || e.message) || "erreur"}) : rien n'est écrit et la clôture n'est pas faite ; la même commande se rejoue telle quelle une fois le journal accessible` }, 1);
+  // La même clôture rejouée (même demande, même confrontation) rend la ligne déjà écrite et n'en ajoute pas ; un arbitrage relu qui en diffère ne la remplace pas.
+  if (ligne.demande && existsSync(journal)) {
+    let texte; try { texte = readFileSync(journal, "utf8"); } catch (e) { echec(e); }
+    const deja = texte.split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } })
+      .find((l) => l && typeof l === "object" && l.type === undefined && l.demande === ligne.demande && l.empreinte_confrontation === empreinte);
+    if (deja) {
+      // Un arbitrage relu qui diffère de la ligne écrite ne rend pas ses groupes : ils contrediraient la ligne qui tient.
+      const decisions = (l) => JSON.stringify([l.groupes, l.retenus, l.ecartes, l.gravites, l.par_membre, l.tiers, l.tiers_seuls]);
+      rendre("PASS", { ligne: deja, journal, deja_close: true, ...(decisions(deja) !== decisions(ligne)
+        ? { groupes_retenus: null, motif: `la clôture de cette demande et de cette confrontation est déjà écrite (${deja.ts}) : la ligne écrite tient ; l'arbitrage relu en diffère, il n'est pas écrit et ses groupes ne sont pas rendus` }
+        : { groupes_retenus: groupesRetenus }) }, 0);
+    }
   }
-  process.stdout.write(JSON.stringify({ verdict: "PASS", mode: "clore", ligne, journal: ecrit, ...(motif ? { motif } : {}) }, null, 1) + "\n");
-  process.exit(0);
+  try { mkdirSync(dossierUtilisateur(), { recursive: true }); appendFileSync(journal, JSON.stringify(ligne) + "\n"); } catch (e) { echec(e); }
+  rendre("PASS", { ligne, journal, groupes_retenus: groupesRetenus }, 0);
 }
 
 function principal() {
@@ -791,8 +873,10 @@ function principal() {
   const mat = matrice(groupes, retenues);
   const sortie = resolve(opt("--sortie") || join(tmpdir(), `confronter-${new Date().toISOString().replace(/[:.]/g, "-")}.json`));
   // T4 : titre et lieu masqués sur la sortie standard aussi (et dans le fichier --sortie, qui en reprend le corps) ; seuls `revelation` et les comptes y nomment les sources.
+  // Lot 2a du challenge ISTO (STR-4) : la gravité que chaque source a déclarée, sous son étiquette (`gravites`), pour que la clôture garde celle des tiers à côté de la gravité recomptée.
   const aveugle = (g, i) => ({ n: i + 1, gravite: g.gravite, titre: masquer(g.titre), lieu: g.lieu === null ? null : masquer(g.lieu), sources: g.sources.map((s) => etiquette[s]).sort(), vu_par: g.sources.length,
-    extraits: Object.fromEntries(g.membres.map((m) => [etiquette[m.source], m.etat_extrait])), ...(g.a_confirmer.length ? { a_confirmer: g.a_confirmer } : {}) });
+    extraits: Object.fromEntries(g.membres.map((m) => [etiquette[m.source], m.etat_extrait])), gravites: Object.fromEntries(g.membres.map((m) => [etiquette[m.source], m.gravite]).sort()),
+    ...(g.a_confirmer.length ? { a_confirmer: g.a_confirmer } : {}) });
   // V9 (interface 9) : ni la sortie standard ni le tableau ne portent de compte par étiquette (le compte de Claude le désigne) ; ils vont au seul
   // fichier --sortie, à côté de la révélation.
   const { par_source: parSourceMat, ...matAveugle } = mat;

@@ -58,6 +58,11 @@
  * - Contrainte « aucun nom de client chez un tiers » : un lanceur qui rend NON_VERIFIE (porte des noms qui n'a rien pu juger) n'a rien envoyé ; l'agent compte comme
  *   un agent non vérifié. Un à blanc NON_VERIFIE ne laisse lancer aucun des 2 agents.
  *
+ * LOT 2A DU CHALLENGE ISTO (boucles 2 et 3 du challenge du 18/12/2026 : des indicateurs qui mesurent l'effet). Chaque ajout nomme la stratégie ou la contrainte qu'il sert.
+ * - STR-3, STR-4 (changement 3) : `clore` ne rend la correspondance des étiquettes qu'après la ligne écrite au journal d'arbitrage et la clôture gardée dans trio-etat.json
+ *   (`cloture` : empreinte de la confrontation et groupes retenus après fusion, avec leurs sources) ; un journal inaccessible rend FAIL (code 1), sans révélation, et la même
+ *   commande se rejoue sans doubler la ligne (`deja_close`). Journal coupé (AGENT_TIERS_JOURNAL=0) : la clôture se garde dans l'état seul, `journal` nul.
+ *
  * Usage :
  *   node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b] [--objet <objet>]   (T23 : --entree est facultatif pour image)
  *        [--pseudonymes <table>] [--correspondance <table>] [--delai <s>] [--modele <id>] [--effort <niveau>]
@@ -71,7 +76,8 @@
  *   --relancer <agent> : reprend l'état et relance cet agent même fini, l'essai suivant gardé dans sorties/ ; l'autre suit --reprendre.
  *   TRIO_LANCEUR_JS (recettes seulement) : un faux lanceur à la place d'agent-tiers.mjs.
  *   node trio.mjs clore --travail <dossier> [--arbitrage <f>] [--sortie <f>]   (STR-3) --arbitrage absent : <travail>/arbitrage.json ; sortie {verdict, geste, travail,
- *     demande, objet, ligne, journal, correspondance (étiquette → membre), revelation (contenu de revelation-trio.json)} ; code 2 sans état, confrontation ou arbitrage.
+ *     demande, objet, ligne, journal, deja_close?, groupes_retenus, correspondance (étiquette → membre), revelation (contenu de revelation-trio.json)} ; code 2 sans état,
+ *     confrontation ou arbitrage, ou sur un arbitrage refusé ; code 1 (lot 2a) quand le journal ou l'état ne s'écrit pas : rien n'est révélé, la commande se rejoue.
  *   node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]   (STR-1 à STR-4) sortie {verdict PASS, geste, filtres, journaux, strategies, non_mesure}.
  * Sortie : {verdict, geste, travail, objet, objet_par_defaut?, agents: {codex, antigravity}, croisement, annonce, arbitrer?, consigne}
  *   croisement (relire --json) : {vu_par_1, vu_par_2, constats_total, sources} ; (concevoir, image) : {livrables}.
@@ -159,12 +165,28 @@ async function sousGeste() {
   const objet = OBJETS.includes(e.objet) ? e.objet : null;
   const r = spawnSync(process.execPath, [CONFRONTER, "--clore", arbitrage, "--confrontation", confrontation, "--demande", e.demande, ...(objet ? ["--objet", objet] : [])], { encoding: "utf8", timeout: 120000, windowsHide: true });
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* jugé ci-dessous */ }
-  if (!j || j.verdict !== "PASS") fin(j && j.verdict === "REFUS" ? "REFUS" : "FAIL", { travail: travailClos, message: `la clôture n'a pas abouti (code ${r.status})${j && j.message ? ` : ${j.message}` : ""}` }, j && j.verdict === "REFUS" ? 2 : 1);
-  // L'arbitrage est clos : la correspondance des étiquettes et ce qui désigne chaque agent (modèle, comptes) se lisent maintenant, jamais avant.
+  // Lot 2a du challenge ISTO (STR-3, STR-4, changement 3) : une clôture qui n'est pas persistée ne révèle rien. Un journal inaccessible rend FAIL (code 1), relançable : la même
+  // commande se rejoue, et la clôture rejouée ne double pas la ligne (confronter.mjs --clore, idempotent par demande et empreinte de la confrontation).
+  if (!j || j.verdict !== "PASS") fin(j && j.verdict === "REFUS" ? "REFUS" : "FAIL", { travail: travailClos, message: `la clôture n'a pas abouti (code ${r.status})${j && j.message ? ` : ${j.message}` : ""} ; rien n'est révélé${j && j.verdict === "REFUS" ? "" : ", la commande se rejoue telle quelle"}` }, j && j.verdict === "REFUS" ? 2 : 1);
+  // La clôture se garde dans trio-etat.json AVANT la révélation : les groupes retenus après fusion, avec leurs sources, que `trio.mjs livrer` lit. Une clôture déjà gardée pour la
+  // même confrontation ne se réécrit pas ; un état qui ne s'écrit pas rend FAIL, sans révélation.
+  const empreinte = j.ligne && j.ligne.empreinte_confrontation;
+  if (!(e.cloture && e.cloture.empreinte_confrontation === empreinte && Array.isArray(e.cloture.groupes_retenus)) && Array.isArray(j.groupes_retenus)) {
+    e.cloture = { le: new Date().toISOString(), ligne_ts: j.ligne.ts, empreinte_confrontation: empreinte, journal: j.journal ? "écrit" : "coupé", groupes_retenus: j.groupes_retenus };
+    const texte = JSON.stringify(e, null, 1) + "\n", tmp = fichierEtat + ".tmp";
+    try {
+      writeFileSync(tmp, texte);
+      let renomme = false;
+      for (let essai = 0; essai < 3 && !renomme; essai++) { try { renameSync(tmp, fichierEtat); renomme = true; } catch { /* rejoué */ } }
+      if (!renomme) { writeFileSync(fichierEtat, texte); rmSync(tmp, { force: true }); }
+    } catch (x) { fin("FAIL", { travail: travailClos, message: `la ligne du journal d'arbitrage est écrite, mais trio-etat.json ne garde pas la clôture (${x.code || x.message}) : rien n'est révélé ; la même commande se rejoue sans doubler la ligne` }, 1); }
+  }
+  // L'arbitrage est clos et gardé : la correspondance des étiquettes et ce qui désigne chaque agent (modèle, comptes) se lisent maintenant, jamais avant.
   let correspondance = null, revelation = null;
   try { correspondance = JSON.parse(readFileSync(confrontation, "utf8")).revelation || null; } catch { /* dite nulle */ }
   try { revelation = JSON.parse(readFileSync(join(travailClos, "revelation-trio.json"), "utf8")); } catch { /* dite nulle */ }
-  fin("PASS", { travail: travailClos, demande: e.demande, objet, ligne: j.ligne, journal: j.journal, ...(j.motif ? { motif: j.motif } : {}), correspondance, revelation }, 0);
+  fin("PASS", { travail: travailClos, demande: e.demande, objet, ligne: j.ligne, journal: j.journal, ...(j.deja_close ? { deja_close: true } : {}), ...(j.motif ? { motif: j.motif } : {}),
+    groupes_retenus: e.cloture ? e.cloture.groupes_retenus : null, correspondance, revelation }, 0);
 }
 if (geste === "clore" || geste === "bilan") await sousGeste();
 
@@ -669,7 +691,7 @@ if (geste === "relire" && sceauClaude && rendus.length) {
   arbitrer = aboutie
     ? { verdict: jc.verdict, ...(jc.motif ? { motif: masquerTiers(jc.motif) } : {}), tableau: tableauArbitrage, details: detailsArbitrage, fichier_arbitrage: fichierArbitrage, confrontation: sortieConfrontation,
       commande_clore: `node ${entreGuillemets(TRIO_JS)} clore --travail ${entreGuillemets(travail)}`,
-      consigne: "Claude arbitre sur le tableau et le détail (retenu ou écarté, preuve relue à la source), écrit le fichier d'arbitrage (format : references/lanceur.md, journal d'arbitrage ; `livraison` facultatif), puis joue commande_clore, qui rend la révélation" }
+      consigne: "Claude arbitre sur le tableau et le détail (retenu ou écarté, preuve relue à la source), écrit le fichier d'arbitrage (format : references/lanceur.md, journal d'arbitrage ; `livraison` facultatif ; lot 2a : un groupe écarté porte sa `preuve`, 15 caractères au moins sans emplacement entre chevrons, un grave d'un tiers écarté ou déclassé porte `remonte`, et `rejoint: <n>` fond le même défaut vu sous 2 titres), puis joue commande_clore, qui rend la révélation" }
     : { verdict: jc && typeof jc.verdict === "string" ? jc.verdict : "ECHEC", motif: masquerTiers(`la confrontation enchaînée n'a pas abouti (code ${rc.status}${rc.error ? `, ${rc.error.code || rc.error.message}` : ""}${jc && jc.message ? ` : ${jc.message}` : ""}) : le verdict des agents tient ; la commande de confrontation de consigne la rejoue`) };
 }
 // TF-3253 : l'annexe dans la sortie, le commit d'abord (« sans --commit, HEAD, écrit dans la sortie »), puis les comptes du premier lanceur qui l'a
