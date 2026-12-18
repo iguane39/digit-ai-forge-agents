@@ -690,6 +690,20 @@ if (existsSync(DESIGN_REEL)) {
   });
 } else console.log(`  [SKIP] T18 sur les oracles du poste : ${DESIGN_REEL} absent (ni compté PASS, ni compté FAIL)`);
 
+// TF-3287 : le hook d'écriture du pilot juge le fichier entier à chaque édition ; lanceur.md doit passer oracle-ecriture (EC-8 et EC-10), sinon
+// chaque agent qui l'édite reçoit un FAIL sur des lignes qu'il n'a pas touchées.
+const ECRITURE_REEL = join(process.env.FORGE_ROOT || dirname(dirname(dirname(dirname(SKILL)))), "digit-ai-factory", "oracles", "oracle-ecriture.mjs");
+if (existsSync(ECRITURE_REEL)) {
+  check("TF-3287 VERT : references/lanceur.md passe oracle-ecriture du pilot (EC-8 en-tête de colonne, EC-10 blocs de code)", () => {
+    const r = spawnSync(process.execPath, [ECRITURE_REEL, join("references", "lanceur.md")], { cwd: SKILL, encoding: "utf8", timeout: 120000 });
+    let j = null;
+    try { j = JSON.parse(r.stdout); } catch { /* sortie illisible : le contrôle suivant le dit */ }
+    ok(j, `sortie d'oracle-ecriture illisible (exit ${r.status}) : ${String(r.stderr).slice(0, 200)}`);
+    const refus = (j.findings || []).filter((f) => f.statut === "FAIL").map((f) => `${f.regle} l.${f.ligne || "?"}`);
+    ok(j.verdict === "PASS" && !refus.length, `verdict ${j.verdict} : ${refus.join(", ")}`);
+  });
+} else console.log(`  [SKIP] TF-3287 sur oracle-ecriture du poste : ${ECRITURE_REEL} absent (ni compté PASS, ni compté FAIL)`);
+
 // ——— T26, T28, T29 et la documentation de ce qu'ajoutent les lots v1, v2 et a ———
 const lireDoc = (f) => readFileSync(join(SKILL, f), "utf8").replace(/\r\n/g, "\n");
 const SKILL_MD = lireDoc("SKILL.md"), LANCEUR_MD = lireDoc(join("references", "lanceur.md"));
