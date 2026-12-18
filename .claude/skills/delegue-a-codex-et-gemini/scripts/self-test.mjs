@@ -241,8 +241,10 @@ check("TF-2908 ROUGE : l'extrait se lit dans le fichier de référence (marqueur
   ok(sans.code === 2 && /référence absent/.test(sans.j.message || ""), `fichier absent : exit ${sans.code} ${sans.j.message}`);
   writeFileSync(join(copie, "references", "regles-jugees-concevoir.md"), "## Règles que la Factory juge\nMARQUEUR-JETABLE-2908 {FORGE_ROOT}\n");
   // TF-3253 : le lanceur exige l'oracle des secrets du skill frère quality-oracles avant concevoir ; la copie le trouve à côté, comme un skill installé.
+  // Lot 1 du challenge ISTO (1.20.0) : sans porte des noms, la copie rendrait NON_VERIFIE et n'enverrait rien ; elle trouve donc aussi la porte réelle et la garde
+  // des formules de nommage, comme un skill installé (la table fictive de cette recette est posée sur le poste).
   const qo = join(T, "quality-oracles", "scripts"); mkdirSync(join(qo, "lib"), { recursive: true });
-  for (const f of ["oracle-secrets.mjs", "lib/contrat.mjs", "lib/perimetre.mjs"]) writeFileSync(join(qo, ...f.split("/")), readFileSync(join(dirname(SCRIPT), "..", "..", "quality-oracles", "scripts", ...f.split("/"))));
+  for (const f of ["oracle-secrets.mjs", "lib/contrat.mjs", "lib/perimetre.mjs", "oracle-nom-client-publie.mjs", "lib/noms-texte.mjs"]) writeFileSync(join(qo, ...f.split("/")), readFileSync(join(dirname(SCRIPT), "..", "..", "quality-oracles", "scripts", ...f.split("/"))));
   const d = join(T, "dossier-regles-copie"); mkdirSync(d);
   const avec = p.avec(join(copie, "scripts", "agent-tiers.mjs"), "concevoir", "--agent", "codex", "--dossier", d, "--consigne", C, "--delai", "40");
   ok(avec.code === 0 && /MARQUEUR-JETABLE-2908/.test(readFileSync(join(d, "consigne-recue.txt"), "utf8")), `marqueur absent : exit ${avec.code}`);
@@ -589,10 +591,11 @@ check("TF-2989 VERT : un dossier propre part, et la sortie dit ce que la porte a
   ok(r.j.verdict === "PASS" && r.code === 0 && r.lance, `verdict ${r.j.verdict}, exit ${r.code}`);
   ok(r.j.controle_noms && r.j.controle_noms.verdict === "PASS" && r.j.controle_noms.fichiers === 1 && r.j.controle_noms.produits === "jouée", JSON.stringify(r.j.controle_noms));
 });
-check("TF-2989 VERT : sans table des noms sur le poste, l'envoi part et le dit (« non vérifié »), jamais un faux « sans nom »", () => {
+// Lot 1 du challenge ISTO (1.20.0, contrainte « aucun nom de client chez un tiers ») : ce cas attendait l'envoi parti, nom compris, faute de table ; rien ne part plus.
+check("TF-2989 et lot 1 du challenge ISTO ROUGE→VERT : sans table des noms sur le poste, rien ne part (NON_VERIFIE en code 0, agent non lancé, Claude fait le geste seul), jamais un faux « sans nom »", () => {
   const r = geste("noms-sans-table", "codex", pleinPour("note.md", 1, `un nom ${NOM_FICTIF}`), { fichiers: { "note.md": `un nom ${NOM_FICTIF}` }, args: ["--json"],
     env: { FORGE_NOMS_INTERDITS: join(T, "table-introuvable.json"), FORGE_PRODUITS_PSEUDO: join(T, "table-introuvable.json"), FORGE_ROOT: join(T, "racine-sans-canal") } });
-  ok(r.j.verdict === "PASS" && r.lance, `verdict ${r.j.verdict} ${r.j.message || ""}`);
+  ok(r.code === 0 && r.j.verdict === "NON_VERIFIE" && !r.lance && /Claude fait le geste seul/.test(r.j.message || "") && sansLeNom(r), `exit ${r.code} ${r.j.verdict} ${r.j.message || ""} ; agent lancé : ${r.lance}`);
   ok(r.j.controle_noms && r.j.controle_noms.verdict === "NON_VERIFIE" && /table/.test(r.j.controle_noms.motif || ""), JSON.stringify(r.j.controle_noms));
 });
 check("TF-2989 ROUGE→VERT : la voie --a-blanc refuse aussi un nom interdit (la recette voit le même refus que le vrai lancement)", () => {

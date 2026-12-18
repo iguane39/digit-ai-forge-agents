@@ -31,8 +31,9 @@
  *   node confronter.mjs --variantes --claude <dossier> --codex <dossier> --antigravity <dossier> --sortie <dossier> [--revelation <f.json>]   (V10)
  *     tire les lettres A, B, C, copie chaque dossier de livrables de conception sous <sortie>/A, B, C sans fichier ni texte qui nomme un modèle,
  *     y joint les captures à 375 et 1280 px (render_page.py du skill frère, quand il est présent), écrit la révélation dans un fichier à part.
- *   node confronter.mjs --clore <arbitrage.json> --confrontation <f.json> [--demande <id>]   (T6) une ligne par demande au journal d'arbitrage, après l'arbitrage ;
+ *   node confronter.mjs --clore <arbitrage.json> --confrontation <f.json> [--demande <id>] [--objet <objet>]   (T6) une ligne par demande au journal d'arbitrage, après l'arbitrage ;
  *     R5 : --demande <identifiant de trio-etat.json>, donné par le champ `cloture` de trio.mjs, inscrit la demande dans la ligne ; un arbitrage qui en porte une autre est refusé (code 2) ;
+ *     lot 1 du challenge ISTO (1.20.0) : --objet (porteur, challenge, banc, recette), que `trio.mjs clore` lit dans trio-etat.json, l'inscrit de même ;
  *   node confronter.mjs --bilan   (T6) ce journal agrégé par geste puis par membre. Format du fichier d'arbitrage : voir plus bas, `ligneArbitrage`.
  *   TRIO_LANCEUR_JS (recettes seulement) : un faux lanceur à la place d'agent-tiers.mjs ; AGENT_TIERS_RENDER_PAGE : un faux rendu.
  * T4 (revue 20261217a) : rien de ce que Claude lit avant l'arbitrage ne nomme un modèle : le titre et le lieu de chaque constat passent par `masquer` dans le tableau et
@@ -492,10 +493,20 @@ function principalVariantes(opt, refus) {
  * gravite?, annexe? }] } : `n` le numéro du groupe du tableau, `decision` « retenu » ou « écarté », `gravite` la gravité recomptée à la source
  * (grave, majeur, mineur ; absente, celle du tableau), `annexe` vrai quand le constat porte sur un fichier de l'annexe. Chaque groupe du
  * tableau y figure une fois : un arbitrage partiel fausserait le bilan par membre, il est refusé.
+ * Lot 1 du challenge ISTO (1.20.0) : `livraison?` { constats_appliques (entier), oracle (nom court), verdict (PASS, PARTIEL, FAIL, NON_JOUE) } dit ce que le
+ * livrable remis a pris des constats retenus et ce que son oracle en a jugé (STR-1) ; `objet?` (OBJETS), posé par `--clore --objet`, dit pour qui la demande
+ * a été faite. La ligne recopie l'un et l'autre (null quand absents), et compte à part les groupes qu'un tiers au moins a vus (`tiers`, STR-4) et ceux que
+ * les seuls tiers ont vus (`tiers_seuls`, STR-1).
  */
 const GESTES_JOURNAL = ["relire", "concevoir", "image", "transcrire"];
 const dossierUtilisateur = () => process.env.FORGE_UTILISATEUR_DIR || join(homedir(), ".digit-ai");
 export const fichierArbitrage = () => join(dossierUtilisateur(), "agents-tiers-arbitrage.jsonl");
+// Lot 1 du challenge ISTO (1.20.0, STR-1 et STR-3) : le journal des gestes que le lanceur écrit, lu par le bilan ; l'objet d'une demande, que trio.mjs garde dans
+// trio-etat.json et que les 2 journaux recopient (le lanceur tient la même liste : il s'exécute dès son chargement, rien ne s'importe de lui ni vers lui) ;
+// le verdict de la livraison qu'un fichier d'arbitrage peut déclarer.
+export const fichierGestes = () => join(dossierUtilisateur(), "agents-tiers-journal.jsonl");
+export const OBJETS = ["porteur", "challenge", "banc", "recette"];
+const VERDICTS_LIVRAISON = ["PASS", "PARTIEL", "FAIL", "NON_JOUE"];
 const versionSkill = () => {
   try {
     const t = readFileSync(join(dirname(dirname(ICI)), "SKILL.md"), "utf8");
@@ -515,6 +526,17 @@ export function ligneArbitrage(arbitrage, confrontation) {
   if (!GESTES_JOURNAL.includes(geste)) throw new Error(`geste « ${geste} » inconnu (attendus : ${GESTES_JOURNAL.join(", ")})`);
   const demande = typeof arbitrage.demande === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(arbitrage.demande) ? arbitrage.demande : null;
   if (arbitrage.demande !== undefined && arbitrage.demande !== null && demande === null) throw new Error("demande : un identifiant de 1 à 64 caractères (lettres, chiffres, _ et -) est attendu, jamais un chemin ni un nom");
+  const objet = arbitrage.objet === undefined || arbitrage.objet === null ? null : arbitrage.objet;
+  if (objet !== null && !OBJETS.includes(objet)) throw new Error(`objet : ${OBJETS.join(", ")} est attendu`);
+  let livraison = null;
+  if (arbitrage.livraison !== undefined && arbitrage.livraison !== null) {
+    const l = arbitrage.livraison;
+    if (typeof l !== "object" || Array.isArray(l)) throw new Error("livraison attend { constats_appliques, oracle, verdict }");
+    if (!Number.isInteger(l.constats_appliques) || l.constats_appliques < 0) throw new Error("livraison.constats_appliques : un entier positif ou nul est attendu");
+    if (typeof l.oracle !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(l.oracle)) throw new Error("livraison.oracle : un nom court est attendu (lettres, chiffres, point, _ et -, 64 au plus), jamais un chemin");
+    if (!VERDICTS_LIVRAISON.includes(l.verdict)) throw new Error(`livraison.verdict : ${VERDICTS_LIVRAISON.join(", ")} est attendu`);
+    livraison = { constats_appliques: l.constats_appliques, oracle: l.oracle, verdict: l.verdict };
+  }
   if (!confrontation || !Array.isArray(confrontation.constats) || !confrontation.revelation || typeof confrontation.revelation !== "object")
     throw new Error("--confrontation : le fichier --sortie d'une confrontation (champs constats et revelation) est attendu");
   const parN = new Map(confrontation.constats.map((c) => [c.n, c]));
@@ -531,12 +553,19 @@ export function ligneArbitrage(arbitrage, confrontation) {
   if (manquants.length) throw new Error(`l'arbitrage ne couvre pas le(s) groupe(s) n° ${manquants.join(", ")} de la confrontation : chaque groupe est retenu ou écarté`);
   const membres = Object.fromEntries(Object.values(confrontation.revelation).sort().map((s) => [s, compteMembre()]));
   const vuPar = { 1: 0, 2: 0, 3: 0 }, retenusParGravite = compteGraviteVide(), annexe = { groupes: 0, retenus: 0 };
+  const tiers = { groupes: 0, retenus: 0, ecartes: 0, graves: 0, graves_ecartes: 0 }, tiersSeuls = { groupes: 0, retenus: 0 };
   let retenus = 0, gravesEcartes = 0;
   for (const [n, g] of parN) {
     const a = entrees.get(n), sources = (Array.isArray(g.sources) ? g.sources : []).map((l) => confrontation.revelation[l]).filter(Boolean);
     vuPar[sources.length] = (vuPar[sources.length] || 0) + 1;
     if (a.retenu) { retenus++; retenusParGravite[cleGravite(a.gravite)]++; } else if (a.gravite === "grave") gravesEcartes++;
     if (a.annexe) { annexe.groupes++; if (a.retenu) annexe.retenus++; }
+    // Lot 1 du challenge ISTO : un groupe qu'un tiers au moins a vu (STR-4 : Claude n'écarte pas sans preuve), et celui que les seuls tiers ont vu (STR-1 : l'apport propre).
+    if (sources.some((s) => s !== "claude")) {
+      tiers.groupes++; if (a.retenu) tiers.retenus++; else tiers.ecartes++;
+      if (a.gravite === "grave") { tiers.graves++; if (!a.retenu) tiers.graves_ecartes++; }
+      if (!sources.includes("claude")) { tiersSeuls.groupes++; if (a.retenu) tiersSeuls.retenus++; }
+    }
     for (const s of sources) {
       const m = membres[s];
       m.vus++; if (a.retenu) m.retenus++; else m.ecartes++;
@@ -544,8 +573,8 @@ export function ligneArbitrage(arbitrage, confrontation) {
       if (a.annexe) { m.annexe++; if (a.retenu) m.annexe_retenus++; }
     }
   }
-  return { ts: new Date().toISOString(), geste, version_skill: versionSkill(), demande, groupes: parN.size, retenus, ecartes: parN.size - retenus, graves_ecartes: gravesEcartes,
-    vu_par: vuPar, retenus_par_gravite: retenusParGravite, annexe, par_membre: membres };
+  return { ts: new Date().toISOString(), geste, version_skill: versionSkill(), demande, objet, groupes: parN.size, retenus, ecartes: parN.size - retenus, graves_ecartes: gravesEcartes,
+    vu_par: vuPar, retenus_par_gravite: retenusParGravite, annexe, par_membre: membres, tiers, tiers_seuls: tiersSeuls, livraison };
 }
 
 /** Le bilan d'un journal d'arbitrage, par geste puis par membre ; une ligne illisible se compte, elle ne s'agrège pas. */
@@ -569,10 +598,77 @@ export function bilanArbitrage(lignes) {
   return { lignes: lignes.length - ignorees, ignorees, par_geste: parGeste };
 }
 
+/**
+ * Lot 1 du challenge ISTO (1.20.0) : les indicateurs des stratégies STR-1 à STR-4 de la cascade du Trio (references/CASCADE.json), lus dans le journal des gestes
+ * (`gestes`) et le journal d'arbitrage (`arbitrages`) ; STR-5 se lit dans les revues (`non_mesure`). Chaque indicateur rend { numerateur, denominateur, valeur,
+ * source } ; sans ligne, `valeur` null et un `motif`, jamais une erreur. Filtres : `objet` (une valeur de OBJETS : une ligne d'un autre objet, ou sans objet, est
+ * écartée) et `depuis` (AAAA-MM-JJ, minuit à l'heure du poste). Une demande close une seconde fois ne compte qu'une fois : sa dernière ligne d'arbitrage l'emporte.
+ * Les demandes du Trio sont celles de relire, concevoir et image ; une transcription (Gemini seul) n'en est pas une. Une ligne d'arbitrage d'avant la 1.20.0, sans
+ * `tiers` ni `tiers_seuls`, ne se compte pas dans `apport_propre` ni dans STR-4 (`journaux.arbitrage_sans_comptes_des_tiers`). Non jugé : une demande close dont les
+ * gestes ne sont pas au journal (journal coupé), qui n'entre pas dans `cloture`.
+ */
+export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = null } = {}) {
+  const borne = depuis ? Date.parse(`${depuis}T00:00:00`) : null;
+  const garde = (l) => l !== null && typeof l === "object" && !Array.isArray(l) && (!objet || l.objet === objet) && (borne === null || Date.parse(l.ts) >= borne);
+  const G = gestes.filter((l) => garde(l) && GESTES_JOURNAL.includes(l.geste));
+  const parDemande = new Map(), sansDemande = [];
+  for (const l of arbitrages.filter((x) => garde(x) && GESTES_JOURNAL.includes(x.geste) && x.par_membre && typeof x.par_membre === "object")) {
+    if (typeof l.demande === "string" && l.demande) parDemande.set(l.demande, l); else sansDemande.push(l);
+  }
+  const A = [...parDemande.values(), ...sansDemande];
+  const nombre = (x) => (Number.isFinite(x) ? x : 0);
+  const indicateur = (numerateur, denominateur, source, motif) => (denominateur
+    ? { numerateur, denominateur, valeur: Math.round((100 * numerateur) / denominateur) / 100, source }
+    : { numerateur, denominateur, valeur: null, source, motif });
+  // STR-1 : l'apport propre des tiers (un constat que les seuls tiers ont vu, retenu) et ce que le livrable remis en a pris (livraison déclarée, oracle PASS).
+  const avecTiers = A.filter((l) => l.tiers && typeof l.tiers === "object" && l.tiers_seuls && typeof l.tiers_seuls === "object");
+  const sansClose = "aucune demande close au journal d'arbitrage (trio.mjs clore)";
+  const apportPropre = indicateur(avecTiers.filter((l) => nombre(l.tiers_seuls.retenus) > 0).length, avecTiers.length,
+    "journal d'arbitrage : demandes closes dont un groupe vu par les seuls tiers est retenu (tiers_seuls.retenus > 0) / demandes closes", sansClose);
+  const apportLivre = indicateur(A.filter((l) => l.livraison && nombre(l.livraison.constats_appliques) > 0 && l.livraison.verdict === "PASS").length, A.length,
+    "journal d'arbitrage : demandes closes dont livraison.constats_appliques > 0 et livraison.verdict PASS / demandes closes", sansClose);
+  // STR-2 : un geste de conception ou d'image lancé (PASS, PARTIEL ou FAIL ; un refus, un agent absent ou non vérifié n'est pas lancé) rend-il un livrable ?
+  const abouti = (g) => {
+    const lances = G.filter((l) => l.geste === g && ["PASS", "PARTIEL", "FAIL"].includes(l.verdict));
+    return indicateur(lances.filter((l) => l.verdict !== "FAIL" && nombre(l.fichiers_ecrits) > 0).length, lances.length,
+      `journal des gestes : gestes ${g} PASS ou PARTIEL avec au moins un fichier écrit / gestes ${g} lancés (PASS, PARTIEL, FAIL), un essai par ligne`, `aucun geste ${g} lancé au journal des gestes`);
+  };
+  // STR-3 : une demande du Trio se clôt-elle, et en combien de temps d'agent ? Par demande, la plus longue somme des durées d'un agent (ses essais bout à bout).
+  // Une demande est lancée quand un agent au moins l'a reçue (PASS, PARTIEL ou FAIL, comme STR-2) : un refus, un agent absent ou non vérifié n'a rien lancé.
+  const demandes = new Map();
+  for (const l of G) {
+    if (l.geste === "transcrire" || typeof l.demande !== "string" || !l.demande || !["PASS", "PARTIEL", "FAIL"].includes(l.verdict)) continue;
+    const d = demandes.get(l.demande) || new Map(), cle = typeof l.agent === "string" ? l.agent : "?";
+    d.set(cle, (d.get(cle) || 0) + nombre(l.duree_s));
+    demandes.set(l.demande, d);
+  }
+  const closes = [...demandes.keys()].filter((d) => parDemande.has(d)).length;
+  const durees = [...demandes.values()].map((d) => Math.max(...d.values())).sort((x, y) => x - y);
+  const mediane = durees.length ? (durees.length % 2 ? durees[(durees.length - 1) / 2] : (durees[durees.length / 2 - 1] + durees[durees.length / 2]) / 2) : null;
+  const sansDemandeGestes = "aucune demande du Trio (relire, concevoir, image, identifiant de demande posé par trio.mjs) au journal des gestes";
+  const cloture = indicateur(closes, demandes.size, "demandes du journal des gestes qui ont une ligne au journal d'arbitrage / demandes du journal des gestes (identifiant demande)", sansDemandeGestes);
+  const dureeMediane = { numerateur: null, denominateur: durees.length, valeur: mediane, source: "journal des gestes : par demande, la plus longue somme des duree_s d'un agent, puis la médiane, en secondes", ...(durees.length ? {} : { motif: sansDemandeGestes }) };
+  // STR-4 : Claude écarte-t-il les constats des tiers, et leurs graves ?
+  const somme = (k) => avecTiers.reduce((s, l) => s + nombre(l.tiers[k]), 0);
+  const ecartTiers = indicateur(somme("ecartes"), somme("groupes"), "journal d'arbitrage : groupes vus par un tiers au moins et écartés / groupes vus par un tiers au moins (tiers)", "aucun constat des tiers arbitré au journal d'arbitrage");
+  const gravesEcartes = indicateur(somme("graves_ecartes"), somme("graves"), "journal d'arbitrage : groupes graves vus par un tiers au moins et écartés / groupes graves vus par un tiers au moins (tiers)", "aucun constat grave des tiers arbitré au journal d'arbitrage");
+  return {
+    filtres: { objet, depuis },
+    journaux: { gestes: G.length, arbitrage: A.length, arbitrage_sans_comptes_des_tiers: A.length - avecTiers.length },
+    strategies: {
+      "STR-1": { apport_propre: apportPropre, apport_livre: apportLivre },
+      "STR-2": { conception_aboutie: abouti("concevoir"), image_aboutie: abouti("image") },
+      "STR-3": { cloture, duree_mediane_s: dureeMediane },
+      "STR-4": { ecart_tiers: ecartTiers, graves_ecartes: gravesEcartes },
+    },
+    non_mesure: { "STR-5": "évolution prouvée : chaque évolution du Trio a un effet mesuré et chaque challenge dit ses retraits ; elle se lit dans les revues (historique.md, revues du pilot), aucun journal ne la porte" },
+  };
+}
+
 /** T6 : `--clore <arbitrage.json> --confrontation <f.json>` ou `--bilan`. */
 function principalArbitrage(args, refus) {
   const bilan = args.includes("--bilan");
-  const CONNUES = bilan ? ["--bilan"] : ["--clore", "--confrontation", "--demande"];
+  const CONNUES = bilan ? ["--bilan"] : ["--clore", "--confrontation", "--demande", "--objet"];
   for (let i = 0; i < args.length; i += bilan ? 1 : 2) {
     if (!CONNUES.includes(args[i])) refus(`option inconnue ${bilan ? "avec --bilan" : "avec --clore"} : ${args[i]} (attendues : ${CONNUES.join(", ")})`);
     if (!bilan && (args[i + 1] === undefined || args[i + 1].startsWith("--"))) refus(`${args[i]} attend une valeur`);
@@ -599,6 +695,14 @@ function principalArbitrage(args, refus) {
     if (arbitrage && typeof arbitrage === "object" && arbitrage.demande !== undefined && arbitrage.demande !== null && arbitrage.demande !== d)
       refus(`--demande ${d} : le fichier d'arbitrage porte une autre demande (${typeof arbitrage.demande === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(arbitrage.demande) ? arbitrage.demande : "valeur invalide"}) : la clôture ne mêle pas deux demandes`);
     if (arbitrage && typeof arbitrage === "object" && !Array.isArray(arbitrage)) arbitrage.demande = d;
+  }
+  // Lot 1 du challenge ISTO (1.20.0) : --objet <objet de trio-etat.json>, que `trio.mjs clore` passe, inscrit l'objet de la demande dans la ligne ; un arbitrage
+  // qui en porte un autre est refusé, comme pour la demande.
+  if (args.includes("--objet")) {
+    const x = args[args.indexOf("--objet") + 1];
+    if (!OBJETS.includes(x)) refus(`--objet : ${OBJETS.join(", ")} est attendu`);
+    if (arbitrage && typeof arbitrage === "object" && arbitrage.objet !== undefined && arbitrage.objet !== null && arbitrage.objet !== x) refus(`--objet ${x} : le fichier d'arbitrage porte un autre objet : la clôture ne mêle pas deux objets`);
+    if (arbitrage && typeof arbitrage === "object" && !Array.isArray(arbitrage)) arbitrage.objet = x;
   }
   let ligne; try { ligne = ligneArbitrage(arbitrage, confrontation); } catch (e) { return refus(e.message); }
   let ecrit = null, motif = null;

@@ -2,12 +2,13 @@
 lecteur: Claude, quand il lance agent-tiers.mjs, trio.mjs ou confronter.mjs et lit leur verdict ; le mainteneur du skill
 ---
 
-# Le lanceur et ses outils : options et verdicts (version 1.19.0)
+# Le lanceur et ses outils : options et verdicts (version 1.20.0)
 
 `SKILL.md` dit quand lancer et quoi faire du verdict ; ce fichier détaille chaque option et chaque verdict. Il a été relu
 contre le code fusionné de la version 1.14.0 (campagne trio-1.14 du 15/12/2026, 34 propositions V1 à V34 de la revue
-20261215b du pilot), puis complété pour la 1.16.0 : l'annexe `projet/` et l'oracle des secrets (TF-3253), et pour la 1.17.0 :
-l'acceptation par appel d'un constat de l'oracle des secrets (TF-3256). `recette-trio.mjs`
+20261215b du pilot), puis complété pour la 1.16.0 : l'annexe `projet/` et l'oracle des secrets (TF-3253), pour la 1.17.0 :
+l'acceptation par appel d'un constat de l'oracle des secrets (TF-3256), et pour la 1.20.0 : le lot 1 du challenge ISTO, où chaque
+ajout nomme la stratégie qu'il sert (STR-1 à STR-5, `references/CASCADE.json`). `recette-trio.mjs`
 confronte ses options et ses champs neufs au code. Les récits qui fondent chaque règle vivent dans `historique.md`.
 
 ## agent-tiers.mjs : gestes et options
@@ -124,14 +125,19 @@ nombre d'occurrences et l'emplacement, jamais le nom.
 - **Fiabilisation (T12).** La frontière de mot ne traite plus « _ » comme une lettre : un nom collé à un tiret bas dans
   un nom de fichier est remplacé et contrôlé. Le remplacement s'écrit en 2 temps sur une copie, et la table de correspondance
   s'écrit après la porte des noms.
-- **Panne de la porte (T6).** Porte absente, git en échec ou sortie illisible : `REFUS`. Table absente du poste :
-  `NON_VERIFIE`, l'envoi part et le dit. Fichiers non lus (binaires, plus de 5 Mo) : `PARTIEL`, qui les compte. Le texte final,
-  règles jointes comprises, passe la porte, et non la seule consigne de l'appelant.
+- **Panne de la porte (T6).** Porte absente, git en échec ou sortie illisible : `REFUS`. Fichiers non lus (binaires, plus de
+  5 Mo) : `PARTIEL`, qui les compte, et l'envoi part avec `alerte_noms`. Le texte final, règles jointes comprises, passe la porte,
+  et non la seule consigne de l'appelant.
+- **Pas de nom sans porte (contrainte « aucun nom de client chez un tiers », 1.20.0).** Table absente du poste, ou lanceur hors
+  d'un skill installé : la porte n'a rien pu juger. Le lanceur rend `NON_VERIFIE` en code 0 et n'envoie rien, annexe ou pas, à
+  blanc compris ; `motif` dit la cause et `message` que Claude fait le geste seul (pour `transcrire`, que rien n'est transcrit),
+  comme pour un agent absent (consigne du porteur du 23/11 : « travailler uniquement avec Claude »). La 1.19.0 laissait partir
+  l'envoi sans annexe. La garde des formules de nommage passe avant et garde son refus.
 - `--correspondance <table>` (TF-3097, `relire`) dépose la table « nom d'emprunt => chemin lisible » dans le dossier, sous
   `CORRESPONDANCE-CHEMINS.txt` : le relecteur ne juge plus un chemin sous nom d'emprunt par son existence.
-- **Annexe (TF-3253).** Avec `--annexe`, une porte `NON_VERIFIE` (table absente du poste, ou lanceur hors d'un skill installé)
-  refuse l'envoi : `REFUS`, `controle_noms.annexe_non_verifiee: true`, et le message dit de poser la table ou de relancer sans
-  annexe. `--pseudonymes` s'applique aux contenus et aux chemins de l'annexe, jamais au préfixe `projet/`.
+- **Annexe (TF-3253).** Une porte `NON_VERIFIE` n'envoie rien, avec ou sans annexe (ci-dessus ; la 1.19.0 rendait `REFUS` et
+  `annexe_non_verifiee` avec une annexe seulement). `--pseudonymes` s'applique aux contenus et aux chemins de l'annexe, jamais au
+  préfixe `projet/`.
 
 - **Formules de nommage d'une personne (T15, revue 20261217a).** Après la porte des noms, le lanceur applique à la vue envoyée
   (contenus lus en texte, noms de fichiers, annexe comprise) et à la consigne de l'appelant la garde de `intentions/scripts/envoi.mjs` :
@@ -265,8 +271,9 @@ ajoute, consultable et non à relire.
 |---|---|---|---|
 | `PRET` / `CLAUDE_SEUL` (0) | `etat` | des agents prêts, ou aucun | `disponibles`, `annonce` unique, `procedure` ; avec `--verifier`, `agents.<a>.verifie` {ok, motif, le} |
 | `ABSENT` (0) | tous | l'agent n'est pas configuré | `message` : Claude fait la part de l'agent, ce n'est pas une erreur |
+| `NON_VERIFIE` (0) | tous, à blanc compris | la porte des noms n'a rien pu juger : table absente du poste, ou lanceur hors d'un skill installé (1.20.0) ; rien n'est envoyé | `motif`, `message` : Claude fait le geste seul ; `controle_noms` |
 | `REFUS` (2) | tous | usage, dossier sous un dépôt git, porte des noms, `--modele` dont le suffixe contredit `--effort` (V17), sauvegarde de la pseudonymisation qui subsiste (V15) | `message`, `controle_noms` |
-| `REFUS` (2) | `relire`, `concevoir`, `image` | oracle des secrets autre que PASS, absent ou illisible ; annexe : usage, dépôt ou commit illisible, extraction en échec, porte des noms non vérifiée (TF-3253) | `message`, `controle_secrets`, `annexe` |
+| `REFUS` (2) | `relire`, `concevoir`, `image` | oracle des secrets autre que PASS, absent ou illisible ; annexe : usage, dépôt ou commit illisible, extraction en échec (TF-3253) | `message`, `controle_secrets`, `annexe` |
 | `FAIL` (1) | tous | délai atteint sans livrable exploitable (V7) | `delai_atteint: true`, `delai_s`, statut `delai depasse`, `motif` avec le remède |
 | `PARTIEL` (4) | `relire --json` | aucune preuve de lecture : aucun extrait de constat vérifié, ou, sans constat, aucun élément de `preuves_lecture` vérifié ; un nom de `fichiers_lus` ne prouve rien (T1, V4) | `json`, `preuve_lecture`, `motif` |
 | `FAIL` (1) | `relire --json` | une clé `erreur` (ou `error`) renseignée sans constat substantiel, même à côté de métadonnées (`relecteur`, `avis_global`…) (T1, TF-3053) | `aveu_erreur: true`, `motif` qui cite l'agent |
@@ -315,10 +322,12 @@ un téléchargement d'exécutable ou un exécutable lancé depuis un dossier tem
 Chaque geste d'agent (`relire`, `concevoir`, `image`, `transcrire` ; ni `etat`, ni `verifier-extraits`, ni `--a-blanc`, V25) ajoute
 une ligne à `agents-tiers-journal.jsonl`, sous `FORGE_UTILISATEUR_DIR` ou `~/.digit-ai` : {ts, geste, agent, modele, effort,
 duree_s, verdict, statut, extraits {total, verifies, introuvables, non_verifiables} ou null, fichiers_ecrits (un nombre),
-version_skill, delai_s, taille_entree_ko, nb_fichiers, essai, demande}, plus {annexe_fichiers, annexe_ko, annexe_cites} sur la
-ligne d'un geste à annexe seulement (TF-3253). `essai` se lit dans `AGENT_TIERS_ESSAI` (1 sinon) et
-`demande` dans `AGENT_TIERS_DEMANDE` (null sinon), que `trio.mjs` pose ; `taille_entree_ko` et `nb_fichiers` permettent de
-calibrer les délais. Aucun chemin, aucun contenu, aucun nom.
+version_skill, delai_s, taille_entree_ko, nb_fichiers, essai, demande, objet}, plus {annexe_fichiers, annexe_ko, annexe_cites} sur la
+ligne d'un geste à annexe seulement (TF-3253). `essai` se lit dans `AGENT_TIERS_ESSAI` (1 sinon),
+`demande` dans `AGENT_TIERS_DEMANDE` (null sinon), et `objet` dans `AGENT_TIERS_OBJET` (`porteur`, `challenge`, `banc` ou
+`recette` ; null sinon, et pour toute autre valeur), que `trio.mjs` pose (STR-1, STR-3 : le bilan sépare le travail du porteur des
+bancs, des recettes et des challenges) ; `taille_entree_ko` et `nb_fichiers` permettent de calibrer les délais. Aucun chemin,
+aucun contenu, aucun nom.
 `AGENT_TIERS_JOURNAL=0` le coupe, et une écriture qui échoue ne change pas le verdict. Le journal mesure durées et verdicts par
 membre ; la part des constats que Claude retient se lit dans le journal d'arbitrage (`confronter.mjs --clore` et `--bilan`, T6,
 section « confronter.mjs »). `annexe_cites` compte des fichiers consultés, pas des constats retenus : les constats posés sur
@@ -330,8 +339,39 @@ l'annexe se lisent au journal d'arbitrage.
 node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b]   (`--entree` est facultatif pour `image` : T23, chaque agent reçoit un dossier vide)
      [--pseudonymes <table>] [--correspondance <table>] [--delai <s>] [--modele <id>] [--effort <niveau>]
      [--reponse-claude <fichier>] [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]…] [--secrets-acceptes <f.json>]
-     [--travail <dossier hors dépôt>] [--garder] [--reprendre | --relancer codex|antigravity] [--sortie <f>]
+     [--travail <dossier hors dépôt>] [--garder] [--reprendre | --relancer codex|antigravity] [--objet porteur|challenge|banc|recette] [--sortie <f>]
+node trio.mjs clore --travail <dossier> [--arbitrage <f>] [--sortie <f>]
+node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]
 ```
+
+- **Objet de la demande (STR-1, STR-3).** `--objet` dit pour qui la demande est faite : `porteur` (le défaut, et la sortie dit alors
+  `objet_par_defaut: true`), `challenge` (un challenge du Trio par le Trio), `banc` ou `recette` ; une autre valeur est refusée en code 2.
+  `trio-etat.json` le garde (`objet`), un objet autre que `porteur` entre dans la demande (une reprise exige le même), et chaque
+  lancement le passe au lanceur par `AGENT_TIERS_OBJET`, que le journal des gestes recopie ; `clore` l'inscrit au journal d'arbitrage.
+  Les recettes posent `recette`.
+- **Confrontation enchaînée (STR-3).** Avec `--reponse-claude`, `relire` joue lui-même, à la fin du lancement, la commande de
+  confrontation de `consigne` : `confrontation.json`, `arbitrage-tableau.md` et `arbitrage-details.md` s'écrivent sous `--travail`,
+  et `arbitrer` rend {verdict, tableau, details, fichier_arbitrage, confrontation, commande_clore, consigne} (plus `motif` sur un
+  PARTIEL). Il ne porte aucun texte de constat ni la correspondance des étiquettes. Une confrontation qui n'aboutit pas (réponse de
+  Claude illisible, sceau rompu) laisse le verdict des agents tel quel : `arbitrer` ne porte que {verdict, motif}, et `consigne`
+  garde la commande pour la rejouer. Sans `--reponse-claude`, rien ne change : Claude scelle sa réponse, puis joue `consigne`.
+- **Clôture (STR-3).** `trio.mjs clore --travail <dossier> [--arbitrage <f>]` lit `trio-etat.json` (demande, objet), exige
+  `confrontation.json` et le fichier d'arbitrage (`<travail>/arbitrage.json` par défaut), joue `confronter.mjs --clore` avec
+  `--demande` et `--objet`, puis rend `ligne` (celle du journal d'arbitrage), `correspondance` (étiquette → membre, lue dans la
+  confrontation) et `revelation` (le contenu de `revelation-trio.json`). Code 2 sans état, sans confrontation, sans arbitrage, ou
+  quand la clôture refuse l'arbitrage (un groupe oublié, une livraison mal formée) ; rien n'est alors écrit.
+- **Bilan (STR-1 à STR-4).** `trio.mjs bilan` lit le journal des gestes et le journal d'arbitrage et rend, par stratégie, chaque
+  indicateur {numerateur, denominateur, valeur, source} ; `--objet` et `--depuis AAAA-MM-JJ` filtrent les lignes. STR-1 :
+  `apport_propre` (demandes closes où un groupe vu par les seuls tiers est retenu) et `apport_livre` (livraison déclarée, constats
+  appliqués, oracle PASS) ; STR-2 : `conception_aboutie` et `image_aboutie` (gestes lancés PASS ou PARTIEL avec un fichier écrit) ;
+  STR-3 : `cloture` (demandes du journal des gestes closes au journal d'arbitrage) et `duree_mediane_s` (par demande, la plus longue
+  somme des durées d'un agent, essais bout à bout) ; STR-4 : `ecart_tiers` et `graves_ecartes` (groupes vus par un tiers au moins et
+  écartés). Une demande est lancée quand un agent l'a reçue (PASS, PARTIEL ou FAIL) ; une transcription n'est pas une demande du
+  Trio ; une clôture rejouée compte une fois. STR-5 se lit dans les revues (`non_mesure`). Sans ligne, `valeur` vaut null avec un
+  `motif`, jamais une erreur. `confronter.mjs --bilan` reste.
+- **Porte des noms non vérifiée (contrainte).** Un lanceur qui rend `NON_VERIFIE` n'a rien envoyé : l'agent compte comme un agent
+  non vérifié. Avec 2 agents, un à blanc `NON_VERIFIE` ne laisse lancer aucun des 2 ; sans agent qui ait reçu le geste, la sortie
+  rend `CLAUDE_SEUL` en code 0 et `consigne` dit que Claude fait le geste seul.
 
 - **Sceau de la réponse de Claude (T2, `relire` seulement).** `--reponse-claude <fichier>` s'admet avec toute relecture arbitrée,
   avec ou sans `--annexe` (qui l'exige toujours). Le fichier ne part jamais aux agents : un fichier rangé dans `--entree` est refusé
@@ -390,7 +430,7 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
   `dossier_garde`) (V1). Un fichier resté identique à celui de l'entrée ne ressort jamais, même nommé par `--livrables` (le résumé le
   liste dans `livrables_inchanges`) ; un agent en FAIL ne ressort que les fichiers que le contrôle des livrables du lanceur a admis,
   ceux de son champ `livrables`, absent d'un FAIL ordinaire : aucun (T13).
-- Rend `{verdict, agents: {codex, antigravity}, croisement, revelation, annonce, consigne}`, sans aucun texte de constat. Le résumé
+- Rend `{verdict, objet, agents: {codex, antigravity}, croisement, revelation, annonce, arbitrer, consigne}`, sans aucun texte de constat. Le résumé
   de chaque agent recopie `motif`, `statut`, `message`, `avertissement` et `alerte_noms` du lanceur, et `erreur_fin` quand le motif
   manque, avec les noms de Codex, de Gemini, d'Antigravity, de GPT et les identifiants de `references/modeles-tiers.json`
   masqués (T4) : rien de ce que Claude lit avant d'arbitrer ne nomme un modèle. Le résumé ne porte ni `modele` ni compte
@@ -420,7 +460,7 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
 node confronter.mjs --claude <c.json> [--codex <x.json>] [--antigravity <g.json>] --dossier <d> [--correspondance <table>]
      [--etat <trio-etat.json>] [--annexe <dépôt git> --commit <sha> [--exclure <motif>]…] [--sortie <f>] [--md <f>] [--details <f.md>]
 node confronter.mjs --variantes --claude <dossier> --codex <dossier> --antigravity <dossier> --sortie <dossier> [--revelation <f>]
-node confronter.mjs --clore <arbitrage.json> --confrontation <f.json>      (T6 : une ligne au journal d'arbitrage)
+node confronter.mjs --clore <arbitrage.json> --confrontation <f.json> [--demande <id>] [--objet <objet>]   (T6 : une ligne au journal d'arbitrage)
 node confronter.mjs --bilan                                               (T6 : le journal agrégé par geste et par membre)
 ```
 
@@ -462,17 +502,25 @@ d'arbitrage, que Claude remplit :
 ```json
 { "geste": "relire", "demande": "<identifiant de trio-etat.json, facultatif>",
   "groupes": [ { "n": 1, "decision": "retenu", "gravite": "grave", "annexe": false },
-               { "n": 2, "decision": "écarté" } ] }
+               { "n": 2, "decision": "écarté" } ],
+  "livraison": { "constats_appliques": 1, "oracle": "oracle-synthese", "verdict": "PASS" } }
 ```
+
+`livraison` (facultatif, STR-1) dit ce que le livrable remis a pris des constats retenus : `constats_appliques` (un entier), `oracle`
+(le nom court de l'oracle qui a jugé le livrable, jamais un chemin) et son `verdict` (`PASS`, `PARTIEL`, `FAIL` ou `NON_JOUE`) ; une
+livraison mal formée est refusée en code 2. `--objet` (porteur, challenge, banc, recette), que passe `trio.mjs clore`, inscrit l'objet
+de la demande ; un arbitrage qui en porte un autre est refusé.
 
 `n` est le numéro du groupe du tableau ; `decision`, `retenu` ou `écarté` ; `gravite`, la gravité recomptée à la source (absente :
 celle du tableau) ; `annexe` vaut `true` quand le constat porte sur un fichier de l'annexe ; `geste` vaut `relire` par défaut.
 `--demande <identifiant>` (R5), que donne le champ `cloture` de `trio.mjs`, inscrit la demande dans la ligne quand l'arbitrage n'en
 porte pas ; un arbitrage qui porte une autre demande est refusé (code 2), un identifiant qui n'a pas la forme demandée aussi.
 Chaque groupe du tableau y figure une fois : un arbitrage partiel est refusé (code 2), il fausserait le bilan par membre. La
-ligne porte `ts`, `geste`, `version_skill`, `demande`, `groupes`, `retenus`, `ecartes`, `graves_ecartes`, `vu_par`,
+ligne porte `ts`, `geste`, `version_skill`, `demande`, `objet`, `groupes`, `retenus`, `ecartes`, `graves_ecartes`, `vu_par`,
 `retenus_par_gravite`, `annexe {groupes, retenus}` et, par membre (`claude`, `codex`, `antigravity`), `vus`, `retenus`, `ecartes`,
-`seuls` (constats que ce membre est seul à porter), `seuls_retenus`, `annexe`, `annexe_retenus`. Aucun chemin, contenu, titre,
+`seuls` (constats que ce membre est seul à porter), `seuls_retenus`, `annexe`, `annexe_retenus` ; depuis la 1.20.0, `tiers`
+{groupes, retenus, ecartes, graves, graves_ecartes} (les groupes qu'un tiers au moins a vus, STR-4), `tiers_seuls` {groupes, retenus}
+(ceux que les seuls tiers ont vus, STR-1) et `livraison` (null sans elle). Aucun chemin, contenu, titre,
 étiquette ni nom de personne. `node confronter.mjs --bilan` somme le journal par geste puis par membre (`part_retenue` = retenus
 ÷ vus) ; une ligne illisible se compte dans `ignorees`. Les recettes écrivent dans un `FORGE_UTILISATEUR_DIR` jetable, jamais dans
 le journal du porteur.
@@ -504,6 +552,9 @@ leur motif. Non lus : les oracles joués hors de la passe de fichier, `oracle-a1
   identifiant de 12 hexadécimaux par réunion, gardé dans `demande.json` du dossier de travail et rendu à `reunion.demande`) et
   `AGENT_TIERS_ESSAI` (le rang de l'essai de la tranche) : le journal des gestes relie tous les essais d'une réunion. La sonde de
   Codex, jouée par le même geste, n'entre pas dans le jugement.
+- Le contexte nomme le client : sans table des noms sur le poste, le lanceur rend `NON_VERIFIE` sans rien envoyer, et la chaîne
+  s'arrête comme pour un agent absent (`NON_VERIFIE`, code 0, `motif_code: porte_non_verifiee`), aucune tranche transcrite, la
+  découpe gardée pour une reprise (1.20.0, contrainte « aucun nom de client chez un tiers »).
 - `--parallele <n>` (T24, défaut 1, au plus 3) : tranches en parallèle borné, ordre conservé. Le gain sur le quota réel n'est pas
   mesuré : le défaut reste 1 tant qu'un essai sur 2 tranches ne l'a pas établi.
 - À la reprise, `decouper.py` réutilise les tranches intactes (empreinte par tranche dans l'index) au lieu de tout réécrire.
@@ -555,6 +606,7 @@ leur motif. Non lus : les oracles joués hors de la passe de fichier, `oracle-a1
 | `TRIO_LANCEUR_JS` | remplace `agent-tiers.mjs` dans `trio.mjs` et `confronter.mjs` (recette) |
 | `AGENT_TIERS_AGY_BRAIN` | remplace le dossier d'artefacts d'Antigravity où se récupère l'image (recettes) |
 | `AGENT_TIERS_DEMANDE`, `AGENT_TIERS_ESSAI` | identifiant de la demande et numéro d'essai que le journal porte ; `trio.mjs` et `transcrire-reunion.mjs` les posent |
+| `AGENT_TIERS_OBJET` | objet de la demande que le journal porte (`porteur`, `challenge`, `banc`, `recette`) ; `trio.mjs` le pose d'après `--objet` (STR-1, STR-3) |
 | `RECETTE_SEULEMENT`, `RECETTE_CHAINE_FILTRE`, `RECETTE_CHAINE_SCRIPTS` | ne jouent que les cas dont le nom satisfait le motif (`recette-lancement.mjs`, `recette-chaine-audio.mjs`), ou rejouent la chaîne contre une version antérieure |
 
 `recette-integration.mjs` (V11) joue `trio.mjs` et `confronter.mjs` contre le vrai lanceur, faux Codex et faux Antigravity, et

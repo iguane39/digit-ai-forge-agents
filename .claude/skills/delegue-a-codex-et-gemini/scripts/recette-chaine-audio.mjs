@@ -724,6 +724,15 @@ check("T21 (revue 20261217a) ROUGE→VERT : Antigravity non connecté : la chaî
   ok(r.code === 0 && r.j.verdict === "ABSENT" && r.j.decoupe.tranches === 3, `exit ${r.code}, ${r.stdout.slice(0, 300)}`);
   ok(r.j.sonde && r.j.sonde.jouee === false && r.j.sonde.ok === null && /non connecté/.test(r.j.sonde.motif) && !existsSync(c.sondes), `sonde : ${JSON.stringify(r.j.sonde)}`);
 });
+// Lot 1 du challenge ISTO (1.20.0, contrainte « aucun nom de client chez un tiers ») : le contexte d'une réunion nomme le client ; sans table des noms, le lanceur
+// n'envoie plus rien (NON_VERIFIE) et la chaîne s'arrête comme pour un agent absent, au lieu de compter des tranches en échec.
+check("Contrainte « aucun nom de client chez un tiers » ROUGE→VERT : sans table des noms sur le poste, aucune tranche ne part chez Antigravity ; la chaîne rend NON_VERIFIE en code 0, sans transcript, la découpe gardée", () => {
+  const c = chaine("isto-sans-table");
+  const r = c.run({ env: { FORGE_NOMS_INTERDITS: join(T, "table-absente.json"), FORGE_PRODUITS_PSEUDO: join(T, "table-absente.json"), FORGE_ROOT: join(T, "racine-sans-canal") } });
+  ok(r.code === 0 && r.j.verdict === "NON_VERIFIE" && r.j.motif_code === "porte_non_verifiee" && /aucune tranche n'est envoyée/.test(r.j.message || "") && !existsSync(c.md), `exit ${r.code}, ${r.stdout.slice(0, 400)}`);
+  ok(!existsSync(join(c.travail, "appels.txt")) && existsSync(join(c.travail, "index.json")), "une tranche est partie chez le faux Antigravity, ou la découpe n'est pas gardée");
+  for (const [nom, texte] of [["stdout", r.stdout], ["--sortie", lire(c.sortie)]]) for (const interdit of ["Zéphyr-Orion", "Zacharie", "Quasar-Lumen"]) ok(!texte.includes(interdit), `${nom} recopie « ${interdit} »`);
+});
 check("T21 (revue 20261217a) ROUGE→VERT : le journal du lanceur porte, pour chaque tranche, la demande de la réunion (12 hexadécimaux, la même partout, gardée à la reprise) et le numéro d'essai de la tranche", () => {
   const c = chaine("t21-journal");
   const lignes = () => lire(c.journal).trim().split("\n").map((l) => JSON.parse(l)).filter((x) => x.geste === "transcrire");

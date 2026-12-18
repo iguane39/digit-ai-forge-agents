@@ -46,8 +46,20 @@
  *   travail ou la réponse de Claude est refusé (code 2) ; --reponse-claude est donc exigé avec --annexe. La sortie porte `annexe` (dépôt,
  *   commit, motifs, puis comptes et exclusions du lanceur), jamais un compte de fichiers cités par agent.
  *
+ * LOT 1 DU CHALLENGE ISTO (1.20.0, demande du porteur du 18/12/2026 : « améliorer drastiquement son fonctionnement »). Le Trio mesurait ses gestes, jamais son
+ * intention : un livrable meilleur que celui de Claude seul. Chaque ajout nomme la stratégie de la cascade qu'il sert (references/CASCADE.json).
+ * - STR-3 : relire --reponse-claude enchaîne la confrontation à la fin du lancement (confrontation.json, arbitrage-tableau.md, arbitrage-details.md sous --travail,
+ *   chemins dans `arbitrer`) ; une confrontation en échec laisse le verdict des agents et se dit dans `arbitrer.motif`, la commande de `consigne` la rejoue.
+ *   `trio.mjs clore --travail <dossier> [--arbitrage <f>]` lit trio-etat.json, joue confronter.mjs --clore avec la demande et l'objet, puis rend la révélation.
+ * - STR-1, STR-3 : --objet porteur|challenge|banc|recette (défaut porteur, dit `objet_par_defaut: true`), gardé dans trio-etat.json, passé au lanceur par
+ *   AGENT_TIERS_OBJET : les 2 journaux séparent le travail du porteur des bancs, des recettes et des challenges.
+ * - STR-1 à STR-4 : `trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ]` lit les 2 journaux et rend les indicateurs de chaque stratégie (bilanStrategies de
+ *   confronter.mjs) ; STR-5 se lit dans les revues.
+ * - Contrainte « aucun nom de client chez un tiers » : un lanceur qui rend NON_VERIFIE (porte des noms qui n'a rien pu juger) n'a rien envoyé ; l'agent compte comme
+ *   un agent non vérifié. Un à blanc NON_VERIFIE ne laisse lancer aucun des 2 agents.
+ *
  * Usage :
- *   node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b]   (T23 : --entree est facultatif pour image)
+ *   node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b] [--objet <objet>]   (T23 : --entree est facultatif pour image)
  *        [--pseudonymes <table>] [--correspondance <table>] [--delai <s>] [--modele <id>] [--effort <niveau>]
  *        [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]… --reponse-claude <fichier>]   (relire seulement)
  *        [--secrets-acceptes <f.json>]   (TF-3256 : les constats de l'oracle des secrets acceptés par appel, relayés aux 2 lanceurs ; voir references/lanceur.md)
@@ -58,7 +70,10 @@
  *     interrompue l'est, sur une copie neuve. Une tâche dont le processus noté vit encore refuse la reprise (code 2), PID nommé.
  *   --relancer <agent> : reprend l'état et relance cet agent même fini, l'essai suivant gardé dans sorties/ ; l'autre suit --reprendre.
  *   TRIO_LANCEUR_JS (recettes seulement) : un faux lanceur à la place d'agent-tiers.mjs.
- * Sortie : {verdict, geste, travail, agents: {codex, antigravity}, croisement, annonce, consigne}
+ *   node trio.mjs clore --travail <dossier> [--arbitrage <f>] [--sortie <f>]   (STR-3) --arbitrage absent : <travail>/arbitrage.json ; sortie {verdict, geste, travail,
+ *     demande, objet, ligne, journal, correspondance (étiquette → membre), revelation (contenu de revelation-trio.json)} ; code 2 sans état, confrontation ou arbitrage.
+ *   node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]   (STR-1 à STR-4) sortie {verdict PASS, geste, filtres, journaux, strategies, non_mesure}.
+ * Sortie : {verdict, geste, travail, objet, objet_par_defaut?, agents: {codex, antigravity}, croisement, annonce, arbitrer?, consigne}
  *   croisement (relire --json) : {vu_par_1, vu_par_2, constats_total, sources} ; (concevoir, image) : {livrables}.
  *   agents.<agent> : verdict, statut, motif, erreur_fin, message, avertissement, alerte_noms, essais, relance, reprise, livrables,
  *   copies_non_verifiees… ; NON_VERIFIE : agent qui n'a pas passé `etat --verifier`, avec le motif de sa sonde.
@@ -78,21 +93,22 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync
 import { join, resolve, dirname, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { extraireConstats, etatExtrait, regrouper, matrice, lanceur, masquerTiers } from "./confronter.mjs";
+import { extraireConstats, etatExtrait, regrouper, matrice, lanceur, masquerTiers, bilanStrategies, OBJETS, fichierArbitrage as journalArbitrage, fichierGestes as journalGestes } from "./confronter.mjs";
 
 const AGENTS = ["codex", "antigravity"];
 const NOMS = { codex: "Codex", antigravity: "Gemini (par Antigravity)" };
 const GESTES = ["relire", "concevoir", "image"];
 const A_VALEUR = ["--entree", "--consigne", "--prompt", "--nom", "--livrables", "--pseudonymes", "--correspondance", "--travail", "--sortie", "--delai", "--modele", "--effort", "--relancer",
-  "--annexe", "--commit", "--exclure", "--reponse-claude", "--secrets-acceptes"];
+  "--annexe", "--commit", "--exclure", "--reponse-claude", "--secrets-acceptes", "--objet"];
 // TF-3253 : --exclure se répète, un motif par occurrence, tous relayés au lanceur.
 const REPETABLES = ["--exclure"];
 const DRAPEAUX = ["--json", "--garder", "--reprendre"];
 // Les options admises par tous les gestes ; au-delà, chaque geste n'admet que les siennes (PERMISES), les autres sont refusées (code 2).
-const COMMUNES = ["--entree", "--travail", "--garder", "--reprendre", "--relancer", "--sortie", "--delai", "--modele", "--effort"];
+const COMMUNES = ["--entree", "--travail", "--garder", "--reprendre", "--relancer", "--sortie", "--delai", "--modele", "--effort", "--objet"];
 // V18 : un dernier succès plus ancien que cette fraîcheur fait passer l'agent par `etat --verifier` avant tout lancement.
 const FRAICHEUR_SUCCES_MS = 24 * 3600 * 1000;
 const CONFRONTER = join(dirname(fileURLToPath(import.meta.url)), "confronter.mjs");
+const TRIO_JS = fileURLToPath(import.meta.url);
 const PERMISES = {
   relire: ["--consigne", "--json", "--pseudonymes", "--correspondance", "--annexe", "--commit", "--exclure", "--reponse-claude", "--secrets-acceptes"],
   concevoir: ["--consigne", "--json", "--livrables", "--pseudonymes", "--secrets-acceptes"],
@@ -110,9 +126,51 @@ function fin(verdict, corps, code) {
 }
 const refus = (message) => fin("REFUS", { message }, 2);
 
+// Lot 1 du challenge ISTO (1.20.0) : 2 sous-gestes sans agent, chacun avec ses seules options. `clore` (STR-3) clôt l'arbitrage d'une demande sans commande à
+// recopier : l'état donne la demande et l'objet, la clôture faite, la sortie rend la révélation. `bilan` (STR-1 à STR-4) rend les indicateurs de la cascade.
+async function sousGeste() {
+  const opts = {}, connues = geste === "clore" ? ["--travail", "--arbitrage", "--sortie"] : ["--objet", "--depuis", "--sortie"];
+  for (let i = 0; i < reste.length; i += 2) {
+    if (!connues.includes(reste[i])) refus(`option inconnue avec ${geste} : ${reste[i]} (attendues : ${connues.join(", ")})`);
+    if (reste[i + 1] === undefined || reste[i + 1].startsWith("--")) refus(`${reste[i]} attend une valeur`);
+    if (reste[i] in opts) refus(`${reste[i]} donnée deux fois`);
+    opts[reste[i]] = reste[i + 1];
+  }
+  sortieDemandee = opts["--sortie"] ? resolve(opts["--sortie"]) : null;
+  if (geste === "bilan") {
+    if (opts["--objet"] !== undefined && !OBJETS.includes(opts["--objet"])) refus(`--objet : ${OBJETS.join(", ")} est attendu`);
+    if (opts["--depuis"] !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(opts["--depuis"]) || !Number.isFinite(Date.parse(`${opts["--depuis"]}T00:00:00`)))) refus("--depuis : une date AAAA-MM-JJ est attendue");
+    const lire = (f) => {
+      const lignes = []; let illisibles = 0;
+      if (existsSync(f)) for (const l of readFileSync(f, "utf8").split("\n").filter((x) => x.trim())) { try { lignes.push(JSON.parse(l)); } catch { illisibles++; } }
+      return { lignes, illisibles };
+    };
+    const g = lire(journalGestes()), a = lire(journalArbitrage());
+    const b = bilanStrategies(g.lignes, a.lignes, { objet: opts["--objet"] || null, depuis: opts["--depuis"] || null });
+    fin("PASS", { ...b, journaux: { ...b.journaux, lignes_illisibles: { gestes: g.illisibles, arbitrage: a.illisibles }, fichiers: { gestes: journalGestes(), arbitrage: journalArbitrage() } } }, 0);
+  }
+  if (!opts["--travail"]) refus("clore : --travail attendu, le dossier de travail de la demande (celui de trio.mjs relire)");
+  const travailClos = resolve(opts["--travail"]), fichierEtat = join(travailClos, "trio-etat.json"), confrontation = join(travailClos, "confrontation.json");
+  let e = null; try { e = JSON.parse(readFileSync(fichierEtat, "utf8")); } catch { /* jugé ci-dessous */ }
+  if (!e || typeof e !== "object" || typeof e.demande !== "string") refus(`clore : trio-etat.json absent, illisible ou sans identifiant de demande dans ${travailClos}`);
+  if (!existsSync(confrontation)) refus(`clore : ${confrontation} absent : la confrontation se joue d'abord (trio.mjs relire --reponse-claude la joue, sinon la commande de son champ consigne)`);
+  const arbitrage = resolve(opts["--arbitrage"] || join(travailClos, "arbitrage.json"));
+  if (!existsSync(arbitrage)) refus(`clore : fichier d'arbitrage absent (${arbitrage}) : Claude l'écrit d'abord (format : references/lanceur.md, journal d'arbitrage)`);
+  const objet = OBJETS.includes(e.objet) ? e.objet : null;
+  const r = spawnSync(process.execPath, [CONFRONTER, "--clore", arbitrage, "--confrontation", confrontation, "--demande", e.demande, ...(objet ? ["--objet", objet] : [])], { encoding: "utf8", timeout: 120000, windowsHide: true });
+  let j = null; try { j = JSON.parse(r.stdout); } catch { /* jugé ci-dessous */ }
+  if (!j || j.verdict !== "PASS") fin(j && j.verdict === "REFUS" ? "REFUS" : "FAIL", { travail: travailClos, message: `la clôture n'a pas abouti (code ${r.status})${j && j.message ? ` : ${j.message}` : ""}` }, j && j.verdict === "REFUS" ? 2 : 1);
+  // L'arbitrage est clos : la correspondance des étiquettes et ce qui désigne chaque agent (modèle, comptes) se lisent maintenant, jamais avant.
+  let correspondance = null, revelation = null;
+  try { correspondance = JSON.parse(readFileSync(confrontation, "utf8")).revelation || null; } catch { /* dite nulle */ }
+  try { revelation = JSON.parse(readFileSync(join(travailClos, "revelation-trio.json"), "utf8")); } catch { /* dite nulle */ }
+  fin("PASS", { travail: travailClos, demande: e.demande, objet, ligne: j.ligne, journal: j.journal, ...(j.motif ? { motif: j.motif } : {}), correspondance, revelation }, 0);
+}
+if (geste === "clore" || geste === "bilan") await sousGeste();
+
 // Contrôle strict des options : une option inconnue, ou à valeur sans valeur, est refusée avant tout geste.
 const o = {};
-if (!GESTES.includes(geste)) refus("geste attendu : relire, concevoir ou image (transcrire passe par transcrire-reunion.mjs, Gemini seul)");
+if (!GESTES.includes(geste)) refus("geste attendu : relire, concevoir, image, clore ou bilan (transcrire passe par transcrire-reunion.mjs, Gemini seul)");
 for (let i = 0; i < reste.length; i++) {
   const a = reste[i];
   if (DRAPEAUX.includes(a)) { o[a] = true; continue; }
@@ -127,6 +185,10 @@ for (const k of [...A_VALEUR, ...DRAPEAUX]) {
   if (!PERMISES[geste].includes(k)) refus(`${k} : option refusée pour le geste ${geste}`);
 }
 for (const k of REQUISES[geste]) if (!o[k]) refus(`${geste} : ${k} attendu`);
+// Lot 1 du challenge ISTO (1.20.0, STR-1 et STR-3) : l'objet de la demande, porteur par défaut (la sortie le dit), pour que les journaux séparent le travail du porteur
+// des bancs, des recettes et des challenges du Trio.
+if (o["--objet"] !== undefined && !OBJETS.includes(o["--objet"])) refus(`--objet : ${OBJETS.join(", ")} est attendu (porteur par défaut)`);
+const objet = o["--objet"] || "porteur", objetParDefaut = o["--objet"] === undefined;
 if (o["--nom"] && (/[\\/]/.test(o["--nom"]) || !/\.png$/i.test(o["--nom"]))) refus("--nom : un nom de fichier .png, sans chemin");
 for (const k of ["--consigne", "--pseudonymes", "--correspondance", "--reponse-claude", "--secrets-acceptes"]) if (o[k] && !existsSync(o[k])) refus(`${k} : fichier absent (${o[k]})`);
 // T2 (revue 20261217a) : --reponse-claude s'admet avec toute relecture arbitrée ; --annexe l'exige toujours, --commit et --exclure ne vont qu'avec --annexe.
@@ -214,7 +276,9 @@ const signature = { geste, entree, consigne: o["--consigne"] ? resolve(o["--cons
   ...(annexe ? { annexe: annexe.depot, commit: o["--commit"] || null, exclure: annexe.exclure } : {}),
   ...(reponseClaude ? { reponse_claude: reponseClaude } : {}),
   // TF-3256 : les constats de l'oracle des secrets acceptés par appel font partie de la demande ; sans l'option, la signature reste celle d'avant.
-  ...(o["--secrets-acceptes"] ? { secrets_acceptes: resolve(o["--secrets-acceptes"]) } : {}) };
+  ...(o["--secrets-acceptes"] ? { secrets_acceptes: resolve(o["--secrets-acceptes"]) } : {}),
+  // Lot 1 du challenge ISTO : un objet autre que porteur fait partie de la demande ; porteur (le défaut), la signature reste celle d'avant.
+  ...(objet !== "porteur" ? { objet } : {}) };
 const empreintes = { entree: entree ? empreinteEntree(entree) : null, consigne: signature.consigne ? empreinte(signature.consigne) : null };
 // T2 : le sceau de la réponse de Claude, relevé ici, écrit dans l'état avant le lancement du premier agent ; confronter.mjs --etat le contrôle.
 const sceauClaude = reponseClaude ? { chemin: reponseClaude, empreinte: empreinte(reponseClaude), scelle_le: new Date().toISOString() } : null;
@@ -277,7 +341,7 @@ const sansAgent = (a) => (nonVerifies[a]
   ? { verdict: "NON_VERIFIE", motif: nonVerifies[a], message: `${NOMS[a]} n'a pas passé la vérification de son abonnement (etat --verifier) : il n'est pas lancé, Claude fait sa part. Le motif de la sonde se dit au porteur ; ce n'est pas un échec du geste.` }
   : { verdict: "ABSENT", message: `${NOMS[a]} n'est pas configuré sur ce poste : Claude fait sa part. Ce n'est pas une erreur.` });
 if (!finies.length && !aLancer.length) {
-  fin("CLAUDE_SEUL", { ...(annexe ? { annexe } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, sansAgent(a)])), croisement: null, annonce,
+  fin("CLAUDE_SEUL", { objet: etat && etat.objet ? etat.objet : objet, ...(objetParDefaut ? { objet_par_defaut: true } : {}), ...(annexe ? { annexe } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, sansAgent(a)])), croisement: null, annonce,
     consigne: Object.keys(nonVerifies).length
       ? "Aucun agent n'est à la fois prêt et vérifié sur ce poste : Claude fait le geste seul. Le motif de chaque agent non vérifié est dans agents ; ce n'est pas un échec du geste."
       : "Aucun agent n'est prêt sur ce poste : Claude fait le geste seul. Ce n'est pas une erreur, ne le signale pas comme tel." }, 0);
@@ -290,7 +354,9 @@ mkdirSync(join(travail, "sorties"), { recursive: true });
 // V7 : le chemin du dossier de travail se dit dès sa création : une commande interrompue a déjà nommé l'état à reprendre.
 process.stderr.write(`trio : dossier de travail ${travail}\n`);
 // V25 : l'identifiant de la demande se tire une fois et se garde : une reprise le conserve, le journal du lanceur le recopie.
-if (!etat) etat = { version: 2, signature, empreintes, demande: randomBytes(6).toString("hex"), debut: new Date().toISOString(), taches: {}, ...(annexe ? { annexe_commit: annexe.commit } : {}), ...(sceauClaude ? { reponse_claude: sceauClaude } : {}) };
+// Lot 1 du challenge ISTO : l'objet de la demande se garde avec elle ; `trio.mjs clore` le lit pour la ligne du journal d'arbitrage.
+if (!etat) etat = { version: 2, signature, empreintes, demande: randomBytes(6).toString("hex"), objet, debut: new Date().toISOString(), taches: {}, ...(annexe ? { annexe_commit: annexe.commit } : {}), ...(sceauClaude ? { reponse_claude: sceauClaude } : {}) };
+const objetDemande = OBJETS.includes(etat.objet) ? etat.objet : objet;
 for (const a of aLancer) {
   const p = etat.taches[a] || {};
   // T8 : --relancer remet le compteur de relances de l'agent nommé à 0 : relancé à la main, il garde sa relance automatique.
@@ -352,7 +418,7 @@ function lancerAgent(agent, dossierAgent, essai, delaiRelance) {
     let fini = false;
     const finir = (s) => { if (!fini) { fini = true; rendre(s); } };
     const p = spawn(process.execPath, [LANCEUR, geste, "--agent", agent, "--dossier", dossierAgent, ...passage, ...(delai ? ["--delai", delai] : [])],
-      { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, AGENT_TIERS_DEMANDE: etat.demande, AGENT_TIERS_ESSAI: String(essai) } });
+      { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, AGENT_TIERS_DEMANDE: etat.demande, AGENT_TIERS_ESSAI: String(essai), AGENT_TIERS_OBJET: objetDemande } });
     etat.taches[agent].pid = p.pid; ecrireEtat();
     let out = "", err = "";
     p.stdout.on("data", (d) => { out += d; });
@@ -467,6 +533,9 @@ async function tache(agent) {
 // concorde (agent-tiers.mjs) ; un à blanc refusé ne scelle rien et chaque lanceur joue ses contrôles seul, comme avant. Un seul agent : rien à partager, aucun à blanc.
 // L'extraction de l'annexe reste jouée par chaque lanceur, qui la pose dans la copie de son agent.
 let baseScellee = null;
+// Lot 1 du challenge ISTO (1.20.0, contrainte « aucun nom de client chez un tiers ») : un à blanc NON_VERIFIE dit que la porte des noms n'a rien pu juger ; le lanceur
+// n'enverrait rien. Les 2 agents se traitent alors comme des agents non vérifiés : aucun n'est lancé, Claude fait le geste seul.
+let porteNonVerifiee = null;
 if (aLancer.length >= 2) {
   const baseControles = join(travail, "base-controles"), fichierBase = join(travail, "base-scellee.json");
   rmSync(baseControles, { recursive: true, force: true });
@@ -476,6 +545,7 @@ if (aLancer.length >= 2) {
   const rb = spawnSync(process.execPath, [LANCEUR, geste, "--agent", aLancer[0], "--dossier", baseControles, ...passage, "--a-blanc"], { encoding: "utf8", timeout: 900000, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   rmSync(baseControles, { recursive: true, force: true });
   let jb = null; try { jb = JSON.parse(rb.stdout); } catch { /* jugé ci-dessous : rien ne se scelle */ }
+  if (jb && jb.verdict === "NON_VERIFIE") porteNonVerifiee = jb;
   const objet = (x) => x && typeof x === "object" && !Array.isArray(x);
   if (jb && jb.verdict === "A_BLANC" && /^[0-9a-f]{64}$/.test(jb.empreinte_base || "") && objet(jb.controle_noms) && objet(jb.controle_secrets)) {
     writeFileSync(fichierBase, JSON.stringify({ version: 1, empreinte: jb.empreinte_base, scelle_le: new Date().toISOString(), controle_noms: jb.controle_noms, controle_secrets: jb.controle_secrets }, null, 1) + "\n");
@@ -486,6 +556,13 @@ if (aLancer.length >= 2) {
 
 const resultats = {};
 for (const a of finies) resultats[a] = JSON.parse(readFileSync(join(travail, "sorties", `${a}.json`), "utf8"));
+if (porteNonVerifiee) {
+  const motifPorte = typeof porteNonVerifiee.motif === "string" && porteNonVerifiee.motif.trim() ? porteNonVerifiee.motif
+    : porteNonVerifiee.controle_noms && porteNonVerifiee.controle_noms.motif ? porteNonVerifiee.controle_noms.motif : "porte des noms non vérifiée (à blanc du lanceur)";
+  for (const a of aLancer) resultats[a] = { verdict: "NON_VERIFIE", motif: motifPorte,
+    message: `${NOMS[a]} n'a rien reçu : la porte des noms n'a rien pu juger avant l'envoi (${motifPorte}). Claude fait le geste seul ; ce n'est pas un échec du geste.` };
+  aLancer = [];
+}
 const lances = await Promise.all(aLancer.map((a) => tache(a)));
 aLancer.forEach((a, i) => { resultats[a] = lances[i]; });
 // V21 et V1 : seules les copies créées par cette exécution s'effacent, et seulement quand chacun de leurs livrables est copié et vérifié.
@@ -550,20 +627,23 @@ if (rendus.length) {
 const verdicts = rendus.map((a) => resultats[a].verdict);
 const verdict = !verdicts.length ? "CLAUDE_SEUL" : verdicts.includes("REFUS") ? "REFUS" : verdicts.every((v) => v === "PASS") ? "PASS" : verdicts.every((v) => v === "FAIL") ? "FAIL" : "PARTIEL";
 const code = { CLAUDE_SEUL: 0, PASS: 0, FAIL: 1, REFUS: 2, PARTIEL: 4 }[verdict];
-// TF-3253 : une porte non vérifiée avec une annexe (table absente du poste) ne se soigne pas par --pseudonymes : le message du lanceur dit le remède.
-const remede = verdict === "REFUS" && rendus.some((a) => resultats[a].controle_noms && resultats[a].controle_noms.verdict === "REFUS" && !resultats[a].controle_noms.annexe_non_verifiee) && !o["--pseudonymes"]
+// Un refus de la porte des noms se soigne par --pseudonymes (depuis la 1.20.0, une porte non vérifiée n'est plus un refus : NON_VERIFIE, rien n'est parti).
+const remede = verdict === "REFUS" && rendus.some((a) => resultats[a].controle_noms && resultats[a].controle_noms.verdict === "REFUS") && !o["--pseudonymes"]
   ? "la porte des noms a refusé l'envoi : relance avec --pseudonymes <table « nom réel => nom d'emprunt »> (remède par défaut), sur un --travail neuf" : null;
 // La commande de confrontation se donne entière : chemin absolu du script, --dossier vers l'entrée, les seules sources qui ont rendu une sortie.
 const entreGuillemets = (p) => `"${p}"`;
 // T2 : avec --reponse-claude, le chemin de la réponse et l'état du Trio sont préremplis, et confronter.mjs refuse une réponse dont l'empreinte a changé.
 // T3 : la commande est complète : --correspondance et l'annexe (dépôt et commit résolu) comme le lancement, les 3 fichiers de sortie sous le dossier de travail ;
 // il ne reste d'emplacement à remplir que la réponse de Claude, quand le lancement ne l'a pas reçue.
-const commandeConfronter = [`node ${entreGuillemets(CONFRONTER)} --claude ${sceauClaude ? entreGuillemets(sceauClaude.chemin) : "<reponse-claude.json>"}`,
-  ...rendus.filter((a) => existsSync(join(travail, "sorties", `${a}.json`))).map((a) => `--${a} ${entreGuillemets(join(travail, "sorties", `${a}.json`))}`),
-  `--dossier ${entreGuillemets(entree)}`, ...(o["--correspondance"] ? [`--correspondance ${entreGuillemets(resolve(o["--correspondance"]))}`] : []),
+// Lot 1 du challenge ISTO (STR-3) : la commande s'écrit d'une liste d'options [option, valeur, entre guillemets], que la confrontation enchaînée joue telle quelle.
+const tableauArbitrage = join(travail, "arbitrage-tableau.md"), detailsArbitrage = join(travail, "arbitrage-details.md"), sortieConfrontation = join(travail, "confrontation.json");
+const optionsConfronter = [["--claude", sceauClaude ? sceauClaude.chemin : null],
+  ...rendus.filter((a) => existsSync(join(travail, "sorties", `${a}.json`))).map((a) => [`--${a}`, join(travail, "sorties", `${a}.json`)]),
+  ["--dossier", entree], ...(o["--correspondance"] ? [["--correspondance", resolve(o["--correspondance"])]] : []),
   // R2 : les motifs --exclure du lancement, relayés tels quels : la confrontation écarte des « vérifiés » un extrait de Claude sur un fichier que les tiers n'ont pas reçu.
-  ...(annexe ? [`--annexe ${entreGuillemets(annexe.depot)} --commit ${annexe.commit}`, ...annexe.exclure.map((m) => `--exclure ${entreGuillemets(m)}`)] : []), ...(sceauClaude ? [`--etat ${entreGuillemets(fichierEtat)}`] : []),
-  `--md ${entreGuillemets(join(travail, "arbitrage-tableau.md"))} --details ${entreGuillemets(join(travail, "arbitrage-details.md"))} --sortie ${entreGuillemets(join(travail, "confrontation.json"))}`].join(" ");
+  ...(annexe ? [["--annexe", annexe.depot], ["--commit", annexe.commit, false], ...annexe.exclure.map((m) => ["--exclure", m])] : []), ...(sceauClaude ? [["--etat", fichierEtat]] : []),
+  ["--md", tableauArbitrage], ["--details", detailsArbitrage], ["--sortie", sortieConfrontation]];
+const commandeConfronter = [`node ${entreGuillemets(CONFRONTER)}`, ...optionsConfronter.map(([k, v, guillemets = true]) => `${k} ${v === null ? "<reponse-claude.json>" : guillemets ? entreGuillemets(v) : v}`)].join(" ");
 // T3 : en conception, la commande qui présente les variantes sous A, B, C : les dossiers de livrables des tiers qui en ont rendu, la sortie sous le dossier de travail.
 const livrablesDesTiers = rendus.filter((a) => (etat.taches[a] && etat.taches[a].livrables || []).length && existsSync(join(travail, "livrables", a)));
 const commandeVariantes = livrablesDesTiers.length
@@ -578,13 +658,33 @@ const cloture = geste === "relire" && rendus.length ? {
   arbitrage: fichierArbitrage, confrontation: fichierConfrontation, demande: etat.demande,
   consigne: "après l'arbitrage seulement : Claude écrit le fichier d'arbitrage à l'emplacement donné (format : references/lanceur.md, journal d'arbitrage), puis joue cette commande ; la demande y est déjà, inutile de la recopier",
 } : null;
+// Lot 1 du challenge ISTO (1.20.0, STR-3) : avec --reponse-claude, la réponse de Claude est scellée avant le lancement ; la confrontation à l'aveugle s'enchaîne donc ici,
+// sans commande à recopier. `arbitrer` rend ses chemins (tableau, détail, fichier d'arbitrage à écrire) et la commande de clôture ; jamais le texte d'un constat ni la
+// correspondance des étiquettes. Une confrontation qui n'aboutit pas laisse le verdict des agents tel quel : `arbitrer.motif` le dit, la commande de `consigne` la rejoue.
+let arbitrer = null;
+if (geste === "relire" && sceauClaude && rendus.length) {
+  const rc = spawnSync(process.execPath, [CONFRONTER, ...optionsConfronter.flatMap(([k, v]) => [k, v])], { encoding: "utf8", timeout: 300000, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  let jc = null; try { jc = JSON.parse(rc.stdout); } catch { /* jugé ci-dessous */ }
+  const aboutie = jc && ["PASS", "PARTIEL"].includes(jc.verdict) && [tableauArbitrage, detailsArbitrage, sortieConfrontation].every((f) => existsSync(f));
+  arbitrer = aboutie
+    ? { verdict: jc.verdict, ...(jc.motif ? { motif: masquerTiers(jc.motif) } : {}), tableau: tableauArbitrage, details: detailsArbitrage, fichier_arbitrage: fichierArbitrage, confrontation: sortieConfrontation,
+      commande_clore: `node ${entreGuillemets(TRIO_JS)} clore --travail ${entreGuillemets(travail)}`,
+      consigne: "Claude arbitre sur le tableau et le détail (retenu ou écarté, preuve relue à la source), écrit le fichier d'arbitrage (format : references/lanceur.md, journal d'arbitrage ; `livraison` facultatif), puis joue commande_clore, qui rend la révélation" }
+    : { verdict: jc && typeof jc.verdict === "string" ? jc.verdict : "ECHEC", motif: masquerTiers(`la confrontation enchaînée n'a pas abouti (code ${rc.status}${rc.error ? `, ${rc.error.code || rc.error.message}` : ""}${jc && jc.message ? ` : ${jc.message}` : ""}) : le verdict des agents tient ; la commande de confrontation de consigne la rejoue`) };
+}
 // TF-3253 : l'annexe dans la sortie, le commit d'abord (« sans --commit, HEAD, écrit dans la sortie »), puis les comptes du premier lanceur qui l'a
 // posée (les 2 lisent le même commit avec les mêmes motifs) ; jamais les fichiers cités par agent, qui restent dans sorties/<agent>.json.
 const posee = rendus.map((a) => resultats[a] && resultats[a].annexe).find((x) => x && typeof x === "object");
 const annexeSortie = annexe ? { ...annexe, ...(posee ? { fichiers: posee.fichiers, ko: posee.ko, exclus: posee.exclus, renommes: posee.renommes, ...(posee.motifs ? { motifs: posee.motifs } : {}) } : {}) } : null;
-fin(verdict, { travail, ...(etat.reponse_claude ? { reponse_claude: etat.reponse_claude } : {}), ...(annexeSortie ? { annexe: annexeSortie } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}), ...(cloture ? { cloture } : {}), ...(baseScellee ? { base_scellee: baseScellee } : {}),
+fin(verdict, { travail, objet: objetDemande, ...(objetParDefaut ? { objet_par_defaut: true } : {}), ...(etat.reponse_claude ? { reponse_claude: etat.reponse_claude } : {}), ...(annexeSortie ? { annexe: annexeSortie } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}), ...(cloture ? { cloture } : {}), ...(baseScellee ? { base_scellee: baseScellee } : {}),
   ...(revelationTrio ? { revelation: { fichier: revelationTrio, consigne: "le modèle et les comptes d'extraits de chaque agent se lisent après l'arbitrage, jamais avant" } } : {}),
-  consigne: geste === "relire"
+  ...(arbitrer ? { arbitrer } : {}),
+  // Lot 1 du challenge ISTO : aucun agent n'a rien reçu (absent, ou non vérifié, porte des noms comprise) : Claude fait le geste seul, comme au départ sans agent.
+  consigne: verdict === "CLAUDE_SEUL"
+    ? "Aucun agent n'a reçu le geste (absent, ou non vérifié : le motif de chacun est dans agents) : Claude fait le geste seul. Ce n'est pas un échec du geste."
+    : geste === "relire" && arbitrer
+    ? `${arbitrer.tableau ? "La confrontation à l'aveugle est faite : Claude arbitre (champ arbitrer). Pour la rejouer" : "La confrontation enchaînée n'a pas abouti (arbitrer.motif) : Claude la rejoue"} : ${commandeConfronter}`
+    : geste === "relire"
     ? `Claude scelle sa propre réponse avant de lire les sorties, puis les confronte à l'aveugle${sceauClaude ? "" : ", sa réponse à la place de l'emplacement entre chevrons"} : ${commandeConfronter}`
     : geste === "concevoir" && commandeVariantes
       ? `Les variantes se présentent sous les étiquettes A, B, C, tirées au hasard ; les auteurs se révèlent après la notation. Le dossier des livrables de Claude à la place de l'emplacement entre chevrons : ${commandeVariantes}`

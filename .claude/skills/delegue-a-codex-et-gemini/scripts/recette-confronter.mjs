@@ -538,6 +538,27 @@ check("R5 ROUGE→VERT : --clore --demande <id> inscrit la demande dans la ligne
   ok(journal6().length === apres + 1, `le journal compte ${journal6().length - apres} ligne(s) de plus que prévu après les 3 cas (1 attendue : le cas sans --demande)`);
   ok(lancer(CONFRONTER, ["--bilan", "--demande", "x"], ENV6).code === 2, "--bilan avec --demande accepté");
 });
+// Lot 1 du challenge ISTO (1.20.0) : la ligne d'arbitrage porte l'objet de la demande (STR-1, STR-3), la livraison déclarée (STR-1), et compte à part les groupes qu'un tiers a vus
+// (STR-4) et ceux que les seuls tiers ont vus (STR-1). Sur l'arbitrage du premier cas T6 : G1 grave vu par les 3 et retenu, G2 de Claude seul écarté, G3 de Codex seul retenu.
+check("STR-1 et STR-4 ROUGE→VERT : --clore --objet inscrit l'objet ; la livraison se recopie ; tiers compte les groupes vus par un tiers au moins, tiers_seuls ceux sans Claude ; un objet inconnu ou contraire, une livraison mal formée refusent en code 2 sans rien écrire", () => {
+  const num = (g) => conf6.j.constats.find((c) => c.gravite === g).n;
+  const arbitrage = (plus = {}) => ({ groupes: [{ n: num("grave"), decision: "retenu", gravite: "grave" }, { n: num("majeur"), decision: "écarté", gravite: "grave" }, { n: num("mineur"), decision: "retenu", gravite: "majeur", annexe: true }], ...plus });
+  const clore = (a, plus = []) => lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-${++n}.json`, a), "--confrontation", CONF6, ...plus], ENV6);
+  const avant = journal6().length;
+  const r = clore(arbitrage({ livraison: { constats_appliques: 1, oracle: "oracle-synthese", verdict: "PASS" } }), ["--objet", "porteur"]);
+  const l = r.j.ligne || {};
+  ok(r.code === 0 && l.objet === "porteur" && JSON.stringify(l.livraison) === JSON.stringify({ constats_appliques: 1, oracle: "oracle-synthese", verdict: "PASS" }) && journal6().length === avant + 1, `clore : exit ${r.code} ${r.brut.slice(0, 300)}`);
+  ok(JSON.stringify(l.tiers) === JSON.stringify({ groupes: 2, retenus: 2, ecartes: 0, graves: 1, graves_ecartes: 0 }) && JSON.stringify(l.tiers_seuls) === JSON.stringify({ groupes: 1, retenus: 1 }), `comptes des tiers : ${JSON.stringify([l.tiers, l.tiers_seuls])}`);
+  const sans = clore(arbitrage());
+  ok(sans.code === 0 && sans.j.ligne.objet === null && sans.j.ligne.livraison === null, `sans objet ni livraison : ${JSON.stringify([sans.j.ligne && sans.j.ligne.objet, sans.j.ligne && sans.j.ligne.livraison])}`);
+  const apres = journal6().length;
+  const refus = { "objet inconnu": [arbitrage(), ["--objet", "autre"]], "objet contraire": [arbitrage({ objet: "banc" }), ["--objet", "porteur"]],
+    "constats_appliques négatif": [arbitrage({ livraison: { constats_appliques: -1, oracle: "x", verdict: "PASS" } }), []],
+    "oracle en chemin": [arbitrage({ livraison: { constats_appliques: 1, oracle: "C:\\oracles\\x.mjs", verdict: "PASS" } }), []],
+    "verdict inconnu": [arbitrage({ livraison: { constats_appliques: 1, oracle: "x", verdict: "VERT" } }), []] };
+  for (const [nom, [a, plus]] of Object.entries(refus)) { const x = clore(a, plus); ok(x.code === 2 && x.j.verdict === "REFUS" && /objet|livraison/.test(x.j.message || ""), `${nom} : exit ${x.code} ${x.brut.slice(0, 200)}`); }
+  ok(journal6().length === apres, `le journal a grandi malgré les refus : ${apres} → ${journal6().length}`);
+});
 check("T6 : AGENT_TIERS_JOURNAL=0 coupe le journal d'arbitrage comme celui des gestes — la clôture passe, la ligne est rendue, rien n'est écrit ; sans journal, le bilan est vide et le dit", () => {
   const avant = journal6().length;
   const r = clore6({ groupes: conf6.j.constats.map((c) => ({ n: c.n, decision: "retenu" })) }, { AGENT_TIERS_JOURNAL: "0" });

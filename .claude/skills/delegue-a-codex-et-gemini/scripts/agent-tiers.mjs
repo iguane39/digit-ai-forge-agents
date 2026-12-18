@@ -66,7 +66,8 @@
  *   modifié ou supprimé rend FAIL (code 1, motif et listes `fichiers_entree_modifies`, `fichiers_entree_supprimes`), un fichier neuf ajoute un
  *   `avertissement` sans changer le verdict.
  *   T14 : chaque geste d'agent (relire, concevoir, image, transcrire ; ni `etat` ni verifier-extraits, V25) hors --a-blanc ajoute une ligne à `agents-tiers-journal.jsonl` du même dossier que la marque : {ts, geste,
- *   agent, modele, effort, duree_s, verdict, statut, extraits, fichiers_ecrits (un nombre), version_skill, delai_s, taille_entree_ko, nb_fichiers, essai, demande (V25, interface 5 de la campagne trio-1.14)} ; aucun chemin, aucun contenu,
+ *   agent, modele, effort, duree_s, verdict, statut, extraits, fichiers_ecrits (un nombre), version_skill, delai_s, taille_entree_ko, nb_fichiers, essai, demande (V25, interface 5 de la campagne trio-1.14),
+ *   objet (lot 1 du challenge ISTO, 1.20.0 : AGENT_TIERS_OBJET que trio.mjs pose, porteur, challenge, banc ou recette ; null sinon)} ; aucun chemin, aucun contenu,
  *   aucun nom. AGENT_TIERS_JOURNAL=0 le coupe ; une écriture qui échoue ne change pas le verdict.
  *   T18 : `jouerOraclesDesign(dossier, pages)`, en fin de fichier, joue render_page.py et run-oracles-design.mjs côté pilote sur les pages
  *   d'un `concevoir` (120 s au plus par page ; AGENT_TIERS_ORACLES_DESIGN=0 la coupe).
@@ -99,8 +100,8 @@
  *   `CLAUDE.md` et `GEMINI.md` renommés en `<nom>.donnee.txt`, et `projet/INDEX-ANNEXE.txt` (chemin, taille, lignes) pour Gemini, qui ne lance
  *   aucune commande. La consigne dit l'annexe consultable et non à relire, figée au commit, citée par `projet/<chemin>` et la ligne ; l'inventaire
  *   la résume en une ligne. Le délai par défaut se calcule hors annexe, plus un forfait d'annexe (T5, revue 20261217a : references/reglages-annexe.json, 1 800 s
- *   au plus en tout, `annexe.forfait_delai_s` dans la sortie, 0 avec un --delai explicite) ; `--pseudonymes` s'applique à l'annexe ; avec une annexe, une porte des
- *   noms NON_VERIFIE refuse l'envoi (REFUS). Le journal porte `annexe_fichiers`, `annexe_ko` et `annexe_cites`. Refusée (code 2) hors de relire.
+ *   au plus en tout, `annexe.forfait_delai_s` dans la sortie, 0 avec un --delai explicite) ; `--pseudonymes` s'applique à l'annexe ; une porte des noms
+ *   NON_VERIFIE n'envoie rien, annexe ou pas (1.20.0, voir les codes de sortie). Le journal porte `annexe_fichiers`, `annexe_ko` et `annexe_cites`. Refusée (code 2) hors de relire.
  *   Secrets (TF-3253) : avant tout lancement de relire, concevoir et image, `oracle-secrets.mjs` du skill frère quality-oracles juge le dossier tel
  *   que l'agent le verra, consigne posée comprise, copié dans la zone du lanceur ; un verdict autre que PASS, un oracle absent ou une sortie
  *   illisible rendent REFUS (code 2, `controle_secrets`), le message dit le nombre de constats et les fichiers, jamais la valeur.
@@ -155,9 +156,11 @@
  *          inventaire, rappel d'outil) : l'envoi au service tiers est refusé avant tout lancement. Le message dit le nombre d'occurrences
  *          et l'emplacement, jamais le nom. Une panne de la porte refuse aussi l'envoi : porte absente d'un skill installé (le skill
  *          quality-oracles est attendu à côté), git en échec, sortie illisible ou incohérente, SKIP pour une autre cause que la table
- *          absente. Sortie `controle_noms` {verdict PASS|PARTIEL|REFUS|NON_VERIFIE, fichiers, produits} ; NON_VERIFIE (table absente du
- *          poste, ou lanceur hors d'un skill installé) laisse l'envoi partir, PARTIEL (fichiers binaires ou de plus de 5 Mo, non lus par la
- *          porte, comptés) aussi ; l'un et l'autre portent une `alerte_noms` en tête de sortie. TF-3253 : avec --annexe, NON_VERIFIE refuse l'envoi.
+ *          absente. Sortie `controle_noms` {verdict PASS|PARTIEL|REFUS|NON_VERIFIE, fichiers, produits} ; PARTIEL (fichiers binaires ou de plus
+ *          de 5 Mo, non lus par la porte, comptés) laisse l'envoi partir et porte une `alerte_noms` en tête de sortie.
+ *        · 0 aussi, verdict NON_VERIFIE (lot 1 du challenge ISTO, 1.20.0) : la porte des noms n'a rien pu juger (table absente du poste, ou lanceur
+ *          hors d'un skill installé) ; rien n'est envoyé, annexe ou pas, à blanc compris, et le message dit que Claude fait le geste seul (pour
+ *          transcrire : que rien n'est transcrit). La garde des formules de nommage passe avant et garde son refus.
  *        · 2 aussi (TF-3253) : relire, concevoir ou image dont l'oracle des secrets ne rend pas PASS (constat bloquant, oracle absent, sortie illisible
  *          ou incohérente) : `controle_secrets` {verdict, fichiers, constats, fichiers_en_cause, duree_ms, duree_copie_ms} ; --annexe hors de relire,
  *          --commit ou --exclure sans --annexe, un dossier jetable qui porte déjà projet/, un dépôt d'annexe illisible ou une extraction en échec.
@@ -228,6 +231,9 @@ const GESTES = Object.keys(OPTIONS);
 // TF-3253 : --exclure se répète, un motif par occurrence ; toute autre option reste unique (T20).
 const REPETABLES = new Set(["--exclure"]);
 const GESTES_AGENTS = ["relire", "concevoir", "image", "transcrire"];
+// Lot 1 du challenge ISTO (1.20.0) : les objets d'une demande que le journal des gestes admet (AGENT_TIERS_OBJET) ; la même liste que OBJETS de confronter.mjs,
+// que le lanceur n'importe pas (une copie du lanceur seul doit garder tous ses gestes).
+const OBJETS_DEMANDE = ["porteur", "challenge", "banc", "recette"];
 // TF-3253 : l'oracle des secrets du skill frère quality-oracles, jamais une copie (comme intentions/scripts/envoi.mjs:43-52), joué avant tout
 // lancement de ces 3 gestes ; l'annexe projet/ du geste relire et son index.
 const ORACLE_SECRETS = join(dirname(DOSSIER_SKILL), "quality-oracles", "scripts", "oracle-secrets.mjs");
@@ -291,9 +297,10 @@ function fin(verdict, corps, code) {
     if (e.neufs.length) ajout.avertissement = [corps.avertissement, `${e.neufs.length} fichier(s) écrit(s) pendant une relecture en lecture seule (${liste(e.neufs)}) : ce ne sont pas des livrables, Claude ne les retient pas`].filter(Boolean).join(" ; ");
   }
   if (erreurDuLancement) ajout.erreur = [typeof corps.erreur === "string" ? corps.erreur : "", erreurDuLancement].filter(Boolean).join("\n");
-  // T6 : un contrôle des noms incomplet se voit en tête de sortie, jamais au fond de `controle_noms` seulement.
+  // T6 : un contrôle des noms incomplet se voit en tête de sortie, jamais au fond de `controle_noms` seulement. Lot 1 du challenge ISTO (1.20.0) : une porte
+  // NON_VERIFIE n'envoie plus rien et sa sortie le dit dans `message` ; l'alerte reste pour un envoi parti avec une porte PARTIEL (fichiers non lus).
   const noms = corps.controle_noms || controleNoms;
-  if (noms && (noms.verdict === "NON_VERIFIE" || noms.verdict === "PARTIEL")) ajout.alerte_noms = `porte des noms ${noms.verdict} : ${noms.motif || "le dossier n'a pas été contrôlé en entier"}. Claude le dit dans sa restitution : ce n'est pas un contrôle sans nom.`;
+  if (noms && noms.verdict === "PARTIEL") ajout.alerte_noms = `porte des noms ${noms.verdict} : ${noms.motif || "le dossier n'a pas été contrôlé en entier"}. Claude le dit dans sa restitution : ce n'est pas un contrôle sans nom.`;
   const sortie = { verdict: v, geste, ...corps, ...ajout, ...(controleNoms && !corps.controle_noms ? { controle_noms: controleNoms } : {}),
     ...(controleSecrets && !corps.controle_secrets ? { controle_secrets: controleSecrets } : {}), ...(annexeSortie && !corps.annexe ? { annexe: annexeSortie } : {}),
     ...(baseScelleeEtat ? { base_scellee: baseScelleeEtat } : {}) };
@@ -633,7 +640,7 @@ if (GESTES_SECRETS.includes(geste)) {
 }
 // TF-2989 et T6 : rien ne part vers un service tiers avant que la porte des noms ait jugé ce qui part vraiment : le dossier tel que l'agent le
 // verra (copie pseudonymisée et table de correspondance comprises) et le texte FINAL (invite, préambule, consigne, règles jointes, borne,
-// prémisses, inventaire, rappel d'outil). Une panne de la porte refuse l'envoi ; seule la table absente du poste le laisse partir, et le dit.
+// prémisses, inventaire, rappel d'outil). Une panne de la porte refuse l'envoi ; une porte qui n'a rien pu juger (NON_VERIFIE) ne laisse rien partir.
 {
   const avantConsigne = `${invite}\n\n${prealable}${lecture}\n\n`.split("\n").length - 1;
   const lignesConsigne = consigne.split("\n").length;
@@ -645,17 +652,20 @@ if (GESTES_SECRETS.includes(geste)) {
     controleNoms = noms.controle;
     if (noms.message) refus(noms.message);
   }
-  // TF-3253 (D-295 (b)) : une annexe porte un dépôt entier, produit client privé compris ; la porte qui n'a rien vu ne la laisse pas partir.
-  if (annexe && controleNoms.verdict === "NON_VERIFIE") {
-    const motifPorte = controleNoms.motif;
-    controleNoms = { ...controleNoms, verdict: "REFUS", annexe_non_verifiee: true, motif: `${motifPorte} ; avec une annexe, une porte non vérifiée refuse l'envoi` };
-    refus(`porte des noms non vérifiée avec une annexe ${DOSSIER_ANNEXE}/ (${motifPorte}) : l'annexe ne part chez ${NOMS[agent]} qu'après la porte des noms. Poser la table des noms du poste (FORGE_NOMS_INTERDITS ou le canal confidentiel du parc), ou relancer sans --annexe.`);
-  }
   // T15 : la garde des formules de nommage d'une personne, après la porte des noms (qui garde ses verdicts et ses messages) ; seul un refus de la garde modifie controle_noms.
   const formules = await controlerFormules([...vue, ...extras], consigne);
   if (formules) {
     controleNoms = { ...controleNoms, verdict: "REFUS", ...formules.controle };
     refus(formules.message);
+  }
+  // Lot 1 du challenge ISTO (1.20.0, contrainte « aucun nom de client chez un tiers ») : une porte qui n'a rien pu juger (table absente du poste, ou lanceur hors
+  // d'un skill installé) ne laisse plus rien partir, annexe ou pas (TF-3253 ne le faisait qu'avec une annexe, et la version 1.19.0 laissait partir le reste) : NON_VERIFIE
+  // en code 0, comme un agent absent (consigne du porteur du 23/11/2026 : « travailler uniquement avec Claude »), à blanc compris. La garde des formules passe
+  // avant : elle ne dépend d'aucune table et son refus garde sa cause.
+  if (controleNoms.verdict === "NON_VERIFIE") {
+    fin("NON_VERIFIE", { agent, dossier, motif: controleNoms.motif, message: geste === "transcrire"
+      ? `porte des noms non vérifiée (${controleNoms.motif}) : rien n'est envoyé à ${NOMS[agent]}. Claude n'écoute pas un audio : rien n'est transcrit tant que la table des noms du poste (FORGE_NOMS_INTERDITS ou le canal confidentiel du parc) n'est pas posée. Ce n'est pas un échec du geste.`
+      : `porte des noms non vérifiée (${controleNoms.motif}) : rien n'est envoyé à ${NOMS[agent]}, Claude fait le geste seul. Ce n'est pas un échec du geste ; pour faire travailler ${NOMS[agent]}, poser la table des noms du poste (FORGE_NOMS_INTERDITS ou le canal confidentiel du parc).` }, 0);
   }
 }
 // TF-3253 : l'oracle des secrets juge ce qui part vraiment, avant tout lancement de relire, concevoir et image (et à blanc, comme la porte des noms).
@@ -1253,8 +1263,8 @@ function lireBaseScellee(fichier, empreinte) {
  * FINAL envoyé ; `situer(ligne)` dit où tombe une ligne de ce texte. Fermée sur panne : porte absente d'un skill installé (son SKILL.md est à
  * côté de scripts/, le skill frère quality-oracles est donc attendu), git en échec, sortie illisible, verdict ou code de sortie incohérent,
  * SKIP pour une autre cause que la table absente : REFUS, l'envoi ne part pas (la cause d'un SKIP n'est pas recopiée, elle peut citer la
- * table). Restent ouverts et dits : la table absente du poste et le lanceur hors d'un skill installé (NON_VERIFIE), les fichiers que la porte
- * ne lit pas, binaires et de plus de 5 Mo (PARTIEL, comptés ; leurs noms de fichier sont jugés).
+ * table). La table absente du poste et le lanceur hors d'un skill installé rendent NON_VERIFIE : depuis la 1.20.0, rien ne part non plus.
+ * Restent ouverts et dits : les fichiers que la porte ne lit pas, binaires et de plus de 5 Mo (PARTIEL, comptés ; leurs noms de fichier sont jugés).
  */
 function controlerNoms(vue, consigneTexte, situer = (l) => `ligne ${l}`) {
   const fichiers = vue.map((x) => x.rel);
@@ -2152,8 +2162,11 @@ function journaliser(sortie) {
       nb_fichiers: entreeMesuree ? entreeMesuree.n : null,
       essai: Number.isInteger(Number(process.env.AGENT_TIERS_ESSAI)) && Number(process.env.AGENT_TIERS_ESSAI) >= 1 ? Number(process.env.AGENT_TIERS_ESSAI) : 1,
       demande: /^[A-Za-z0-9_-]{1,64}$/.test(process.env.AGENT_TIERS_DEMANDE || "") ? process.env.AGENT_TIERS_DEMANDE : null,
+      // Lot 1 du challenge ISTO (1.20.0, STR-1 et STR-3) : l'objet de la demande (AGENT_TIERS_OBJET, que trio.mjs pose : porteur, challenge, banc ou recette ;
+      // null sinon, ou pour toute autre valeur), pour que le bilan sépare le travail du porteur des bancs, des recettes et des challenges du Trio.
+      objet: OBJETS_DEMANDE.includes(process.env.AGENT_TIERS_OBJET) ? process.env.AGENT_TIERS_OBJET : null,
       // TF-3253 : l'annexe projet/ en comptes seulement (fichiers, Ko, fichiers distincts cités par la sortie JSON ; null sans JSON pour les cités),
-      // sur la seule ligne d'un geste à annexe : sans annexe, la ligne garde les 16 clés de l'interface (T14, V25). taille_entree_ko et nb_fichiers
+      // sur la seule ligne d'un geste à annexe : sans annexe, la ligne garde les 17 clés de l'interface (T14, V25, objet). taille_entree_ko et nb_fichiers
       // ci-dessus restent hors annexe : ils calibrent le délai, qui ne la compte pas.
       ...(annexeSortie ? { annexe_fichiers: annexeSortie.fichiers, annexe_ko: annexeSortie.ko, annexe_cites: Number.isInteger(annexeSortie.cites) ? annexeSortie.cites : null } : {}),
       // TF-3256 : le seul nombre des constats de l'oracle des secrets que l'appelant a acceptés (jamais fichier, ligne, règle ni motif), sur la ligne d'un geste

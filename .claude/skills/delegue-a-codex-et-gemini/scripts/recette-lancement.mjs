@@ -226,7 +226,8 @@ const relire = (p, d, plus = [], o = {}) => p.lancer(["relire", "--agent", o.age
   check("T19 ROUGE : le modèle se lit dans le référentiel (un référentiel au modèle changé le change), jamais dans le code", () => {
     const ref = JSON.parse(readFileSync(join(SKILL_REEL, "references", "modeles-tiers.json"), "utf8"));
     ref.modeles.codex.modele = "modele-de-recette-7"; ref.effort_par_geste.image = "medium";
-    const copie = copieSkill("t19-modele", { referentiel: JSON.stringify(ref) });
+    // Lot 1 du challenge ISTO (1.20.0) : une copie sans porte des noms rend NON_VERIFIE même à blanc ; la copie porte donc une porte qui passe.
+    const copie = copieSkill("t19-modele", { referentiel: JSON.stringify(ref), porte: "process.stdout.write(JSON.stringify({ verdict: 'PASS', findings: [] })); process.exit(0);\n" });
     const r = p.lancer(["relire", "--agent", "codex", "--dossier", d, "--consigne", c, "--a-blanc"], { lanceur: copie });
     ok(r.code === 0 && r.j.modele === "modele-de-recette-7", `modèle : ${r.j.modele} (exit ${r.code} ${r.j.message || ""})`);
     const i = p.lancer(["image", "--agent", "codex", "--dossier", d, "--prompt", "un phare", "--nom", "phare.png", "--a-blanc"], { lanceur: copie });
@@ -457,10 +458,14 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
     const r = relire(p, dossier("t6-absente", { "note.md": "x\n" }), [], { lanceur: lanceSansPorte("t6-absente", true), env: { RECETTE_TRACE: t } });
     ok(r.code === 2 && r.j.verdict === "REFUS" && /porte des noms absente/.test(r.j.message || "") && !existsSync(t), `exit ${r.code}, ${r.j.message}, lancé ${existsSync(t)}`);
   });
-  check("T6 VERT : lanceur hors d'un skill installé (copie nue, sans SKILL.md) : NON_VERIFIE, alerte en tête de sortie, l'envoi part", () => {
+  // Lot 1 du challenge ISTO (1.20.0, contrainte « aucun nom de client chez un tiers ») : une porte qui n'a rien pu juger ne laisse plus rien partir ; la 1.19.0
+  // laissait partir l'envoi avec une alerte (ce cas l'attendait : il dit désormais le contraire).
+  check("T6 ROUGE→VERT (lot 1 du challenge ISTO) : lanceur hors d'un skill installé (copie nue, sans SKILL.md) : NON_VERIFIE en code 0, rien n'est envoyé, le message dit que Claude fait le geste seul", () => {
     const p = poste();
-    const r = relire(p, dossier("t6-nue", { "note.md": "x\n" }), [], { lanceur: lanceSansPorte("t6-nue", false) });
-    ok(r.j.verdict === "PASS" && r.j.controle_noms.verdict === "NON_VERIFIE" && /porte des noms NON_VERIFIE/.test(r.j.alerte_noms || ""), `${r.j.verdict} ${JSON.stringify(r.j.controle_noms)} ${r.j.alerte_noms}`);
+    const t = trace("t6-nue");
+    const r = relire(p, dossier("t6-nue", { "note.md": "x\n" }), [], { lanceur: lanceSansPorte("t6-nue", false), env: { RECETTE_TRACE: t } });
+    ok(r.code === 0 && r.j.verdict === "NON_VERIFIE" && r.j.controle_noms.verdict === "NON_VERIFIE" && /Claude fait le geste seul/.test(r.j.message || "") && !("alerte_noms" in r.j) && !existsSync(t),
+      `exit ${r.code} ${r.j.verdict} ${JSON.stringify(r.j.controle_noms)} ${r.j.message} ; agent lancé : ${existsSync(t)}`);
   });
   check("T6 ROUGE : git en échec (introuvable dans le PATH) refuse l'envoi", () => {
     const p = poste();
@@ -487,10 +492,15 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
     const r = relire(p, dossier("t6-table-illisible", { "note.md": "x\n" }), [], { env: { FORGE_NOMS_INTERDITS: f } });
     ok(r.code === 2 && /table des noms interdits est illisible/.test(r.j.message || "") && sansLeNom(r), `exit ${r.code}, ${r.j.message}`);
   });
-  check("T6 VERT : la table absente du poste laisse partir l'envoi, NON_VERIFIE et alerte_noms en tête de sortie", () => {
+  check("T6 ROUGE→VERT (lot 1 du challenge ISTO) : la table absente du poste ne laisse plus rien partir : NON_VERIFIE en code 0, motif de la porte, agent non lancé, dossier intact ; à blanc, le même verdict", () => {
     const p = poste();
-    const r = relire(p, dossier("t6-sans-table", { "note.md": "x\n" }), [], { env: { FORGE_NOMS_INTERDITS: join(T, "absente.json"), FORGE_PRODUITS_PSEUDO: join(T, "absente.json"), FORGE_ROOT: join(T, "racine-sans-canal") } });
-    ok(r.j.verdict === "PASS" && r.j.controle_noms.verdict === "NON_VERIFIE" && /table des noms interdits absente/.test(r.j.controle_noms.motif || "") && /NON_VERIFIE/.test(r.j.alerte_noms || ""), `${r.j.verdict} ${JSON.stringify(r.j.controle_noms)}`);
+    const sansTable = { FORGE_NOMS_INTERDITS: join(T, "absente.json"), FORGE_PRODUITS_PSEUDO: join(T, "absente.json"), FORGE_ROOT: join(T, "racine-sans-canal") };
+    const d = dossier("t6-sans-table", { "note.md": "x\n" }), avant = etatDe(d), t = trace("t6-sans-table");
+    const r = relire(p, d, [], { env: { ...sansTable, RECETTE_TRACE: t } });
+    ok(r.code === 0 && r.j.verdict === "NON_VERIFIE" && r.j.controle_noms.verdict === "NON_VERIFIE" && /table des noms interdits absente/.test(r.j.motif || "") && /Claude fait le geste seul/.test(r.j.message || "") && !existsSync(t) && etatDe(d) === avant,
+      `exit ${r.code} ${r.j.verdict} ${JSON.stringify(r.j.controle_noms)} ${r.j.message} ; agent lancé : ${existsSync(t)}`);
+    const b = p.lancer(["relire", "--agent", "codex", "--dossier", d, "--consigne", consigne("t6-sans-table-blanc"), "--a-blanc"], { env: sansTable });
+    ok(b.code === 0 && b.j.verdict === "NON_VERIFIE" && !b.j.argv, `à blanc : exit ${b.code} ${b.j.verdict}`);
   });
   check("T6 ROUGE : un fichier binaire et un fichier de plus de 5 Mo, non lus par la porte, rendent controle_noms PARTIEL avec leur compte", () => {
     const p = poste();
@@ -658,8 +668,8 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
 // T14 — journal des gestes, sans chemin, sans contenu, sans nom.
 {
   const journal = (p) => { const f = join(p.env.FORGE_UTILISATEUR_DIR, "agents-tiers-journal.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []; };
-  const CLES = ["ts", "geste", "agent", "modele", "effort", "duree_s", "verdict", "statut", "extraits", "fichiers_ecrits", "version_skill", "delai_s", "taille_entree_ko", "nb_fichiers", "essai", "demande"];
-  check("T14 VERT : un geste ajoute une ligne aux 16 clés de l'interface (les 11 de T14 et les 5 de V25), sans chemin ni nom de fichier ni contenu", () => {
+  const CLES = ["ts", "geste", "agent", "modele", "effort", "duree_s", "verdict", "statut", "extraits", "fichiers_ecrits", "version_skill", "delai_s", "taille_entree_ko", "nb_fichiers", "essai", "demande", "objet"];
+  check("T14 VERT : un geste ajoute une ligne aux 17 clés de l'interface (les 11 de T14, les 5 de V25 et l'objet du lot 1 du challenge ISTO), sans chemin ni nom de fichier ni contenu", () => {
     const p = poste();
     // V6 (trio-1.14, lot l1a) : un extrait de moins de 15 caractères est non vérifiable ; la fixture cite donc une ligne de 25 caractères.
     const d = dossier(`t14-${NOM_FICTIF.length}`, { "secret-dossier.md": "contenu secret du dossier\n" });
@@ -671,6 +681,15 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
     ok(l[0].extraits && l[0].extraits.total === 1 && l[0].extraits.verifies === 1 && l[0].extraits.introuvables === 0, JSON.stringify(l[0].extraits));
     const brut = JSON.stringify(l[0]);
     ok(!brut.includes(d) && !brut.includes(d.replace(/\\/g, "\\\\")) && !/secret|brouillon|t14-/.test(brut), `chemin ou contenu dans le journal : ${brut}`);
+    ok(l[0].objet === null, `sans AGENT_TIERS_OBJET, l'objet doit être null : ${l[0].objet}`);
+  });
+  check("Lot 1 du challenge ISTO (STR-1, STR-3) ROUGE→VERT : la ligne du journal porte l'objet que pose AGENT_TIERS_OBJET (porteur, challenge, banc, recette) ; toute autre valeur, un chemin compris, donne null", () => {
+    const p = poste();
+    relire(p, dossier("objet-recette", { "note.md": "x\n" }), [], { env: { AGENT_TIERS_OBJET: "recette" } });
+    relire(p, dossier("objet-challenge", { "note.md": "x\n" }), [], { env: { AGENT_TIERS_OBJET: "challenge" } });
+    relire(p, dossier("objet-chemin", { "note.md": "x\n" }), [], { env: { AGENT_TIERS_OBJET: join(T, "un-chemin") } });
+    const l = journal(p);
+    ok(l.length === 3 && l.map((x) => x.objet).join() === "recette,challenge," && l[2].objet === null && !JSON.stringify(l).includes("un-chemin"), `objets : ${JSON.stringify(l.map((x) => x.objet))}`);
   });
   check("T14 ROUGE : AGENT_TIERS_JOURNAL=0, --a-blanc et etat n'écrivent rien ; un refus s'écrit avec son verdict", () => {
     const p = poste();
@@ -1226,14 +1245,17 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
     const o = p.lancer(["relire", "--agent", "codex", "--dossier", dossier("annexe-occupe", { "note.md": "x\n", "projet/a.md": "y\n" }), "--consigne", c, "--annexe", A.r, "--a-blanc"]);
     ok(o.code === 2 && /porte déjà projet\//.test(o.j.message || ""), `projet/ déjà là : exit ${o.code} ${o.j.message}`);
   });
-  check("TF-3253 ROUGE→VERT : avec une annexe, la table des noms absente du poste rend REFUS et l'agent n'est pas lancé ; sans annexe, NON_VERIFIE et l'envoi part", () => {
+  // Lot 1 du challenge ISTO (1.20.0) : la règle de l'annexe vaut désormais partout ; ce cas attendait un REFUS avec l'annexe et un envoi sans elle.
+  check("TF-3253 et lot 1 du challenge ISTO ROUGE→VERT : la table des noms absente du poste, annexe ou pas : NON_VERIFIE en code 0, l'agent n'est pas lancé, rien de l'annexe n'est posé", () => {
     const p = poste();
     const sansTable = { FORGE_NOMS_INTERDITS: join(T, "absente.json"), FORGE_PRODUITS_PSEUDO: join(T, "absente.json"), FORGE_ROOT: join(T, "racine-sans-canal") };
-    const t = trace("annexe-sans-table");
-    const r = relire(p, dossier("annexe-sans-table", { "note.md": "x\n" }), ["--annexe", A.r], { env: { ...sansTable, RECETTE_TRACE: t } });
-    ok(r.code === 2 && r.j.verdict === "REFUS" && r.j.controle_noms && r.j.controle_noms.verdict === "REFUS" && /porte des noms non vérifiée avec une annexe/.test(r.j.message || "") && !existsSync(t), `exit ${r.code} ${JSON.stringify(r.j.controle_noms)} ${r.j.message} ; lancé : ${existsSync(t)}`);
-    const s = relire(p, dossier("sans-annexe-sans-table", { "note.md": "x\n" }), [], { env: sansTable });
-    ok(s.j.verdict === "PASS" && s.j.controle_noms.verdict === "NON_VERIFIE", `sans annexe : ${s.j.verdict} ${JSON.stringify(s.j.controle_noms)}`);
+    const t = trace("annexe-sans-table"), d = dossier("annexe-sans-table", { "note.md": "x\n" });
+    const r = relire(p, d, ["--annexe", A.r], { env: { ...sansTable, RECETTE_TRACE: t } });
+    ok(r.code === 0 && r.j.verdict === "NON_VERIFIE" && r.j.controle_noms && r.j.controle_noms.verdict === "NON_VERIFIE" && /Claude fait le geste seul/.test(r.j.message || "") && !existsSync(t) && !existsSync(join(d, "projet")),
+      `avec annexe : exit ${r.code} ${r.j.verdict} ${JSON.stringify(r.j.controle_noms)} ${r.j.message} ; lancé : ${existsSync(t)}`);
+    const t2 = trace("sans-annexe-sans-table");
+    const s = relire(p, dossier("sans-annexe-sans-table", { "note.md": "x\n" }), [], { env: { ...sansTable, RECETTE_TRACE: t2 } });
+    ok(s.code === 0 && s.j.verdict === "NON_VERIFIE" && s.j.controle_noms.verdict === "NON_VERIFIE" && !existsSync(t2), `sans annexe : exit ${s.code} ${s.j.verdict} ${JSON.stringify(s.j.controle_noms)} ; lancé : ${existsSync(t2)}`);
   });
   check("TF-3253 ROUGE→VERT : --pseudonymes s'applique à l'annexe (un nom réel dans le contenu et dans le nom d'un fichier suivi est remplacé, la porte passe) ; sans --pseudonymes, la porte refuse, sans répéter le nom", () => {
     const N = depot("nom", { [`docs/${NOM_FICTIF}-notes.md`]: `Le client ${NOM_FICTIF} demande une revue.\n`, "src/a.mjs": "export const a = 1;\n" });
@@ -1468,8 +1490,9 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
     const i = p.lancer(["image", "--agent", "codex", "--dossier", dossier("t15-image", { "ref.txt": "une référence\n" }), "--prompt", `un phare, dans l'esprit de la décision de ${PRENOM}`, "--nom", "phare.png", "--delai", "40"]);
     ok(i.code === 2 && i.j.controle_noms.verdict === "REFUS" && /formule de nommage/.test(i.j.message || "") && sansPrenom(i), `image : exit ${i.code} ${JSON.stringify(i.j.controle_noms)} ${i.j.message || ""}`);
     const sansTable = { FORGE_NOMS_INTERDITS: join(T, "absente.json"), FORGE_PRODUITS_PSEUDO: join(T, "absente.json"), FORGE_ROOT: join(T, "racine-sans-canal") };
+    // Lot 1 du challenge ISTO (1.20.0) : le témoin sans formule ne part plus (NON_VERIFIE en code 0) ; la formule garde son REFUS, la garde passant avant.
     const propre = relire(p, dossier("t15-sans-table", { "note.md": "x\n" }), [], { env: sansTable });
-    ok(propre.j.verdict === "PASS" && propre.j.controle_noms.verdict === "NON_VERIFIE", `témoin, sans formule : ${propre.j.verdict} ${JSON.stringify(propre.j.controle_noms)}`);
+    ok(propre.code === 0 && propre.j.verdict === "NON_VERIFIE" && propre.j.controle_noms.verdict === "NON_VERIFIE", `témoin, sans formule : exit ${propre.code} ${propre.j.verdict} ${JSON.stringify(propre.j.controle_noms)}`);
     const r = relire(p, dossier("t15-sans-table-formule", { "note.md": `Voir l'avis de ${PRENOM}.\n` }), [], { env: sansTable });
     ok(r.code === 2 && r.j.controle_noms.verdict === "REFUS" && /formule de nommage/.test(r.j.message || "") && sansPrenom(r), `sans table : exit ${r.code} ${JSON.stringify(r.j.controle_noms)} ${r.j.message || ""}`);
   });

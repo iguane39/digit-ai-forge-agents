@@ -447,3 +447,31 @@ parallèle, puis fusion par la session ; chaque sujet a son cas de recette, roug
 La fusion a fait apparaître 4 défauts nés de la rencontre de 2 corrections, réparés par la session : un cas de R3 qui attendait le
 masquage d'un motif de chemin que R1 laisse intact ; la base de T16 qui copiait une entrée absente pour `image` (T23) ; la copie de skill
 du cas T16 sans la garde de T15 ; le cas de T12 qui recopiait une étiquette de lot retirée par T20.
+
+## Version 1.20.0 : le Trio mesuré à son intention, lot 1 du challenge ISTO (18/12/2026)
+
+Demande du porteur, 18/12/2026 : « Boucle 3 fois sur le challenge du Trio par le Trio pour améliorer drastiquement son fonctionnement.
+Prends de la hauteur sur les intentions de son fonctionnement et la méthode ISTO qui va avec. » La boucle 1 a établi, les 3 membres
+d'accord, que le Trio mesurait ses gestes et jamais son intention, un livrable meilleur que celui de Claude seul : le journal
+d'arbitrage n'avait aucune ligne avant ce matin-là, une relecture coûtait à Claude 9 gestes dont 4 commandes recopiées, le journal
+des gestes mêlait le travail du porteur, les bancs et les challenges (44 lignes sur 102 sans demande), et une table des noms absente
+laissait partir l'envoi sans annexe. La cascade de `references/CASCADE.json` pose 5 stratégies ; chaque changement nomme la sienne.
+
+- **STR-3, parcours en 2 commandes.** `trio.mjs relire --reponse-claude` enchaîne la confrontation (`arbitrer`), et `trio.mjs clore`
+  clôt l'arbitrage avec la demande et l'objet de `trio-etat.json`, puis rend la révélation. Le fichier d'arbitrage admet `livraison`.
+- **STR-1 et STR-3, objet de chaque demande.** `--objet porteur|challenge|banc|recette` (défaut `porteur`), passé au lanceur par
+  `AGENT_TIERS_OBJET` et recopié dans les 2 journaux ; les recettes posent `recette`.
+- **STR-1 à STR-4, bilan par stratégie.** `trio.mjs bilan` rend 8 indicateurs {numerateur, denominateur, valeur, source} ; la ligne
+  d'arbitrage compte à part `tiers` et `tiers_seuls`. STR-5 se lit dans les revues.
+- **Contrainte « aucun nom de client chez un tiers ».** Une porte des noms `NON_VERIFIE` n'envoie plus rien, annexe ou pas, à blanc
+  compris : le lanceur rend `NON_VERIFIE` en code 0, `trio.mjs` compte l'agent comme non vérifié, la chaîne audio s'arrête comme
+  pour un agent absent.
+- **Documentation.** `SKILL.md` ouvre sur « Pourquoi le Trio » et décrit l'arbitrage en 3 temps ; une évolution du skill nomme la
+  stratégie qu'elle sert, et un challenge du Trio rend aussi ses retraits.
+
+Retraits : l'envoi sans table des noms (la 1.19.0 le laissait partir avec une `alerte_noms`) ; le `REFUS` d'une annexe à porte non
+vérifiée et son champ `annexe_non_verifiee`, devenus le cas général `NON_VERIFIE` ; l'alerte de tête de sortie pour `NON_VERIFIE`,
+gardée pour `PARTIEL` ; dans `SKILL.md`, la ligne du journal des gestes (détaillée dans `lanceur.md`) et la phrase de déclenchement du
+compte des livrables (portée par la description), retirées pour tenir sous 12 000 octets. Les recettes qui attendaient l'envoi sans
+table changent et le disent : `self-test.mjs` (TF-2989, TF-2908), `recette-lancement.mjs` (T6, TF-3253, T15, T19),
+`recette-integration.mjs` (V7, sur une porte `PARTIEL`).
