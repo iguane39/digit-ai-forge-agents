@@ -1303,43 +1303,81 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
       && lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--livrables", "maquette.html", "--variantes", "0", "--travail", join(T, "c11-refus-3")]).code === 2
       && lancer(TRIO, ["relire", "--entree", E, "--consigne", C, "--variantes", "2", "--travail", join(T, "c11-refus-4")]).code === 2, "un --variantes sans --livrables, à 0 ou hors de concevoir, ou un --livrables-claude absent, accepté");
   });
-  check("STR-1 à STR-4 ROUGE→VERT : trio.mjs bilan lit les 2 journaux et rend chaque indicateur {numerateur, denominateur, valeur, source}, filtré par --objet et --depuis ; une clôture rejouée compte une fois ; STR-5 dans non_mesure ; sans ligne, valeur null et un motif", () => {
+  // Lot 2a du challenge ISTO (STR-1 à STR-5, changement 5) réécrit ce cas : les indicateurs portent les noms de references/CASCADE.json, se dédupliquent par demande et
+  // agent sur le dernier essai, et --jusqua et --version rejouent la mesure avant et après une évolution.
+  check("Changement 5 (STR-1 à STR-5) ROUGE→VERT : trio.mjs bilan rend les indicateurs de la cascade sous leurs noms, chacun {numerateur, denominateur, valeur, source}, filtrés par --objet, --depuis, --jusqua et --version ; une clôture ou une livraison rejouée compte une fois, le dernier essai d'un agent l'emporte ; STR-5 dans non_mesure ; sans ligne, valeur null et un motif", () => {
     const dir = join(T, "bilan-poste"); mkdirSync(dir, { recursive: true });
-    const ts = "2026-12-15T10:00:00.000Z", vieux = "2026-12-01T10:00:00.000Z";
-    const g = (demande, geste, agent, verdict, duree_s, { fichiers = 0, essai = 1, objet = "porteur", quand = ts } = {}) => ({ ts: quand, geste, agent, modele: "faux", effort: null, duree_s, verdict, statut: "ok", extraits: null,
-      fichiers_ecrits: fichiers, version_skill: "1.20.0", delai_s: 400, taille_entree_ko: 1, nb_fichiers: 1, essai, demande, objet });
+    const ts = "2026-12-15T10:00:00.000Z", vieux = "2026-12-01T10:00:00.000Z", apres = "2026-12-20T10:00:00.000Z";
+    const g = (demande, geste, agent, verdict, duree_s, { fichiers = 0, essai = 1, objet = "porteur", quand = ts, version = "1.22.0", conception = null } = {}) => ({ ts: quand, geste, agent, modele: "faux", effort: null, duree_s, verdict, statut: "ok", extraits: null,
+      fichiers_ecrits: fichiers, version_skill: version, delai_s: 400, taille_entree_ko: 1, nb_fichiers: 1, essai, demande, objet, ...(conception ? { livrables_attendus: conception[0], livrables_livres: conception[1], oracles_design: conception[2] } : {}) });
     writeFileSync(join(dir, "agents-tiers-journal.jsonl"), [
       g("d1", "relire", "codex", "PASS", 100), g("d1", "relire", "antigravity", "PASS", 200),
       g("d2", "relire", "codex", "FAIL", 50), g("d2", "relire", "codex", "PASS", 60, { essai: 2 }), g("d2", "relire", "antigravity", "PASS", 90),
-      g("d3", "concevoir", "codex", "PASS", 300, { fichiers: 2 }), g("d3", "concevoir", "antigravity", "FAIL", 400),
-      g("d4", "image", "codex", "PASS", 30, { fichiers: 1 }), g("d4", "image", "antigravity", "PARTIEL", 40),
-      g("d5", "relire", "codex", "PASS", 999, { objet: "recette" }), g("d6", "relire", "codex", "PASS", 777, { quand: vieux }),
-      g("d7", "transcrire", "antigravity", "PASS", 500), g("d8", "concevoir", "codex", "NON_VERIFIE", null),
+      g("d3", "relire", "codex", "FAIL", 40), g("d3", "relire", "antigravity", "FAIL", 30),
+      g("d18", "relire", "codex", "PASS", 70), g("d16", "relire", "codex", "PASS", 80, { version: "1.20.0" }),
+      g("d4", "concevoir", "codex", "PASS", 300, { fichiers: 2, conception: [2, 2, "PASS"] }), g("d4", "concevoir", "antigravity", "PARTIEL", 400, { fichiers: 1, conception: [2, 1, "PASS"] }),
+      g("d4", "concevoir", "antigravity", "PASS", 500, { fichiers: 2, essai: 2, conception: [2, 2, "NON_JOUE"] }),
+      g("d5", "concevoir", "codex", "FAIL", 100, { conception: [1, 0, "SANS_OBJET"] }), g("d6", "concevoir", "codex", "PASS", 200, { fichiers: 1 }),
+      g("d7", "image", "codex", "PASS", 30, { fichiers: 1 }), g("d7", "image", "antigravity", "FAIL", 40), g("d7", "image", "antigravity", "PARTIEL", 45, { fichiers: 1, essai: 2 }),
+      g("d8", "image", "codex", "FAIL", 20),
+      g("d9", "relire", "codex", "PASS", 999, { objet: "recette" }), g("d10", "relire", "codex", "PASS", 777, { quand: vieux }), g("d11", "relire", "codex", "PASS", 555, { quand: apres }),
+      g("d13", "transcrire", "antigravity", "PASS", 500), g("d14", "concevoir", "codex", "NON_VERIFIE", null),
     ].map((l) => JSON.stringify(l)).join("\n") + "\nligne illisible\n");
-    const a = (demande, geste, tiers, tiersSeuls, livraison, { objet = "porteur", quand = ts } = {}) => ({ ts: quand, geste, version_skill: "1.20.0", demande, objet, groupes: tiers.groupes + 1, retenus: 1, ecartes: 0, graves_ecartes: 0,
-      vu_par: { 1: 1, 2: 0, 3: 0 }, retenus_par_gravite: {}, annexe: { groupes: 0, retenus: 0 }, par_membre: { claude: {} }, tiers, tiers_seuls: tiersSeuls, livraison });
+    const a = (demande, tiers, tiersSeuls, claude, lot2a, { objet = "porteur", quand = ts, version = "1.22.0" } = {}) => ({ ts: quand, geste: "relire", version_skill: version, demande, objet, groupes: tiers.groupes + 1, retenus: 1, ecartes: 0, graves_ecartes: 0,
+      vu_par: { 1: 1, 2: 0, 3: 0 }, retenus_par_gravite: {}, annexe: { groupes: 0, retenus: 0 }, par_membre: { claude }, tiers, tiers_seuls: tiersSeuls, livraison: null, ...(lot2a || {}) });
     const T3 = (groupes, ecartes, graves, gravesEcartes) => ({ groupes, retenus: groupes - ecartes, ecartes, graves, graves_ecartes: gravesEcartes });
+    const lot2a = (prouves, gravesEcartes, gravesDeclasses, remontes) => ({ fusionnes: 0, tiers_ecartes_prouves: prouves, graves_tiers_ecartes: gravesEcartes, graves_tiers_declasses: gravesDeclasses, graves_remontes: remontes, empreinte_confrontation: "0123456789abcdef" });
+    const livre = (demande, geste, plus, { quand = ts, objet = "porteur" } = {}) => ({ ts: quand, type: "livraison", geste, version_skill: "1.22.0", demande, objet, oracle: "oracle-synthese", verdict: "PASS", ...plus });
     writeFileSync(join(dir, "agents-tiers-arbitrage.jsonl"), [
-      a("d1", "relire", T3(3, 1, 1, 0), { groupes: 1, retenus: 1 }, { constats_appliques: 2, oracle: "oracle-synthese", verdict: "PASS" }),
-      a("d2", "relire", T3(9, 9, 9, 9), { groupes: 5, retenus: 5 }, { constats_appliques: 7, oracle: "x", verdict: "PASS" }),
-      a("d2", "relire", T3(2, 2, 1, 1), { groupes: 1, retenus: 0 }, { constats_appliques: 0, oracle: "x", verdict: "FAIL" }),
-      a("d3", "concevoir", T3(1, 0, 1, 0), { groupes: 1, retenus: 1 }, null),
-      a("d5", "relire", T3(4, 4, 4, 4), { groupes: 4, retenus: 4 }, null, { objet: "recette" }),
-      { ts, geste: "relire", version_skill: "1.19.0", demande: "d9", groupes: 2, retenus: 2, ecartes: 0, graves_ecartes: 0, par_membre: { claude: {} } },
+      a("d1", T3(3, 1, 1, 0), { groupes: 1, retenus: 1 }, { seuls: 2, seuls_retenus: 1 }, lot2a(1, 0, 1, 1)),
+      a("d2", T3(9, 9, 9, 9), { groupes: 5, retenus: 5 }, { seuls: 9, seuls_retenus: 0 }, lot2a(9, 9, 0, 0)),
+      a("d2", T3(2, 2, 1, 1), { groupes: 1, retenus: 0 }, { seuls: 1, seuls_retenus: 1 }, lot2a(2, 1, 0, 0)),
+      a("d16", T3(2, 1, 0, 0), { groupes: 1, retenus: 1 }, { seuls: 1, seuls_retenus: 0 }, null, { version: "1.20.0" }),
+      { ts, geste: "relire", version_skill: "1.19.0", demande: "d17", objet: "porteur", groupes: 2, retenus: 2, ecartes: 0, graves_ecartes: 0, par_membre: { claude: {} } },
+      a("d9", T3(4, 4, 4, 4), { groupes: 4, retenus: 4 }, { seuls: 4, seuls_retenus: 0 }, lot2a(4, 4, 0, 4), { objet: "recette" }),
+      livre("d1", "relire", { appliques: 2, appliques_tiers: 2, appliques_seuls_tiers: 1 }),
+      livre("d2", "relire", { appliques: 1, appliques_tiers: 1, appliques_seuls_tiers: 1 }), livre("d2", "relire", { appliques: 1, appliques_tiers: 0, appliques_seuls_tiers: 0 }),
+      livre("d4", "concevoir", { variante_retenue: "codex" }), livre("d7", "image", { variante_retenue: "claude" }),
     ].map((l) => JSON.stringify(l)).join("\n") + "\n");
-    const b = lancer(TRIO, ["bilan", "--objet", "porteur", "--depuis", "2026-12-10"], { FORGE_UTILISATEUR_DIR: dir });
-    const S = b.j.strategies || {}, v = (s, i) => (S[s] && S[s][i] ? [S[s][i].numerateur, S[s][i].denominateur, S[s][i].valeur].join("/") : "absent");
-    ok(b.code === 0 && b.j.verdict === "PASS" && b.j.geste === "bilan" && b.j.journaux.gestes === 11 && b.j.journaux.arbitrage === 3 && b.j.journaux.lignes_illisibles.gestes === 1, `bilan : exit ${b.code} ${JSON.stringify(b.j.journaux || b.j.message)}`);
-    const attendus = { "STR-1 apport_propre": "2/3/0.67", "STR-1 apport_livre": "1/3/0.33", "STR-2 conception_aboutie": "1/2/0.5", "STR-2 image_aboutie": "1/2/0.5",
-      "STR-3 cloture": "3/4/0.75", "STR-3 duree_mediane_s": "/4/155", "STR-4 ecart_tiers": "3/6/0.5", "STR-4 graves_ecartes": "1/3/0.33" };
+    const b = lancer(TRIO, ["bilan", "--objet", "porteur", "--depuis", "2026-12-10", "--jusqua", "2026-12-18"], { FORGE_UTILISATEUR_DIR: dir });
+    const S = b.j.strategies || {}, v = (s, i) => (S[s] && S[s][i] ? [S[s][i].numerateur, S[s][i].denominateur, S[s][i].valeur].map((x) => (x !== null && typeof x === "object" ? JSON.stringify(x) : x)).join("/") : "absent");
+    const J = b.j.journaux || {};
+    ok(b.code === 0 && b.j.verdict === "PASS" && b.j.geste === "bilan" && J.gestes === 20 && J.arbitrage === 4 && J.livraisons === 4 && J.arbitrage_sans_comptes_des_tiers === 1 && J.arbitrage_sans_preuves === 1 && J.conceptions_non_jugees === 1 && J.lignes_illisibles.gestes === 1,
+      `bilan : exit ${b.code} ${JSON.stringify(b.j.journaux || b.j.message)}`);
+    ok(JSON.stringify(b.j.filtres) === JSON.stringify({ objet: "porteur", depuis: "2026-12-10", jusqua: "2026-12-18", version: null }), `filtres : ${JSON.stringify(b.j.filtres)}`);
+    const attendus = { "STR-1 apport_livre": "1/4/0.25", "STR-1 apport_propre": "2/3/0.67",
+      "STR-2 conception_utilisable": "1/3/0.33", "STR-2 variante_tiers_retenue": "1/2/0.5", "STR-2 image_aboutie": "2/3/0.67",
+      "STR-3 cloture": "3/4/0.75", "STR-3 arbitrables": "4/5/0.8", "STR-3 livraison": "2/4/0.5", "STR-3 duree_mediane_s": '/{"relire":4,"concevoir":2,"image":1}/{"relire":95,"concevoir":550,"image":85}',
+      "STR-4 ecart_tiers": "4/7/0.57", "STR-4 ecart_claude": "2/4/0.5", "STR-4 ecarts_sans_preuve": "0/3/0", "STR-4 graves_remontes": "1/2/0.5" };
     const ecarts = Object.entries(attendus).filter(([k, x]) => v(...k.split(" ")) !== x).map(([k, x]) => `${k} : ${v(...k.split(" "))} au lieu de ${x}`);
     ok(!ecarts.length, ecarts.join(" ; "));
     ok(Object.values(S).every((s) => Object.values(s).every((i) => typeof i.source === "string" && i.source)) && typeof (b.j.non_mesure || {})["STR-5"] === "string", "un indicateur sans source, ou STR-5 absent de non_mesure");
     const tout = lancer(TRIO, ["bilan"], { FORGE_UTILISATEUR_DIR: dir });
-    ok(tout.code === 0 && tout.j.journaux.arbitrage === 5 && tout.j.journaux.arbitrage_sans_comptes_des_tiers === 1, `sans filtre : ${JSON.stringify(tout.j.journaux)}`);
+    ok(tout.code === 0 && tout.j.journaux.arbitrage === 5 && tout.j.journaux.gestes === 23, `sans filtre : ${JSON.stringify(tout.j.journaux)}`);
+    // STR-5 : --version et --jusqua rejouent la mesure d'avant une évolution.
+    const v120 = lancer(TRIO, ["bilan", "--objet", "porteur", "--version", "1.20.0"], { FORGE_UTILISATEUR_DIR: dir }), avant = lancer(TRIO, ["bilan", "--objet", "porteur", "--jusqua", "2026-12-14"], { FORGE_UTILISATEUR_DIR: dir });
+    ok(v120.code === 0 && v120.j.journaux.gestes === 1 && v120.j.journaux.arbitrage === 1 && v120.j.strategies["STR-3"].cloture.valeur === 1 && avant.code === 0 && avant.j.journaux.gestes === 1 && avant.j.journaux.arbitrage === 0,
+      `--version 1.20.0 : ${JSON.stringify(v120.j.journaux)} ; --jusqua 2026-12-14 : ${JSON.stringify(avant.j.journaux)}`);
     const vide = lancer(TRIO, ["bilan"], { FORGE_UTILISATEUR_DIR: join(T, "bilan-vide") });
     ok(vide.code === 0 && vide.j.verdict === "PASS" && Object.values(vide.j.strategies).every((s) => Object.values(s).every((i) => i.valeur === null && typeof i.motif === "string" && i.motif)), `bilan vide : ${JSON.stringify(vide.j.strategies || vide.j.message).slice(0, 300)}`);
-    ok(lancer(TRIO, ["bilan", "--objet", "autre"]).code === 2 && lancer(TRIO, ["bilan", "--depuis", "18/12/2026"]).code === 2 && lancer(TRIO, ["bilan", "--travail", T]).code === 2, "un objet inconnu, une date mal formée ou une option de clore acceptés par bilan");
+    const refus = [["--objet", "autre"], ["--depuis", "18/12/2026"], ["--jusqua", "18/12/2026"], ["--depuis", "2026-12-18", "--jusqua", "2026-12-10"], ["--version", "1.22"], ["--travail", T]];
+    ok(refus.every((x) => lancer(TRIO, ["bilan", ...x]).code === 2), "un objet inconnu, une date mal formée, une période vide, une version mal formée ou une option de clore acceptés par bilan");
+  });
+  check("Changement 14 (STR-5) ROUGE→VERT : les identifiants d'indicateurs de references/CASCADE.json (formules des stratégies dont la source est trio.mjs bilan), avec les compagnons arbitrables, livraison, ecart_tiers et ecart_claude, sont exactement ceux que trio.mjs bilan rend, stratégie par stratégie ; une formule qui nomme un indicateur absent du bilan se voit", () => {
+    const cascade = JSON.parse(readFileSync(join(SKILL, "references", "CASCADE.json"), "utf8"));
+    const COMPAGNONS = { "STR-3": ["arbitrables", "livraison"], "STR-4": ["ecart_tiers", "ecart_claude"] };
+    // Un identifiant : un nom suivi de « = » (cloture =), ou un nom à tiret bas (duree_mediane_s, image_aboutie).
+    const identifiants = (formule) => [...String(formule).matchAll(/([a-z][a-z0-9]*(?:_[a-z0-9]+)*)\s*=/g)].map((m) => m[1]).concat([...String(formule).matchAll(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g)].map((m) => m[0]));
+    const attendus = (c) => Object.fromEntries(c.strategies.filter((s) => /trio\.mjs bilan/.test((s.indicateur && s.indicateur.source) || "")).map((s) => [s.id, [...new Set([...identifiants(s.indicateur.formule), ...(COMPAGNONS[s.id] || [])])].sort()]));
+    const b = lancer(TRIO, ["bilan"], { FORGE_UTILISATEUR_DIR: join(T, "bilan-cascade") });
+    const rendus = Object.fromEntries(Object.entries(b.j.strategies || {}).map(([k, x]) => [k, Object.keys(x).sort()]));
+    const ecarts = (att) => [...new Set([...Object.keys(att), ...Object.keys(rendus)])].filter((k) => JSON.stringify(att[k] || []) !== JSON.stringify(rendus[k] || [])).map((k) => `${k} : cascade ${JSON.stringify(att[k] || [])}, bilan ${JSON.stringify(rendus[k] || [])}`);
+    const reels = ecarts(attendus(cascade));
+    ok(b.code === 0 && !reels.length && Object.keys(rendus).sort().join() === "STR-1,STR-2,STR-3,STR-4", reels.join(" ; ") || `bilan : exit ${b.code} ${JSON.stringify(rendus)}`);
+    const str5 = cascade.strategies.find((s) => s.id === "STR-5");
+    ok(str5 && !/trio\.mjs bilan/.test(str5.indicateur.source) && typeof (b.j.non_mesure || {})["STR-5"] === "string", "STR-5 : sa source n'est pas le bilan, qui le dit dans non_mesure");
+    const fantome = JSON.parse(JSON.stringify(cascade)); fantome.strategies.find((s) => s.id === "STR-1").indicateur.formule += " ; indicateur_fantome = x ÷ y";
+    ok(ecarts(attendus(fantome)).some((x) => /^STR-1/.test(x) && /indicateur_fantome/.test(x)), "le comparateur ne voit pas un indicateur de la cascade absent du bilan");
   });
   check("Contrainte « aucun nom de client chez un tiers » ROUGE→VERT : un à blanc NON_VERIFIE (porte des noms sans table) ne laisse lancer aucun des 2 agents ; un lanceur seul qui rend NON_VERIFIE compte comme un agent non vérifié ; CLAUDE_SEUL en code 0, Claude fait le geste seul", () => {
     const c = nouveau("porte-non-verifiee");

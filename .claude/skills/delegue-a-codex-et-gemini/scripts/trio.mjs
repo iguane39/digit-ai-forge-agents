@@ -66,6 +66,8 @@
  *   d'arbitrage (voir la fonction `livrer`) ; la sortie de `clore` en donne la commande (`livraison`).
  * - STR-1, STR-3 (changement 6) : sans --objet, l'objet vaut non_dit (plus porteur), dit `objet_par_defaut` ; une reprise avec un autre objet est refusée ; la commande de
  *   secours de `cloture` porte --objet ; `bilan` compte `journaux.lignes_non_dit` et avertit dès qu'il y en a (le lanceur accepte aussi --objet).
+ * - STR-1 à STR-5 (changement 5) : `bilan` rend les indicateurs sous les noms de references/CASCADE.json (bilanStrategies de confronter.mjs) ; --jusqua et --version
+ *   rejouent la mesure avant et après une évolution.
  * - STR-2 (changement 9) : avec --livrables, seuls les fichiers nommés (ou leurs variantes) ressortent sous livrables/<agent>/ ; la liste autorisée s'applique avant le
  *   contrôle et la copie, et les autres fichiers écrits se listent dans agents.<agent>.fichiers_non_ressortis (masqués : l'agent les nomme).
  * - STR-2 (changement 11, incident RT-68) : concevoir --variantes <N> (avec --livrables) demande N variantes de chaque livrable, <nom>-1.<ext> … <nom>-N.<ext>, relayé au
@@ -92,8 +94,11 @@
  *   node trio.mjs livrer --travail <dossier> [--appliques <n,n,…>] [--variante A|B|C] --oracle <nom> --verdict PASS|PARTIEL|FAIL|NON_JOUE [--sortie <f>]   (lot 2a, STR-1)
  *     relire : --appliques, après clore ; concevoir et image : --variante, après confronter.mjs --variantes. Sortie {verdict, geste, travail, demande, objet, ligne, journal} ;
  *     code 2 avant clore, sur un groupe non retenu, une variante absente, un oracle en chemin ou un verdict inconnu ; code 1 quand le journal ne s'écrit pas.
- *   node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]   (STR-1 à STR-4) sortie {verdict PASS, geste, filtres, journaux, avertissements?, strategies,
- *     non_mesure} ; --objet admet aussi non_dit (lot 2a), qui retient les lignes sans objet dit.
+ *   node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--jusqua AAAA-MM-JJ] [--version x.y.z] [--sortie <f>]   (STR-1 à STR-4) sortie {verdict PASS, geste, filtres,
+ *     journaux, avertissements?, strategies, non_mesure} ; --objet admet aussi non_dit (lot 2a), qui retient les lignes sans objet dit. Lot 2a (changement 5) : les
+ *     indicateurs portent les noms de references/CASCADE.json (STR-1 apport_livre, apport_propre ; STR-2 conception_utilisable, variante_tiers_retenue, image_aboutie ;
+ *     STR-3 cloture, arbitrables, livraison, duree_mediane_s par geste ; STR-4 ecart_tiers, ecart_claude, ecarts_sans_preuve, graves_remontes) ; --jusqua (le jour
+ *     compris) et --version (version_skill des lignes) rejouent les indicateurs avant et après une évolution (STR-5).
  * Sortie : {verdict, geste, travail, objet, objet_par_defaut?, agents: {codex, antigravity}, croisement, annonce, arbitrer?, consigne}
  *   croisement (relire --json) : {vu_par_1, vu_par_2, constats_total, sources} ; (concevoir, image) : {livrables}.
  *   agents.<agent> : verdict, statut, motif, erreur_fin, message, avertissement, alerte_noms, essais, relance, reprise, livrables,
@@ -152,7 +157,7 @@ const refus = (message) => fin("REFUS", { message }, 2);
 // Lot 1 du challenge ISTO (1.20.0) : 2 sous-gestes sans agent, chacun avec ses seules options. `clore` (STR-3) clôt l'arbitrage d'une demande sans commande à
 // recopier : l'état donne la demande et l'objet, la clôture faite, la sortie rend la révélation. `bilan` (STR-1 à STR-4) rend les indicateurs de la cascade.
 async function sousGeste() {
-  const opts = {}, connues = geste === "clore" ? ["--travail", "--arbitrage", "--sortie"] : geste === "livrer" ? ["--travail", "--appliques", "--variante", "--oracle", "--verdict", "--sortie"] : ["--objet", "--depuis", "--sortie"];
+  const opts = {}, connues = geste === "clore" ? ["--travail", "--arbitrage", "--sortie"] : geste === "livrer" ? ["--travail", "--appliques", "--variante", "--oracle", "--verdict", "--sortie"] : ["--objet", "--depuis", "--jusqua", "--version", "--sortie"];
   for (let i = 0; i < reste.length; i += 2) {
     if (!connues.includes(reste[i])) refus(`option inconnue avec ${geste} : ${reste[i]} (attendues : ${connues.join(", ")})`);
     if (reste[i + 1] === undefined || reste[i + 1].startsWith("--")) refus(`${reste[i]} attend une valeur`);
@@ -162,14 +167,19 @@ async function sousGeste() {
   sortieDemandee = opts["--sortie"] ? resolve(opts["--sortie"]) : null;
   if (geste === "bilan") {
     if (opts["--objet"] !== undefined && !OBJETS_JOURNAL.includes(opts["--objet"])) refus(`--objet : ${OBJETS_JOURNAL.join(", ")} est attendu`);
-    if (opts["--depuis"] !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(opts["--depuis"]) || !Number.isFinite(Date.parse(`${opts["--depuis"]}T00:00:00`)))) refus("--depuis : une date AAAA-MM-JJ est attendue");
+    const date = (k) => opts[k] === undefined || (/^\d{4}-\d{2}-\d{2}$/.test(opts[k]) && Number.isFinite(Date.parse(`${opts[k]}T00:00:00`)));
+    if (!date("--depuis")) refus("--depuis : une date AAAA-MM-JJ est attendue");
+    // Lot 2a du challenge ISTO (STR-5, changement 5) : --jusqua (le jour donné compris) et --version x.y.z rejouent les indicateurs avant et après une évolution.
+    if (!date("--jusqua")) refus("--jusqua : une date AAAA-MM-JJ est attendue, le dernier jour compris");
+    if (opts["--depuis"] !== undefined && opts["--jusqua"] !== undefined && opts["--jusqua"] < opts["--depuis"]) refus("--jusqua précède --depuis : la période est vide");
+    if (opts["--version"] !== undefined && !/^\d+\.\d+\.\d+$/.test(opts["--version"])) refus("--version : une version x.y.z du skill est attendue (version_skill des journaux)");
     const lire = (f) => {
       const lignes = []; let illisibles = 0;
       if (existsSync(f)) for (const l of readFileSync(f, "utf8").split("\n").filter((x) => x.trim())) { try { lignes.push(JSON.parse(l)); } catch { illisibles++; } }
       return { lignes, illisibles };
     };
     const g = lire(journalGestes()), a = lire(journalArbitrage());
-    const b = bilanStrategies(g.lignes, a.lignes, { objet: opts["--objet"] || null, depuis: opts["--depuis"] || null });
+    const b = bilanStrategies(g.lignes, a.lignes, { objet: opts["--objet"] || null, depuis: opts["--depuis"] || null, jusqua: opts["--jusqua"] || null, version: opts["--version"] || null });
     fin("PASS", { ...b, journaux: { ...b.journaux, lignes_illisibles: { gestes: g.illisibles, arbitrage: a.illisibles }, fichiers: { gestes: journalGestes(), arbitrage: journalArbitrage() } } }, 0);
   }
   if (geste === "livrer") await livrer(opts);

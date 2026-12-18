@@ -475,3 +475,34 @@ gardée pour `PARTIEL` ; dans `SKILL.md`, la ligne du journal des gestes (détai
 compte des livrables (portée par la description), retirées pour tenir sous 12 000 octets. Les recettes qui attendaient l'envoi sans
 table changent et le disent : `self-test.mjs` (TF-2989, TF-2908), `recette-lancement.mjs` (T6, TF-3253, T15, T19),
 `recette-integration.mjs` (V7, sur une porte `PARTIEL`).
+
+## Version 1.22.0 : des indicateurs qui mesurent l'effet, une conception utilisable (lot 2a du challenge ISTO, 18/12/2026)
+
+Les boucles 2 et 3 du challenge ISTO ont joué le test rétro sur la consigne puis sur le code du lot 1 (1.20.0). Leurs constats
+convergent : les indicateurs du lot 1 pouvaient monter sans que l'effet existe, ou rester figés quand il existait, et la conception
+ressortait des pages sans jugement. Chaque changement nomme la stratégie ou la contrainte de `references/CASCADE.json` qu'il sert.
+
+- **STR-3 et STR-4, l'arbitrage.** `rejoint: <n>` fond le même défaut vu sous 2 titres ; un groupe écarté porte sa `preuve`
+  (15 caractères au moins, sans emplacement entre chevrons) ; un grave d'un tiers écarté ou déclassé dit `remonte` ; la ligne garde
+  la gravité déclarée par les tiers à côté de la recomptée. `trio.mjs clore` ne révèle qu'après la ligne écrite et la clôture gardée
+  dans `trio-etat.json`, sans doubler la ligne quand il se rejoue.
+- **STR-1, la livraison.** `trio.mjs livrer` écrit une ligne `type: "livraison"` après la correction du livrable et le jugement de
+  son oracle : les groupes appliqués, ceux des tiers, ceux des seuls tiers, ou la variante retenue en conception et en image.
+- **STR-1 et STR-3, l'objet dit.** Sans `--objet`, une demande vaut `non_dit` (plus `porteur`) ; le bilan le compte et avertit.
+- **STR-3, rien à clore sans retour.** Ni confrontation ni clôture quand aucun tiers n'a rendu PASS ou PARTIEL.
+- **STR-2, la conception.** Les oracles de design jugent toute page qui ressort, PARTIEL compris ; une page n'est PASS que si chaque
+  oracle applicable rend PASS (`NON_JOUE` sinon). Avec `--livrables`, seuls les fichiers nommés ressortent. `--variantes <N>` demande
+  N variantes de chaque livrable (incident RT-68) et la sortie porte `compte` {attendu, livre}, Claude compris avec
+  `--livrables-claude`. Le délai de concevoir passe à 900 s, en essai. Un compte rendu `--json` rendu en prose rend PARTIEL (TF-3275).
+- **Contrainte C-2, rien d'invérifié ne part.** Un binaire qui n'est pas une image, ou un fichier de plus de 5 Mo, est retiré de la
+  copie envoyée et listé (`retires_non_verifies`) ; les contrôles jugent la vue réduite. `transcrire` envoie toujours son audio.
+- **STR-1 à STR-5, le bilan aligné sur la cascade.** `trio.mjs bilan` rend `apport_livre` et `apport_propre`, `conception_utilisable`,
+  `variante_tiers_retenue` et `image_aboutie`, `cloture`, `arbitrables`, `livraison` et `duree_mediane_s` par geste, `ecart_tiers`,
+  `ecart_claude`, `ecarts_sans_preuve` et `graves_remontes` ; `--jusqua` et `--version` rejouent la mesure avant et après une
+  évolution. Un cas de `recette-trio.mjs` compare ces noms à ceux de `CASCADE.json`.
+
+Retraits : `conception_aboutie` et `graves_ecartes` du bilan, remplacés par les indicateurs que la cascade nomme ; le défaut
+`porteur` de `--objet` ; le PASS d'une page jugée par un seul oracle ; le PASS d'une conception au compte rendu illisible ; l'envoi
+d'un binaire non image ou d'un fichier de plus de 5 Mo. Les recettes qui attendaient ces comportements changent et le disent :
+`recette-lancement.mjs` (T6, T12, T17), `recette-verdicts.mjs` (T18, V3, V7, V20), `recette-integration.mjs` (T1, V7, STR-3),
+`recette-trio.mjs` (bilan), `self-test.mjs` (TF-3135).

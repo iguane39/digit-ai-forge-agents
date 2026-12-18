@@ -690,27 +690,47 @@ export function bilanArbitrage(lignes) {
 }
 
 /**
- * Lot 1 du challenge ISTO (1.20.0) : les indicateurs des stratégies STR-1 à STR-4 de la cascade du Trio (references/CASCADE.json), lus dans le journal des gestes
- * (`gestes`) et le journal d'arbitrage (`arbitrages`) ; STR-5 se lit dans les revues (`non_mesure`). Chaque indicateur rend { numerateur, denominateur, valeur,
- * source } ; sans ligne, `valeur` null et un `motif`, jamais une erreur. Filtres : `objet` (une valeur de OBJETS_JOURNAL : une ligne d'un autre objet est écartée ; lot 2a,
- * une ligne sans objet se lit non_dit) et `depuis` (AAAA-MM-JJ, minuit à l'heure du poste). Lot 2a : `journaux.lignes_non_dit` compte les lignes de la période sans objet
- * dit, quel que soit le filtre, et `avertissements` le dit dès qu'il y en a une. Une demande close une seconde fois ne compte qu'une fois : sa dernière ligne d'arbitrage l'emporte.
- * Les demandes du Trio sont celles de relire, concevoir et image ; une transcription (Gemini seul) n'en est pas une. Une ligne d'arbitrage d'avant la 1.20.0, sans
- * `tiers` ni `tiers_seuls`, ne se compte pas dans `apport_propre` ni dans STR-4 (`journaux.arbitrage_sans_comptes_des_tiers`). Non jugé : une demande close dont les
- * gestes ne sont pas au journal (journal coupé), qui n'entre pas dans `cloture`.
+ * Lot 1 du challenge ISTO (1.20.0), aligné sur la cascade au lot 2a (STR-1 à STR-5, changement 5) : les indicateurs des stratégies STR-1 à STR-4 de
+ * references/CASCADE.json, sous les noms de la cascade, lus dans le journal des gestes (`gestes`) et le journal d'arbitrage (`arbitrages`) ; STR-5 se lit dans les
+ * revues (`non_mesure`). Chaque indicateur rend { numerateur, denominateur, valeur, source } ; sans ligne, `valeur` null et un `motif`, jamais une erreur.
+ * Filtres : `objet` (une valeur de OBJETS_JOURNAL ; une ligne sans objet se lit non_dit), `depuis` et `jusqua` (AAAA-MM-JJ, de minuit à minuit à l'heure du poste, bornes
+ * comprises), `version` (x.y.z : les seules lignes que cette version du skill a écrites, `version_skill`) ; `jusqua` et `version` rejouent les indicateurs avant et
+ * après une évolution (STR-5). `journaux.lignes_non_dit` compte les lignes de la période sans objet dit, quel que soit --objet, et `avertissements` le dit.
+ * - STR-1 : apport_livre = demandes closes dont la dernière livraison (`type: "livraison"`, trio.mjs livrer) porte appliques_seuls_tiers > 0 et le verdict PASS ÷ demandes
+ *   closes ; apport_propre = demandes closes dont un groupe vu par les seuls tiers est retenu ÷ demandes closes aux comptes des tiers (lignes de la 1.20.0 et après).
+ * - STR-2 : par demande et agent, le dernier essai d'un geste lancé (PASS, PARTIEL ou FAIL ; une ligne sans demande compte seule). conception_utilisable = conceptions au
+ *   compte atteint (livrables_livres ≥ livrables_attendus, ou un livrable au moins sans compte attendu) et aux oracles de design en PASS ÷ conceptions lancées ; une
+ *   ligne sans oracles_design (avant le lot 2a) ne se juge pas (`journaux.conceptions_non_jugees`). variante_tiers_retenue = livraisons de concevoir et d'image (la
+ *   dernière par demande) dont la variante retenue vient d'un tiers ÷ ces livraisons. image_aboutie = images PASS ou PARTIEL avec un fichier écrit ÷ images lancées.
+ * - STR-3 : cloture = demandes relire closes ÷ demandes relire où un agent a rendu PASS ou PARTIEL (son dernier essai) ; arbitrables = ces demandes ÷ demandes relire
+ *   lancées ; livraison = demandes relire closes livrées ÷ demandes relire closes ; duree_mediane_s par geste, sur les seules demandes abouties (un agent en PASS ou
+ *   PARTIEL à son dernier essai, avec un fichier écrit en concevoir et en image) : par demande, la plus longue somme des duree_s d'un agent, puis la médiane.
+ * - STR-4 : ecart_tiers = groupes vus par un tiers et écartés ÷ groupes vus par un tiers ; ecart_claude = groupes vus par Claude seul et écartés ÷ groupes vus par
+ *   Claude seul ; ecarts_sans_preuve = groupes vus par un tiers, écartés sans preuve ÷ écartés, sur les lignes du lot 2a (0 par construction : la clôture refuse un
+ *   écart sans preuve ; une ligne d'avant ne porte pas tiers_ecartes_prouves, `journaux.arbitrage_sans_preuves`) ; graves_remontes = graves déclarés par un tiers,
+ *   écartés ou déclassés, remontés au porteur ÷ (graves_tiers_ecartes + graves_tiers_declasses), sur les lignes du lot 2a.
+ * Une demande close une seconde fois ne compte qu'une fois : sa dernière ligne d'arbitrage l'emporte ; de même pour sa livraison. Les demandes du Trio sont celles de
+ * relire, concevoir et image ; une transcription (Gemini seul) n'en est pas une. Non jugé : une demande close dont les gestes ne sont pas au journal (journal coupé),
+ * une demande lancée par une version et close par une autre (--version les sépare), que le livrable ait pris les groupes que la livraison déclare.
  */
-export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = null } = {}) {
+export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = null, jusqua = null, version = null } = {}) {
   const borne = depuis ? Date.parse(`${depuis}T00:00:00`) : null;
+  // Lot 2a (changement 5) : --jusqua garde le jour donné entier (jusqu'au minuit suivant, à l'heure du poste) ; --version, les lignes de cette version seule.
+  const fin = jusqua ? (() => { const d = new Date(`${jusqua}T00:00:00`); d.setDate(d.getDate() + 1); return d.getTime(); })() : null;
   // Lot 2a (changement 6) : une ligne sans objet, ou d'un objet inconnu, se lit non_dit ; --objet non_dit la retient, tout autre objet l'écarte.
   const objetDe = (l) => (OBJETS.includes(l.objet) ? l.objet : OBJET_NON_DIT);
-  const dansLaPeriode = (l) => l !== null && typeof l === "object" && !Array.isArray(l) && (borne === null || Date.parse(l.ts) >= borne);
+  const dansLaPeriode = (l) => l !== null && typeof l === "object" && !Array.isArray(l) && (borne === null || Date.parse(l.ts) >= borne) && (fin === null || Date.parse(l.ts) < fin)
+    && (version === null || l.version_skill === version);
   const garde = (l) => dansLaPeriode(l) && (!objet || objetDe(l) === objet);
   const G = gestes.filter((l) => garde(l) && GESTES_JOURNAL.includes(l.geste));
   // Les lignes de la période dont l'objet n'est pas dit, quel que soit le filtre --objet : le bilan les compte et avertit (elles peuvent porter le travail du porteur).
   const nonDit = { gestes: gestes.filter((l) => dansLaPeriode(l) && GESTES_JOURNAL.includes(l.geste) && objetDe(l) === OBJET_NON_DIT).length,
     arbitrage: arbitrages.filter((l) => dansLaPeriode(l) && GESTES_JOURNAL.includes(l.geste) && objetDe(l) === OBJET_NON_DIT).length };
-  const parDemande = new Map(), sansDemande = [];
-  for (const l of arbitrages.filter((x) => garde(x) && GESTES_JOURNAL.includes(x.geste) && x.par_membre && typeof x.par_membre === "object")) {
+  // Les clôtures (lignes d'arbitrage, la dernière par demande) et les livraisons (lot 2a, changement 4 : `type: "livraison"`, la dernière par demande).
+  const parDemande = new Map(), sansDemande = [], livraisons = new Map();
+  for (const l of arbitrages.filter((x) => garde(x) && GESTES_JOURNAL.includes(x.geste))) {
+    if (l.type === "livraison") { if (typeof l.demande === "string" && l.demande) livraisons.set(l.demande, l); continue; }
+    if (l.type !== undefined || !l.par_membre || typeof l.par_membre !== "object") continue;
     if (typeof l.demande === "string" && l.demande) parDemande.set(l.demande, l); else sansDemande.push(l);
   }
   const A = [...parDemande.values(), ...sansDemande];
@@ -718,49 +738,96 @@ export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = nul
   const indicateur = (numerateur, denominateur, source, motif) => (denominateur
     ? { numerateur, denominateur, valeur: Math.round((100 * numerateur) / denominateur) / 100, source }
     : { numerateur, denominateur, valeur: null, source, motif });
-  // STR-1 : l'apport propre des tiers (un constat que les seuls tiers ont vu, retenu) et ce que le livrable remis en a pris (livraison déclarée, oracle PASS).
-  const avecTiers = A.filter((l) => l.tiers && typeof l.tiers === "object" && l.tiers_seuls && typeof l.tiers_seuls === "object");
-  const sansClose = "aucune demande close au journal d'arbitrage (trio.mjs clore)";
-  const apportPropre = indicateur(avecTiers.filter((l) => nombre(l.tiers_seuls.retenus) > 0).length, avecTiers.length,
-    "journal d'arbitrage : demandes closes dont un groupe vu par les seuls tiers est retenu (tiers_seuls.retenus > 0) / demandes closes", sansClose);
-  const apportLivre = indicateur(A.filter((l) => l.livraison && nombre(l.livraison.constats_appliques) > 0 && l.livraison.verdict === "PASS").length, A.length,
-    "journal d'arbitrage : demandes closes dont livraison.constats_appliques > 0 et livraison.verdict PASS / demandes closes", sansClose);
-  // STR-2 : un geste de conception ou d'image lancé (PASS, PARTIEL ou FAIL ; un refus, un agent absent ou non vérifié n'est pas lancé) rend-il un livrable ?
-  const abouti = (g) => {
-    const lances = G.filter((l) => l.geste === g && ["PASS", "PARTIEL", "FAIL"].includes(l.verdict));
-    return indicateur(lances.filter((l) => l.verdict !== "FAIL" && nombre(l.fichiers_ecrits) > 0).length, lances.length,
-      `journal des gestes : gestes ${g} PASS ou PARTIEL avec au moins un fichier écrit / gestes ${g} lancés (PASS, PARTIEL, FAIL), un essai par ligne`, `aucun geste ${g} lancé au journal des gestes`);
+  const lance = (l) => ["PASS", "PARTIEL", "FAIL"].includes(l.verdict);
+  /** Par demande, le dernier essai de chaque agent d'un geste lancé : Map demande → Map agent → ligne ; une ligne sans demande forme sa propre demande (`sans_demande`). */
+  const derniersEssais = (geste) => {
+    const m = new Map();
+    G.forEach((l, i) => {
+      if (l.geste !== geste || !lance(l)) return;
+      const avecDemande = typeof l.demande === "string" && !!l.demande, cle = avecDemande ? l.demande : `\u0000ligne-${i}`;
+      const d = m.get(cle) || Object.assign(new Map(), { sans_demande: !avecDemande }), agent = typeof l.agent === "string" ? l.agent : "?";
+      if (!d.has(agent) || nombre(l.essai) >= nombre(d.get(agent).essai)) d.set(agent, l);
+      m.set(cle, d);
+    });
+    return m;
   };
-  // STR-3 : une demande du Trio se clôt-elle, et en combien de temps d'agent ? Par demande, la plus longue somme des durées d'un agent (ses essais bout à bout).
-  // Une demande est lancée quand un agent au moins l'a reçue (PASS, PARTIEL ou FAIL, comme STR-2) : un refus, un agent absent ou non vérifié n'a rien lancé.
-  const demandes = new Map();
-  for (const l of G) {
-    if (l.geste === "transcrire" || typeof l.demande !== "string" || !l.demande || !["PASS", "PARTIEL", "FAIL"].includes(l.verdict)) continue;
-    const d = demandes.get(l.demande) || new Map(), cle = typeof l.agent === "string" ? l.agent : "?";
-    d.set(cle, (d.get(cle) || 0) + nombre(l.duree_s));
-    demandes.set(l.demande, d);
+  const sansClose = "aucune demande close au journal d'arbitrage (trio.mjs clore)";
+  // STR-1 : l'apport propre des tiers (un constat que les seuls tiers ont vu, retenu) et ce que le livrable remis en a pris (livraison avec un groupe des seuls tiers, oracle PASS).
+  const avecTiers = A.filter((l) => l.tiers && typeof l.tiers === "object" && l.tiers_seuls && typeof l.tiers_seuls === "object");
+  const apportLivre = indicateur([...parDemande.keys()].filter((d) => { const v = livraisons.get(d); return v && v.geste === "relire" && nombre(v.appliques_seuls_tiers) > 0 && v.verdict === "PASS"; }).length, A.length,
+    "journal d'arbitrage : demandes closes dont la dernière livraison (trio.mjs livrer) porte appliques_seuls_tiers > 0 et le verdict PASS / demandes closes", sansClose);
+  const apportPropre = indicateur(avecTiers.filter((l) => nombre(l.tiers_seuls.retenus) > 0).length, avecTiers.length,
+    "journal d'arbitrage : demandes closes dont un groupe vu par les seuls tiers est retenu (tiers_seuls.retenus > 0) / demandes closes aux comptes des tiers", sansClose);
+  // STR-2 : des variantes utilisables, au compte attendu et jugées par les oracles de design ; la variante d'un tiers retenue ; une image rendue.
+  const conceptions = [...derniersEssais("concevoir").values()].flatMap((d) => [...d.values()]);
+  const jugees = conceptions.filter((l) => typeof l.oracles_design === "string");
+  const compteAtteint = (l) => (l.livrables_attendus === null || l.livrables_attendus === undefined ? nombre(l.livrables_livres) > 0 : nombre(l.livrables_attendus) > 0 && nombre(l.livrables_livres) >= nombre(l.livrables_attendus));
+  const conceptionUtilisable = indicateur(jugees.filter((l) => compteAtteint(l) && l.oracles_design === "PASS").length, jugees.length,
+    "journal des gestes : par demande et agent, dernier essai de concevoir lancé au compte atteint (livrables_livres ≥ livrables_attendus) et aux oracles de design en PASS / ces derniers essais (avec oracles_design, lot 2a)",
+    "aucune conception lancée au journal des gestes avec son compte et le verdict des oracles de design (lot 2a)");
+  const aVariante = [...livraisons.values()].filter((l) => ["concevoir", "image"].includes(l.geste) && SOURCES.includes(l.variante_retenue));
+  const varianteTiersRetenue = indicateur(aVariante.filter((l) => l.variante_retenue !== "claude").length, aVariante.length,
+    "journal d'arbitrage : livraisons de concevoir et d'image (trio.mjs livrer --variante, la dernière par demande) dont la variante retenue vient d'un tiers / ces livraisons", "aucune variante retenue au journal d'arbitrage (trio.mjs livrer --variante)");
+  const images = [...derniersEssais("image").values()].flatMap((d) => [...d.values()]);
+  const imageAboutie = indicateur(images.filter((l) => l.verdict !== "FAIL" && nombre(l.fichiers_ecrits) > 0).length, images.length,
+    "journal des gestes : par demande et agent, dernier essai d'image lancé, PASS ou PARTIEL avec au moins un fichier écrit / ces derniers essais", "aucun geste image lancé au journal des gestes");
+  // STR-3 : une demande de relecture se clôt-elle, est-elle livrée, et en combien de temps d'agent ? Une demande est lancée quand un agent au moins l'a reçue ; elle est
+  // arbitrable quand le dernier essai d'un agent rend PASS ou PARTIEL (la clôture ne se joue que là, changement 7).
+  const relectures = [...derniersEssais("relire").entries()].filter(([, d]) => !d.sans_demande);
+  const arbitrablesR = relectures.filter(([, d]) => [...d.values()].some((l) => ["PASS", "PARTIEL"].includes(l.verdict))).map(([k]) => k);
+  const sansRelire = "aucune demande relire du Trio (identifiant de demande posé par trio.mjs) au journal des gestes";
+  const cloture = indicateur(arbitrablesR.filter((d) => parDemande.has(d)).length, arbitrablesR.length,
+    "demandes relire du journal des gestes au retour arbitrable qui ont une ligne au journal d'arbitrage / demandes relire où le dernier essai d'un agent rend PASS ou PARTIEL", sansRelire);
+  const arbitrables = indicateur(arbitrablesR.length, relectures.length, "journal des gestes : demandes relire où le dernier essai d'un agent rend PASS ou PARTIEL / demandes relire lancées (un agent en PASS, PARTIEL ou FAIL)", sansRelire);
+  const closesR = [...parDemande.entries()].filter(([, l]) => l.geste === "relire").map(([d]) => d);
+  const livraison = indicateur(closesR.filter((d) => livraisons.has(d)).length, closesR.length, "journal d'arbitrage : demandes relire closes avec une ligne de livraison (trio.mjs livrer) / demandes relire closes", "aucune demande relire close au journal d'arbitrage (trio.mjs clore)");
+  const medianes = {}, nombres = {};
+  for (const g of ["relire", "concevoir", "image"]) {
+    const sommes = new Map();
+    for (const l of G) {
+      if (l.geste !== g || typeof l.demande !== "string" || !l.demande || !lance(l)) continue;
+      const d = sommes.get(l.demande) || new Map(), cle = typeof l.agent === "string" ? l.agent : "?";
+      d.set(cle, (d.get(cle) || 0) + nombre(l.duree_s));
+      sommes.set(l.demande, d);
+    }
+    const derniers = derniersEssais(g);
+    const aboutie = (demande) => [...(derniers.get(demande) || new Map()).values()].some((l) => ["PASS", "PARTIEL"].includes(l.verdict) && (g === "relire" || nombre(l.fichiers_ecrits) > 0));
+    const durees = [...sommes.entries()].filter(([d]) => aboutie(d)).map(([, d]) => Math.max(...d.values())).sort((x, y) => x - y);
+    nombres[g] = durees.length;
+    medianes[g] = durees.length ? (durees.length % 2 ? durees[(durees.length - 1) / 2] : (durees[durees.length / 2 - 1] + durees[durees.length / 2]) / 2) : null;
   }
-  const closes = [...demandes.keys()].filter((d) => parDemande.has(d)).length;
-  const durees = [...demandes.values()].map((d) => Math.max(...d.values())).sort((x, y) => x - y);
-  const mediane = durees.length ? (durees.length % 2 ? durees[(durees.length - 1) / 2] : (durees[durees.length / 2 - 1] + durees[durees.length / 2]) / 2) : null;
-  const sansDemandeGestes = "aucune demande du Trio (relire, concevoir, image, identifiant de demande posé par trio.mjs) au journal des gestes";
-  const cloture = indicateur(closes, demandes.size, "demandes du journal des gestes qui ont une ligne au journal d'arbitrage / demandes du journal des gestes (identifiant demande)", sansDemandeGestes);
-  const dureeMediane = { numerateur: null, denominateur: durees.length, valeur: mediane, source: "journal des gestes : par demande, la plus longue somme des duree_s d'un agent, puis la médiane, en secondes", ...(durees.length ? {} : { motif: sansDemandeGestes }) };
-  // STR-4 : Claude écarte-t-il les constats des tiers, et leurs graves ?
+  const avecDurees = Object.values(nombres).some((n) => n > 0);
+  const dureeMediane = { numerateur: null, denominateur: nombres, valeur: avecDurees ? medianes : null,
+    source: "journal des gestes : par geste (relire, concevoir, image), sur les seules demandes abouties (un agent en PASS ou PARTIEL à son dernier essai, un fichier écrit en concevoir et en image), par demande la plus longue somme des duree_s d'un agent, puis la médiane, en secondes",
+    ...(avecDurees ? {} : { motif: "aucune demande aboutie du Trio (relire, concevoir, image, identifiant de demande posé par trio.mjs) au journal des gestes" }) };
+  // STR-4 : Claude écarte-t-il sans preuve les constats des tiers, et leurs graves ? Écarte-t-il aussi les siens (le biais de l'auteur se lit à côté) ?
   const somme = (k) => avecTiers.reduce((s, l) => s + nombre(l.tiers[k]), 0);
   const ecartTiers = indicateur(somme("ecartes"), somme("groupes"), "journal d'arbitrage : groupes vus par un tiers au moins et écartés / groupes vus par un tiers au moins (tiers)", "aucun constat des tiers arbitré au journal d'arbitrage");
-  const gravesEcartes = indicateur(somme("graves_ecartes"), somme("graves"), "journal d'arbitrage : groupes graves vus par un tiers au moins et écartés / groupes graves vus par un tiers au moins (tiers)", "aucun constat grave des tiers arbitré au journal d'arbitrage");
+  const deClaude = A.filter((l) => l.par_membre.claude && typeof l.par_membre.claude === "object");
+  const propres = deClaude.reduce((s, l) => s + nombre(l.par_membre.claude.seuls), 0);
+  const ecartClaude = indicateur(propres - deClaude.reduce((s, l) => s + nombre(l.par_membre.claude.seuls_retenus), 0), propres,
+    "journal d'arbitrage : groupes vus par Claude seul et écartés / groupes vus par Claude seul (par_membre.claude : seuls moins seuls_retenus, sur seuls)", "aucun constat propre à Claude arbitré au journal d'arbitrage");
+  const avecPreuves = avecTiers.filter((l) => Number.isFinite(l.tiers_ecartes_prouves));
+  const ecartesLot2a = avecPreuves.reduce((s, l) => s + nombre(l.tiers.ecartes), 0);
+  const ecartsSansPreuve = indicateur(ecartesLot2a - avecPreuves.reduce((s, l) => s + Math.min(nombre(l.tiers_ecartes_prouves), nombre(l.tiers.ecartes)), 0), ecartesLot2a,
+    "journal d'arbitrage, lignes du lot 2a : groupes vus par un tiers et écartés sans preuve / groupes vus par un tiers et écartés (tiers.ecartes moins tiers_ecartes_prouves) ; 0 par construction, la clôture refusant un écart sans preuve",
+    "aucun constat des tiers écarté au journal d'arbitrage depuis le lot 2a (une ligne d'avant ne dit pas ses preuves)");
+  const avecGraves = A.filter((l) => Number.isFinite(l.graves_tiers_ecartes) || Number.isFinite(l.graves_tiers_declasses));
+  const gravesRemontes = indicateur(avecGraves.reduce((s, l) => s + nombre(l.graves_remontes), 0), avecGraves.reduce((s, l) => s + nombre(l.graves_tiers_ecartes) + nombre(l.graves_tiers_declasses), 0),
+    "journal d'arbitrage, lignes du lot 2a : graves déclarés par un tiers, écartés ou déclassés par Claude, et remontés au porteur (graves_remontes) / graves_tiers_ecartes + graves_tiers_declasses",
+    "aucun grave d'un tiers écarté ni déclassé au journal d'arbitrage depuis le lot 2a");
   return {
-    filtres: { objet, depuis },
-    journaux: { gestes: G.length, arbitrage: A.length, arbitrage_sans_comptes_des_tiers: A.length - avecTiers.length, lignes_non_dit: nonDit },
+    filtres: { objet, depuis, jusqua, version },
+    journaux: { gestes: G.length, arbitrage: A.length, livraisons: livraisons.size, arbitrage_sans_comptes_des_tiers: A.length - avecTiers.length, arbitrage_sans_preuves: avecTiers.length - avecPreuves.length,
+      conceptions_non_jugees: conceptions.length - jugees.length, lignes_non_dit: nonDit },
     ...(nonDit.gestes + nonDit.arbitrage ? { avertissements: [`${nonDit.gestes + nonDit.arbitrage} ligne(s) de la période sans objet dit (non_dit : ${nonDit.gestes} au journal des gestes, ${nonDit.arbitrage} au journal d'arbitrage) : elles ne comptent sous aucun objet dit ; une demande se lance avec --objet porteur, challenge, banc ou recette`] } : {}),
     strategies: {
-      "STR-1": { apport_propre: apportPropre, apport_livre: apportLivre },
-      "STR-2": { conception_aboutie: abouti("concevoir"), image_aboutie: abouti("image") },
-      "STR-3": { cloture, duree_mediane_s: dureeMediane },
-      "STR-4": { ecart_tiers: ecartTiers, graves_ecartes: gravesEcartes },
+      "STR-1": { apport_livre: apportLivre, apport_propre: apportPropre },
+      "STR-2": { conception_utilisable: conceptionUtilisable, variante_tiers_retenue: varianteTiersRetenue, image_aboutie: imageAboutie },
+      "STR-3": { cloture, arbitrables, livraison, duree_mediane_s: dureeMediane },
+      "STR-4": { ecart_tiers: ecartTiers, ecart_claude: ecartClaude, ecarts_sans_preuve: ecartsSansPreuve, graves_remontes: gravesRemontes },
     },
-    non_mesure: { "STR-5": "évolution prouvée : chaque évolution du Trio a un effet mesuré et chaque challenge dit ses retraits ; elle se lit dans les revues (historique.md, revues du pilot), aucun journal ne la porte" },
+    non_mesure: { "STR-5": "évolution prouvée : chaque évolution du Trio a un effet mesuré et chaque challenge dit ses retraits ; elle se lit dans les revues (historique.md, revues du pilot), aucun journal ne la porte ; trio.mjs bilan --jusqua et --version en rejouent les indicateurs avant et après" },
   };
 }
 

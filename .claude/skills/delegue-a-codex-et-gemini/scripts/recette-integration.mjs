@@ -747,7 +747,7 @@ check("T16 ROUGE→VERT : concevoir et image, 2 agents : les 2 contrôles ne se 
 }
 
 // ——— Lot 1 du challenge ISTO (1.20.0) : le parcours en 2 commandes contre le vrai lanceur (STR-3), puis le bilan qui le lit (STR-1 à STR-4) ———
-check("STR-3 ROUGE→VERT : relire --reponse-claude enchaîne la confrontation contre le vrai lanceur ; Claude écrit l'arbitrage où arbitrer le dit, commande_clore le clôt (demande et objet dans la ligne, la même demande que les 2 lignes du journal des gestes) ; bilan --objet recette compte la demande close et la livraison", () => {
+check("STR-3 ROUGE→VERT, mis à jour par les changements 4 et 5 du lot 2a : relire --reponse-claude enchaîne la confrontation contre le vrai lanceur ; Claude écrit l'arbitrage où arbitrer le dit, commande_clore le clôt (demande et objet dans la ligne, la même demande que les 2 lignes du journal des gestes) ; trio.mjs livrer applique un groupe des seuls tiers ; bilan --objet recette compte la demande close, arbitrable et livrée", () => {
   const p = poste({ env: { AGENT_TIERS_JOURNAL: null } });
   const claude = join(p.H, "claude-parcours.json");
   writeFileSync(claude, JSON.stringify({ propositions: [{ titre: "La règle de relecture à charge reste vague", gravite: "majeur", fichier: "doc.md", ligne: 3, extrait: LIGNES_DOC[2] }] }));
@@ -762,10 +762,15 @@ check("STR-3 ROUGE→VERT : relire --reponse-claude enchaîne la confrontation c
   ok(c.status === 0 && j.verdict === "PASS" && j.ligne && j.ligne.demande === demande && j.ligne.objet === "recette" && j.correspondance && j.revelation && j.revelation.agents, `clore : exit ${c.status} ${String(c.stdout).slice(0, 300)}`);
   const gestes = p.journal().filter((g) => g.geste === "relire");
   ok(gestes.length === 2 && gestes.every((g) => g.demande === demande && g.objet === "recette"), `journal des gestes : ${JSON.stringify(gestes.map((g) => [g.demande, g.objet]))}`);
+  // Lot 2a du challenge ISTO (STR-1, changements 4 et 5) : l'apport livré se lit dans la ligne de livraison (trio.mjs livrer), qui applique un groupe vu par les seuls tiers.
+  const seulTiers = (j.groupes_retenus || []).find((x) => Array.isArray(x.sources) && !x.sources.includes("claude"));
+  ok(seulTiers, `aucun groupe retenu vu par les seuls tiers : ${JSON.stringify(j.groupes_retenus)}`);
+  const lv = p.lancer(TRIO, ["livrer", "--travail", p.travail, "--appliques", String(seulTiers.n), "--oracle", "oracle-synthese", "--verdict", "PASS"]);
+  ok(lv.code === 0 && lv.j.ligne && lv.j.ligne.appliques_seuls_tiers === 1, `livrer : exit ${lv.code} ${JSON.stringify(lv.j).slice(0, 300)}`);
   const b = p.lancer(TRIO, ["bilan", "--objet", "recette"]);
   const S = b.j.strategies || {};
-  ok(b.code === 0 && S["STR-3"] && S["STR-3"].cloture.numerateur === 1 && S["STR-3"].cloture.denominateur === 1 && S["STR-1"].apport_livre.numerateur === 1 && S["STR-3"].duree_mediane_s.denominateur === 1,
-    `bilan : ${JSON.stringify(S).slice(0, 400)}`);
+  ok(b.code === 0 && S["STR-3"] && S["STR-3"].cloture.numerateur === 1 && S["STR-3"].cloture.denominateur === 1 && S["STR-3"].arbitrables.valeur === 1 && S["STR-3"].livraison.valeur === 1
+    && S["STR-1"].apport_livre.numerateur === 1 && S["STR-3"].duree_mediane_s.denominateur.relire === 1, `bilan : ${JSON.stringify(S).slice(0, 400)}`);
 });
 
 // ——— Lot 2a du challenge ISTO (boucles 2 et 3 du 18/12/2026) : la conception jugée et au compte (STR-2), rien d'invérifié chez un tiers (contrainte C-2) ———
