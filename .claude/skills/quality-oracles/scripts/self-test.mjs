@@ -4567,7 +4567,8 @@ else {
       ? ko(`TF-2281 poetry.lock : attendu FAIL sur django 1.4, paquet git nommé, table [package.dependencies] non lue comme un paquet, obtenu ${j && j.verdict}`)
       : ok('TF-2281 poetry.lock : FAIL sur django 1.4 ; la table [package.dependencies] n\'est pas lue comme un paquet, le paquet git est nommé au non_juge');
 
-    j = juger(uvVuln, { ...direct, QO_SIM_ECHEC: '1' });
+    // TF-3272 : un outil en échec se traite comme absent et OSV est joué ; le SKIP n'est rendu que si OSV l'est aussi (adresse injoignable posée, aucun réseau).
+    j = juger(uvVuln, { ...direct, QO_SIM_ECHEC: '1', QO_SCA_OSV_URL: 'http://127.0.0.1:9' });
     !j || j.verdict !== 'SKIP' || !/sans sortie exploitable/.test(String(j.motif)) || !/uv\.lock/.test(String(j.motif))
       ? ko(`TF-2281 outil en échec : attendu SKIP dont le motif nomme le verrou et l'absence de sortie, jamais PASS ; obtenu ${j && j.verdict} « ${j && j.motif} »`)
       : ok('TF-2281 outil présent mais audit en échec : SKIP motivé qui nomme le verrou, jamais un PASS');
@@ -4670,7 +4671,8 @@ else {
       ? ko(`TF-2450 (E) npm audit qui compte un avis sans le nommer : attendu FAIL, jamais PASS, obtenu ${comptes && comptes.verdict}`)
       : ok('TF-2450 (E) npm audit qui compte un avis sans le nommer (format ancien) : FAIL qui le dit, jamais un PASS');
     const propre = juger(projet('propre', verrou3([['x', '1.0.0']])), [], { QO_SCA_NPM: SIM, QO_SIM_NPM: 'propre' });
-    const panne = juger(projet('panne', verrou3([['x', '1.0.0']])), [], { QO_SCA_NPM: SIM, QO_SIM_NPM: 'echec' });
+    // TF-3272 : npm en échec se traite comme absent et OSV est joué ; le SKIP n'est rendu que si OSV est injoignable aussi (adresse posée, aucun réseau).
+    const panne = juger(projet('panne', verrou3([['x', '1.0.0']])), [], { QO_SCA_NPM: SIM, QO_SIM_NPM: 'echec', QO_SCA_OSV_URL: 'http://127.0.0.1:9' });
     !propre || propre.verdict !== 'PASS' || !panne || panne.verdict !== 'SKIP' || !/sans sortie exploitable/.test(String(panne.motif))
       ? ko(`TF-2450 (E) sens vert : npm audit propre attendu PASS (obtenu ${propre && propre.verdict}), npm audit en panne attendu SKIP motivé (obtenu ${panne && panne.verdict})`)
       : ok('TF-2450 (E) sens vert : npm audit sans avis PASS ; npm audit en panne SKIP motivé, jamais un PASS');
@@ -4697,6 +4699,88 @@ else {
       ? ko(`TF-2450 (G) verrou illisible : attendu la limite dite au non_juge (package.json seul lu), obtenu ${illisible && illisible.verdict}`)
       : ok('TF-2450 (G) verrou illisible : dit au non_juge, package.json seul est lu');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); ROUGE_REJOUE.retirer(); }
+}
+
+// TF-3272 (18/12/2026, retour Produit-82 RT-175, décision R-58 « A20 ») — UN OUTIL PRÉSENT MAIS EN ÉCHEC D'EXÉCUTION SE TRAITE COMME
+// ABSENT. Le 16/12/2026, `uvx pip-audit` répondait à `--version` puis s'arrêtait sur « Une stratégie de contrôle d'application a bloqué
+// ce fichier (os error 4551) » : oracle-sca rendait SKIP sans essayer l'API OSV, qui répondait. Il bascule désormais sur OSV (versions
+// épinglées) et DIT pourquoi au non_juge. Sans réseau : l'outil SIMULÉ des fixtures (QO_SIM_ECHEC=1 : `--version` répond, l'audit échoue,
+// comme un exécutable bloqué par la stratégie du poste) et le serveur OSV LOCAL. Sens rouge : requirements.txt et uv.lock avec requests 2.19.0
+// (avis connus des données figées) ET un verrou npm avec vite 5.4.21 doivent rendre FAIL par OSV ; sens vert : packaging 24.1 rend PASS
+// par OSV, et un outil qui fonctionne n'appelle jamais OSV ; garde : outil en échec ET OSV injoignable rendent SKIP, jamais PASS.
+{
+  const ORA = path.join(SKILLDIR, 'scripts', 'oracle-sca.mjs');
+  const FX = path.join(SKILLDIR, 'fixtures');
+  const SIM = path.join(FX, 'sca-outil-simule.mjs'), SIMNPM = path.join(FX, 'sca-npm-simule.mjs'), SERVEUR = path.join(FX, 'sca-osv-local.mjs');
+  const FIGEES = path.join(FX, 'sca-osv-fige.json');
+  const ABSENT = path.join(os.tmpdir(), 'qo-sca-3272-absent');
+  const INJOIGNABLE = 'http://127.0.0.1:9';
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-sca-3272-'));
+  const juger = (cible, env = {}) => {
+    const r = spawnSync(process.execPath, [ORA, cible], { encoding: 'utf8', timeout: 120000, env: { ...process.env, QO_PERIMETRE: '', ...env } });
+    try { return JSON.parse(r.stdout); } catch { return null; }
+  };
+  const dossier = (nom, fichier, contenu) => { const d = path.join(tmp, nom); fs.mkdirSync(d); fs.writeFileSync(path.join(d, fichier), contenu); return d; };
+  const servir = () => new Promise((resolve) => {
+    const enfant = spawn(process.execPath, [SERVEUR, FIGEES], { env: { ...process.env }, stdio: ['pipe', 'pipe', 'ignore'] });
+    let vu = false;
+    enfant.stdout.on('data', (d) => { const m = /PORT (\d+)/.exec(String(d)); if (m && !vu) { vu = true; resolve({ url: 'http://127.0.0.1:' + m[1], fin: () => enfant.kill() }); } });
+    setTimeout(() => { if (!vu) { enfant.kill(); resolve(null); } }, 15000);
+  });
+  const bloc = (nom, version) => `[[package]]\nname = "${nom}"\nversion = "${version}"\nsource = { registry = "https://pypi.org/simple" }\n\n`;
+  const verrouNpm = (nom, version) => JSON.stringify({ name: 'p', lockfileVersion: 3, requires: true, packages: { '': { name: 'p', version: '1.0.0' },
+    ['node_modules/' + nom]: { version, resolved: `https://registry.npmjs.org/${nom}/-/${nom}-${version}.tgz` } } });
+  const pourquoi = (j, motif) => ((j && j.non_juge) || []).some(x => new RegExp(motif).test(x));
+  const viaUvx = { QO_SCA_PIP_AUDIT: ABSENT, QO_SCA_UVX: SIM, QO_SIM_ECHEC: '1' };
+  const direct = { QO_SCA_PIP_AUDIT: SIM, QO_SCA_UVX: ABSENT, QO_SIM_ECHEC: '1' };
+  const srv = await servir();
+  if (!srv) ko('TF-3272 : le serveur OSV local n\'a pas démarré');
+  else {
+    try {
+      const osv = { QO_SCA_OSV_URL: srv.url };
+      const dReq = dossier('req-rouge', 'requirements.txt', 'requests==2.19.0\n');
+      // (A) le cas du retour : uvx répond à --version, l'audit échoue → OSV joué, FAIL, raison dite
+      let j = juger(dReq, { ...viaUvx, ...osv });
+      !j || j.verdict !== 'FAIL' || !j.findings.some(f => f.sev === 'bloquant' && /PyPI requests@2\.19\.0/.test(f.msg) && f.where === 'requirements.txt')
+        || !pourquoi(j, /^requirements\.txt : uvx pip-audit sans sortie exploitable \(exit 1 : .*\) → outil traité comme absent.*OSV/.source)
+        ? ko(`TF-3272 (A) requirements.txt, uvx présent mais en échec d'exécution, OSV joignable : attendu FAIL sur PyPI requests@2.19.0 et la raison dite au non_juge, obtenu ${j && j.verdict} ${JSON.stringify(j && j.motif)}`)
+        : ok('TF-3272 (A) requirements.txt, uvx pip-audit en échec d\'exécution : traité comme absent, repli OSV joué (FAIL sur PyPI requests@2.19.0), la raison est dite au non_juge');
+      // (A bis) pip-audit direct, même panne
+      j = juger(dReq, { ...direct, ...osv });
+      !j || j.verdict !== 'FAIL' || !pourquoi(j, /^requirements\.txt : pip-audit sans sortie exploitable.*traité comme absent/.source)
+        ? ko(`TF-3272 (A bis) pip-audit direct en échec d'exécution : attendu FAIL par OSV, obtenu ${j && j.verdict}`)
+        : ok('TF-3272 (A bis) pip-audit lancé directement en échec d\'exécution : même repli OSV (FAIL), même raison dite');
+      // (B) sens vert : une dépendance sans avis passe par OSV, PASS qui dit pourquoi
+      j = juger(dossier('req-vert', 'requirements.txt', 'packaging==24.1\n'), { ...viaUvx, ...osv });
+      !j || j.verdict !== 'PASS' || !pourquoi(j, /traité comme absent/.source)
+        ? ko(`TF-3272 (B) sens vert : packaging 24.1, outil en échec, OSV sans avis : attendu PASS qui dit le repli, obtenu ${j && j.verdict}`)
+        : ok('TF-3272 (B) sens vert : un outil en échec et OSV sans avis rendent PASS, avec le repli dit au non_juge');
+      // (C) verrou uv.lock : même repli, constat localisé sur le verrou
+      j = juger(dossier('uv-rouge', 'uv.lock', 'version = 1\n\n' + bloc('requests', '2.19.0')), { ...viaUvx, ...osv });
+      !j || j.verdict !== 'FAIL' || !j.findings.some(f => /PyPI requests@2\.19\.0/.test(f.msg) && f.where === 'uv.lock') || !pourquoi(j, /^uv\.lock : uvx pip-audit sans sortie exploitable.*traité comme absent/.source)
+        ? ko(`TF-3272 (C) uv.lock, uvx en échec d'exécution : attendu FAIL sur PyPI requests@2.19.0 (uv.lock) par OSV, obtenu ${j && j.verdict}`)
+        : ok('TF-3272 (C) uv.lock, uvx en échec d\'exécution : repli OSV joué sur les paquets du verrou (FAIL localisé sur uv.lock), raison dite');
+      // (D) npm : npm audit en échec d'exécution → OSV joué sur les versions du verrou
+      const dNpm = dossier('npm-rouge', 'package.json', JSON.stringify({ name: 'p', version: '1.0.0', dependencies: { vite: '^5.4.0' } }));
+      fs.writeFileSync(path.join(dNpm, 'package-lock.json'), verrouNpm('vite', '5.4.21'));
+      j = juger(dNpm, { QO_SCA_NPM: SIMNPM, QO_SIM_NPM: 'echec', ...osv });
+      !j || j.verdict !== 'FAIL' || !j.findings.some(f => f.avis && f.avis.paquet === 'vite' && f.avis.version === '5.4.21') || !pourquoi(j, /^package\.json : npm audit sans sortie exploitable.*traité comme absent/.source)
+        ? ko(`TF-3272 (D) npm audit en échec d'exécution : attendu FAIL sur vite@5.4.21 par OSV et la raison dite, obtenu ${j && j.verdict}`)
+        : ok('TF-3272 (D) npm audit en échec d\'exécution : traité comme absent, repli OSV joué sur les versions du verrou (FAIL sur vite@5.4.21), raison dite');
+    } finally { srv.fin(); }
+  }
+  // (E) garde : outil en échec ET OSV injoignable → SKIP motivé qui nomme les deux, jamais un PASS
+  const injoignable = { QO_SCA_OSV_URL: INJOIGNABLE };
+  let j = juger(dossier('req-sans-voie', 'requirements.txt', 'requests==2.19.0\n'), { ...direct, ...injoignable });
+  !j || j.verdict !== 'SKIP' || !/pip-audit sans sortie exploitable.*OSV injoignable/.test(String(j.motif))
+    ? ko(`TF-3272 (E) outil en échec et OSV injoignable : attendu SKIP dont le motif nomme les deux, jamais PASS ; obtenu ${j && j.verdict} « ${j && j.motif} »`)
+    : ok('TF-3272 (E) outil en échec et OSV injoignable : SKIP motivé qui nomme les deux pannes, jamais un PASS');
+  // (F) un outil qui fonctionne reste la voie : OSV n'est pas appelé (injoignable ici), aucun repli dit
+  j = juger(dossier('req-outil-sain', 'requirements.txt', 'packaging==24.1\n'), { QO_SCA_PIP_AUDIT: SIM, QO_SCA_UVX: ABSENT, ...injoignable });
+  !j || j.verdict !== 'PASS' || pourquoi(j, /traité comme absent/.source)
+    ? ko(`TF-3272 (F) un outil qui fonctionne : attendu PASS par l'outil seul, sans repli dit, obtenu ${j && j.verdict} ${JSON.stringify(j && j.non_juge.filter(x => /absent/.test(x)))}`)
+    : ok('TF-3272 (F) un outil qui fonctionne reste la voie : PASS par l\'outil, OSV non appelé, aucun repli dit');
+  fs.rmSync(tmp, { recursive: true, force: true });
 }
 
 // TF-1701 (lot Produit-82 20261014b, RA-2) — GITLEAKS LISAIT LES EMPREINTES D'UN JOURNAL D'ORACLES

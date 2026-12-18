@@ -41,6 +41,12 @@
 //     désormais : ses paquets de registre, transitifs compris, sont interrogés à leur version exacte, par npm audit
 //     quand il répond, sinon par OSV ou les données figées. Sans verrou, l'approximation par l'intervalle reste,
 //     et elle est dite au non_juge.
+// TF-3272 (18/12/2026, retour Produit-82 RT-175) — UN OUTIL PRÉSENT MAIS EN ÉCHEC D'EXÉCUTION SE TRAITE COMME ABSENT. Le 16/12/2026,
+// `uvx pip-audit` répondait à `--version` puis s'arrêtait sur « Une stratégie de contrôle d'application a bloqué ce fichier (os error
+// 4551) » : l'oracle rendait SKIP sans essayer l'API OSV, qui répondait. Un pip-audit, un uvx pip-audit ou un npm audit sans sortie
+// exploitable bascule désormais sur le repli OSV, sur les versions ÉPINGLÉES (requirements : lignes ==, verrous : tous les paquets de
+// registre), et DIT pourquoi au non_juge (« outil traité comme absent »). Si OSV est injoignable à son tour, le SKIP motivé nomme les
+// deux pannes : jamais un PASS. Un outil qui fonctionne reste la voie, OSV n'est alors pas appelé.
 // QO_SCA_NPM désigne l'outil à la place de `npm` (la recette y met un outil simulé qui rejoue une sortie RÉELLE de
 // `npm audit --json` ; un chemin injouable simule son absence) et QO_SCA_OSV_URL l'adresse d'OSV (la recette y
 // met un serveur local, jamais le réseau).
@@ -62,6 +68,9 @@ const NJ = ['dépendances transitives non épinglées (version inconnue → non 
 const raisons = [];                                  // pourquoi une partie n'a PAS été vérifiée
 let courant = '';                                    // TF-1700 : le manifeste en cours, qui nomme ses non-vérifiés
 const nonVerifie = (m) => { const t = courant ? courant + ' : ' + m : m; raisons.push(t); NJ.push(t); };
+// TF-3272 — un outil présent dont l'audit a échoué se traite comme absent : quand OSV prend le relais, la raison se dit au non_juge.
+const direRepli = (repli, quoi) => NJ.push((courant ? courant + ' : ' : '') + repli + ' → outil traité comme absent (TF-3272) : dépendances ' + quoi
+  + ' interrogées par l\'API OSV, sur leurs seules versions épinglées');
 let direPerimetre = () => {};   // TF-1729 : les manifestes hors du périmètre versionné se nomment au non_juge, avant toute sortie
 function emit(verdict, findings = [], non_juge = NJ) {
   direPerimetre(); direPerimetre = () => {};
@@ -256,21 +265,22 @@ function avisNpmAudit(j, lock) {
 for (const req of reqs) {
   courant = nomM(req); const avant = findings.length;
   const voie = FIGE ? null : voiePip();
+  let repli = null;   // TF-3272 : l'outil est présent mais son audit a échoué → traité comme absent, OSV joué à sa place
   if (voie) {
     const { deps, exit, motif } = auditerPip(voie, req, false);
-    if (!deps) nonVerifie(voie.libelle + ' sans sortie exploitable (exit ' + exit + ' : ' + motif
-      + ') → dépendances Python NON vérifiées — ressource distante (PyPI, base de vulnérabilités) injoignable ?');
+    if (!deps) repli = voie.libelle + ' sans sortie exploitable (exit ' + exit + ' : ' + motif + ')';
     else { checked = true; deps.forEach(d => (d.vulns || []).forEach(v => poser(avisDe('PyPI', d.name, d.version, v.id, sevDe(v.severity))))); }
-  } else {
+  }
+  if (!voie || repli) {
     const deps = fs.readFileSync(req, 'utf8').split(/\r?\n/).map(l => l.trim())
       .filter(l => l && !l.startsWith('#') && !l.startsWith('-') && /==/.test(l))
       .map(l => { const [n, v] = l.split('=='); return { name: n.trim().toLowerCase(), version: (v || '').match(/\d[\w.]*/)?.[0] }; }).filter(d => d.version).slice(0, 50);
-    if (!deps.length) nonVerifie('aucune dépendance Python ÉPINGLÉE (==) : rien d\'interrogeable');
+    if (!deps.length) nonVerifie((repli ? repli + ' et ' : '') + 'aucune dépendance Python ÉPINGLÉE (==) : rien d\'interrogeable' + (repli ? ' par le repli OSV' : ''));
     else {
       const r = await interroger(deps.map(d => ({ ecosystem: 'PyPI', name: d.name, version: d.version })));
       if (r === null) nonVerifie(FIGE ? 'dépendances Python absentes des données figées → NON vérifiées'
-        : 'pip-audit absent et OSV injoignable (https://api.osv.dev) → dépendances Python NON vérifiées');
-      else { checked = true; r.forEach((avis, i) => avis.forEach(a => poser(avisDe('PyPI', deps[i].name, deps[i].version, a.id, a.sev)))); }
+        : (repli ? repli + ' et OSV injoignable (https://api.osv.dev)' : 'pip-audit absent et OSV injoignable (https://api.osv.dev)') + ' → dépendances Python NON vérifiées');
+      else { checked = true; if (repli) direRepli(repli, 'Python'); r.forEach((avis, i) => avis.forEach(a => poser(avisDe('PyPI', deps[i].name, deps[i].version, a.id, a.sev)))); }
     }
   }
   findings.slice(avant).forEach(f => { f.where = courant; });
@@ -284,6 +294,7 @@ for (const lock of locks) {
   if (!v.paquets.length) { nonVerifie('verrou lu mais aucun paquet de registre reconnu (format inattendu ou verrou vide) → dépendances Python NON vérifiées'); }
   else {
     const voie = FIGE ? null : voiePip();
+    let repli = null;   // TF-3272 : l'outil est présent mais son audit a échoué → traité comme absent, OSV joué à sa place
     if (voie) {
       // pip-audit refuse deux versions du même nom dans un fichier : une couche par rang de version.
       const parNom = new Map();
@@ -299,15 +310,16 @@ for (const lock of locks) {
           if (!r.deps) echec = 'exit ' + r.exit + ' : ' + r.motif; else deps.push(...r.deps);
         }
       } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-      if (echec !== null) nonVerifie(voie.libelle + ' sans sortie exploitable sur le verrou (' + echec + ') → dépendances Python NON vérifiées — ressource distante (PyPI, base de vulnérabilités) injoignable ?');
+      if (echec !== null) repli = voie.libelle + ' sans sortie exploitable sur le verrou (' + echec + ')';
       else { checked = true; deps.forEach(d => (d.vulns || []).forEach(x => poser(avisDe('PyPI', d.name, d.version, x.id, sevDe(x.severity))))); }
-    } else {
+    }
+    if (!voie || repli) {
       const deps = v.paquets.map(p => ({ name: p.name.toLowerCase(), version: p.version })).slice(0, 1000);
       if (v.paquets.length > deps.length) nonVerifie((v.paquets.length - deps.length) + ' paquet(s) du verrou au-delà des 1000 premiers : non interrogés');
       const r = await interroger(deps.map(d => ({ ecosystem: 'PyPI', name: d.name, version: d.version })));
       if (r === null) nonVerifie(FIGE ? 'paquets du verrou absents des données figées → NON vérifiés'
-        : 'pip-audit et uvx absents et OSV injoignable (https://api.osv.dev) → dépendances Python du verrou NON vérifiées');
-      else { checked = true; r.forEach((avis, i) => avis.forEach(a => poser(avisDe('PyPI', deps[i].name, deps[i].version, a.id, a.sev)))); }
+        : (repli ? repli + ' et OSV injoignable (https://api.osv.dev)' : 'pip-audit et uvx absents et OSV injoignable (https://api.osv.dev)') + ' → dépendances Python du verrou NON vérifiées');
+      else { checked = true; if (repli) direRepli(repli, 'Python du verrou'); r.forEach((avis, i) => avis.forEach(a => poser(avisDe('PyPI', deps[i].name, deps[i].version, a.id, a.sev)))); }
     }
   }
   findings.slice(avant).forEach(f => { f.where = courant; });
@@ -319,20 +331,22 @@ for (const pkg of pkgs) {
   const lock = lireVerrouNpm(dir);
   const voie = (FIGE || !lock || lock.illisible) ? null : voieNpm();
   if (lock && lock.illisible) NJ.push(courant + ' : ' + path.basename(lock.fichier) + ' illisible (JSON invalide) → les versions installées sont inconnues, package.json seul est lu (TF-2450)');
+  let sortieNpm = null, repli = null;   // TF-3272 : npm présent mais son audit a échoué → traité comme absent, OSV joué sur le verrou à sa place
   if (voie) {
     const r = auditerNpm(voie, dir);
     let j = null; try { j = JSON.parse(r.stdout || ''); } catch { /* sortie inexploitable : non vérifié */ }
     const v = j && j.metadata && j.metadata.vulnerabilities;
-    if (!v) nonVerifie('npm audit sans sortie exploitable (exit ' + r.status + ') → dépendances npm NON vérifiées — registre npm injoignable ?');
-    else {
-      checked = true;
-      avisNpmAudit(j, lock).forEach(poser);
-      // Les comptes de npm sont la preuve que des avis existent : une sortie qui n'en nomme aucun (npm ancien) ne vaut jamais PASS.
-      const jugesNpm = SEV_JUGEES.reduce((n, s) => n + (v[s] || 0), 0);
-      if (findings.length === avant && ecartes.length === ecartesAvant && jugesNpm) {
-        findings.push({ sev: 'bloquant', msg: 'npm audit : ' + (v.critical || 0) + ' critical / ' + (v.high || 0) + ' high / ' + (v.moderate || 0) + ' moderate / ' + (v.low || 0)
-          + ' low — la sortie ne nomme aucun avis exploitable (format ancien de npm ?) ; la liste se lit avec `npm audit`' });
-      }
+    if (v) sortieNpm = { j, v }; else repli = 'npm audit sans sortie exploitable (exit ' + r.status + ')';
+  }
+  if (sortieNpm) {
+    const { j, v } = sortieNpm;
+    checked = true;
+    avisNpmAudit(j, lock).forEach(poser);
+    // Les comptes de npm sont la preuve que des avis existent : une sortie qui n'en nomme aucun (npm ancien) ne vaut jamais PASS.
+    const jugesNpm = SEV_JUGEES.reduce((n, s) => n + (v[s] || 0), 0);
+    if (findings.length === avant && ecartes.length === ecartesAvant && jugesNpm) {
+      findings.push({ sev: 'bloquant', msg: 'npm audit : ' + (v.critical || 0) + ' critical / ' + (v.high || 0) + ' high / ' + (v.moderate || 0) + ' moderate / ' + (v.low || 0)
+        + ' low — la sortie ne nomme aucun avis exploitable (format ancien de npm ?) ; la liste se lit avec `npm audit`' });
     }
   } else if (lock && !lock.illisible && lock.paquets.length) {
     if (lock.ignores.length) nonVerifie(lock.ignores.length + ' paquet(s) du verrou hors registre ou sans version numérique non audité(s) (git, fichier, lien) : '
@@ -341,8 +355,10 @@ for (const pkg of pkgs) {
     if (lock.paquets.length > deps.length) nonVerifie((lock.paquets.length - deps.length) + ' paquet(s) du verrou au-delà des 1000 premiers : non interrogés');
     const r = await interroger(deps.map(d => ({ ecosystem: 'npm', name: d.name, version: d.version })));
     if (r === null) nonVerifie(FIGE ? 'paquets npm du verrou absents des données figées → NON vérifiés'
-      : 'npm audit indisponible et OSV injoignable (https://api.osv.dev) → dépendances npm du verrou NON vérifiées');
-    else { checked = true; r.forEach((avis, i) => avis.forEach(a => poser(avisDe('npm', deps[i].name, deps[i].version, a.id, a.sev)))); }
+      : (repli ? repli + ' et OSV injoignable (https://api.osv.dev)' : 'npm audit indisponible et OSV injoignable (https://api.osv.dev)') + ' → dépendances npm du verrou NON vérifiées');
+    else { checked = true; if (repli) direRepli(repli, 'npm du verrou'); r.forEach((avis, i) => avis.forEach(a => poser(avisDe('npm', deps[i].name, deps[i].version, a.id, a.sev)))); }
+  } else if (repli) {
+    nonVerifie(repli + ' et le verrou ne porte aucun paquet de registre que le repli OSV puisse interroger → dépendances npm NON vérifiées');
   } else {
     try {
       const j = JSON.parse(fs.readFileSync(pkg, 'utf8'));
