@@ -220,7 +220,8 @@ const poste = ({ agents = ["codex", "antigravity"], succes = agents, env = {} } 
   const appels = (qui) => { const f = join(e.INTEG_APPELS, `${qui}.jsonl`); return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []; };
   return {
     H, env: e, travail, lancer, appels,
-    trio: (geste, a) => lancer(TRIO, [geste, ...a, "--travail", travail]),
+    // Lot 1 du challenge ISTO (STR-1, STR-3) : les recettes posent --objet recette.
+    trio: (geste, a) => lancer(TRIO, [geste, ...a, "--travail", travail, "--objet", "recette"]),
     gestes: (qui) => appels(qui).filter((x) => x.type === "geste"),
     sortie: (agent) => JSON.parse(readFileSync(join(travail, "sorties", `${agent}.json`), "utf8")),
     etat: () => JSON.parse(readFileSync(join(travail, "trio-etat.json"), "utf8")),
@@ -377,10 +378,26 @@ check("V7 ROUGE→VERT : le résumé recopie l'avertissement des extraits (noms 
   const r = p.trio("relire", RELIRE);
   const x = r.j.agents && r.j.agents.codex, s = p.sortie("codex");
   ok(x && x.verdict === "PASS" && s.avertissement && x.avertissement === masquerTiers(s.avertissement), `résumé ${JSON.stringify(x)} ; lanceur ${s.avertissement}`);
-  const q = poste({ env: { FORGE_NOMS_INTERDITS: join(T, "table-absente.json"), FORGE_PRODUITS_PSEUDO: join(T, "table-absente.json"), FORGE_ROOT: join(T, "racine-sans-canal") }, agents: ["codex"] });
-  const rq = q.trio("relire", RELIRE);
+  // Lot 1 du challenge ISTO (1.20.0) : la table absente ne laisse plus rien partir, elle ne porte donc plus d'alerte (cas plus bas) ; l'alerte se relaie sur une
+  // porte PARTIEL, un fichier binaire de l'entrée que la porte ne lit pas.
+  const E_BINAIRE = join(T, "entree-relire-binaire"); mkdirSync(E_BINAIRE, { recursive: true });
+  writeFileSync(join(E_BINAIRE, "doc.md"), LIGNES_DOC.join("\n")); writeFileSync(join(E_BINAIRE, "image.bin"), Buffer.from([0, 1, 2, 3]));
+  const q = poste({ agents: ["codex"] });
+  const rq = q.trio("relire", ["--entree", E_BINAIRE, "--consigne", C_RELIRE, "--json"]);
   const y = rq.j.agents && rq.j.agents.codex, sq = q.sortie("codex");
-  ok(sq.alerte_noms && y && y.alerte_noms === sq.alerte_noms, `résumé ${JSON.stringify(y)} ; lanceur ${sq.alerte_noms}`);
+  ok(sq.alerte_noms && /PARTIEL/.test(sq.alerte_noms) && y && y.alerte_noms === masquerTiers(sq.alerte_noms), `résumé ${JSON.stringify(y)} ; lanceur ${sq.alerte_noms}`);
+});
+
+// ——— Lot 1 du challenge ISTO (1.20.0), contrainte « aucun nom de client chez un tiers » : la table des noms absente du poste ne laisse rien partir ———
+check("Contrainte « aucun nom de client chez un tiers » ROUGE→VERT : sans table des noms, le vrai lanceur rend NON_VERIFIE et n'envoie rien ; avec 2 agents, l'à blanc le dit et aucun n'est lancé ; avec 1 agent, il est lancé sans rien recevoir ; CLAUDE_SEUL en code 0", () => {
+  const sansTable = { FORGE_NOMS_INTERDITS: join(T, "table-absente.json"), FORGE_PRODUITS_PSEUDO: join(T, "table-absente.json"), FORGE_ROOT: join(T, "racine-sans-canal") };
+  const p = poste({ env: sansTable });
+  const r = p.trio("relire", RELIRE);
+  ok(r.code === 0 && r.j.verdict === "CLAUDE_SEUL" && ["codex", "antigravity"].every((a) => r.j.agents[a].verdict === "NON_VERIFIE" && /table des noms interdits absente/.test(r.j.agents[a].motif || "")), `2 agents : ${resume(r)}`);
+  ok(!p.gestes("codex").length && !p.gestes("antigravity").length && r.j.base_scellee && r.j.base_scellee.verdict === "NON_VERIFIE", `un agent a reçu le geste : ${JSON.stringify([p.gestes("codex").length, p.gestes("antigravity").length, r.j.base_scellee])}`);
+  const q = poste({ env: sansTable, agents: ["codex"] });
+  const s = q.trio("relire", RELIRE);
+  ok(s.code === 0 && s.j.verdict === "CLAUDE_SEUL" && s.j.agents.codex.verdict === "NON_VERIFIE" && /Claude fait le geste seul/.test(s.j.agents.codex.message || "") && !q.gestes("codex").length, `1 agent : ${resume(s)} ; gestes ${q.gestes("codex").length}`);
 });
 
 // ——— T8 (revue 20261217a) : une relecture au JSON illisible ou à l'enveloppe en erreur de protocole se relance une fois ———
@@ -426,7 +443,8 @@ check("V25 : le journal des gestes porte la demande de trio-etat.json et le num�
   const r = p.trio("relire", RELIRE);
   ok(r.j.verdict === "PASS", resume(r));
   const demande = p.etat().demande, l = p.journal().filter((x) => x.geste === "relire");
-  ok(l.length === 2 && l.every((x) => x.demande === demande && x.essai === 1), `lignes : ${JSON.stringify(l.map((x) => ({ demande: x.demande, essai: x.essai })))} ; demande ${demande}`);
+  // Lot 1 du challenge ISTO (STR-1, STR-3) : l'objet de la demande (recette, posé par p.trio) passe du Trio au journal du lanceur.
+  ok(l.length === 2 && l.every((x) => x.demande === demande && x.essai === 1 && x.objet === "recette") && p.etat().objet === "recette", `lignes : ${JSON.stringify(l.map((x) => ({ demande: x.demande, essai: x.essai, objet: x.objet })))} ; demande ${demande}`);
   const claude = join(p.H, "claude.json"); writeFileSync(claude, JSON.stringify({ propositions: [{ titre: "La règle de relecture à charge reste vague", gravite: "majeur", fichier: "doc.md", ligne: 3, extrait: LIGNES_DOC[2] }] }));
   p.lancer(join(ICI, "confronter.mjs"), ["--claude", claude, "--dossier", E_RELIRE, "--sortie", join(p.H, "conf.json")]);
   ok(!p.journal().some((x) => x.geste === "verifier-extraits"), "le geste local verifier-extraits est journalisé");
@@ -712,6 +730,28 @@ check("T16 ROUGE→VERT : concevoir et image, 2 agents : les 2 contrôles ne se 
     ok(nu.code === 0 && cn.verifies === 2 && !("hors_vue_des_tiers" in cn), `sans le motif relayé : exit ${nu.code} ${JSON.stringify(cn)}`);
   });
 }
+
+// ——— Lot 1 du challenge ISTO (1.20.0) : le parcours en 2 commandes contre le vrai lanceur (STR-3), puis le bilan qui le lit (STR-1 à STR-4) ———
+check("STR-3 ROUGE→VERT : relire --reponse-claude enchaîne la confrontation contre le vrai lanceur ; Claude écrit l'arbitrage où arbitrer le dit, commande_clore le clôt (demande et objet dans la ligne, la même demande que les 2 lignes du journal des gestes) ; bilan --objet recette compte la demande close et la livraison", () => {
+  const p = poste({ env: { AGENT_TIERS_JOURNAL: null } });
+  const claude = join(p.H, "claude-parcours.json");
+  writeFileSync(claude, JSON.stringify({ propositions: [{ titre: "La règle de relecture à charge reste vague", gravite: "majeur", fichier: "doc.md", ligne: 3, extrait: LIGNES_DOC[2] }] }));
+  const r = p.trio("relire", [...RELIRE, "--reponse-claude", claude]);
+  const x = r.j.arbitrer || {};
+  ok(r.code === 0 && r.j.verdict === "PASS" && ["PASS", "PARTIEL"].includes(x.verdict) && [x.tableau, x.details, x.confrontation].every((f) => f && existsSync(f)), `relire : ${resume(r)} ${JSON.stringify(x)}`);
+  const conf = JSON.parse(readFileSync(x.confrontation, "utf8"));
+  writeFileSync(x.fichier_arbitrage, JSON.stringify({ groupes: conf.constats.map((g) => ({ n: g.n, decision: "retenu" })), livraison: { constats_appliques: conf.constats.length, oracle: "oracle-synthese", verdict: "PASS" } }));
+  const c = spawnSync(process.execPath, commandeDeLaConsigne(x.commande_clore, {}), { encoding: "utf8", env: p.env, timeout: 120000 });
+  let j = {}; try { j = JSON.parse(c.stdout); } catch { /* jugé ci-dessous */ }
+  const demande = p.etat().demande;
+  ok(c.status === 0 && j.verdict === "PASS" && j.ligne && j.ligne.demande === demande && j.ligne.objet === "recette" && j.correspondance && j.revelation && j.revelation.agents, `clore : exit ${c.status} ${String(c.stdout).slice(0, 300)}`);
+  const gestes = p.journal().filter((g) => g.geste === "relire");
+  ok(gestes.length === 2 && gestes.every((g) => g.demande === demande && g.objet === "recette"), `journal des gestes : ${JSON.stringify(gestes.map((g) => [g.demande, g.objet]))}`);
+  const b = p.lancer(TRIO, ["bilan", "--objet", "recette"]);
+  const S = b.j.strategies || {};
+  ok(b.code === 0 && S["STR-3"] && S["STR-3"].cloture.numerateur === 1 && S["STR-3"].cloture.denominateur === 1 && S["STR-1"].apport_livre.numerateur === 1 && S["STR-3"].duree_mediane_s.denominateur === 1,
+    `bilan : ${JSON.stringify(S).slice(0, 400)}`);
+});
 
 // ——— T20 (revue 20261217a) : lancée seule, la recette exige tous ses cas ———
 check("T20 ROUGE→VERT : aucun cas de la recette ne porte d'étiquette de lot (apres), donc lancée sans --exiger elle sort en échec sur tout cas rouge", () => {

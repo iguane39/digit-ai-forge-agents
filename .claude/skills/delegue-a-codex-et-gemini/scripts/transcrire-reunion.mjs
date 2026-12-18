@@ -71,7 +71,8 @@
  * Sortie : JSON {verdict, reunion {date, debut, contexte_empreinte}, transcript, decoupe, tranches:[{tranche, verdict, duree_s, reprise,
  *   essai, motif_code, detail, controle}], assemblage}
  * Exit : 0 PASS (toutes les tranches PASS, transcript écrit), ou ABSENT (Antigravity non configuré : rien n'est transcrit, ce
- *          n'est pas une erreur, Claude n'écoute pas un audio et le dit)
+ *          n'est pas une erreur, Claude n'écoute pas un audio et le dit), ou NON_VERIFIE (lot 1 du challenge ISTO, 1.20.0 : la porte des
+ *          noms du lanceur n'a rien pu juger, table absente du poste ; aucune tranche n'est envoyée, la découpe reste pour une reprise)
  *        · 1 FAIL (sonde d'Antigravity en échec, contextes divergents, aucune trame MPEG lisible, aucune tranche transcrite, assemblage impossible)
  *        · 2 REFUS d'usage (argument manquant, inconnu ou sans valeur, contexte absent, dossier sous un dépôt ou déjà découpé
  *          autrement, refus du lanceur)
@@ -135,7 +136,7 @@ Les sorties ne recopient ni titre, ni participants, ni contexte : une empreinte 
 Chaque essai travaille dans son dossier propre (tNN.essai-K : la tranche audio et le contexte de cet appel) et bascule d'un renommage de dossier.
 Reprise : un contexte différent de celui de l'appel arrête tout (code 1, --refaire-tranches pour le lever) ; un autre modèle (demandé ou effectif),
   un autre effort, un autre contrat ou une autre tranche refait la tranche.
-Exit : 0 PASS ou ABSENT · 1 FAIL · 2 refus d'usage · 3 prérequis absent (Python 3) · 4 PARTIEL.
+Exit : 0 PASS, ABSENT ou NON_VERIFIE (porte des noms sans table : rien n'est envoyé) · 1 FAIL · 2 refus d'usage · 3 prérequis absent (Python 3) · 4 PARTIEL.
 `;
 if (present("--aide")) { process.stdout.write(AIDE); process.exit(0); }
 
@@ -444,7 +445,8 @@ async function transcrireTranche({ t, acquis, ancien, refaitePour }) {
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* jugé plus bas */ }
   if (!j) j = { verdict: "FAIL", motif: `sortie du lanceur illisible (code ${r.status}) : ${(r.stderr || r.stdout || "").slice(-500)}` };
   if (!existsSync(resultatEssai)) writeFileSync(resultatEssai, JSON.stringify(j, null, 1) + "\n");   // le détail complet, sur disque, pour tout verdict
-  if (j.verdict === "ABSENT" || j.verdict === "REFUS") {
+  // Lot 1 du challenge ISTO (1.20.0) : NON_VERIFIE (la porte des noms n'a rien pu juger, rien n'est parti) arrête la chaîne comme un agent absent.
+  if (j.verdict === "ABSENT" || j.verdict === "REFUS" || j.verdict === "NON_VERIFIE") {
     rmSync(dossier, { recursive: true, force: true });
     return { stop: j.verdict, j, t, detail };
   }
@@ -501,6 +503,12 @@ const absent = arrets.find((x) => x.stop === "ABSENT");
 if (absent) {
   fin("ABSENT", { reunion: resumeReunion, decoupe, sonde: sondeAntigravity, annonce: absent.j.annonce || null, procedure: absent.j.procedure || null,
     message: "Antigravity n'est pas configuré sur ce poste : aucune tranche n'est transcrite. Claude n'écoute pas un audio ; ce n'est pas une erreur de la chaîne. La découpe reste dans le dossier de travail pour une reprise." }, 0);
+}
+const nonVerifie = arrets.find((x) => x.stop === "NON_VERIFIE");
+if (nonVerifie) {
+  // V28 : le motif du lanceur reste dans le fichier de détail ; la sortie ne porte qu'un code.
+  fin("NON_VERIFIE", { reunion: resumeReunion, decoupe, sonde: sondeAntigravity, tranche: nonVerifie.t.tranche, motif_code: "porte_non_verifiee", detail: nonVerifie.detail,
+    message: "la porte des noms du lanceur n'a rien pu juger avant l'envoi (table des noms absente du poste) : aucune tranche n'est envoyée ni transcrite. Claude n'écoute pas un audio ; ce n'est pas une erreur de la chaîne. Poser la table des noms du poste, puis reprendre : la découpe reste dans le dossier de travail." }, 0);
 }
 if (arrets.length) {
   // V28 : le message du lanceur peut citer un nom, un fichier ou une valeur : un code ici, le message dans le fichier de détail.
