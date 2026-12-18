@@ -13,7 +13,7 @@ description: >
   juger un livrable par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un
   produit (→ integre-openai-gemini).
 metadata:
-  version: "1.21.0"
+  version: "1.22.0"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir, dessiner et transcrire

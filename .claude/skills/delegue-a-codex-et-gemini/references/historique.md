@@ -529,7 +529,28 @@ Les récits et les mesures qui vivaient dans `lanceur.md` :
 La table « règle de l'ancien `lanceur.md` vers la ligne du nouveau, ou ici » a été dressée dans le rapport du lot 2b ; chaque règle encore vraie
 du code garde une phrase dans `lanceur.md` ou `transcription.md`.
 
-## Version 1.22.0 : des indicateurs qui mesurent l'effet, une conception utilisable (lot 2a du challenge ISTO, 18/12/2026)
+## Version 1.22.0 : les 7 constats nés de la campagne 1.19.0 (TF-3283 à TF-3289 du pilot, 18/12/2026)
+
+Les agents de la campagne 1.19.0 ont relevé 7 défauts hors de leur périmètre. Inscrits au registre du pilot puis décidés sous R-58
+(« A3 » puis « A5 » du porteur), ils sont corrigés par 3 agents en parallèle, sur la 1.19.0, puis rejoués par la session sur la 1.21.0 :
+les textes de `lanceur.md` et `transcription.md` suivent le contrat court du lot 2b. Chaque sujet a son cas de recette, rouge avant et
+vert après.
+
+- **TF-3283.** Aucun FAIL, PARTIEL ni REFUS ne sort sans motif lisible (`motif_pose_par_le_lanceur`) ; le banc de chargement dit sa
+  panne, délai réglable par `AGENT_TIERS_BANC_S` ; un refus de l'oracle des secrets sans emplacement le dit (`sans_emplacement`).
+- **TF-3285.** `etat --agent codex|antigravity` ne détecte et ne sonde que l'agent nommé ; la chaîne audio sonde Antigravity seul ;
+  une reprise sans tranche à transcrire ne sonde aucun agent et le dit (`sonde.jouee`).
+- **TF-3286.** La confrontation lit `annexe.exclusions_depot` des sorties des tiers et range « hors de la vue des tiers » un extrait
+  posé sur un fichier qu'elles excluent (`exclusions_depot_lues`).
+- **TF-3287.** `lanceur.md` passe `oracle-ecriture` du pilot ; `recette-trio.mjs` le rejoue.
+- **TF-3288.** La garde des formules de nommage n'a plus qu'un exécutant : `intentions` 1.1.1 lit le verdict du lanceur joué à blanc.
+- **TF-3289.** `self-test.mjs` lit le délai de chaque sous-recette dans `references/delais-sous-recettes.json`
+  (`SELF_TEST_DELAI_FACTEUR`) ; un délai atteint se nomme, se compte à part d'un FAIL et sort en code 3 ; chaque sous-recette dit
+  sa durée.
+
+Hors de ce skill, dans la même campagne : `prompt-analyzer-l99` 2.17.1 suit la décision D-291 (b) du pilot (TF-3284) : sur un
+message d'attente, S1 refuse et S4 rend SANS_OBJET.
+## Version 1.23.0 : des indicateurs qui mesurent l'effet, une conception utilisable (lot 2a du challenge ISTO, 18/12/2026)
 
 Les boucles 2 et 3 du challenge ISTO ont joué le test rétro sur la consigne puis sur le code du lot 1 (1.20.0). Leurs constats
 convergent : les indicateurs du lot 1 pouvaient monter sans que l'effet existe, ou rester figés quand il existait, et la conception

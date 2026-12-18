@@ -29,7 +29,16 @@ import { fileURLToPath } from "node:url";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "agent-tiers.mjs");
 let pass = 0, fail = 0;
-const check = (nom, fn) => { try { fn(); console.log(`  [PASS] ${nom}`); pass++; } catch (e) { console.error(`  [FAIL] ${nom} — ${e.message}`); fail++; } };
+// TF-3289 : un délai atteint n'est ni un PASS ni un FAIL d'assertion : la sous-recette n'a rien prononcé. Il se compte à part (`delais`) et se dit « DÉLAI ATTEINT ».
+class DelaiAtteint extends Error {}
+const delais = [];
+const check = (nom, fn) => {
+  try { fn(); console.log(`  [PASS] ${nom}`); pass++; }
+  catch (e) {
+    if (e instanceof DelaiAtteint) { console.error(`  [DÉLAI ATTEINT] ${nom} — ${e.message}`); delais.push(nom); }
+    else { console.error(`  [FAIL] ${nom} — ${e.message}`); fail++; }
+  }
+};
 const ok = (c, m) => { if (!c) throw new Error(m); };
 
 const T = mkdtempSync(join(tmpdir(), "agent-tiers-test-"));
@@ -374,7 +383,9 @@ check("TF-2915 VERT : un JSON valide reste PASS (code 0), et un refus tenté pui
 });
 check("TF-2915 ROUGE : une prose sans JSON, sans refus de permission, reste « json illisible » (le motif ne masque pas les autres échecs)", () => {
   const r = relireFaux("prose", FAUX_AGY_PROSE, "relire", "--json");
-  ok(r.j.verdict === "FAIL" && r.j.statut === "json illisible" && !r.j.motif, `verdict ${r.j.verdict}, statut ${r.j.statut}, motif ${r.j.motif}`);
+  // TF-3283 : ce cas posait `!r.j.motif` (un FAIL sans motif) ; la garde de fin() donne désormais un motif à tout FAIL. L'intention du cas tient : le motif de
+  // permission ne masque pas l'échec, et le motif posé nomme le statut « json illisible », sans outil refusé.
+  ok(r.j.verdict === "FAIL" && r.j.statut === "json illisible" && !r.j.outil_refuse && !/permission/.test(r.j.motif || "") && /json illisible/.test(r.j.motif || ""), `verdict ${r.j.verdict}, statut ${r.j.statut}, motif ${r.j.motif}`);
 });
 check("TF-2915 VERT : la consigne de relire chez Antigravity interdit les commandes, en tête ; celle de concevoir ne l'interdit pas", () => {
   const r = relireFaux("consigne-relire", FAUX_AGY_JSON, "relire", "--json");
@@ -992,15 +1003,86 @@ check("TF-3184 VERT : SKILL.md et references/transcription.md documentent la cha
 // compte une recette en échec comme un échec. Chacune finit par une ligne « <lot> : N PASS, M FAIL ».
 // Campagne trio-1.14 (revue 20261215b) : la recette de la confrontation (lot l2b) et la recette d'intégration (V11, lot l2a) s'y ajoutent ;
 // l'intégration se joue avec `--exiger tout` : après la fusion des 5 lots, aucun de ses cas n'est plus « attendu ».
-for (const [recette, ...args] of [["recette-verdicts.mjs"], ["recette-lancement.mjs"], ["recette-chaine-audio.mjs"], ["recette-trio.mjs"], ["recette-confronter.mjs"], ["recette-integration.mjs", "--exiger", "tout"]]) {
+// TF-3289 (campagne Trio 1.19.0, 17/12/2026) : chaque sous-recette se jouait avec un délai fixe de 900 s ; sous 7 recettes parallèles, recette-verdicts et
+// recette-lancement sont mortes en ETIMEDOUT sans aucune assertion rouge, et le verdict rendu ne distinguait pas « n'a rien prononcé » de « une assertion échoue ».
+// Le délai de chaque sous-recette est maintenant une donnée datée et sourcée (references/delais-sous-recettes.json : durée MESURÉE seule, marge écrite, délai),
+// que SELF_TEST_DELAI_FACTEUR (nombre positif, 2 pour doubler) allonge ; un délai atteint se dit « délai atteint » pour la sous-recette nommée, se compte à part
+// d'un FAIL, et fait sortir le self-test en code 3 (verdict non prononcé) au lieu de 1.
+const SOUS_RECETTES = [["recette-verdicts.mjs"], ["recette-lancement.mjs"], ["recette-chaine-audio.mjs"], ["recette-trio.mjs"], ["recette-confronter.mjs"], ["recette-integration.mjs", "--exiger", "tout"]];
+const FICHIER_DELAIS = join(dirname(dirname(SCRIPT)), "references", "delais-sous-recettes.json");
+const lireDelais = () => { try { return JSON.parse(readFileSync(FICHIER_DELAIS, "utf8")); } catch (e) { throw new Error(`référentiel des délais absent ou illisible (${FICHIER_DELAIS}) : ${e.code || e.message}`); } };
+const facteurDelai = () => { const f = Number(process.env.SELF_TEST_DELAI_FACTEUR); return Number.isFinite(f) && f > 0 ? f : 1; };
+const delaiDe = (recette, table) => {
+  const e = table.recettes && table.recettes[recette];
+  const base = e && Number(e.delai_s) > 0 ? Number(e.delai_s) : Number(table.defaut_s);
+  ok(base > 0, `aucun délai pour ${recette} dans ${FICHIER_DELAIS} (ni entrée, ni defaut_s)`);
+  return Math.round(base * facteurDelai());
+};
+/** Joue une sous-recette seule, délai en secondes. `vus` compte les cas déjà rendus avant une coupure : un délai atteint se lit avec ce qu'il avait prononcé. */
+const jouerSousRecette = (script, args, delaiS) => {
+  const t0 = Date.now();
+  const r = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024, timeout: delaiS * 1000 });
+  const texte = `${r.stdout || ""}\n${r.stderr || ""}`;
+  return { r, duree_s: Math.round((Date.now() - t0) / 1000), delaiAtteint: !!(r.error && r.error.code === "ETIMEDOUT"),
+    vus: { pass: (texte.match(/\[PASS\]/g) || []).length, fail: (texte.match(/\[FAIL\]/g) || []).length }, fin: String(r.stdout || "").trim().split("\n").pop() };
+};
+/** Le compte final : un FAIL d'assertion prime (code 1) ; sinon un délai atteint (code 3, verdict non prononcé) ; sinon 0. */
+const bilanFinal = ({ pass: p, fail: f, delais: d }) => ({
+  ligne: `agent-tiers : ${p} PASS, ${f} FAIL${d.length ? `, délai atteint pour ${d.length} sous-recette${d.length > 1 ? "s" : ""} (${d.join(" ; ")}) : verdict non prononcé, ce n'est pas un échec d'assertion` : ""}`,
+  code: f ? 1 : d.length ? 3 : 0,
+});
+const FAUSSE_LENTE = join(T, "fausse-recette-lente.mjs"); writeFileSync(FAUSSE_LENTE, 'console.log("  [PASS] premier cas");\nconsole.log("  [PASS] second cas");\nsetTimeout(() => {}, 30000);\n');
+const FAUSSE_ROUGE = join(T, "fausse-recette-rouge.mjs"); writeFileSync(FAUSSE_ROUGE, 'console.log("  [PASS] premier cas");\nconsole.error("  [FAIL] second cas — assertion rouge");\nconsole.log("fausse : 1 PASS, 1 FAIL");\nprocess.exit(1);\n');
+check("TF-3289 ROUGE→VERT : une sous-recette plus longue que son délai rend « délai atteint » (ETIMEDOUT), avec les cas déjà rendus ; une assertion rouge n'est pas un délai atteint", () => {
+  const lente = jouerSousRecette(FAUSSE_LENTE, [], 2);
+  ok(lente.delaiAtteint === true && lente.duree_s >= 2 && lente.duree_s < 25 && lente.vus.pass === 2 && lente.vus.fail === 0, `lente : ${JSON.stringify({ ...lente, r: undefined })}`);
+  const rouge = jouerSousRecette(FAUSSE_ROUGE, [], 30);
+  ok(rouge.delaiAtteint === false && rouge.r.status === 1 && rouge.vus.pass === 1 && rouge.vus.fail === 1 && / 1 FAIL$/.test(rouge.fin), `rouge : ${JSON.stringify({ ...rouge, r: undefined })}`);
+});
+check("TF-3289 ROUGE→VERT : le compte final distingue un délai atteint (code 3, sous-recette nommée, « délai atteint ») d'un FAIL d'assertion (code 1) ; un FAIL prime ; sans l'un ni l'autre, code 0", () => {
+  const delai = bilanFinal({ pass: 5, fail: 0, delais: ["recette-lancement.mjs"] });
+  ok(delai.code === 3 && /0 FAIL, délai atteint pour 1 sous-recette \(recette-lancement\.mjs\)/.test(delai.ligne) && /pas un échec d'assertion/.test(delai.ligne), `${delai.code} ${delai.ligne}`);
+  const rouge = bilanFinal({ pass: 5, fail: 1, delais: [] });
+  ok(rouge.code === 1 && /1 FAIL$/.test(rouge.ligne) && !/délai/.test(rouge.ligne), `${rouge.code} ${rouge.ligne}`);
+  const les2 = bilanFinal({ pass: 5, fail: 2, delais: ["a", "b"] });
+  ok(les2.code === 1 && /2 FAIL, délai atteint pour 2 sous-recettes \(a ; b\)/.test(les2.ligne), `${les2.code} ${les2.ligne}`);
+  const vert = bilanFinal({ pass: 5, fail: 0, delais: [] });
+  ok(vert.code === 0 && vert.ligne === "agent-tiers : 5 PASS, 0 FAIL", `${vert.code} ${vert.ligne}`);
+  // check() lui-même : un DelaiAtteint ne compte pas comme FAIL (cas simulé, retiré du compte aussitôt).
+  const avant = { pass, fail, delais: delais.length };
+  check("TF-3289 simulé (attendu : délai atteint, retiré du compte)", () => { throw new DelaiAtteint("simulé"); });
+  const ajoute = delais.length - avant.delais, echecs = fail - avant.fail;
+  delais.length = avant.delais;
+  ok(ajoute === 1 && echecs === 0, `un DelaiAtteint doit compter 1 délai (${ajoute}) et 0 FAIL (${echecs})`);
+});
+check("TF-3289 VERT : references/delais-sous-recettes.json couvre les 6 sous-recettes, chaque délai tient la marge écrite sur la durée mesurée, SELF_TEST_DELAI_FACTEUR l'allonge", () => {
+  const t = lireDelais();
+  ok(t.mesure && t.mesure.date && t.mesure.source && t.mesure.charge_du_poste && t.marge && Number(t.marge.facteur) > 1 && t.marge.motif && Number(t.defaut_s) > 0, `en-tête incomplet : ${JSON.stringify({ mesure: t.mesure, marge: t.marge, defaut_s: t.defaut_s })}`);
+  for (const [recette] of SOUS_RECETTES) {
+    const e = t.recettes[recette];
+    // Une durée mesurée seule porte la marge écrite ; une durée non mesurée (mesure_s nul) le dit dans sa provenance et garde un délai d'au moins 1 800 s, jamais les 900 s qui ont manqué le 17/12/2026.
+    const mesuree = e && e.mesure_s !== null;
+    ok(e && typeof e.provenance === "string" && e.provenance.trim() && (mesuree ? Number(e.mesure_s) > 0 && Number(e.delai_s) >= Math.ceil(Number(t.marge.facteur) * Number(e.mesure_s)) : /^non mesurée/.test(e.provenance) && Number(e.delai_s) >= 1800), `${recette} : ${JSON.stringify(e)} (mesurée : au moins ${t.marge.facteur} fois la durée ; non mesurée : provenance « non mesurée… » et au moins 1800 s)`);
+  }
+  const garde = process.env.SELF_TEST_DELAI_FACTEUR;
+  try {
+    delete process.env.SELF_TEST_DELAI_FACTEUR; const un = delaiDe("recette-verdicts.mjs", t);
+    process.env.SELF_TEST_DELAI_FACTEUR = "2"; const deux = delaiDe("recette-verdicts.mjs", t);
+    process.env.SELF_TEST_DELAI_FACTEUR = "abc"; const illisible = delaiDe("recette-verdicts.mjs", t);
+    ok(un === t.recettes["recette-verdicts.mjs"].delai_s && deux === 2 * un && illisible === un, `facteur : ${un} / ${deux} / ${illisible}`);
+  } finally { if (garde === undefined) delete process.env.SELF_TEST_DELAI_FACTEUR; else process.env.SELF_TEST_DELAI_FACTEUR = garde; }
+});
+for (const [recette, ...args] of SOUS_RECETTES) {
   check(`campagnes trio-1.13 et trio-1.14 : ${recette} passe en entier`, () => {
-    const r = spawnSync(process.execPath, [join(dirname(SCRIPT), recette), ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024, timeout: 900000 });
-    const fin = String(r.stdout || "").trim().split("\n").pop();
-    ok(r.status === 0 && / 0 FAIL$/.test(fin), `exit ${r.status} : ${fin}${r.error ? ` (${r.error.code})` : ""}`);
-    console.log(`    ${fin}`);
+    const delaiS = delaiDe(recette, lireDelais());
+    const s = jouerSousRecette(join(dirname(SCRIPT), recette), args, delaiS);
+    if (s.delaiAtteint) throw new DelaiAtteint(`${recette} : délai atteint après ${s.duree_s} s (délai ${delaiS} s ; ${s.vus.pass} PASS et ${s.vus.fail} FAIL vus avant la coupure), aucun verdict prononcé : poste chargé, ou recette plus lente que sa mesure (references/delais-sous-recettes.json) ; la rejouer seule, ou allonger tous les délais par SELF_TEST_DELAI_FACTEUR=2`);
+    ok(s.r.status === 0 && / 0 FAIL$/.test(s.fin), `exit ${s.r.status} : ${s.fin}${s.r.error ? ` (${s.r.error.code})` : ""}`);
+    console.log(`    ${s.fin} (${s.duree_s} s sur ${delaiS} s accordées)`);
   });
 }
 
 rmSync(T, { recursive: true, force: true });
-console.log(`agent-tiers : ${pass} PASS, ${fail} FAIL`);
-process.exit(fail ? 1 : 0);
+const bilan = bilanFinal({ pass, fail, delais });
+console.log(bilan.ligne);
+process.exit(bilan.code);

@@ -176,12 +176,15 @@ cas.push(
   ['TF-2632 rouge — la phrase retirée de SKILL.md est vue', !regleChemin(skill.replace(/\*\*Le chemin du journal borne l'objet\*\*[\s\S]*?(?=\n\s+Détail : `references\/couches\.md`, section « Nom du livrable »)/, ''))],
 );
 // TF-2669 (16/11/2026) : le tour qui attend les relecteurs aveugles rend un point d'étape préjugé au lieu de se clore sur une
-// attente (refusée par S1 et S4). Le point 12 de SKILL.md le prescrit, nomme la mesure attendue et l'outil ; le retrait de la
-// phrase se voit. Deux fixtures, un point d'étape et un message d'attente, sont jugées par `oracle-synthese` du pilot quand il
-// est joignable (FORGE_ROOT, ou le dossier parent du dépôt) : le premier ne doit pas être refusé par S1 et S4, le second doit
-// l'être. Pilot absent : les deux cas se disent SKIP, sans échec ni faux vert.
+// attente (refusée par S1 ; S4 rend SANS_OBJET depuis D-291 (b) du 16/12/2026, TF-3284 : sans bloc 3, il n'y a aucune décision
+// posée à juger). Le point 12 de SKILL.md le prescrit, nomme la mesure attendue et l'outil ; le retrait de la phrase se voit.
+// Deux fixtures, un point d'étape et un message d'attente, sont jugées par `oracle-synthese` du pilot quand il est joignable
+// (FORGE_ROOT, ou le dossier parent du dépôt) : le premier ne doit être refusé ni par S1 ni par S4, le second doit l'être par S1
+// et rendre SANS_OBJET à S4. Pilot absent : les deux cas se disent SKIP, sans échec ni faux vert.
 const regleAttente = (texte) => /TF-2669/.test(texte) && /point d'étape/.test(texte) && /Ce qui reste à mesurer, et par\s+quoi/.test(texte)
-  && /scripts\/oracle-boucle-l99\.mjs/.test(texte) && /S1, S4/.test(texte);
+  && /scripts\/oracle-boucle-l99\.mjs/.test(texte) && /S1/.test(texte) && /S4 rend\s+SANS_OBJET/.test(texte) && /D-291/.test(texte);
+// L'attente est « bien jugée » quand S1 la refuse et que S4 se dit sans objet ; le refus de S1 porte seul le rouge.
+const attenteBienJugee = (r) => !!r && r.S1 === 'FAIL' && r.S4 === 'SANS_OBJET';
 const ORACLE_SYNTHESE = path.join(process.env.FORGE_ROOT || path.resolve(ICI, '..', '..', '..', '..', '..'), 'digit-ai-factory', 'oracles', 'oracle-synthese.mjs');
 const reglesVues = (fixture) => {
   const rs = spawnSync(process.execPath, [ORACLE_SYNTHESE, path.join(ICI, '..', 'fixtures', fixture)], { encoding: 'utf8', timeout: 120000 });
@@ -190,12 +193,16 @@ const reglesVues = (fixture) => {
 cas.push(
   ['TF-2669 vert — SKILL.md prescrit le point d\'étape préjugé après le lancement des relecteurs, avec la mesure et l outil', regleAttente(skill)],
   ['TF-2669 rouge — la phrase retirée du point 12 est vue', !regleAttente(skill.replace(/\*\*Le tour qui attend les relecteurs aveugles\*\*[\s\S]*?(?=Hors de la Factory, aucune restitution)/, ''))],
+  ['TF-3284 vert — SKILL.md ne promet plus un refus de S4 sur un message d\'attente (S1 refuse, S4 SANS_OBJET)', !/\(S1, S4\)/.test(skill) && !/refusée par S1 et S4/.test(skill)],
+  ['TF-3284 rouge — le verdict rejoué sans refus de S1 n est pas « bien jugé »', !attenteBienJugee({ S1: 'PASS', S4: 'SANS_OBJET' })],
+  ['TF-3284 rouge — le verdict rejoué où S4 refuserait encore n est pas « bien jugé » (le pilot ne se modifie pas)', !attenteBienJugee({ S1: 'FAIL', S4: 'FAIL' })],
+  ['TF-3284 vert — S1 refuse et S4 SANS_OBJET est le verdict attendu', attenteBienJugee({ S1: 'FAIL', S4: 'SANS_OBJET' })],
 );
 if (existsSync(ORACLE_SYNTHESE)) {
   const vert = reglesVues('point-etape-vert.md'), rouge = reglesVues('attente-rouge.md');
   cas.push(
     ['TF-2669 vert — un point d\'étape (bloc 2 « ce qui reste à mesurer », outil nommé) n est refusé ni par S1 ni par S4', !!vert && vert.S1 === 'PASS' && vert.S4 === 'PASS'],
-    ['TF-2669 rouge — un message d\'attente est refusé par S1 et par S4', !!rouge && rouge.S1 === 'FAIL' && rouge.S4 === 'FAIL'],
+    ['TF-2669 rouge — un message d\'attente est refusé par S1, et S4 se dit sans objet faute de bloc 3 (D-291 (b), TF-3284)', attenteBienJugee(rouge)],
   );
 } else console.log('SKIP TF-2669 — oracle-synthese du pilot introuvable (FORGE_ROOT) : le point d\'étape et l attente ne sont pas jugés ici');
 // TF-2673 (16/11/2026) : à l'étape 3 de boucle.md, un recompte qui lit un champ de données lit aussi sa règle d'écriture et le

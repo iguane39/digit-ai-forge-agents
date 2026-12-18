@@ -733,6 +733,32 @@ check("Contrainte « aucun nom de client chez un tiers » ROUGE→VERT : sans ta
   ok(!existsSync(join(c.travail, "appels.txt")) && existsSync(join(c.travail, "index.json")), "une tranche est partie chez le faux Antigravity, ou la découpe n'est pas gardée");
   for (const [nom, texte] of [["stdout", r.stdout], ["--sortie", lire(c.sortie)]]) for (const interdit of ["Zéphyr-Orion", "Zacharie", "Quasar-Lumen"]) ok(!texte.includes(interdit), `${nom} recopie « ${interdit} »`);
 });
+// TF-3285 : la chaîne n'emploie qu'Antigravity, sa sonde ne vise que lui ; une reprise sans tranche à transcrire n'appelle aucun agent, donc ne sonde rien.
+const FAUX_CODEX_SONDE = join(T, "faux-codex-sonde.js");
+writeFileSync(FAUX_CODEX_SONDE, `require("fs").appendFileSync(process.env.FAUX_CODEX_TRACE, process.argv.slice(2).join(" ") + "\\n"); process.stderr.write("Logged in using ChatGPT");\n`);
+check("TF-3285 ROUGE→VERT : la sonde de la chaîne ne vise qu'Antigravity : un Codex installé et connecté n'est ni détecté ni lancé (ni `login status` ni invite)", () => {
+  const c = chaine("tf3285-sans-codex");
+  const H = join(T, "poste-tf3285-sans-codex"), trace = join(T, "tf3285-codex-trace.txt");
+  mkdirSync(join(H, ".codex"), { recursive: true }); writeFileSync(join(H, ".codex", "auth.json"), "{}");
+  const r = c.run({ env: { AGENT_TIERS_CODEX_JS: FAUX_CODEX_SONDE, FAUX_CODEX_TRACE: trace } });
+  ok(r.code === 0 && r.j.verdict === "PASS" && r.j.sonde && r.j.sonde.jouee === true && r.j.sonde.ok === true, `exit ${r.code}, ${r.stdout.slice(0, 300)}`);
+  ok(!existsSync(trace), `la chaîne a fait lancer Codex : ${existsSync(trace) ? lire(trace).slice(0, 200) : ""}`);
+  ok(lire(c.sondes).trim().split("\n").length === 1, "la sonde d'Antigravity doit être jouée une fois");
+});
+check("TF-3285 ROUGE→VERT : une reprise sans tranche à transcrire ne sonde aucun agent et le dit (même avec une sonde qui échouerait) ; une reprise qui refait une tranche sonde, et s'arrête sans rien transcrire si la sonde échoue", () => {
+  const c = chaine("tf3285-reprise");
+  const r1 = c.run();
+  ok(r1.code === 0 && r1.j.verdict === "PASS" && r1.j.sonde.jouee === true, `départ : exit ${r1.code}, ${r1.j.motif || ""}`);
+  const sondesAvant = lire(c.sondes).trim().split("\n").length, appelsAvant = appels(c.travail);
+  const r2 = c.run({ env: { FAUX_SONDE: "echec" } });
+  ok(r2.code === 0 && r2.j.verdict === "PASS" && r2.j.tranches.length === 3 && r2.j.tranches.every((t) => t.reprise === true), `reprise complète : exit ${r2.code}, ${r2.stdout.slice(0, 300)}`);
+  ok(r2.j.sonde && r2.j.sonde.jouee === false && r2.j.sonde.ok === null && /sans tranche à transcrire/.test(r2.j.sonde.motif), `la sortie doit dire qu'aucune sonde n'a été jouée : ${JSON.stringify(r2.j.sonde)}`);
+  ok(lire(c.sondes).trim().split("\n").length === sondesAvant && appels(c.travail) === appelsAvant, "une sonde ou un appel d'agent a eu lieu à la reprise complète");
+  const md = lire(c.md);
+  const r3 = c.run({ plus: ["--refaire-tranches", "2"], env: { FAUX_SONDE: "echec" } });
+  ok(r3.code === 1 && r3.j.motif_code === "sonde_en_echec" && r3.j.sonde.jouee === true && r3.j.sonde.ok === false && /tranche\(s\) à transcrire n'est lancée/.test(r3.j.motif), `reprise avec une tranche à refaire : exit ${r3.code}, ${r3.stdout.slice(0, 400)}`);
+  ok(appels(c.travail) === appelsAvant && lire(c.md) === md, "une tranche a été transcrite ou le transcript réécrit malgré la sonde en échec");
+});
 check("T21 (revue 20261217a) ROUGE→VERT : le journal du lanceur porte, pour chaque tranche, la demande de la réunion (12 hexadécimaux, la même partout, gardée à la reprise) et le numéro d'essai de la tranche", () => {
   const c = chaine("t21-journal");
   const lignes = () => lire(c.journal).trim().split("\n").map((l) => JSON.parse(l)).filter((x) => x.geste === "transcrire");

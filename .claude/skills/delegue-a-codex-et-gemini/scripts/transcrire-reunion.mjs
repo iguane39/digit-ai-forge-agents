@@ -60,7 +60,8 @@
  *   fichier_essai_absent, sortie_lanceur_illisible, agent_en_echec, motif_non_classe ; `motif_codes` quand il y en a plusieurs), ses
  *   comptes (`controle` : tours, mots, couverture…) et `detail`, le fichier du dossier de travail qui porte le résultat complet du lanceur.
  *   Un refus du lanceur rend de même `motif_code` (nom_interdit, option_refusee, audio_absent, dossier_sous_depot, refus_du_lanceur).
- * Sonde et journal (T21, revue 20261217a) : avant toute découpe, la chaîne joue `etat --verifier` du lanceur et juge Antigravity. Installé et connecté
+ * Sonde et journal (T21, revue 20261217a ; TF-3285 : `etat --verifier --agent antigravity`, Codex n'est pas sondé ; un dossier de travail déjà découpé, sans tranche à
+ *   transcrire, ne sonde aucun agent : `sonde.jouee: false`) : avant toute découpe, la chaîne joue `etat --verifier` du lanceur et juge Antigravity. Installé et connecté
  *   mais en échec (session expirée, quota, modèle indisponible), elle s'arrête en code 1 (`motif_code: sonde_en_echec`, `sonde.motif` : celui de la sonde),
  *   sans rien découper ni écrire. Non installé ou non connecté, ou sonde illisible : elle continue, et `sonde` le dit (`jouee: false`, `motif`). Chaque
  *   lancement du lanceur porte AGENT_TIERS_DEMANDE (12 hexadécimaux tirés une fois par réunion, gardés dans demande.json du dossier de travail, rendus à
@@ -230,20 +231,24 @@ const python = (script, a) => {
 //    geste que la session joue à la main) juge Antigravity ; installé et connecté mais en échec, la chaîne s'arrête ici (code 1) avec le motif de la
 //    sonde, sans rien découper ni écrire. Non installé ou non connecté : la chaîne continue, et la transcription rend ABSENT comme avant. Une sonde
 //    illisible (le lanceur n'a rien rendu) ne bloque pas non plus : elle se dit dans la sortie, et la première tranche tranchera.
-//    La sonde de Codex, jouée par le même geste, n'entre pas dans le jugement.
-const sondeAntigravity = (() => {
+//    TF-3285 : la chaîne n'emploie qu'Antigravity, la sonde ne vise que lui (`etat --verifier --agent antigravity`) : Codex n'est ni détecté ni sondé.
+//    Une REPRISE (dossier de travail déjà découpé : index.json) attend le plan : sans tranche à transcrire, aucun agent n'est appelé et la sonde
+//    n'est pas jouée, sa sortie le dit (`sonde.jouee: false`) ; avec des tranches à transcrire, elle se joue avant la première, sans rien transcrire en cas d'échec.
+const sonderAntigravity = () => {
   const borneS = Number(process.env.AGENT_TIERS_SONDE_S) > 0 ? Number(process.env.AGENT_TIERS_SONDE_S) : 60;
-  const r = spawnSync(process.execPath, [LANCEUR, "etat", "--verifier"], { encoding: "utf8", windowsHide: true, timeout: (borneS + 30) * 1000, maxBuffer: 16 * 1024 * 1024 });
+  const r = spawnSync(process.execPath, [LANCEUR, "etat", "--verifier", "--agent", "antigravity"], { encoding: "utf8", windowsHide: true, timeout: (borneS + 30) * 1000, maxBuffer: 16 * 1024 * 1024 });
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* dit plus bas */ }
   const g = j && j.agents && j.agents.antigravity;
   if (!g) return { agent: "antigravity", jouee: false, ok: null, motif: `sonde injouable : etat --verifier n'a rien rendu de lisible (code ${r.status})` };
   if (!g.installe || !g.connecte) return { agent: "antigravity", jouee: false, ok: null, motif: `Antigravity ${g.installe ? "installé mais non connecté" : "non installé"} : rien n'a été sondé` };
   const v = g.verifie || {};
   return { agent: "antigravity", jouee: true, ok: v.ok === true, motif: String(v.motif || "sonde sans motif").slice(0, 300) };
-})();
+};
+const repriseDeDossier = existsSync(join(travail, "index.json"));
+let sondeAntigravity = repriseDeDossier ? { agent: "antigravity", jouee: false, ok: null, motif: "reprise : la sonde attend le plan des tranches" } : sonderAntigravity();
 if (sondeAntigravity.jouee && sondeAntigravity.ok === false) {
   fin("FAIL", { reunion: { date, debut, contexte_empreinte: contexteEmpreinte }, sonde: sondeAntigravity, motif_code: "sonde_en_echec", transcript_ecrit: false,
-    motif: `la sonde d'Antigravity est en échec : ${sondeAntigravity.motif}. Rien n'est découpé ni écrit ; relancer la chaîne quand Antigravity répond (etat --verifier du lanceur).` }, 1);
+    motif: `la sonde d'Antigravity est en échec : ${sondeAntigravity.motif}. Rien n'est découpé ni écrit ; relancer la chaîne quand Antigravity répond (etat --verifier --agent antigravity du lanceur).` }, 1);
 }
 
 // 3 bis. V28 : avant toute découpe, le dossier de travail revient à un état net. La bascule d'un essai (voir `promouvoir`) met tNN de côté
@@ -359,6 +364,19 @@ const garde = python(ASSEMBLER, ["--travail", travail, "--reunion", candidate, "
 if (garde.code !== 0) rmSync(candidate, { force: true });
 if (garde.code === 1) fin("FAIL", { reunion: resumeReunion, decoupe, motif: garde.j.motif, tranches_divergentes: garde.j.tranches_divergentes, transcript_ecrit: false }, 1);
 if (garde.code !== 0) fin("FAIL", { reunion: resumeReunion, decoupe, motif: `garde des contextes injouable (code ${garde.code}) : ${garde.j.message || garde.stderr}` }, 1);
+// TF-3285 : la sonde d'une reprise, jouée seulement s'il reste une tranche à transcrire (voir 3 ter). Rien à transcrire : aucun agent n'est appelé,
+// la sonde n'est pas jouée et la sortie le dit ; un assemblage à refaire ne dépend d'aucun agent.
+if (repriseDeDossier) {
+  if (!aTranscrire.length) sondeAntigravity = { agent: "antigravity", jouee: false, ok: null, motif: "reprise sans tranche à transcrire : aucun agent n'est appelé, la sonde n'est pas jouée" };
+  else {
+    sondeAntigravity = sonderAntigravity();
+    if (sondeAntigravity.jouee && sondeAntigravity.ok === false) {
+      rmSync(candidate, { force: true });
+      fin("FAIL", { reunion: resumeReunion, decoupe, sonde: sondeAntigravity, motif_code: "sonde_en_echec", transcript_ecrit: false,
+        motif: `la sonde d'Antigravity est en échec : ${sondeAntigravity.motif}. Aucune des ${aTranscrire.length} tranche(s) à transcrire n'est lancée ; relancer la chaîne quand Antigravity répond (etat --verifier --agent antigravity du lanceur).` }, 1);
+    }
+  }
+}
 renameSync(candidate, join(travail, "reunion.json"));   // la garde est passée : l'identification devient celle de la réunion
 
 // 8. Transcription par le lanceur du skill, au plus `parallele` tranches à la fois. Chaque essai écrit ses propres fichiers.

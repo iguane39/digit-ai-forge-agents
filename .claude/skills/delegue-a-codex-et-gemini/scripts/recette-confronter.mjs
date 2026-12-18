@@ -448,6 +448,42 @@ check("T11 ROUGE→VERT : un constat sans extrait ne fait pas d'accord, même au
   });
 }
 
+// ——— TF-3286 — les exclusions par dépôt que le lanceur applique de lui-même (reglages-annexe.json, `annexe.exclusions_depot` des sorties des tiers) ———
+// Aucun --exclure n'est donné : la confrontation les lit dans les sorties --codex et --antigravity, sans que la commande en recopie la liste.
+{
+  const lot = join(T, "tf3286"); mkdirSync(lot);
+  const DEP = join(lot, "depot"); mkdirSync(DEP);
+  const constat = (titre, fichier) => ({ titre, gravite: "majeur", fichier, ligne: 3, extrait: "ligne dix du document" });
+  const CL = ecrire(lot, "claude.json", { propositions: [constat("Le registre ancien garde un cas périmé", "projet/docs/archive/vieux.md"), constat("Le module annexe oublie un cas vide", "projet/src/module.mjs")] });
+  const sortieTiers = (agent, motifs) => ({ verdict: "PASS", geste: "relire", agent, json: { propositions: [constat("Le module annexe oublie un cas vide", "projet/src/module.mjs")] },
+    controle_extraits: { total: 1, verifies: 1, introuvables: [], non_verifiables: [] },
+    annexe: { depot: DEP, commit: "abc123def4567890", fichiers: 2, ko: 1, exclus: motifs.length, ...(motifs.length ? { exclusions_depot: { depot: "depot-fictif", motifs, date: "2026-12-17", sans_effet: [] } } : {}), renommes: [], index: "projet/INDEX-ANNEXE.txt" } });
+  const confronter = (nom, entrees) => {
+    const sortie = join(lot, `${nom}.json`), md = join(lot, `${nom}.md`);
+    const f = Object.entries(entrees).flatMap(([a, c]) => [`--${a}`, ecrire(lot, `${nom}-${a}.json`, c)]);
+    const r = lancer(CONFRONTER, ["--claude", CL, ...f, "--dossier", E, "--annexe", DEP, "--commit", "abc123def4567890", "--sortie", sortie, "--md", md]);
+    const rev = existsSync(sortie) ? JSON.parse(readFileSync(sortie, "utf8")).revelation : null;
+    const l = rev && Object.keys(rev).find((x) => rev[x] === "claude");
+    return { ...r, md: existsSync(md) ? readFileSync(md, "utf8") : "", etats: l ? Object.fromEntries((r.j.constats || []).filter((c) => l in c.extraits).map((c) => [c.titre.split(" ")[1], c.extraits[l]])) : {} };
+  };
+  check("TF-3286 ROUGE→VERT : sans --exclure, un extrait de Claude sur un fichier que la liste du dépôt (annexe.exclusions_depot des sorties des tiers) exclut est « hors de la vue des tiers », ne compte pas comme vérifié, et le tableau le dit ; la liste n'est pas recopiée dans la sortie", () => {
+    const r = confronter("depot-exclu", { codex: sortieTiers("codex", ["docs/archive/**"]) });
+    ok(r.code === 0, `exit ${r.code} ${r.j.message || r.j.motif || ""}`);
+    ok(r.etats.registre === "hors de la vue des tiers" && r.etats.module === "vérifié", `états des extraits de Claude : ${JSON.stringify(r.etats)}`);
+    ok(r.j.controle_extraits_claude.hors_vue_des_tiers === 1 && r.j.controle_extraits_claude.verifies === 1, `comptes : ${JSON.stringify(r.j.controle_extraits_claude)}`);
+    ok(r.j.exclusions_depot_lues && r.j.exclusions_depot_lues.depot === "depot-fictif" && r.j.exclusions_depot_lues.motifs === 1, `exclusions lues : ${JSON.stringify(r.j.exclusions_depot_lues)}`);
+    ok(/hors de la vue des tiers/.test(r.md) && /1 motif\(s\) d'exclusion du dépôt/.test(r.md), "le tableau ne dit pas qu'un extrait est hors de la vue des tiers par la liste du dépôt");
+  });
+  check("TF-3286 VERT : sans liste du dépôt dans les sorties des tiers, ou quand un tiers retenu n'a pas appliqué le motif, ou avec un tiers en JSON nu, le fichier reste vérifié (un fichier qu'un tiers a reçu n'est pas hors de leur vue)", () => {
+    const sans = confronter("depot-sans", { codex: sortieTiers("codex", []) });
+    ok(sans.code === 0 && sans.etats.registre === "vérifié" && !("exclusions_depot_lues" in sans.j) && !("hors_vue_des_tiers" in sans.j.controle_extraits_claude), `sans liste : ${JSON.stringify(sans.etats)} ${JSON.stringify(sans.j.exclusions_depot_lues)}`);
+    const partiel = confronter("depot-partiel", { codex: sortieTiers("codex", ["docs/archive/**"]), antigravity: sortieTiers("antigravity", []) });
+    ok(partiel.code === 0 && partiel.etats.registre === "vérifié" && !("exclusions_depot_lues" in partiel.j), `un tiers a reçu le fichier : ${JSON.stringify(partiel.etats)}`);
+    const nu = confronter("depot-nu", { codex: sortieTiers("codex", ["docs/archive/**"]), antigravity: { propositions: [constat("Le module annexe oublie un cas vide", "projet/src/module.mjs")] } });
+    ok(nu.code === 0 && nu.etats.registre === "hors de la vue des tiers", `un tiers en JSON nu ne contraint pas : ${JSON.stringify(nu.etats)}`);
+  });
+}
+
 // ——— T6 (revue 20261217a) : le journal d'arbitrage (confronter.mjs --clore) et son bilan (--bilan) ———
 // Un arbitrage de 3 groupes : G1 grave vu par les 3 membres, G2 majeur vu par Claude seul, G3 mineur vu par Codex seul, posé sur l'annexe.
 // Le journal est jetable (FORGE_UTILISATEUR_DIR dans T) : la recette n'écrit jamais dans celui du porteur.

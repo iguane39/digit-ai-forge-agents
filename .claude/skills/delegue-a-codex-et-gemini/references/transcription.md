@@ -30,8 +30,11 @@ ou un mot isolé refuse en code 2, sans rien découper.
 
 ## Découpe, essais, reprise
 
-- Avant toute découpe, la chaîne joue `etat --verifier` et juge Antigravity. Installé et connecté mais en échec : FAIL en code 1 (`motif_code: sonde_en_echec`, `sonde.motif`),
-  sans rien découper ni écrire. Non installé, non connecté ou sonde illisible : elle continue et `sonde` le dit. La sonde de Codex n'entre pas dans le jugement.
+- Avant toute découpe, la chaîne joue `etat --verifier --agent antigravity` et juge Antigravity. Installé et connecté mais en échec : FAIL en code 1 (`motif_code: sonde_en_echec`, `sonde.motif`),
+  sans rien découper ni écrire. Non installé, non connecté ou sonde illisible : elle continue et `sonde` le dit. Codex n'est ni détecté ni sondé (TF-3285).
+- Un dossier de travail déjà découpé (`index.json`) attend le plan des tranches : sans tranche à transcrire, aucun agent n'est appelé et la sonde n'est pas jouée
+  (`sonde.jouee: false`, `motif` qui le dit) ; avec une tranche à transcrire, elle se joue avant la première, et son échec rend FAIL (`sonde_en_echec`) sans qu'aucune
+  tranche soit lancée ni le transcript réécrit.
 - Chaque tranche lance le lanceur avec `AGENT_TIERS_DEMANDE` (un identifiant de 12 hexadécimaux par réunion, gardé dans `demande.json` du dossier de travail et rendu à
   `reunion.demande`) et `AGENT_TIERS_ESSAI` (le rang de l'essai de la tranche) : le journal des gestes relie tous les essais d'une réunion.
 - `--parallele <n>` (défaut 1, au plus 3) : tranches en parallèle borné, ordre conservé. Le gain sur le quota réel n'est pas mesuré : le défaut reste 1 tant qu'un essai sur 2 tranches ne

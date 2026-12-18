@@ -390,6 +390,34 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
   });
 }
 
+// TF-3285 — `etat --agent` ne détecte et ne sonde que l'agent nommé : la chaîne audio, qui n'emploie que Gemini, ne fait plus sonder Codex.
+{
+  check("TF-3285 ROUGE→VERT : etat --verifier --agent antigravity ne lance pas Codex (ni `login status` ni invite) et ne rend que cet agent ; --agent codex ne lance pas Antigravity", () => {
+    const p = poste(), ta = trace("tf3285-agy"), tl = trace("tf3285-login");
+    const r = p.lancer(["etat", "--verifier", "--agent", "antigravity"], { env: { RECETTE_TRACE: ta, RECETTE_TRACE_LOGIN: tl } });
+    ok(r.code === 0 && r.j.verdict === "PRET" && r.j.agent === "antigravity", `exit ${r.code} ${r.sortie.slice(0, 300)} ${r.erreur.slice(0, 200)}`);
+    ok(Object.keys(r.j.agents).join() === "antigravity" && r.j.agents.antigravity.verifie && r.j.agents.antigravity.verifie.ok === true && r.j.disponibles.join() === "antigravity", `agents rendus : ${JSON.stringify(r.j.agents)}`);
+    const y = lireTrace(ta);
+    ok(y && y.argv.includes("--model") && !y.argv.includes("exec") && !existsSync(tl), `la sonde d'Antigravity n'a pas été jouée, ou Codex a été lancé (invite ou login status) : ${JSON.stringify(y && y.argv.slice(0, 6))}`);
+    const pc = poste(), tc = trace("tf3285-codex"), tl2 = trace("tf3285-login2");
+    const c = pc.lancer(["etat", "--verifier", "--agent", "codex"], { env: { RECETTE_TRACE: tc, RECETTE_TRACE_LOGIN: tl2 } });
+    ok(c.code === 0 && Object.keys(c.j.agents).join() === "codex" && c.j.agents.codex.verifie && c.j.agents.codex.verifie.ok === true, `codex : exit ${c.code} ${c.sortie.slice(0, 300)}`);
+    const x = lireTrace(tc);
+    ok(existsSync(tl2) && x && x.effort === "low" && x.argv.includes("exec") && !x.argv.includes("--model"), `la trace de la sonde est celle de Codex : ${JSON.stringify(x && x.argv.slice(0, 6))}`);
+  });
+  check("TF-3285 ROUGE→VERT : etat --agent ne pose pas l'annonce unique (elle parle des deux agents) ; une valeur inconnue ou absente est refusée en code 2", () => {
+    const p = poste({ codex: false, agy: false });
+    const a = p.lancer(["etat", "--agent", "codex"]);
+    ok(a.code === 0 && a.j.annonce === null && Object.keys(a.j.agents).join() === "codex", `--agent codex : exit ${a.code} ${a.sortie.slice(0, 300)}`);
+    const e = p.lancer(["etat"]);
+    ok(e.j.annonce, "l'état d'un agent a posé la marque de l'annonce : l'état complet qui suit ne la rend plus");
+    const f = p.lancer(["etat", "--agent", "gemini", "--a-blanc"]);
+    ok(f.code === 2 && f.j.verdict === "REFUS" && /--agent attendu : codex ou antigravity/.test(f.j.message || ""), `valeur fausse : exit ${f.code} ${f.sortie.slice(0, 200)}`);
+    const g = p.lancer(["etat", "--agent"]);
+    ok(g.code === 2 && g.j.verdict === "REFUS" && /--agent attend une valeur/.test(g.j.message || ""), `sans valeur : exit ${g.code} ${g.sortie.slice(0, 200)}`);
+  });
+}
+
 // T9 — la consigne passe par un fichier réservé du dossier jetable ; r.error se recopie dans `erreur`.
 {
   check("T9 ROUGE : une consigne de 40 000 caractères aboutit (PASS) ; l'argument ne porte qu'une invite courte qui nomme CONSIGNE-AGENT.md", () => {
@@ -1705,6 +1733,7 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
     writeFileSync(PRECHARGE, [
       'const fs = require("node:fs"), path = require("node:path");',
       'if (path.basename(process.argv[1] || "") === "detect") {',
+      '  if (process.env.FAUX_GITLEAKS_SANS_RAPPORT === "1") process.exit(1);   // TF-3283 : code 1 sans rapport écrit, la forme d\'un gitleaks en échec',
       '  const a = process.argv.slice(2), val = (n) => a[a.indexOf(n) + 1], cible = val("-s");',
       '  const entrees = JSON.parse(fs.readFileSync(process.env.FAUX_GITLEAKS_RAPPORT, "utf8"));',
       '  const lus = entrees.map((e) => { let f = path.join(cible, e.File); for (let n = 0; n < 20; n++) { const c = path.join(cible, "c" + n, e.File); if (fs.existsSync(c)) { f = c; break; } } return { RuleID: e.RuleID, File: f, StartLine: e.StartLine, Match: "", Secret: "" }; });',
@@ -1741,6 +1770,19 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
       ok(bon.code === 0 && bon.j.controle_secrets.verdict === "PASS" && bon.j.controle_secrets.acceptes[0].fichier === "projet/src/conf.txt", `exit ${bon.code} ${JSON.stringify(bon.j.controle_secrets)} ${bon.j.message || ""}`);
       const mauvais = relire(p, dossier("acc-annexe-faux", { "note.md": "x\n" }), ["--a-blanc", "--annexe", r0, "--secrets-acceptes", acceptes("annexe-faux", [E("src/conf.txt", 2, "generic-api-key")])], g);
       ok(mauvais.code === 2 && mauvais.j.controle_secrets.constats === 1 && /projet\/src\/conf\.txt/.test(mauvais.j.message || ""), `exit ${mauvais.code} ${JSON.stringify(mauvais.j.controle_secrets)} ${mauvais.j.message}`);
+    });
+    // TF-3283 : sous charge, un gitleaks qui sort en code 1 sans rapport lisible rend, par oracle-secrets, un constat bloquant sans fichier ni règle ; le lanceur refuse
+    // (fermé sur panne) et le dit, avec un motif (un REFUS sans motif a rendu « motif undefined » le 17/12/2026). Un constat localisé ne porte jamais cette mention.
+    check("TF-3283 ROUGE→VERT : un gitleaks (simulé) en code 1 sans rapport lisible rend un REFUS qui le dit (constat sans emplacement, motif posé) ; un vrai constat localisé reste un REFUS sans cette mention", () => {
+      const p = poste();
+      const d = dossier("sans-rapport", DOS);
+      const g = simule("sans-rapport", []);
+      const r = relire(p, d, ["--a-blanc"], { env: { ...g.env, FAUX_GITLEAKS_SANS_RAPPORT: "1" } });
+      const c = r.j.controle_secrets || {};
+      ok(r.code === 2 && r.j.verdict === "REFUS" && c.verdict === "REFUS" && c.sans_emplacement === true && c.constats === 1, `exit ${r.code} ${JSON.stringify(c)} ${r.j.message || ""}`);
+      ok(/aucun constat n'est localisé/.test(r.j.message || "") && /gitleaks en échec sous charge/.test(r.j.message || "") && r.j.motif === r.j.message, `message : ${r.j.message} ; motif : ${r.j.motif}`);
+      const reel = relire(p, d, ["--a-blanc"], simule("avec-constat", [G("aws-access-token", "src/conf.txt", 3)]));
+      ok(reel.code === 2 && reel.j.controle_secrets.constats === 1 && reel.j.controle_secrets.sans_emplacement === undefined && !/aucun constat n'est localisé/.test(reel.j.message || "") && typeof reel.j.motif === "string" && reel.j.motif.length > 0, `constat localisé : exit ${reel.code} ${JSON.stringify(reel.j.controle_secrets)} ${reel.j.message}`);
     });
   }
 }

@@ -2,7 +2,7 @@
 lecteur: une session Claude Code qui lance agent-tiers.mjs, trio.mjs ou confronter.mjs et lit leur verdict ; le développeur qui maintient le skill
 ---
 
-# Contrat des outils du Trio (version 1.21.0)
+# Contrat des outils du Trio (version 1.22.0)
 
 `SKILL.md` dit quand lancer et que faire du verdict ; ce fichier dit ce que chaque commande accepte, rend et refuse. L'origine d'une règle est dans `historique.md`, la chaîne audio
 dans `transcription.md`. Chaque section nomme la tactique ou la contrainte de `CASCADE.json` qu'elle sert. Tactiques : TAC-1 relecture à charge, TAC-2 variantes de conception et
@@ -12,7 +12,7 @@ C-4 Claude juge, C-5 la dépense reste au porteur.
 ## agent-tiers.mjs : un geste, un agent (TAC-1, TAC-2, C-1, C-3)
 
 ```
-node agent-tiers.mjs etat [--verifier] [--a-blanc]
+node agent-tiers.mjs etat [--verifier] [--agent codex|antigravity] [--a-blanc]
 node agent-tiers.mjs relire     --agent codex|antigravity --dossier <jetable> --consigne <f.md> [--json] [--correspondance <table>] [--pseudonymes <table>] [--avec-reponse]
                                 [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]…] [--secrets-acceptes <f.json>]
 node agent-tiers.mjs concevoir  --agent codex|antigravity --dossier <jetable> --consigne <brief.md> [--json] [--livrables a,b] [--pseudonymes <table>] [--secrets-acceptes <f.json>]
@@ -133,7 +133,8 @@ Le dossier jetable reste la règle ; l'annexe s'y ajoute, à consulter et non à
 ## etat --verifier, clé d'API, journal (C-1, C-3, TAC-5)
 
 - **`etat`** dit ce qui est installé et connecté, d'après des fichiers. **`--verifier`** y ajoute une sonde réelle, 60 s au plus par agent, à l'effort `low` (Codex `-c model_reasoning_effort=low`, Antigravity suffixe `-low`), qui ne demande
-  qu'un « OK » : `agents.<agent>.verifie` {ok, motif, le}, le motif nomme le modèle sondé. Codex connecté par clé d'API (« Logged in using an API key ») rend `disponible: false`,
+  qu'un « OK » : `agents.<agent>.verifie` {ok, motif, le}, le motif nomme le modèle sondé. **`--agent codex|antigravity`** (TF-3285) ne détecte et ne sonde que l'agent
+  nommé : `agents` et `disponibles` ne portent que lui, `agent` le rappelle, `annonce` reste nulle ; une valeur autre ou absente refuse l'appel en code 2. Codex connecté par clé d'API (« Logged in using an API key ») rend `disponible: false`,
   car une clé facture chaque appel ; le lanceur n'emploie jamais de clé, sauf la transcription sur accord écrit du porteur (`transcription.md`). Le dernier succès
   (`dernier_succes`) se garde dans `~/.digit-ai/agents-tiers.json`, écrit par fichier temporaire puis renommage (un renommage en échec laisse l'ancienne marque). Codex et `agy` se cherchent aussi dans le PATH. Non réglé :
   deux écritures simultanées de clés différentes peuvent se perdre.
@@ -222,7 +223,10 @@ node confronter.mjs --bilan
   tirage au hasard ; la matrice dit « vu par 1, 2 ou 3 » ; `comptes_par_etiquette` et `revelation` ne sortent que dans le fichier `--sortie`. L'aveugle tient entre Codex et Gemini.
 - **Annexe.** `--annexe <dépôt> --commit <sha>` (ensemble) relaient l'annexe au contrôle de la réponse de Claude et d'une source tierce nue : un extrait cité sur `projet/<chemin>` se
   vérifie au commit figé. `--exclure` (répétable, avec `--annexe`) marque « hors de la vue des tiers » l'extrait exact cité sur un fichier que les tiers n'ont pas reçu : il ne fait
-  aucun accord et sort des `verifies` de Claude (`hors_vue_des_tiers` les compte).
+  aucun accord et sort des `verifies` de Claude (`hors_vue_des_tiers` les compte). Les exclusions par dépôt que le lanceur applique de lui-même (`reglages-annexe.json`)
+  ne se relaient pas : la confrontation les lit dans `annexe.exclusions_depot` des sorties des tiers, seuls comptent les motifs que tous les tiers retenus porteurs d'une
+  annexe ont appliqués, et un extrait de Claude posé sur un fichier ainsi exclu est lui aussi « hors de la vue des tiers » (TF-3286). La sortie porte
+  `exclusions_depot_lues` {depot, motifs}, le nombre de motifs lus, jamais la liste.
 - **Tableau, détail, verdict.** `--md` écrit le tableau d'arbitrage à remplir ; `--details` écrit, par groupe et sous chaque étiquette, titre, lieu, extrait, preuve et proposition.
   Noms de modèle et identifiants de `modeles-tiers.json` y sont masqués, sauf un nom pris entre 2 caractères de chemin ou d'identifiant (`delegue-a-codex-et-gemini/scripts/trio.mjs:200`).
   Verdict : PASS (0) ; PARTIEL (4) dès qu'un extrait de Claude est introuvable, non vérifiable ou non contrôlé, ou qu'une source est écartée ; REFUS (2) sur un usage faux.
@@ -257,9 +261,20 @@ nommés. Une exclusion vaut pour le couple oracle et règle, jamais pour l'ident
 - `AGENT_TIERS_JOURNAL=0` coupe le journal des gestes et celui d'arbitrage ; `AGENT_TIERS_ORACLES_DESIGN=0` coupe les oracles de design joués après `concevoir` (recettes).
 - `AGENT_TIERS_CODEX_JS`, `AGENT_TIERS_AGY_JS`, `TRIO_LANCEUR_JS` remplacent Codex, Antigravity et `agent-tiers.mjs` (faux agents des recettes) ; `AGENT_TIERS_BANC`, `AGENT_TIERS_PYTHON`,
   `AGENT_TIERS_RENDER_PAGE`, `AGENT_TIERS_AGY_BRAIN` remplacent le navigateur de banc, Python, `render_page.py` et le dossier d'artefacts d'Antigravity.
-- `AGENT_TIERS_ORACLES_BORNE_S` (120 s par page), `AGENT_TIERS_SONDE_S` (60 s), `AGENT_TIERS_MARGE_S` (30 s au-delà du délai) bornent oracles, sonde et marge. `AGENT_TIERS_DEMANDE`,
+- `AGENT_TIERS_ORACLES_BORNE_S` (120 s par page), `AGENT_TIERS_SONDE_S` (60 s), `AGENT_TIERS_MARGE_S` (30 s au-delà du délai) et `AGENT_TIERS_BANC_S` (60 s par page chargée,
+  TF-3283 ; une valeur illisible ou nulle garde 60 s) bornent oracles, sonde, marge et banc. `SELF_TEST_DELAI_FACTEUR` multiplie les délais des sous-recettes
+  (`2` les double, une valeur illisible garde 1, TF-3289). `AGENT_TIERS_DEMANDE`,
   `AGENT_TIERS_ESSAI` et `AGENT_TIERS_OBJET` portent la demande, l'essai et l'objet du journal ; `trio.mjs` et `transcrire-reunion.mjs` les posent. `RECETTE_SEULEMENT`, `RECETTE_CHAINE_FILTRE` et `RECETTE_CHAINE_SCRIPTS`
   ne jouent que les cas dont le nom satisfait le motif, ou rejouent la chaîne contre une version antérieure. `FORGE_DEPENSE_GO` et `FORGE_POSTE_GO` sont lues par la garde de commande du pilote,
   jamais par le lanceur (`transcription.md`).
+
+**Aucun verdict d'échec sans motif (TF-3283).** Tout FAIL, PARTIEL ou REFUS sort avec un `motif` lisible. Un FAIL que le geste n'a pas motivé reçoit
+un motif posé par le lanceur (statut, code de sortie, livrables manquants, dernière ligne d'erreur) et `motif_pose_par_le_lanceur: true`. Un banc qui n'a pas
+rendu dans son délai ou qui a planté se dit « panne du banc » avec sa cause (PARTIEL), jamais une erreur JavaScript. Un refus de l'oracle des secrets sans
+constat localisé le dit (`controle_secrets.sans_emplacement`) : cause probable, un gitleaks en échec sous charge ; le refus reste entier.
+
+**Délais des sous-recettes (TF-3289).** `self-test.mjs` joue chaque sous-recette avec le délai de `references/delais-sous-recettes.json`. Un délai atteint
+se dit « délai atteint » pour la sous-recette nommée, avec les cas déjà rendus, et se compte à part d'un FAIL d'assertion : le self-test sort alors en code 3
+(verdict non prononcé) au lieu de 1. Un FAIL d'assertion prime sur un délai atteint (code 1).
 
 `recette-integration.mjs` joue `trio.mjs` et `confronter.mjs` contre le vrai lanceur, faux Codex et faux Antigravity ; `self-test.mjs` la joue avec `--exiger tout`.

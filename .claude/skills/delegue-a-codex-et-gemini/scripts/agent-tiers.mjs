@@ -29,7 +29,7 @@
  * (ou `FORGE_UTILISATEUR_DIR`), hors de tout dépôt.
  *
  * Usage :
- *   node agent-tiers.mjs etat [--verifier] [--a-blanc]   (--a-blanc : ne pose pas la marque de l'annonce et ne sonde rien)
+ *   node agent-tiers.mjs etat [--verifier] [--agent codex|antigravity] [--a-blanc]   (--a-blanc : ne pose pas la marque de l'annonce et ne sonde rien ; --agent : ne détecte et ne sonde que cet agent, TF-3285)
  *   node agent-tiers.mjs relire    --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--correspondance <table>] [--pseudonymes <table>] [--avec-reponse] [--sortie <f>]
  *        [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]…] [--secrets-acceptes <f.json>]
  *   node agent-tiers.mjs concevoir --agent codex|antigravity --dossier <d> --consigne <f.md> [--json] [--livrables <a,b>] [--pseudonymes <table>] [--secrets-acceptes <f.json>] [--sortie <f>]
@@ -180,6 +180,9 @@
  *        · 2 aussi (TF-3253) : relire, concevoir ou image dont l'oracle des secrets ne rend pas PASS (constat bloquant, oracle absent, sortie illisible
  *          ou incohérente) : `controle_secrets` {verdict, fichiers, constats, fichiers_en_cause, duree_ms, duree_copie_ms} ; --annexe hors de relire,
  *          --commit ou --exclure sans --annexe, un dossier jetable qui porte déjà projet/, un dépôt d'annexe illisible ou une extraction en échec.
+ *   TF-3283 : aucun FAIL, PARTIEL ou REFUS ne sort sans `motif` (un REFUS reprend son `message`, un FAIL non motivé reçoit statut, code et dernière ligne d'erreur,
+ *   `motif_pose_par_le_lanceur: true`) ; le banc de chargement dit sa panne (délai AGENT_TIERS_BANC_S, 60 s par défaut ; plantage) ; un refus de l'oracle des secrets
+ *   sans aucun constat localisé porte `controle_secrets.sans_emplacement` et le dit (gitleaks en échec sous charge, cause probable), le refus restant entier.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -216,8 +219,8 @@ const BANC = process.env.AGENT_TIERS_BANC || join(dirname(fileURLToPath(import.m
 // TF-2989 : la porte des noms est celle du skill frère quality-oracles, jamais une copie.
 const PORTE_NOMS = join(dirname(DOSSIER_SKILL), "quality-oracles", "scripts", "oracle-nom-client-publie.mjs");
 const TAILLE_MAX_NOMS = 5 * 1024 * 1024;
-// T15 (revue 20261217a) : la garde des formules de nommage d'une personne (TF-3107) est celle du skill frère quality-oracles, comme dans
-// intentions/scripts/envoi.mjs : importée de sa bibliothèque, jamais recopiée.
+// T15 (revue 20261217a) : la garde des formules de nommage d'une personne (TF-3107) est celle du skill frère quality-oracles,
+// importée de sa bibliothèque, jamais recopiée ; le lanceur en est le seul exécutant (TF-3288 : intentions lit son verdict à blanc).
 const FORMULES_NOMMAGE = join(dirname(DOSSIER_SKILL), "quality-oracles", "scripts", "lib", "noms-texte.mjs");
 // TF-3097 : le fichier que le lanceur dépose dans le dossier jetable avec --correspondance ; son nom est réservé.
 const FICHIER_CORRESPONDANCE = "CORRESPONDANCE-CHEMINS.txt";
@@ -235,7 +238,7 @@ const LOC_CHAINE = /^(.+?\.[A-Za-z0-9]{1,8}):L?(\d+)(?:\s*[-–]\s*L?(\d+))?$/;
 // Lot 2a du challenge ISTO (changement 6) : --objet, comme AGENT_TIERS_OBJET que trio.mjs pose, pour tous les gestes d'agent.
 const COMMUNES = { "--agent": "valeur", "--dossier": "valeur", "--sortie": "valeur", "--delai": "valeur", "--modele": "valeur", "--effort": "valeur", "--a-blanc": "drapeau", "--objet": "valeur" };
 const OPTIONS = {
-  etat: { "--verifier": "drapeau", "--a-blanc": "drapeau", "--sortie": "valeur" },
+  etat: { "--verifier": "drapeau", "--a-blanc": "drapeau", "--sortie": "valeur", "--agent": "valeur" },
   relire: { ...COMMUNES, "--consigne": "valeur", "--json": "drapeau", "--correspondance": "valeur", "--pseudonymes": "valeur", "--avec-reponse": "drapeau",
     "--annexe": "valeur", "--commit": "valeur", "--exclure": "valeur", "--secrets-acceptes": "valeur", "--base-scellee": "valeur" },
   // Lot 2a du challenge ISTO (STR-2, changement 11) : --variantes <N>, les N variantes de chaque livrable nommé par --livrables.
@@ -254,7 +257,7 @@ const GESTES_AGENTS = ["relire", "concevoir", "image", "transcrire"];
 // sans l'un ni l'autre, ou sur une valeur hors de la liste, la ligne porte non_dit (OBJET_NON_DIT de confronter.mjs), que le bilan compte à part.
 const OBJETS_DEMANDE = ["porteur", "challenge", "banc", "recette"];
 const OBJET_NON_DIT = "non_dit";
-// TF-3253 : l'oracle des secrets du skill frère quality-oracles, jamais une copie (comme intentions/scripts/envoi.mjs:43-52), joué avant tout
+// TF-3253 : l'oracle des secrets du skill frère quality-oracles, jamais une copie, joué avant tout
 // lancement de ces 3 gestes ; l'annexe projet/ du geste relire et son index.
 const ORACLE_SECRETS = join(dirname(DOSSIER_SKILL), "quality-oracles", "scripts", "oracle-secrets.mjs");
 const GESTES_SECRETS = ["relire", "concevoir", "image"];
@@ -308,6 +311,19 @@ let livrablesAttendus = [];   // changement 11 : les noms de --livrables, ou leu
 let compteLivrables = null;   // changement 11 : { livres } de concevoir, posé avec le verdict, lu par le journal
 let verdictOraclesDesign = null;   // changement 8 : PASS, FAIL, NON_JOUE ou SANS_OBJET de concevoir, lu par le journal
 let retiresNonVerifies = [];  // changement 13 : les fichiers retirés de la copie envoyée, que la porte des noms ne peut pas lire, portés par toute sortie qui suit
+/** TF-3283 : le motif d'un verdict d'échec que le geste n'a pas motivé. REFUS : son `message`. Autre verdict : ce que le lanceur sait de la fin du geste
+ *  (statut, code, livrables, dernière ligne d'erreur), jamais un champ vide. Posé par la garde de `fin`, signalé par `motif_pose_par_le_lanceur`. */
+function motifParDefaut(v, s) {
+  if (typeof s.message === "string" && s.message.trim()) return s.message;
+  const cause = [];
+  if (s.statut) cause.push(`statut « ${s.statut} »`);
+  if (s.code !== undefined) cause.push(s.code === null ? "aucun code de sortie (processus arrêté ou non lancé)" : `code de sortie ${s.code}`);
+  if (Array.isArray(s.livrables_manquants) && s.livrables_manquants.length) cause.push(`livrable(s) manquant(s) : ${s.livrables_manquants.join(", ")}`);
+  if (Array.isArray(s.livrables_inchanges) && s.livrables_inchanges.length) cause.push(`livrable(s) resté(s) identique(s) à l'entrée : ${s.livrables_inchanges.join(", ")}`);
+  const derniere = typeof s.erreur === "string" ? s.erreur.trim().split("\n").filter(Boolean).pop() : "";
+  if (derniere) cause.push(`dernière ligne de sa sortie d'erreur : ${derniere.slice(-200)}`);
+  return `${v} sans motif propre du geste : ${cause.join(" ; ") || "aucune cause relevée par le lanceur"}. Le lanceur ne sait pas dire plus ; lire la sortie, le statut et l'erreur avant de conclure.`;
+}
 function fin(verdict, corps, code) {
   let v = verdict, c = code;
   const ajout = {};
@@ -331,6 +347,9 @@ function fin(verdict, corps, code) {
   const sortie = { verdict: v, geste, ...corps, ...ajout, ...(controleNoms && !corps.controle_noms ? { controle_noms: controleNoms } : {}),
     ...(controleSecrets && !corps.controle_secrets ? { controle_secrets: controleSecrets } : {}), ...(annexeSortie && !corps.annexe ? { annexe: annexeSortie } : {}),
     ...(baseScelleeEtat ? { base_scellee: baseScelleeEtat } : {}), ...(retiresNonVerifies.length ? { retires_non_verifies: retiresNonVerifies } : {}) };
+  // TF-3283 : aucun verdict d'échec ne sort sans `motif` lisible. Un REFUS portait sa cause dans `message` seul (le cas « TF-2916 BANC RÉEL ROUGE » du
+  // self-test lisait `motif` : « verdict REFUS, motif undefined »), et un FAIL d'agent sorti sans délai ni permission refusée n'en portait aucun.
+  if (["FAIL", "PARTIEL", "REFUS"].includes(v) && !(typeof sortie.motif === "string" && sortie.motif.trim())) Object.assign(sortie, { motif: motifParDefaut(v, sortie), motif_pose_par_le_lanceur: true });
   const s = JSON.stringify(sortie, null, 1) + "\n";
   const f = opt("--sortie");
   if (f && !f.startsWith("--") && !aBlanc) writeFileSync(f, s);
@@ -360,13 +379,17 @@ const cheminAgy = () => process.env.AGENT_TIERS_AGY_JS || (existsSync(cheminAgyP
 
 /** Installé : le binaire est là (chemin par défaut, puis PATH). Connecté : le fichier que la connexion pose existe (son contenu n'est
  *  jamais lu). Une connexion expirée, ou faite par clé d'API, ne se voit pas ici : `etat --verifier` la révèle par une sonde (T15). */
-function detecter() {
+function detecter(noms = AGENTS) {
   const codexHome = process.env.CODEX_HOME || join(homedir(), ".codex");
   const succes = (lireMarque() || {}).dernier_succes || {};
-  const codex = { installe: existsSync(cheminCodexJs()), connecte: existsSync(join(codexHome, "auth.json")) };
-  const antigravity = { installe: existsSync(cheminAgy()), connecte: existsSync(join(homedir(), ".gemini", "antigravity-cli", "settings.json")) };
-  for (const [k, a] of [["codex", codex], ["antigravity", antigravity]]) { a.disponible = a.installe && a.connecte; a.dernier_succes = typeof succes[k] === "string" ? succes[k] : null; }
-  return { codex, antigravity };
+  // TF-3285 : seuls les agents nommés se détectent (`etat --agent`) ; sans nom, les deux, dans l'ordre d'avant.
+  const detections = {
+    codex: () => ({ installe: existsSync(cheminCodexJs()), connecte: existsSync(join(codexHome, "auth.json")) }),
+    antigravity: () => ({ installe: existsSync(cheminAgy()), connecte: existsSync(join(homedir(), ".gemini", "antigravity-cli", "settings.json")) }),
+  };
+  const agents = {};
+  for (const k of noms) { const a = detections[k](); a.disponible = a.installe && a.connecte; a.dernier_succes = typeof succes[k] === "string" ? succes[k] : null; agents[k] = a; }
+  return agents;
 }
 
 /** L'annonce ne sort qu'une fois par poste, et seulement si un agent au moins manque. La marque porte `annonce_faite` ; elle peut aussi
@@ -400,14 +423,18 @@ if (reste.includes("--variantes")) {
 livrablesAttendus = livrablesDemandes(opt("--livrables"), reste.includes("--variantes") ? Number(opt("--variantes")) : 0);
 
 if (geste === "etat") {
-  const agents = detecter();
+  // TF-3285 : --agent codex|antigravity ne détecte et ne sonde que cet agent ; une valeur autre est refusée. L'annonce unique parle des deux agents :
+  // un état d'un seul agent ne la pose pas et ne la rend pas.
+  const cible = reste.includes("--agent") ? opt("--agent") : null;
+  if (reste.includes("--agent") && !AGENTS.includes(cible)) refus("--agent attendu : codex ou antigravity");
+  const agents = detecter(cible ? [cible] : AGENTS);
   let verification = null;
   if (reste.includes("--verifier")) {
     if (aBlanc) verification = "non jouée : --a-blanc ne lance aucun agent";
     else await verifierAgents(agents);
   }
-  const disponibles = AGENTS.filter((k) => agents[k].disponible);
-  fin(disponibles.length ? "PRET" : "CLAUDE_SEUL", { agents, disponibles, ...(verification ? { verification } : {}), annonce: annonceUnique(agents), procedure: PROCEDURE }, 0);
+  const disponibles = Object.keys(agents).filter((k) => agents[k].disponible);
+  fin(disponibles.length ? "PRET" : "CLAUDE_SEUL", { ...(cible ? { agent: cible } : {}), agents, disponibles, ...(verification ? { verification } : {}), annonce: cible ? null : annonceUnique(agents), procedure: PROCEDURE }, 0);
 }
 // Interface 5 de la campagne trio-1.13 : le geste verifier-extraits ne lance aucun agent et ne passe pas la porte des noms ; son corps vit en
 // fin de fichier (fonction hissée, lot v1). Tant qu'il n'y est pas, le geste est refusé, jamais lancé à vide.
@@ -1378,8 +1405,8 @@ function controlerNoms(vue, consigneTexte, situer = (l) => `ligne ${l}`) {
 
 /**
  * T15 (revue 20261217a, incident TF-3107 : un prénom réel écrit après « décision de » avait atteint Codex et Gemini) : la garde des formules de
- * nommage d'une personne, `refusFormulesDeNommage` de quality-oracles (lib/noms-texte.mjs), importée et jamais recopiée, appliquée comme dans
- * `intentions/scripts/envoi.mjs` à la VUE (contenus lus en texte, noms de fichiers) et à la consigne de l'appelant. Elle ne dépend d'aucune table : la table
+ * nommage d'une personne, `refusFormulesDeNommage` de quality-oracles (lib/noms-texte.mjs), importée et jamais recopiée, appliquée
+ * à la VUE (contenus lus en texte, noms de fichiers) et à la consigne de l'appelant. Elle ne dépend d'aucune table : la table
  * des noms absente du poste n'y change rien. Fermée sur panne comme la porte des noms : la porte est là et la garde manque, ou ne s'importe pas, REFUS. Sans
  * la porte (lanceur hors d'un skill installé), rien à juger : `controlerNoms` l'a déjà dit (NON_VERIFIE). Les binaires et les fichiers de plus de 5 Mo ne
  * sont pas lus (comptés par `controlerNoms`). Le refus dit « fichier:ligne » (« fichier n°N » quand le NOM du fichier porte lui-même la formule), jamais le mot.
@@ -1408,7 +1435,7 @@ async function controlerFormules(vue, consigneAppelant) {
 }
 
 /**
- * TF-3253 (point 6 de la consigne du lot, comme intentions/scripts/envoi.mjs:43-52) : l'oracle des secrets du skill quality-oracles juge le dossier
+ * TF-3253 (point 6 de la consigne du lot) : l'oracle des secrets du skill quality-oracles juge le dossier
  * tel que l'agent le verra (la vue, table de correspondance et index de l'annexe compris) et la consigne posée (CONSIGNE-AGENT.md), copiés dans la
  * zone du lanceur avant toute écriture dans le dossier (T12) : les chemins y gardent leur forme, et la règle des fichiers de test de l'oracle s'applique
  * comme dans le dossier. Un verdict autre que PASS, un code de sortie incohérent, un oracle absent ou une sortie illisible rendent REFUS : aucune voie
@@ -1522,8 +1549,12 @@ function controlerSecrets(vueSecrets, texteFinal) {
     const acceptables = detailComplet.filter((d) => d.acceptable && d.fichier !== null && d.ligne);
     const proposes = acceptables.slice(0, 200).map((d) => ({ fichier: d.fichier, ligne: d.ligne, regle: d.regle, motif: "", empreinte: d.empreinte }));
     const exclusables = detailComplet.filter((d) => d.exclure);
-    const exemple = acceptables.length ? JSON.stringify([{ fichier: acceptables[0].fichier, ligne: acceptables[0].ligne, regle: acceptables[0].regle, motif: "<à écrire : pourquoi la valeur est factice>", empreinte: acceptables[0].empreinte }]) : null;
+    // TF-3283 : quand gitleaks sort en code 1 sans rapport lisible (poste chargé, rapport non écrit), oracle-secrets rend un constat bloquant sans fichier, sans ligne
+    // ni règle. Le refus reste entier (fermé sur panne), mais il dit que cette forme n'est pas celle d'un secret trouvé : un secret réel se localise.
+    const sansEmplacement = detailComplet.length > 0 && detailComplet.every((d) => d.fichier === null && !d.regle);
+    const exemple =acceptables.length ? JSON.stringify([{ fichier: acceptables[0].fichier, ligne: acceptables[0].ligne, regle: acceptables[0].regle, motif: "<à écrire : pourquoi la valeur est factice>", empreinte: acceptables[0].empreinte }]) : null;
     const remedes = [
+      sansEmplacement ? "aucun constat n'est localisé (ni fichier, ni ligne, ni règle) : un secret trouvé se localise, cette forme est celle d'un gitleaks en échec sous charge (code 1 sans rapport lisible dans oracle-secrets), cause probable et non prouvée ; rejouer le geste seul, une fois, avant de chercher un secret ; le refus reste entier tant que l'oracle ne rend pas PASS" : "",
       acceptables.length ? `valeur factice sur une règle acceptable (${acceptables.length} constat(s)) : --secrets-acceptes <f.json>, un tableau JSON de la forme ${exemple}, dont le motif (${MOTIF_ACCEPTATION_MIN} caractères au moins, jamais laissé en chevrons) dit pourquoi la valeur est factice et l'empreinte lie l'acceptation à la ligne jugée ; controle_secrets.acceptes_proposes en donne toutes les entrées, motif à écrire` : "",
       perimees.size ? `${perimees.size} entrée(s) de --secrets-acceptes ne tiennent plus : la ligne a changé depuis l'acceptation (l'empreinte ne correspond plus). Relire la ligne ; si la valeur reste factice, reprendre l'entrée de controle_secrets.acceptes_proposes (empreinte à jour) avec un motif, sinon retirer le secret` : "",
       exclusables.length ? `fichier de l'annexe qui n'a pas à partir (${exclusables.length} constat(s)) : --exclure avec le chemin du dépôt, sans ${DOSSIER_ANNEXE}/, par exemple --exclure "${exclusables[0].exclure}" ; une exclusion qui revient à chaque lancement se tient dans references/reglages-annexe.json` : `--exclure <motif> n'écarte que des fichiers de l'annexe ${DOSSIER_ANNEXE}/ (avec --annexe) : aucun constat n'y est, ceux du dossier jetable ou de la consigne se retirent à la source`,
@@ -1531,7 +1562,7 @@ function controlerSecrets(vueSecrets, texteFinal) {
     ].filter(Boolean);
     const liste = detailComplet.slice(0, 10).map(dit).join(", ") + (detailComplet.length > 10 ? ` (+${detailComplet.length - 10}, controle_secrets.detail)` : "");
     return fermer(`oracle des secrets : ${restants.length} constat(s) bloquant(s) dans ${enCause.slice(0, 10).join(", ")}${enCause.length > 10 ? ` (+${enCause.length - 10})` : ""}${utilisees.size ? ` ; ${bloquants.length - restants.length} autre(s) accepté(s) par --secrets-acceptes` : ""}`,
-      { constats: restants.length, fichiers_en_cause: enCause, detail, ...(detailComplet.length > detail.length ? { detail_tronque: detailComplet.length - detail.length } : {}), ...(proposes.length ? { acceptes_proposes: proposes } : {}), ...acceptation },
+      { constats: restants.length, fichiers_en_cause: enCause, ...(sansEmplacement ? { sans_emplacement: true } : {}), detail, ...(detailComplet.length > detail.length ? { detail_tronque: detailComplet.length - detail.length } : {}), ...(proposes.length ? { acceptes_proposes: proposes } : {}), ...acceptation },
       `Remèdes, par constat : ${remedes.join(" ; ")}. La valeur n'est pas répétée ici.`, ` ; constats : ${liste}`);
   } finally { try { rmSync(racine, { recursive: true, force: true }); } catch { /* zone temporaire, que fin() retire aussi */ } }
 }
@@ -1571,8 +1602,12 @@ function citesDansAnnexe(json, dossierCite, correspondanceCite) {
 function chargerPage(fichierAbs) {
   const viaNode = /\.(c|m)?js$/i.test(BANC);
   if (!existsSync(BANC)) return { verifie: false, motif: `navigateur de banc indisponible (script de banc absent : ${BANC})` };   // prérequis absent, pas un plantage du banc
-  const r = spawnSync(viaNode ? process.execPath : (process.env.AGENT_TIERS_PYTHON || "python"), [BANC, fichierAbs], { encoding: "utf8", timeout: 60000, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PYTHONUTF8: "1" } });
-  if (r.error && r.error.code === "ETIMEDOUT") return { verifie: true, erreurs: ["chargement : le banc n'a rien rendu en 60 s (page qui boucle ou qui ne finit pas de charger)"] };
+  // TF-3283 : le délai du banc (60 s) se règle par AGENT_TIERS_BANC_S (secondes, positif), pour une recette ou un poste chargé ; une valeur illisible garde 60 s.
+  const delaiBanc = Number(process.env.AGENT_TIERS_BANC_S) > 0 ? Number(process.env.AGENT_TIERS_BANC_S) : 60;
+  const r = spawnSync(viaNode ? process.execPath : (process.env.AGENT_TIERS_PYTHON || "python"), [BANC, fichierAbs], { encoding: "utf8", timeout: delaiBanc * 1000, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PYTHONUTF8: "1" } });
+  // TF-3283 : un banc qui n'a pas rendu dans son délai se dit comme une panne du banc, avec sa cause probable (poste chargé, démarrage de Chromium lent, page qui
+  // bloque le navigateur) : ce n'est pas une erreur JavaScript de la page. Le chargement reste une erreur de CETTE page (PARTIEL, jamais « non vérifié » puis PASS).
+  if (r.error && r.error.code === "ETIMEDOUT") return { verifie: true, erreurs: [`chargement : panne du banc, délai de ${delaiBanc} s atteint sans qu'il rende son JSON (poste chargé, démarrage de Chromium lent, ou page qui bloque le navigateur ; ce n'est pas une erreur JavaScript de la page : rejouer le chargement seul avant de la juger, ou allonger AGENT_TIERS_BANC_S)`] };
   if (r.error) return { verifie: false, motif: `navigateur de banc indisponible (${r.error.code || r.error.message})` };
   let j = null; try { j = JSON.parse((r.stdout || "").trim().split("\n").pop()); } catch { /* sortie non JSON : jugée par le code */ }
   if (r.status === 3 || (j && j.disponible === false)) return { verifie: false, motif: `navigateur de banc indisponible (${(j && j.motif) || "prérequis absent"})` };
@@ -1583,7 +1618,7 @@ function chargerPage(fichierAbs) {
     if (r.status === 1 && !j.erreurs.length) return { verifie: false, motif: "navigateur de banc incohérent : code 1 sans aucune erreur dans son JSON" };
     return { verifie: true, erreurs: j.erreurs, ...(j.isolation ? { isolation: j.isolation } : {}) };
   }
-  return { verifie: true, erreurs: [`chargement : le banc a planté sans rendre de verdict (code ${r.status})${(r.stderr || "").trim() ? ` : ${(r.stderr || "").trim().split("\n").pop().slice(-160)}` : ""}`] };
+  return { verifie: true, erreurs: [`chargement : panne du banc, il a planté sans rendre de verdict (code ${r.status === null ? "aucun" : r.status}${r.signal ? `, signal ${r.signal}` : ""})${(r.stderr || "").trim() ? ` : ${(r.stderr || "").trim().split("\n").pop().slice(-160)}` : ""}`] };
 }
 /** Les livrables d'un concevoir jugés avant PASS : emplacements non remplis, puis chargement sans erreur JavaScript (si `charger`). */
 function controlerLivrables(dossier, livrables, charger = true) {
@@ -1924,8 +1959,9 @@ function noterSucces(agentReussi, le = new Date().toISOString()) {
 async function verifierAgents(agents) {
   const borneS = Number(process.env.AGENT_TIERS_SONDE_S) > 0 ? Number(process.env.AGENT_TIERS_SONDE_S) : 60;
   const le = new Date().toISOString();
-  const ref = AGENTS.some((k) => agents[k].installe && agents[k].connecte) ? lireReferentiel() : null;
-  await Promise.all(AGENTS.map(async (k) => {
+  const noms = Object.keys(agents);   // TF-3285 : les agents détectés, un seul avec `etat --agent`
+  const ref = noms.some((k) => agents[k].installe && agents[k].connecte) ? lireReferentiel() : null;
+  await Promise.all(noms.map(async (k) => {
     const a = agents[k];
     if (!a.installe || !a.connecte) { a.verifie = { ok: false, motif: `${a.installe ? "installé mais non connecté" : "non installé"} : rien n'a été sondé`, le }; return; }
     const v = await (k === "codex" ? sonderCodex : sonderAntigravity)(ref.modeles[k], borneS);

@@ -5,7 +5,7 @@ description: >
 # TF-0997 : le mot-cle du lexique RV-6 est cable cote harnais par hook-lexique (UserPromptSubmit,
 # oracles/hook-lexique.mjs du pilot) ; la description ci-dessus reste le declencheur de secours.
 metadata:
-  version: "2.17.0"
+  version: "2.17.1"
   updated: "2026-12-17"
 ---
 
@@ -133,15 +133,16 @@ Toujours répondre en **français**, quelle que soit la langue du prompt analys�
    --prejuger <fichier>` (chez un produit : `node forge/hooks/factory.mjs restitution --prejuger
    <fichier>`), se corrige jusqu'à l'exit 0, et ne s'**affiche qu'après**, telle quelle. Le fait : le
    14/11/2026, chez un produit, une revue L99 en 8 chapitres affichée sans fichier ni préjugement a été
-   refusée par le hook de fin de tour (S1, S4) faute de blocs de restitution, et ce SKILL.md ne le
+   refusée par le hook de fin de tour (S1) faute de blocs de restitution, et ce SKILL.md ne le
    rappelait pas. **Le tour qui attend les relecteurs aveugles** (TF-2669) : après leur lancement en
-   arrière-plan, le tour ne se clôt jamais sur un message d'attente, que le hook refuse (S1, S4) ; il
+   arrière-plan, le tour ne se clôt jamais sur un message d'attente, que le hook refuse par S1 (S4 rend
+   SANS_OBJET : sans bloc 3, aucune décision posée à juger, D-291 (b) du 16/12/2026, TF-3284) ; il
    rend un point d'étape préjugé (`gabarits/RESTITUTION.md`, section « Point d'étape »), dont le
    bloc 1 porte la mention « point d'étape » et dont le bloc 2, « Ce qui reste à mesurer, et par
    quoi », nomme la note attendue de chaque relecteur et l'outil qui la rendra,
    `scripts/oracle-boucle-l99.mjs`. Le tour qui reçoit les notes rend la restitution complète. Le
    fait : le 16/11/2026, chez un produit, le tour qui attendait deux relecteurs s'est clos sur une
-   attente, refusée par S1 et S4. **Une revue liée « Livré » est figée** (TF-2949) : dès qu'un point
+   attente, refusée par S1 (S4 : SANS_OBJET). **Une revue liée « Livré » est figée** (TF-2949) : dès qu'un point
    d'étape préjugé la lie à la ligne « Livré : », la compléter en place est refusé au préjugement suivant
    (S94, livrable lié « Livré » changé depuis son sceau). Deux issues : la suite part à l'indice suivant,
    réservé par `node <pilot>/scripts/allouer-indice.mjs`, et l'ancienne revue se déplace s'il le faut par

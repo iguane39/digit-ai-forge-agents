@@ -6,10 +6,10 @@
 //   node envoi.mjs envoyer   (mêmes options) [--sortie <res.json>] -- <options passées au lanceur>
 //
 // T18 (revue 20261217a du Trio) : ce script ne rejoue plus ce que le lanceur de delegue-a-codex-et-gemini fait déjà. La porte des noms
-// (tables du poste) et l'oracle des secrets sont ceux du lanceur : `controler` les lui demande par `agent-tiers.mjs … --a-blanc`, qui
-// les joue sans lancer d'agent, et refuse sur son verdict (REFUS, ou noms NON_VERIFIE : la garde qui ne voit rien n'autorise rien).
-// Restent propres à intentions : les formules de nommage d'une personne (TF-3107), les noms que le produit déclare, l'empreinte du
-// paquet et le journal des envois.
+// (tables du poste), la garde des formules de nommage d'une personne (TF-3107, T15 du lanceur, TF-3288) et l'oracle des secrets sont ceux
+// du lanceur : `controler` les lui demande par `agent-tiers.mjs … --a-blanc`, qui les joue sans lancer d'agent, et refuse sur son verdict
+// (REFUS, ou noms NON_VERIFIE : la garde qui ne voit rien n'autorise rien).
+// Restent propres à intentions : les noms que le produit déclare, l'empreinte du paquet et le journal des envois.
 //
 // controler : ces contrôles propres, plus le verdict du lanceur. Une ligne s'ajoute au journal AVANT tout envoi : agent, geste, demande,
 // empreinte, résultats, statut « autorisé » ou « refusé ». Exit 0 autorisé, 1 refusé.
@@ -32,7 +32,7 @@ const FORME_DEMANDE = /^[A-Za-z0-9_-]{1,64}$/;
 const FRAICHEUR_SUCCES_MS = 24 * 3600 * 1000;
 const lanceurChemin = () => process.env.ENVOI_LANCEUR_JS || path.join(SKILLSROOT, 'delegue-a-codex-et-gemini', 'scripts', 'agent-tiers.mjs');
 
-/** La porte des noms et l'oracle des secrets, joués par le lanceur lui-même, à blanc : aucun agent n'est lancé. */
+/** La porte des noms, la garde des formules de nommage et l'oracle des secrets, joués par le lanceur lui-même, à blanc : aucun agent n'est lancé. */
 function controlesDuLanceur({ lanceur, geste, agent, dossier, consigne, optionsLanceur }) {
   const args = [lanceur, geste, '--agent', agent, '--dossier', dossier, ...(consigne ? ['--consigne', consigne] : []), ...optionsLanceur, '--a-blanc'];
   const r = spawnSync(process.execPath, args, { encoding: 'utf8', maxBuffer: 64e6, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -50,20 +50,15 @@ function controlesDuLanceur({ lanceur, geste, agent, dossier, consigne, optionsL
 }
 
 export async function controler({ dossier, consigne, nomsProduit = [], lanceur = lanceurChemin(), geste = 'relire', agent = 'codex', optionsLanceur = [] }) {
-  const { refusFormulesDeNommage } = await import('../../quality-oracles/scripts/lib/noms-texte.mjs');
   const fichiers = fichiersDe(dossier);
   const lire = (f) => { try { return fs.readFileSync(path.join(dossier, f), 'utf8'); } catch { return ''; } };
   const texte = [fichiers.join('\n'), ...fichiers.map(lire), consigne ? fs.readFileSync(consigne, 'utf8') : ''].join('\n');
-  // TF-3107 : « décision de <mot capitalisé> » se refuse, et le refus dit « fichier:ligne » (sans reproduire le mot).
-  const sources = [{ nom: '(noms de fichiers)', texte: fichiers.join('\n') }, ...fichiers.map((f) => ({ nom: f, texte: lire(f) })),
-    ...(consigne ? [{ nom: path.basename(consigne), texte: fs.readFileSync(consigne, 'utf8') }] : [])];
-  const formules = refusFormulesDeNommage(sources);
-  let noms = formules.length ? { verdict: 'FAIL', constats: formules.length, refus_formules: formules } : { verdict: 'PASS' };
-  if (noms.verdict === 'PASS') {
-    const plie = texte.toLowerCase();
-    const trouves = nomsProduit.filter(([reel]) => plie.includes(reel.toLowerCase())).length;
-    if (trouves) noms = { verdict: 'FAIL', constats: trouves, motif: 'nom déclaré par le produit' };
-  }
+  // Les formules de nommage d'une personne (TF-3107) ne se jouent plus ici : le lanceur les applique à la vue et à la consigne (T15), et
+  // `controlesDuLanceur` refuse sur son verdict. Les noms que le produit déclare restent propres à intentions : le lanceur ne les connaît pas.
+  let noms = { verdict: 'PASS' };
+  const plie = texte.toLowerCase();
+  const trouves = nomsProduit.filter(([reel]) => plie.includes(reel.toLowerCase())).length;
+  if (trouves) noms = { verdict: 'FAIL', constats: trouves, motif: 'nom déclaré par le produit' };
   const delegue = controlesDuLanceur({ lanceur, geste, agent, dossier, consigne, optionsLanceur });
   const autorise = noms.verdict === 'PASS' && delegue.autorise;
   return { autorise, noms, lanceur: delegue, empreinte: empreintePaquet(dossier, consigne), fichiers: fichiers.length };
@@ -113,7 +108,7 @@ async function main() {
     const base = { agent: o.agent, geste: o.geste, dossier, demande };
     const c = await controler({ dossier, consigne, nomsProduit: lireNomsProduit(o['noms-produit']), lanceur, geste: o.geste, agent: o.agent, optionsLanceur: o['--'] || [] });
     ajouter(o.journal, { ...base, etape: 'controle', empreinte: c.empreinte, fichiers: c.fichiers, recherche_noms: c.noms,
-      lanceur_a_blanc: { verdict: c.lanceur.verdict, controle_noms: c.lanceur.controle_noms, controle_secrets: c.lanceur.controle_secrets }, statut: c.autorise ? 'autorisé' : 'refusé' });
+      lanceur_a_blanc: { verdict: c.lanceur.verdict, controle_noms: c.lanceur.controle_noms, controle_secrets: c.lanceur.controle_secrets, ...(c.lanceur.motif ? { motif: c.lanceur.motif } : {}) }, statut: c.autorise ? 'autorisé' : 'refusé' });
     console.log(JSON.stringify({ verdict: c.autorise ? 'AUTORISE' : 'REFUSE', demande, ...c }, null, 1));
     process.exit(c.autorise ? 0 : 1);
   }
