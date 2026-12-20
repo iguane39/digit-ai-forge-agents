@@ -586,3 +586,11 @@ Retraits : `conception_aboutie` et `graves_ecartes` du bilan, remplacés par les
 d'un binaire non image ou d'un fichier de plus de 5 Mo. Les recettes qui attendaient ces comportements changent et le disent :
 `recette-lancement.mjs` (T6, T12, T17), `recette-verdicts.mjs` (T18, V3, V7, V20), `recette-integration.mjs` (T1, V7, STR-3),
 `recette-trio.mjs` (bilan), `self-test.mjs` (TF-3135).
+
+## Version 1.24.0 : l'intention du Trio validée (D-305 (a), 20/12/2026)
+
+Le porteur a validé telle quelle l'intention reformulée par les 3 membres le 18/12 : « un livrable meilleur que celui de
+Claude seul grâce à Codex et Gemini, sur ses abonnements, sans dépense ni nom de client chez un tiers, pour un coût en
+temps qui n'efface pas le gain » (réponse « 305a », registre des décisions du pilot). `references/CASCADE.json` passe en
+1.3.0 : sa validation porte la date, le décideur et la trace, et sa règle de référence devient ISTO 3.0.0 du pilot
+(D-308 (b)), où la cascade d'un produit vit en annexe. `SKILL.md` retire « à valider ». Aucun comportement ne change.

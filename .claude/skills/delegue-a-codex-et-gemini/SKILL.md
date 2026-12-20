@@ -13,7 +13,7 @@ description: >
   juger un livrable par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un
   produit (→ integre-openai-gemini).
 metadata:
-  version: "1.23.0"
+  version: "1.24.0"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir, dessiner et transcrire
@@ -24,7 +24,7 @@ Contrat des commandes : [references/lanceur.md](references/lanceur.md). Origine 
 ## Pourquoi le Trio
 
 Consigne du porteur du 05/12/2026 : « lorsque je parle du Trio, j'évoque l'utilisation de Claude, Gemini & Codex pour travailler
-ensemble sur mes demandes ». Intention reformulée, à valider par le porteur (D-305) : un livrable meilleur que celui de Claude
+ensemble sur mes demandes ». Intention reformulée, validée par le porteur (D-305 (a) du 20/12/2026) : un livrable meilleur que celui de Claude
 seul. Cinq stratégies la servent ([references/CASCADE.json](references/CASCADE.json)), lues par `trio.mjs bilan --objet porteur [--depuis] [--jusqua] [--version]` :
 
 - **STR-1 meilleur livrable** : des apports que Claude seul n'aurait pas eus (`apport_propre`, `apport_livre`).

@@ -1,10 +1,10 @@
 {
   "format": "pilot/cascade-isto@1",
   "projet": "Trio (skill delegue-a-codex-et-gemini)",
-  "version": "1.2.0",
-  "date": "2026-12-18",
-  "statut": "proposée — intention reformulée à valider par le porteur",
-  "regle": "references/INTENTION.md 2.1.0 du pilot digit-ai-factory",
+  "version": "1.3.0",
+  "date": "2026-12-20",
+  "statut": "validée — intention reformulée validée par le porteur (D-305 (a) du 20/12/2026)",
+  "regle": "references/INTENTION.md 3.0.0 du pilot digit-ai-factory (annexe : la cascade de produit)",
   "intention": {
     "citations": [
       {
@@ -26,9 +26,9 @@
     ],
     "reformulation": "Sur ses demandes, le porteur reçoit un livrable meilleur que celui de Claude seul parce que Codex et Gemini y ont travaillé : des défauts que Claude ne voit pas sont trouvés et corrigés, des variantes qu'il n'aurait pas eues sont proposées. Le gain se paie sur ses abonnements, sans dépense, sans nom de client chez un tiers, et pour un coût en temps et en gestes qui ne l'efface pas.",
     "validation": {
-      "date": "à valider",
+      "date": "2026-12-20",
       "par": "porteur de la Factory",
-      "trace": "à poser : décision réservée dans la revue du challenge ISTO du Trio du 18/12/2026"
+      "trace": "D-305 (a) du 20/12/2026, registre des décisions du pilot (decisions/REGISTRE.jsonl), réponse « 305a »"
     }
   },
   "parties_prenantes": [
@@ -321,6 +321,13 @@
       "niveau": "T",
       "resume": "Lot 2a fusionné (skill 1.23.0) : trio.mjs livrer devient l'opération de STR-1, STR-3 se mesure sur les relectures à retour arbitrable, compte des variantes et preuve d'écart rattachés à TAC-2 et TAC-4.",
       "decision": "boucle 3 du challenge ISTO du Trio, 18/12/2026"
+    },
+    {
+      "version": "1.3.0",
+      "date": "2026-12-20",
+      "niveau": "I",
+      "resume": "Intention reformulée validée telle quelle par le porteur ; la règle de référence passe à ISTO 3.0.0.",
+      "decision": "D-305 (a) du 20/12/2026"
     }
   ]
 }
