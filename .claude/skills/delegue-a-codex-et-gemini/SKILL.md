@@ -63,13 +63,14 @@ Chacun travaille de son côté ; Claude confronte les apports à l'aveugle, puis
 `--relancer <agent>`), livrables ressortis. Le Trio compte pour 3 concepteurs ; la restitution dit qui fait quoi.
 
 ```
-node {skilldir}/scripts/trio.mjs relire --entree <dossier> --consigne <f.md> --json --travail <hors dépôt> --reponse-claude <f.json>
+node {skilldir}/scripts/trio.mjs relire --objet porteur --entree <dossier> --consigne <f.md> --json --travail <hors dépôt> --reponse-claude <f.json>
 node {skilldir}/scripts/trio.mjs clore --travail <dossier>
 node {skilldir}/scripts/trio.mjs livrer --travail <dossier> --appliques <n,n> --oracle <nom> --verdict PASS
-node {skilldir}/scripts/trio.mjs concevoir --entree <dossier> --consigne <brief.md> --livrables maquette.html,DIRECTION.md [--variantes <N>]
+node {skilldir}/scripts/trio.mjs concevoir --objet porteur --entree <dossier> --consigne <brief.md> --livrables maquette.html,DIRECTION.md [--variantes <N>]
 ```
 
-Toute demande dit son objet : `--objet porteur` pour votre travail, `challenge`, `banc` ou `recette` sinon ; sans lui, `non_dit`, que le bilan compte à part.
+`--objet` est obligatoire sur toute demande : `porteur` pour votre travail, `challenge`, `banc` ou `recette` sinon ; sans lui, la demande est refusée. Un seul tiers passe aussi par
+`trio.mjs` : `--agent codex|antigravity` (une seule sonde, une seule copie, la même confrontation et la même clôture) ; le bilan signale tout geste lancé hors de ce parcours.
 
 **Arbitrer à l'aveugle, en 3 temps (STR-3, STR-4).**
 
@@ -100,7 +101,7 @@ maquettes. Chaque facteur se cite de la demande, un facteur ambigu se lit au plu
 | `image` | génération native, PNG au nom demandé | regarde le fichier avant de l'employer |
 | `transcrire` | Gemini seul, `transcript.json` par locuteur | lit le `controle`, relit les attributions douteuses |
 
-Un agent seul se lance par `agent-tiers.mjs <geste> --agent codex|antigravity --dossier <jetable>`, hors de tout dépôt git. La consigne d'un relecteur nomme le lecteur et les
+Un agent seul se lance par `trio.mjs relire|concevoir|image --agent codex|antigravity` (sur un dossier hors de tout dépôt git) ; le lanceur `agent-tiers.mjs` appelé seul exige `--objet` et sort « hors parcours » du bilan. La consigne d'un relecteur nomme le lecteur et les
 classes de défaut et exige une citation exacte avec fichier et ligne ; il ne voit ni l'analyse, ni les passes précédentes, ni l'auteur. Le brief de `concevoir` est le même pour les 3.
 
 ## Lire le verdict

@@ -16,7 +16,7 @@
  *
  * Usage :
  *   node transcrire-reunion.mjs --audio <enregistrement.mp3> --travail <dossier hors dépôt> --transcript <sortie.md>
- *        (--contexte "<texte>" | --fichier-contexte <f.txt>) --titre "<titre>" --date AAAA-MM-JJ
+ *        (--contexte "<texte>" | --fichier-contexte <f.txt>) --objet <porteur|challenge|banc|recette> --titre "<titre>" --date AAAA-MM-JJ
  *        [--debut HH:MM[:SS]] [--participants "A ; B"] [--source "<texte>"] [--tranche-s 1125]
  *        [--parallele <1 à 3>] [--chevauchement-s <0 à 15>]
  *        [--refaire | --refaire-tranches 2,5] [--delai <s>] [--modele <id>] [--effort <niveau>] [--sortie <res.json>] [--aide]
@@ -123,12 +123,12 @@ const AIDE = `transcrire-reunion.mjs : enregistrement MP3 de réunion -> transcr
 
 Usage :
   node transcrire-reunion.mjs --audio <enregistrement.mp3> --travail <dossier hors dépôt> --transcript <sortie.md>
-       (--contexte "<texte>" | --fichier-contexte <f.txt>) --titre "<titre>" --date AAAA-MM-JJ
+       (--contexte "<texte>" | --fichier-contexte <f.txt>) --objet <porteur|challenge|banc|recette> --titre "<titre>" --date AAAA-MM-JJ
        [--debut HH:MM[:SS]] [--participants "A ; B"] [--source "<texte>"] [--tranche-s 1125]
        [--parallele <1 à 3>] [--chevauchement-s <0 à 15>]
        [--refaire | --refaire-tranches 2,5] [--delai <s>] [--modele <id>] [--effort <niveau>] [--sortie <res.json>] [--aide]
 
-Le contexte est obligatoire. Une option inconnue, un argument isolé ou une option sans valeur est refusé en code 2.
+Le contexte et l'objet sont obligatoires (l'objet, Trio-25 : le lanceur le journalise à chaque tranche, avec le parcours « transcrire-reunion.mjs »). Une option inconnue, un argument isolé ou une option sans valeur est refusé en code 2.
 --parallele : au plus 3 transcriptions à la fois, ordre des tranches conservé ; défaut 1. Le gain de temps n'est PAS mesuré sur le
   quota réel de l'abonnement : mesurer sur 2 tranches avant d'en lancer plusieurs dizaines.
 --chevauchement-s : recouvre chaque tranche sur la fin de la précédente ; l'assemblage ne garde chaque tour de la zone que d'une tranche.
@@ -143,7 +143,7 @@ if (present("--aide")) { process.stdout.write(AIDE); process.exit(0); }
 
 // 0. T20 : les options se contrôlent d'abord. Une option à valeur doit en avoir une ; un mot isolé n'est la valeur d'aucune option.
 const OPTIONS_VALEUR = ["--audio", "--travail", "--transcript", "--contexte", "--fichier-contexte", "--titre", "--date", "--debut", "--participants",
-  "--source", "--tranche-s", "--parallele", "--chevauchement-s", "--refaire-tranches", "--delai", "--modele", "--effort", "--sortie"];
+  "--source", "--tranche-s", "--parallele", "--chevauchement-s", "--refaire-tranches", "--delai", "--modele", "--effort", "--sortie", "--objet"];
 const OPTIONS_DRAPEAU = ["--refaire", "--aide"];
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
@@ -174,7 +174,10 @@ if (!contexte) {
 const contexteSha = sha256(contexte);              // la provenance d'une tranche
 const contexteEmpreinte = contexteSha.slice(0, 12);   // ce que les sorties disent du contexte (T27)
 
-// 2. Les autres arguments.
+// 2. Les autres arguments. Trio-25 (C1, STR-3) : l'objet de la réunion est obligatoire, comme sur le lanceur, qu'il reçoit à chaque tranche.
+const OBJETS = ["porteur", "challenge", "banc", "recette"];
+if (!OBJETS.includes(opt("--objet"))) refus(`--objet obligatoire : ${OBJETS.join(", ")} (pour qui la transcription est lancée ; le lanceur le journalise à chaque tranche)`);
+const objet = opt("--objet");
 const audioArg = opt("--audio");
 if (!audioArg) refus("--audio attendu : l'enregistrement MP3 de la réunion");
 const audio = resolve(audioArg);
@@ -455,11 +458,11 @@ async function transcrireTranche({ t, acquis, ancien, refaitePour }) {
   writeFileSync(fichierContexte, `${contexte}\n`);
   // Le contexte passe par fichier (--fichier-contexte), jamais en argument de ligne de commande, que tout processus du poste peut lire.
   const a = ["transcrire", "--agent", "antigravity", "--dossier", dossier, "--audio", t.fichier, "--duree", String(Math.max(1, Math.round(t.duree_s))), "--fichier-contexte", fichierContexte,
-    "--sortie", resultatEssai];
+    "--sortie", resultatEssai, "--objet", objet];
   for (const o of ["--delai", "--modele", "--effort"]) if (opt(o)) a.push(o, opt(o));
   process.stderr.write(`tranche ${t.tranche}/${index.tranches.length} : transcription lancée (${Math.round(t.duree_s)} s d'audio, essai ${k}) à ${heure()}\n`);
   // T21 : la demande de la réunion et le numéro d'essai de CETTE tranche (V25 : le journal du lanceur les recopie ; ils étaient à null et à 1).
-  const r = await lancer(process.execPath, [LANCEUR, ...a], { ...process.env, AGENT_TIERS_DEMANDE: demande, AGENT_TIERS_ESSAI: String(k) });
+  const r = await lancer(process.execPath, [LANCEUR, ...a], { ...process.env, AGENT_TIERS_DEMANDE: demande, AGENT_TIERS_ESSAI: String(k), AGENT_TIERS_PARCOURS: "transcrire-reunion.mjs" });
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* jugé plus bas */ }
   if (!j) j = { verdict: "FAIL", motif: `sortie du lanceur illisible (code ${r.status}) : ${(r.stderr || r.stdout || "").slice(-500)}` };
   if (!existsSync(resultatEssai)) writeFileSync(resultatEssai, JSON.stringify(j, null, 1) + "\n");   // le détail complet, sur disque, pour tout verdict

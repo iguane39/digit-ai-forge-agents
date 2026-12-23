@@ -223,7 +223,9 @@ const poste = ({ agents = ["codex", "antigravity"], succes = agents, env = {} } 
   writeFileSync(join(H, ".digit-ai", "agents-tiers.json"), JSON.stringify({ annonce_faite: le, dernier_succes: Object.fromEntries(succes.map((a) => [a, le])) }));
   const travail = join(H, "travail");
   const lancer = (script, a) => {
-    const r = spawnSync(process.execPath, [script, ...a], { encoding: "utf8", env: e, timeout: 240000, maxBuffer: 64 * 1024 * 1024 });
+    // Trio-25 (C1) : --objet est obligatoire sur relire, concevoir et image de trio.mjs ; la recette pose recette quand l'appel ne le donne pas.
+    const avec = /trio\.mjs$/.test(script) && ["relire", "concevoir", "image"].includes(a[0]) && !a.includes("--objet") ? [...a, "--objet", "recette"] : a;
+    const r = spawnSync(process.execPath, [script, ...avec], { encoding: "utf8", env: e, timeout: 240000, maxBuffer: 64 * 1024 * 1024 });
     let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé par le code */ }
     return { code: r.status, j, err: r.stderr || "", sortie: r.stdout || "" };
   };
@@ -794,6 +796,35 @@ check("Changements 8 et 10 (STR-2) ROUGE→VERT : le journal des gestes distingu
   const [a] = p.journal().filter((g) => g.geste === "concevoir"), [b] = q.journal().filter((g) => g.geste === "concevoir");
   ok(a && a.oracles_design === "NON_JOUE" && a.livrables_attendus === 1 && a.livrables_livres === 1 && a.delai_s === 900, `oracles coupés : ${JSON.stringify(a)}`);
   ok(b && b.verdict === "FAIL" && b.oracles_design === "SANS_OBJET" && b.livrables_livres === 0, `sans livrable : ${JSON.stringify(b)}`);
+});
+check("Trio-25 C1, C2 et C3 ROUGE→VERT : trio.mjs relire --agent codex contre le vrai lanceur : seul Codex est sondé (etat --verifier --agent) puis lancé, Antigravity ne reçoit aucun appel ; la confrontation et la clôture aboutissent avec ce seul tiers ; la ligne du journal des gestes porte l'objet, le parcours « trio.mjs <demande> » et la session ; le lanceur appelé seul s'inscrit « hors parcours » et le bilan le compte", () => {
+  const p = poste({ succes: [], env: { AGENT_TIERS_JOURNAL: null, CLAUDE_CODE_SESSION_ID: "session-de-recette-25" } });
+  const claude = join(p.H, "claude-agent-seul.json");
+  writeFileSync(claude, JSON.stringify({ propositions: [{ titre: "La règle de relecture à charge reste vague", gravite: "majeur", fichier: "doc.md", ligne: 3, extrait: LIGNES_DOC[2] }] }));
+  const r = p.trio("relire", [...RELIRE, "--reponse-claude", claude, "--agent", "codex"]);
+  const x = r.j.arbitrer || {};
+  ok(r.code === 0 && r.j.verdict === "PASS" && r.j.agent_demande === "codex" && r.j.agents.antigravity.verdict === "NON_DEMANDE" && ["PASS", "PARTIEL"].includes(x.verdict), `relire --agent : ${resume(r)} ${JSON.stringify(x)}`);
+  ok(p.appels("codex").some((a) => a.type === "sonde") && p.gestes("codex").length === 1, `Codex : sonde ${p.appels("codex").some((a) => a.type === "sonde")}, gestes ${p.gestes("codex").length}`);
+  ok(p.appels("antigravity").length === 0, `Antigravity a reçu ${p.appels("antigravity").length} appel(s) : ${JSON.stringify(p.appels("antigravity").map((a) => a.type))}`);
+  const conf = JSON.parse(readFileSync(x.confrontation, "utf8"));
+  writeFileSync(x.fichier_arbitrage, JSON.stringify({ groupes: conf.constats.map((g) => ({ n: g.n, decision: "retenu" })) }));
+  const c = spawnSync(process.execPath, commandeDeLaConsigne(x.commande_clore, {}), { encoding: "utf8", env: p.env, timeout: 120000 });
+  let j = {}; try { j = JSON.parse(c.stdout); } catch { /* jugé ci-dessous */ }
+  const demande = p.etat().demande;
+  ok(c.status === 0 && j.verdict === "PASS" && j.ligne && j.ligne.demande === demande && j.ligne.objet === "recette", `clore : exit ${c.status} ${String(c.stdout).slice(0, 300)}`);
+  const l = p.journal().filter((g) => g.geste === "relire");
+  ok(l.length === 1 && l[0].agent === "codex" && l[0].objet === "recette" && l[0].parcours === `trio.mjs ${demande}` && l[0].session === "session-de-recette-25" && l[0].demande === demande, `journal des gestes : ${JSON.stringify(l.map((g) => [g.agent, g.objet, g.parcours, g.session]))}`);
+  // Le lanceur appelé seul, avec son objet : la ligne est hors parcours ; le bilan la compte et avertit.
+  const seul = join(p.H, "dossier-lanceur-seul"); mkdirSync(seul, { recursive: true }); writeFileSync(join(seul, "doc.md"), readFileSync(join(E_RELIRE, "doc.md")));
+  const direct = p.lancer(LANCEUR, ["relire", "--agent", "codex", "--dossier", seul, "--consigne", C_RELIRE, "--json", "--objet", "recette"]);
+  ok(direct.code === 0, `lanceur seul : exit ${direct.code} ${direct.err.slice(-200)}`);
+  const b = p.lancer(TRIO, ["bilan"]);
+  ok(b.code === 0 && b.j.journaux.gestes_hors_parcours === 1 && (b.j.avertissements || []).some((a) => /hors parcours/.test(a)), `bilan : ${JSON.stringify([b.j.journaux, b.j.avertissements])}`);
+  // Sans --objet, le lanceur seul est refusé sans lancer l'agent ; trio.mjs aussi.
+  const avant = p.gestes("codex").length;
+  const sansObjet = spawnSync(process.execPath, [LANCEUR, "relire", "--agent", "codex", "--dossier", seul, "--consigne", C_RELIRE, "--json"], { encoding: "utf8", env: p.env, timeout: 120000 });
+  const sansTrio = spawnSync(process.execPath, [TRIO, "relire", ...RELIRE, "--travail", join(p.H, "travail-sans-objet")], { encoding: "utf8", env: p.env, timeout: 120000 });
+  ok(sansObjet.status === 2 && sansTrio.status === 2 && p.gestes("codex").length === avant, `sans --objet : lanceur ${sansObjet.status}, trio ${sansTrio.status}, gestes ${p.gestes("codex").length} (avant ${avant})`);
 });
 check("Changement 11 (STR-2, incident RT-68) ROUGE→VERT : trio.mjs concevoir --variantes 2 contre le vrai lanceur : la consigne posée nomme maquette-1.html et maquette-2.html ; l'agent qui en écrit 2 rend PASS, celui qui en écrit 1 PARTIEL ; compte {attendu, livre} par agent et pour la demande, Claude compris ; le journal porte 2 attendus et le compte livré de chacun ; le lanceur refuse --variantes sans --livrables, à 0 ou hors de concevoir", () => {
   const p = poste({ env: { AGENT_TIERS_JOURNAL: null, INTEG_CODEX: "concevoir-variantes:2", INTEG_AGY: "concevoir-variantes:1" } });

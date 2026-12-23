@@ -42,7 +42,8 @@
  *   et `base_scellee: true` dans controle_noms et controle_secrets. Appelé seul, le lanceur garde ses 2 contrôles.
  *   options communes : --delai <s> (défaut 900 pour concevoir, en essai depuis le lot 2a du challenge ISTO, 600 jusqu'à la 1.21.0 ; 900 pour transcrire, 400 pour image ;
  *     relire : 400 plus 1 s par 4 Ko du dossier, 1 800 au plus) · --modele <id> · --effort <niveau> · --a-blanc
- *     · --objet porteur|challenge|banc|recette (lot 2a du challenge ISTO : l'objet du journal des gestes, qui prime sur AGENT_TIERS_OBJET ; sans l'un ni l'autre, non_dit)
+ *     · --objet porteur|challenge|banc|recette (Trio-25, C1, STR-3 : OBLIGATOIRE sur relire, concevoir, image et transcrire, hors --a-blanc ; sans lui, ou avec une autre valeur,
+ *       refus (code 2) avant tout travail, sans ligne au journal ; AGENT_TIERS_OBJET n'est plus lue ; la voie d'un tiers seul est `trio.mjs relire|concevoir|image --agent`)
  *   T20 (revue 20261215a) : chaque geste n'admet que ses options. Une option inconnue du geste (`--pseudo` pour `--pseudonymes`), une option
  *   à valeur sans valeur (absente, ou qui commence par « -- »), une option donnée deux fois ou un argument isolé refusent l'appel (code 2)
  *   avant tout travail ; le message nomme l'option, jamais la valeur.
@@ -69,8 +70,10 @@
  *   `avertissement` sans changer le verdict.
  *   T14 : chaque geste d'agent (relire, concevoir, image, transcrire ; ni `etat` ni verifier-extraits, V25) hors --a-blanc ajoute une ligne à `agents-tiers-journal.jsonl` du même dossier que la marque : {ts, geste,
  *   agent, modele, effort, duree_s, verdict, statut, extraits, fichiers_ecrits (un nombre), version_skill, delai_s, taille_entree_ko, nb_fichiers, essai, demande (V25, interface 5 de la campagne trio-1.14),
- *   objet (lot 1 du challenge ISTO, 1.20.0 : AGENT_TIERS_OBJET que trio.mjs pose, porteur, challenge, banc ou recette ; lot 2a : --objet prime, et non_dit sinon)} ; aucun chemin, aucun contenu,
- *   aucun nom. AGENT_TIERS_JOURNAL=0 le coupe ; une écriture qui échoue ne change pas le verdict.
+ *   objet (porteur, challenge, banc ou recette : le --objet de l'appel, obligatoire depuis Trio-25 ; les lignes d'avant portent non_dit ou rien),
+ *   parcours (Trio-25, C3, STR-3 : « trio.mjs <demande> » ou « transcrire-reunion.mjs », lus de AGENT_TIERS_PARCOURS que ces 2 commandes posent ; « hors parcours » pour un appel direct
+ *   du lanceur ou toute autre valeur), session (identifiant de session Claude Code lu de CLAUDE_CODE_SESSION_ID, 64 caractères [A-Za-z0-9_-] au plus ; null sinon)} ; aucun chemin, aucun contenu,
+ *   aucun nom. Un refus d'un objet absent ou inconnu n'écrit aucune ligne : rien n'est lancé. AGENT_TIERS_JOURNAL=0 le coupe ; une écriture qui échoue ne change pas le verdict.
  *   T18 : `jouerOraclesDesign(dossier, pages)`, en fin de fichier, joue render_page.py et run-oracles-design.mjs côté pilote sur les pages
  *   d'un `concevoir` (120 s au plus par page ; AGENT_TIERS_ORACLES_DESIGN=0 la coupe).
  *   transcrire (RP-231 et RP-232 du produit digit-ai-marketing, 05/12/2026) : Gemini écoute l'audio du dossier sur l'abonnement du
@@ -236,7 +239,7 @@ const CLES_LIGNE = ["ligne", "lignes", "line", "lines"];
 const LOC_CHAINE = /^(.+?\.[A-Za-z0-9]{1,8}):L?(\d+)(?:\s*[-–]\s*L?(\d+))?$/;
 // T20 : les options de chaque geste, à valeur ou drapeau. Le geste verifier-extraits (interface 5 de la campagne trio-1.13) lit `--json` comme
 // une valeur (le fichier à vérifier), relire et concevoir comme un drapeau.
-// Lot 2a du challenge ISTO (changement 6) : --objet, comme AGENT_TIERS_OBJET que trio.mjs pose, pour tous les gestes d'agent.
+// Lot 2a du challenge ISTO (changement 6) : --objet pour tous les gestes d'agent (Trio-25, C1 : obligatoire, trio.mjs le passe en argument).
 const COMMUNES = { "--agent": "valeur", "--dossier": "valeur", "--sortie": "valeur", "--delai": "valeur", "--modele": "valeur", "--effort": "valeur", "--a-blanc": "drapeau", "--objet": "valeur" };
 const OPTIONS = {
   etat: { "--verifier": "drapeau", "--a-blanc": "drapeau", "--sortie": "valeur", "--agent": "valeur" },
@@ -253,11 +256,14 @@ const GESTES = Object.keys(OPTIONS);
 // TF-3253 : --exclure se répète, un motif par occurrence ; toute autre option reste unique (T20).
 const REPETABLES = new Set(["--exclure"]);
 const GESTES_AGENTS = ["relire", "concevoir", "image", "transcrire"];
-// Lot 1 du challenge ISTO (1.20.0) : les objets d'une demande que le journal des gestes admet (AGENT_TIERS_OBJET) ; la même liste que OBJETS de confronter.mjs,
-// que le lanceur n'importe pas (une copie du lanceur seul doit garder tous ses gestes). Lot 2a (changement 6) : --objet en donne un aussi, il prime sur la variable ;
-// sans l'un ni l'autre, ou sur une valeur hors de la liste, la ligne porte non_dit (OBJET_NON_DIT de confronter.mjs), que le bilan compte à part.
+// Lot 1 du challenge ISTO (1.20.0) : les objets d'une demande que le journal des gestes admet ; la même liste que OBJETS de confronter.mjs,
+// que le lanceur n'importe pas (une copie du lanceur seul doit garder tous ses gestes). Trio-25 (C1, STR-3) : --objet est la seule source de l'objet et il est obligatoire ;
+// non_dit (OBJET_NON_DIT de confronter.mjs) ne se lit plus que sur les lignes d'avant, que le bilan compte à part.
 const OBJETS_DEMANDE = ["porteur", "challenge", "banc", "recette"];
-const OBJET_NON_DIT = "non_dit";
+// Trio-25 (C3, STR-3) : le parcours que le journal recopie. trio.mjs pose « trio.mjs <demande> » (AGENT_TIERS_PARCOURS), transcrire-reunion.mjs « transcrire-reunion.mjs » ; tout le reste est un appel direct.
+const PARCOURS_ADMIS = /^(trio\.mjs [A-Za-z0-9_-]{1,64}|transcrire-reunion\.mjs)$/;
+const HORS_PARCOURS = "hors parcours";
+const SESSION_ADMISE = /^[A-Za-z0-9_-]{1,64}$/;
 // TF-3253 : l'oracle des secrets du skill frère quality-oracles, jamais une copie, joué avant tout
 // lancement de ces 3 gestes ; l'annexe projet/ du geste relire et son index.
 const ORACLE_SECRETS = join(dirname(DOSSIER_SKILL), "quality-oracles", "scripts", "oracle-secrets.mjs");
@@ -414,7 +420,9 @@ function annonceUnique(agents) {
 if (!GESTES.includes(geste)) refus(`geste attendu : ${listeLisible(GESTES, "ou")}`);
 controlerOptions();
 if (!reste.includes("--annexe") && (reste.includes("--commit") || reste.includes("--exclure"))) refus("--commit et --exclure ne vont qu'avec --annexe <dépôt git> : ils figent et filtrent l'annexe projet/ du geste relire");
-if (reste.includes("--objet") && !OBJETS_DEMANDE.includes(opt("--objet"))) refus(`--objet : ${OBJETS_DEMANDE.join(", ")} est attendu (sans --objet ni AGENT_TIERS_OBJET, le journal porte ${OBJET_NON_DIT})`);
+// Trio-25 (C1, STR-3) : l'objet de la demande se dit à chaque geste qui lance un tiers ; sans lui ou hors de la liste, refus avant tout travail, et le journal n'écrit rien (journaliser).
+if (reste.includes("--objet") && !OBJETS_DEMANDE.includes(opt("--objet"))) refus(`--objet : ${OBJETS_DEMANDE.join(", ")} est attendu`);
+if (GESTES_AGENTS.includes(geste) && !aBlanc && !reste.includes("--objet")) refus(`--objet est obligatoire (${OBJETS_DEMANDE.join(", ")}) : il dit pour qui la demande est lancée ; une demande du Trio passe par trio.mjs, y compris pour un seul tiers (--agent)`);
 // Lot 2a du challenge ISTO (STR-2, changement 11, incident RT-68 : 3 maquettes livrées pour 18 attendues) : --variantes <N> demande N variantes de chaque livrable
 // nommé ; il n'a de sens qu'avec les noms de --livrables, dont il dérive les noms attendus.
 if (reste.includes("--variantes")) {
@@ -2223,6 +2231,9 @@ function mesurerEntree(d, sauf = null) {
  */
 function journaliser(sortie) {
   if (process.env.AGENT_TIERS_JOURNAL === "0") return;
+  // Trio-25 (C1) : un appel sans objet valide est refusé avant tout lancement ; il n'écrit aucune ligne, sinon le bilan le compterait comme un geste sans objet.
+  const objet = OBJETS_DEMANDE.includes(opt("--objet")) ? opt("--objet") : null;
+  if (objet === null) return;
   try {
     const nombre = (x) => (Array.isArray(x) ? x.length : Number.isFinite(x) ? x : 0);
     const texteOuNul = (x) => (typeof x === "string" && x.trim() ? x : null);
@@ -2245,10 +2256,12 @@ function journaliser(sortie) {
       nb_fichiers: entreeMesuree ? entreeMesuree.n : null,
       essai: Number.isInteger(Number(process.env.AGENT_TIERS_ESSAI)) && Number(process.env.AGENT_TIERS_ESSAI) >= 1 ? Number(process.env.AGENT_TIERS_ESSAI) : 1,
       demande: /^[A-Za-z0-9_-]{1,64}$/.test(process.env.AGENT_TIERS_DEMANDE || "") ? process.env.AGENT_TIERS_DEMANDE : null,
-      // Lot 1 du challenge ISTO (1.20.0, STR-1 et STR-3) : l'objet de la demande (AGENT_TIERS_OBJET, que trio.mjs pose : porteur, challenge, banc ou recette),
-      // pour que le bilan sépare le travail du porteur des bancs, des recettes et des challenges du Trio. Lot 2a (changement 6) : --objet prime sur la variable ;
-      // sans l'un ni l'autre, ou pour toute autre valeur, non_dit (null jusqu'à la 1.20.0).
-      objet: OBJETS_DEMANDE.includes(opt("--objet")) ? opt("--objet") : OBJETS_DEMANDE.includes(process.env.AGENT_TIERS_OBJET) ? process.env.AGENT_TIERS_OBJET : OBJET_NON_DIT,
+      // Lot 1 du challenge ISTO (1.20.0, STR-1 et STR-3) : l'objet de la demande (porteur, challenge, banc ou recette), pour que le bilan sépare le travail du porteur des
+      // bancs, des recettes et des challenges du Trio. Trio-25 (C1) : le seul --objet de l'appel, obligatoire ; sans objet valide, rien n'a été lancé et aucune ligne ne s'écrit (plus haut).
+      objet,
+      // Trio-25 (C3, STR-3) : le parcours (la demande trio.mjs qui a lancé le geste, ou « hors parcours » pour un appel direct) et la session Claude Code qui l'a lancé (null sans variable).
+      parcours: PARCOURS_ADMIS.test(process.env.AGENT_TIERS_PARCOURS || "") ? process.env.AGENT_TIERS_PARCOURS : HORS_PARCOURS,
+      session: SESSION_ADMISE.test(process.env.CLAUDE_CODE_SESSION_ID || "") ? process.env.CLAUDE_CODE_SESSION_ID : null,
       // TF-3253 : l'annexe projet/ en comptes seulement (fichiers, Ko, fichiers distincts cités par la sortie JSON ; null sans JSON pour les cités),
       // sur la seule ligne d'un geste à annexe : sans annexe, la ligne garde les 17 clés de l'interface (T14, V25, objet). taille_entree_ko et nb_fichiers
       // ci-dessus restent hors annexe : ils calibrent le délai, qui ne la compte pas.

@@ -32,6 +32,8 @@ const TABLE_NOMS = join(T, "table-noms-fictive.json"); writeFileSync(TABLE_NOMS,
 const TABLE_PRODUITS = join(T, "table-produits-fictive.json"); writeFileSync(TABLE_PRODUITS, JSON.stringify({ produits: { "Produit-Fictif-Quark": "Produit-00" } }));
 const BASE_ENV = { ...process.env, FORGE_NOMS_INTERDITS: TABLE_NOMS, FORGE_PRODUITS_PSEUDO: TABLE_PRODUITS };
 for (const k of Object.keys(BASE_ENV)) if (/^(AGENT_TIERS_|RECETTE_)/.test(k) && k !== "AGENT_TIERS_PYTHON") delete BASE_ENV[k];
+// Trio-25 (C3) : la session de Claude Code qui joue la recette ne passe pas dans les journaux de la recette (la ligne porte session, lue de cette variable).
+delete BASE_ENV.CLAUDE_CODE_SESSION_ID;
 
 // Les faux agents : un seul script chacun, piloté par des variables RECETTE_*. Ils écrivent une trace hors du dossier jetable (RECETTE_TRACE) :
 // arguments, TEMP et TMP reçus, consigne lue dans CONSIGNE-AGENT.md (ou rien), réglages d'Antigravity.
@@ -100,7 +102,9 @@ const poste = ({ codex = true, agy = true, env = {} } = {}) => {
   const lancer = (args, o = {}) => {
     const envCas = { ...e, ...(o.env || {}) };
     for (const k of o.sans || []) delete envCas[k];
-    const r = spawnSync(process.execPath, [o.lanceur || LANCEUR, ...args], { encoding: "utf8", env: envCas, timeout: o.timeout || 120000 });
+    // Trio-25 (C1) : --objet est obligatoire sur relire, concevoir, image et transcrire (hors --a-blanc) ; la recette pose recette, sauf `sansObjet` (les cas qui jouent le refus).
+    const aObjet = ["relire", "concevoir", "image", "transcrire"].includes(args[0]) && !args.includes("--a-blanc") && !args.includes("--objet") && !o.sansObjet;
+    const r = spawnSync(process.execPath, [o.lanceur || LANCEUR, ...args, ...(aObjet ? ["--objet", "recette"] : [])], { encoding: "utf8", env: envCas, timeout: o.timeout || 120000 });
     let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé par le code */ }
     return { code: r.status, j, sortie: r.stdout || "", erreur: r.stderr || "", delai: r.error && r.error.code === "ETIMEDOUT" };
   };
@@ -702,8 +706,8 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
 // T14 — journal des gestes, sans chemin, sans contenu, sans nom.
 {
   const journal = (p) => { const f = join(p.env.FORGE_UTILISATEUR_DIR, "agents-tiers-journal.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []; };
-  const CLES = ["ts", "geste", "agent", "modele", "effort", "duree_s", "verdict", "statut", "extraits", "fichiers_ecrits", "version_skill", "delai_s", "taille_entree_ko", "nb_fichiers", "essai", "demande", "objet"];
-  check("T14 VERT : un geste ajoute une ligne aux 17 clés de l'interface (les 11 de T14, les 5 de V25 et l'objet du lot 1 du challenge ISTO), sans chemin ni nom de fichier ni contenu", () => {
+  const CLES = ["ts", "geste", "agent", "modele", "effort", "duree_s", "verdict", "statut", "extraits", "fichiers_ecrits", "version_skill", "delai_s", "taille_entree_ko", "nb_fichiers", "essai", "demande", "objet", "parcours", "session"];
+  check("T14 VERT : un geste ajoute une ligne aux 19 clés de l'interface (les 11 de T14, les 5 de V25, l'objet du lot 1 du challenge ISTO, le parcours et la session de Trio-25), sans chemin ni nom de fichier ni contenu", () => {
     const p = poste();
     // V6 (trio-1.14, lot l1a) : un extrait de moins de 15 caractères est non vérifiable ; la fixture cite donc une ligne de 25 caractères.
     const d = dossier(`t14-${NOM_FICTIF.length}`, { "secret-dossier.md": "contenu secret du dossier\n" });
@@ -715,29 +719,46 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
     ok(l[0].extraits && l[0].extraits.total === 1 && l[0].extraits.verifies === 1 && l[0].extraits.introuvables === 0, JSON.stringify(l[0].extraits));
     const brut = JSON.stringify(l[0]);
     ok(!brut.includes(d) && !brut.includes(d.replace(/\\/g, "\\\\")) && !/secret|brouillon|t14-/.test(brut), `chemin ou contenu dans le journal : ${brut}`);
-    // Lot 2a du challenge ISTO (changement 6) : sans --objet ni AGENT_TIERS_OBJET, l'objet n'est plus nul mais non_dit, que le bilan compte à part.
-    ok(l[0].objet === "non_dit", `sans --objet ni AGENT_TIERS_OBJET, l'objet doit être non_dit : ${l[0].objet}`);
+    // Trio-25 (C1, C3) : l'objet vient du seul --objet (la recette pose recette) ; un appel direct du lanceur est hors parcours, sans session.
+    ok(l[0].objet === "recette" && l[0].parcours === "hors parcours" && l[0].session === null, `objet, parcours et session d'un appel direct : ${l[0].objet} ${l[0].parcours} ${l[0].session}`);
   });
-  check("Lot 1 du challenge ISTO (STR-1, STR-3) ROUGE→VERT, mis à jour par le changement 6 : la ligne du journal porte l'objet que pose AGENT_TIERS_OBJET (porteur, challenge, banc, recette) ; toute autre valeur, un chemin compris, donne non_dit", () => {
+  check("Trio-25 C1 ROUGE→VERT : relire, concevoir, image et transcrire sont refusés (code 2) sans --objet, avec un objet inconnu ou non_dit, avant tout lancement ; le message donne les 4 valeurs ; rien n'est écrit au journal ; AGENT_TIERS_OBJET ne tient plus lieu d'objet ; --a-blanc et etat ne l'exigent pas", () => {
     const p = poste();
-    relire(p, dossier("objet-recette", { "note.md": "x\n" }), [], { env: { AGENT_TIERS_OBJET: "recette" } });
-    relire(p, dossier("objet-challenge", { "note.md": "x\n" }), [], { env: { AGENT_TIERS_OBJET: "challenge" } });
-    relire(p, dossier("objet-chemin", { "note.md": "x\n" }), [], { env: { AGENT_TIERS_OBJET: join(T, "un-chemin") } });
+    const t = trace("objet-absent");
+    const gestes = [["relire", "codex", ["--consigne", consigne("objet-absent-r")], { "note.md": "x\n" }], ["concevoir", "codex", ["--consigne", consigne("objet-absent-c")], { "note.md": "x\n" }],
+      ["image", "codex", ["--prompt", "un phare", "--nom", "phare.png"], { "note.md": "x\n" }], ["transcrire", "antigravity", ["--audio", "x.mp3"], { "x.mp3": "" }]];
+    for (const [g, agent, plus, fichiers] of gestes) {
+      for (const objet of [null, "autre", "non_dit"]) {
+        const d = dossier(`objet-absent-${g}-${objet}`, fichiers);
+        const r = p.lancer([g, "--agent", agent, "--dossier", d, ...plus, ...(objet ? ["--objet", objet] : [])], { sansObjet: true, env: { RECETTE_TRACE: t, AGENT_TIERS_OBJET: "recette" } });
+        ok(r.code === 2 && r.j.verdict === "REFUS" && /porteur, challenge, banc, recette/.test(r.j.message || "") && /--objet/.test(r.j.message || ""), `${g} ${objet} : exit ${r.code} ${r.j.message}`);
+      }
+    }
+    ok(!existsSync(t), "un agent a été lancé malgré le refus de l'objet");
+    ok(journal(p).length === 0, `le refus d'un objet absent ou inconnu a écrit au journal : ${JSON.stringify(journal(p))}`);
+    const blanc = p.lancer(["relire", "--agent", "codex", "--dossier", dossier("objet-a-blanc", { "note.md": "x\n" }), "--consigne", consigne("objet-a-blanc"), "--a-blanc"]);
+    ok(blanc.code === 0 && blanc.j.verdict === "A_BLANC", `--a-blanc sans --objet : exit ${blanc.code} ${blanc.j.message || ""}`);
+    ok(p.lancer(["etat"]).code === 0 && p.lancer(["etat", "--objet", "porteur"]).code === 2, "etat ne demande pas d'objet et ne l'admet pas");
+  });
+  check("Trio-25 C3 ROUGE→VERT : chaque ligne neuve porte parcours et session ; « hors parcours » et session nulle pour un appel direct ; le parcours posé par trio.mjs ou transcrire-reunion.mjs (AGENT_TIERS_PARCOURS) et la session de CLAUDE_CODE_SESSION_ID se recopient ; toute autre valeur, un chemin compris, retombe sur « hors parcours » et sur null", () => {
+    const p = poste();
+    relire(p, dossier("parcours-direct", { "note.md": "x\n" }));
+    relire(p, dossier("parcours-trio", { "note.md": "x\n" }), [], { env: { AGENT_TIERS_PARCOURS: "trio.mjs a1b2c3d4e5f6", CLAUDE_CODE_SESSION_ID: "0a1b2c3d-4e5f-6789-abcd-ef0123456789" } });
+    relire(p, dossier("parcours-reunion", { "note.md": "x\n" }), [], { env: { AGENT_TIERS_PARCOURS: "transcrire-reunion.mjs" } });
+    relire(p, dossier("parcours-chemin", { "note.md": "x\n" }), [], { env: { AGENT_TIERS_PARCOURS: join(T, "un-chemin"), CLAUDE_CODE_SESSION_ID: join(T, "une-session") } });
     const l = journal(p);
-    ok(l.length === 3 && l.map((x) => x.objet).join() === "recette,challenge,non_dit" && !JSON.stringify(l).includes("un-chemin"), `objets : ${JSON.stringify(l.map((x) => x.objet))}`);
+    ok(l.length === 4 && l.map((x) => x.parcours).join("|") === "hors parcours|trio.mjs a1b2c3d4e5f6|transcrire-reunion.mjs|hors parcours", `parcours : ${JSON.stringify(l.map((x) => x.parcours))}`);
+    ok(JSON.stringify(l.map((x) => x.session)) === JSON.stringify([null, "0a1b2c3d-4e5f-6789-abcd-ef0123456789", null, null]), `sessions : ${JSON.stringify(l.map((x) => x.session))}`);
+    ok(!JSON.stringify(l).includes("un-chemin") && !JSON.stringify(l).includes("une-session"), "un chemin est entré au journal");
   });
-  check("Changement 6 (STR-1, STR-3) ROUGE→VERT : le lanceur accepte --objet pour chaque geste d'agent ; il prime sur AGENT_TIERS_OBJET ; un objet inconnu, ou non_dit, est refusé (code 2) avant tout lancement ; etat ne l'admet pas", () => {
+  check("Trio-25 C1 ROUGE→VERT : chaque objet dit (porteur, challenge, banc, recette) passe, par --objet seul, jusqu'à la ligne du journal des gestes ; AGENT_TIERS_OBJET n'y change rien", () => {
     const p = poste();
-    const a = relire(p, dossier("objet-option", { "note.md": "x\n" }), ["--objet", "banc"]);
-    const b = relire(p, dossier("objet-prime", { "note.md": "x\n" }), ["--objet", "challenge"], { env: { AGENT_TIERS_OBJET: "recette" } });
-    ok(a.code === 0 && b.code === 0, `--objet : exit ${a.code} ${a.j.message || ""} / ${b.code} ${b.j.message || ""}`);
-    const t = trace("objet-inconnu");
-    const c = relire(p, dossier("objet-inconnu", { "note.md": "x\n" }), ["--objet", "autre"], { env: { RECETTE_TRACE: t } });
-    const d = relire(p, dossier("objet-non-dit", { "note.md": "x\n" }), ["--objet", "non_dit"]);
-    ok(c.code === 2 && /--objet/.test(c.j.message || "") && !existsSync(t) && d.code === 2, `objet refusé : exit ${c.code} ${c.j.message} / ${d.code}`);
-    ok(p.lancer(["etat", "--objet", "porteur"]).code === 2, "etat admet --objet");
-    const l = journal(p).filter((x) => x.verdict !== "REFUS");
-    ok(l.length === 2 && l.map((x) => x.objet).join() === "banc,challenge", `objets : ${JSON.stringify(journal(p).map((x) => [x.verdict, x.objet]))}`);
+    for (const objet of ["porteur", "challenge", "banc", "recette"]) {
+      const r = relire(p, dossier(`objet-${objet}`, { "note.md": "x\n" }), ["--objet", objet], { env: { AGENT_TIERS_OBJET: "recette" } });
+      ok(r.code === 0, `--objet ${objet} : exit ${r.code} ${r.j.message || ""}`);
+    }
+    const l = journal(p);
+    ok(l.map((x) => x.objet).join() === "porteur,challenge,banc,recette", `objets : ${JSON.stringify(l.map((x) => x.objet))}`);
   });
   check("T14 ROUGE : AGENT_TIERS_JOURNAL=0, --a-blanc et etat n'écrivent rien ; un refus s'écrit avec son verdict", () => {
     const p = poste();

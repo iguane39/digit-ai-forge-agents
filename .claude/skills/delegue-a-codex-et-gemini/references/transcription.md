@@ -12,10 +12,13 @@ une réunion entière. L'origine de chaque règle est dans `historique.md`.
 Une réunion entière passe par la chaîne du skill, jamais par une copie chez le produit :
 
 ```
-node {skilldir}/scripts/transcrire-reunion.mjs --audio <f.mp3> --travail <hors dépôt> --transcript <cr.md> --contexte "<qui, quel client, quoi>" --titre "<titre>" --date AAAA-MM-JJ
+node {skilldir}/scripts/transcrire-reunion.mjs --audio <f.mp3> --travail <hors dépôt> --transcript <cr.md> --contexte "<qui, quel client, quoi>" --objet porteur --titre "<titre>" --date AAAA-MM-JJ
 ```
 
-Usage complet : `--audio --travail --transcript --contexte|--fichier-contexte --titre --date [--debut HH:MM] [--participants "A ; B"] [--source] [--tranche-s 1125]
+`--objet` (`porteur`, `challenge`, `banc` ou `recette`) est obligatoire depuis Trio-25 (C1) : sans lui, la chaîne refuse en code 2, sans rien découper. Chaque tranche le passe au lanceur,
+dont le journal des gestes le recopie avec le parcours `transcrire-reunion.mjs` (C3) : une transcription lancée par la chaîne n'est pas comptée « hors parcours ».
+
+Usage complet : `--audio --travail --transcript --contexte|--fichier-contexte --objet --titre --date [--debut HH:MM] [--participants "A ; B"] [--source] [--tranche-s 1125]
 [--refaire | --refaire-tranches 2,5] [--parallele 1-3] [--chevauchement-s 0-15] [--delai] [--modele] [--effort] [--sortie]`, et `--aide`. Une option inconnue, sans valeur
 ou un mot isolé refuse en code 2, sans rien découper.
 
