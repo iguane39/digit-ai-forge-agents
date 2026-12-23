@@ -1,0 +1,9 @@
+{
+  "echelle": { "min": 1, "max": 5 },
+  "criteres": [
+    { "id": "intention", "libelle": "La variante sert l'expérience client visée par le brief, pas un rendu générique", "poids": 3 },
+    { "id": "hierarchie", "libelle": "La hiérarchie visuelle guide l'œil vers l'action attendue à 375 et à 1280 px", "poids": 3 },
+    { "id": "lisibilite", "libelle": "Les textes, contrastes et tailles restent lisibles sur les 2 captures", "poids": 2 },
+    { "id": "completude", "libelle": "Tous les livrables et états demandés par le brief sont présents et câblés", "poids": 2 }
+  ]
+}

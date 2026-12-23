@@ -17,7 +17,8 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { extraireConstats, memeFichier, normaliserGravite, masquer, masquerTiers, identifiantsModeles } from "./confronter.mjs";
+import { createHash } from "node:crypto";
+import { extraireConstats, memeFichier, normaliserGravite, masquer, masquerTiers, identifiantsModeles, lireRubrique, verifierSceauRubrique, noterVariantes, bilanStrategies } from "./confronter.mjs";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
 const CONFRONTER = join(ICI, "confronter.mjs"), VRJ = join(ICI, "verifier-regles-jugees.mjs");
@@ -256,7 +257,16 @@ const variante = (nom, source, plus = {}) => {
   ecrire(d, ".env", "CLE_FICTIVE=valeur-de-recette\n"); ecrire(d, ".git/config", "[core]\n"); ecrire(d, "sous/.env.local", "CLE_FICTIVE=valeur-de-recette\n");
   return d;
 };
-const lancerVariantes = (sortie, dossiers, env = {}, plus = []) => lancer(CONFRONTER, ["--variantes", ...Object.entries(dossiers).flatMap(([s, d]) => [`--${s}`, d]), "--sortie", sortie, ...plus], env);
+// Trio25 (STR-2, TF-3315, C17) : --variantes exige --etat, le trio-etat.json d'une conception qui garde la rubrique scellée ; `lancerVariantes` en pose un valide (sceau SHA-256 du
+// gabarit du skill, tel que trio.mjs l'écrit) quand le cas n'en donne pas. Usage de recette seulement : le calcul de l'empreinte refait celui de trio.mjs.
+const RUBRIQUE = join(T, "rubrique.json"); writeFileSync(RUBRIQUE, readFileSync(join(dirname(ICI), "references", "rubrique-conception.json")));
+const etatConception = (nom, rubrique = RUBRIQUE, contenu = readFileSync(RUBRIQUE)) => {
+  const f = join(T, `etat-${nom}.json`);
+  writeFileSync(f, JSON.stringify({ version: 2, demande: "d1", signature: { geste: "concevoir" }, rubrique: { chemin: rubrique, empreinte: createHash("sha256").update(contenu).digest("hex"), scelle_le: "2026-12-23T08:00:00.000Z" } }));
+  return f;
+};
+const ETAT_V10 = etatConception("v10");
+const lancerVariantes = (sortie, dossiers, env = {}, plus = []) => lancer(CONFRONTER, ["--variantes", ...Object.entries(dossiers).flatMap(([s, d]) => [`--${s}`, d]), "--sortie", sortie, ...(plus.includes("--etat") ? [] : ["--etat", ETAT_V10]), ...plus], env);
 check("V10 ROUGE→VERT : --variantes tire A, B, C, copie sous <sortie>/A, B, C sans fichier ni texte qui nomme un modèle, ni .env ni .git, y joint les captures à 375 et 1280 px, et écrit la révélation à part", () => {
   const dossiers = { claude: variante("c", "claude"), codex: variante("x", "codex"), antigravity: variante("g", "gemini") };
   const sortie = join(lotV10, "sortie-1");
@@ -311,6 +321,53 @@ check("V10 ROUGE : moins de 2 dossiers, dossier absent, sortie déjà peuplée, 
   ok(lancerVariantes(join(lotV10, "r3"), d).code === 2, "sortie déjà peuplée acceptée");
   ok(lancer(CONFRONTER, ["--variantes", "--claude", d.claude, "--codex", d.codex]).code === 2, "--sortie absent accepté");
   ok(lancerVariantes(join(lotV10, "r4"), d, {}, ["--dossier", E]).code === 2, "--dossier accepté avec --variantes");
+});
+// Trio25 (STR-2, TF-3315, C17) : la rubrique scellée au lancement se contrôle avant de montrer une variante, sans rien écrire quand elle manque, a changé ou est invalide.
+check("C17 ROUGE→VERT : --variantes refuse (code 2, rien écrit) sans --etat, avec un état sans rubrique, une rubrique absente, modifiée ou invalide ; avec le sceau tenu il rend la rubrique (critères, échelle) ; une demande d'image n'en porte pas", () => {
+  const d = { claude: variante("c17c", "claude"), codex: variante("c17x", "codex"), antigravity: variante("c17g", "gemini") };
+  const essai = (nom, plus) => { const sortie = join(lotV10, `c17-${nom}`), r = lancer(CONFRONTER, ["--variantes", ...Object.entries(d).flatMap(([s, x]) => [`--${s}`, x]), "--sortie", sortie, ...plus]); return { ...r, ecrit: existsSync(sortie) && readdirSync(sortie).length > 0 }; };
+  const sans = essai("sans-etat", []);
+  ok(sans.code === 2 && /--etat/.test(sans.j.message || "") && !sans.ecrit, `sans --etat : exit ${sans.code} ${sans.j.message}`);
+  const vide = join(T, "etat-sans-rubrique.json"); writeFileSync(vide, JSON.stringify({ version: 2, demande: "d2", signature: { geste: "concevoir" } }));
+  const sr = essai("sans-rubrique", ["--etat", vide]);
+  ok(sr.code === 2 && /sans --rubrique/.test(sr.j.message || "") && !sr.ecrit, `état sans rubrique : exit ${sr.code} ${sr.j.message}`);
+  const absente = join(T, "rubrique-disparue.json");
+  const ab = essai("absente", ["--etat", etatConception("absente", absente)]);
+  ok(ab.code === 2 && /absente/.test(ab.j.message || "") && !ab.ecrit, `rubrique absente : exit ${ab.code} ${ab.j.message}`);
+  const bougee = join(T, "rubrique-bougee.json"); writeFileSync(bougee, readFileSync(RUBRIQUE));
+  const etatBouge = etatConception("bougee", bougee); writeFileSync(bougee, readFileSync(RUBRIQUE, "utf8").replace('"poids": 3', '"poids": 1'));
+  const mo = essai("modifiee", ["--etat", etatBouge]);
+  ok(mo.code === 2 && /a changé depuis son scellement/.test(mo.j.message || "") && !mo.ecrit, `rubrique modifiée : exit ${mo.code} ${mo.j.message}`);
+  const mauvaise = join(T, "rubrique-mauvaise.json"); writeFileSync(mauvaise, JSON.stringify({ echelle: { min: 1, max: 5 }, criteres: [{ id: "seul", libelle: "Un critère", poids: 1 }] }));
+  const inv = essai("invalide", ["--etat", etatConception("invalide", mauvaise, readFileSync(mauvaise))]);
+  ok(inv.code === 2 && /rubrique invalide/.test(inv.j.message || "") && !inv.ecrit, `rubrique invalide : exit ${inv.code} ${inv.j.message}`);
+  const bon = essai("bon", ["--etat", ETAT_V10]);
+  ok(bon.code === 0 && bon.ecrit && bon.j.rubrique && bon.j.rubrique.verifiee === true && bon.j.rubrique.criteres.map((c) => c.id).join() === "intention,hierarchie,lisibilite,completude" && bon.j.rubrique.echelle.max === 5, `sceau tenu : exit ${bon.code} ${JSON.stringify(bon.j.rubrique)}`);
+  const image = join(T, "etat-image.json"); writeFileSync(image, JSON.stringify({ version: 2, demande: "d3", signature: { geste: "image" } }));
+  const im = essai("image", ["--etat", image]);
+  ok(im.code === 0 && !("rubrique" in im.j), `image : exit ${im.code} ${JSON.stringify(im.j.rubrique)} ${im.j.message || ""}`);
+});
+check("C17 ROUGE→VERT : lireRubrique refuse une rubrique sans échelle, à 1 critère, à critère doublé, à poids nul ou à libellé resté entre chevrons, accepte le gabarit ; noterVariantes refuse un critère hors rubrique, un critère manquant, une note hors échelle et une variante sans note, et pondère par les poids", () => {
+  const ecrireRub = (nom, o) => { const f = join(T, `rub-${nom}.json`); writeFileSync(f, JSON.stringify(o)); return f; };
+  const gab = JSON.parse(readFileSync(RUBRIQUE, "utf8")), base = (c) => ({ echelle: { min: 1, max: 5 }, criteres: c });
+  const deux = [{ id: "a", libelle: "Premier critère", poids: 1 }, { id: "b", libelle: "Second critère", poids: 1 }];
+  ok(lireRubrique(RUBRIQUE).rubrique.criteres.length === 4 && lireRubrique(ecrireRub("ok", base(deux))).rubrique, "le gabarit ou une rubrique à 2 critères est refusé");
+  for (const [nom, o, motif] of [["sans-echelle", { criteres: deux }, /echelle/], ["un-critere", base(deux.slice(0, 1)), /2 à 12/], ["double", base([deux[0], deux[0]]), /deux fois/],
+    ["poids-nul", base([deux[0], { ...deux[1], poids: 0 }]), /poids/], ["chevrons", base([deux[0], { ...deux[1], libelle: "<à écrire>" }]), /chevrons/]]) {
+    const r = lireRubrique(ecrireRub(nom, o));
+    ok(!r.rubrique && motif.test(r.message || ""), `${nom} accepté ou motif faux : ${JSON.stringify(r)}`);
+  }
+  ok(/absente ou illisible/.test(lireRubrique(join(T, "rien.json")).message || ""), "fichier absent accepté");
+  const rub = lireRubrique(RUBRIQUE).rubrique, lettres = ["A", "B", "C"];
+  const note = (i, h, l, c) => ({ intention: i, hierarchie: h, lisibilite: l, completude: c });
+  // Poids 3, 3, 2, 2 (somme 10) : A = (15+3+2+2)/10 = 2,2 ; B = 2 partout = 2 ; C = (3+9+6+6)/10 = 2,4. La moyenne simple mettrait A et B à égalité (2) : seuls les poids départagent.
+  const n = noterVariantes(rub, { A: note(5, 1, 1, 1), B: note(2, 2, 2, 2), C: note(1, 3, 3, 3) }, lettres);
+  ok(!n.message && n.scores.A === 2.2 && n.scores.B === 2 && n.scores.C === 2.4 && n.classement.join("") === "CAB" && n.rangs.A === 2 && n.rangs.C === 1, `pondération : ${JSON.stringify(n)}`);
+  ok(/hors de la rubrique scellée/.test(noterVariantes(rub, { A: { ...note(3, 3, 3, 3), esthetique: 5 }, B: note(3, 3, 3, 3), C: note(3, 3, 3, 3) }, lettres).message || ""), "un critère hors rubrique accepté");
+  ok(/n'est pas notée sur « completude »/.test(noterVariantes(rub, { A: { intention: 3, hierarchie: 3, lisibilite: 3 }, B: note(3, 3, 3, 3), C: note(3, 3, 3, 3) }, lettres).message || ""), "un critère manquant accepté");
+  ok(/hors de l'échelle/.test(noterVariantes(rub, { A: note(6, 3, 3, 3), B: note(3, 3, 3, 3), C: note(3, 3, 3, 3) }, lettres).message || ""), "une note hors échelle acceptée");
+  ok(/n'a pas de note/.test(noterVariantes(rub, { A: note(3, 3, 3, 3), B: note(3, 3, 3, 3) }, lettres).message || "") && /inconnue/.test(noterVariantes(rub, { A: note(3, 3, 3, 3), B: note(3, 3, 3, 3), C: note(3, 3, 3, 3), D: note(3, 3, 3, 3) }, lettres).message || ""), "une variante sans note ou inconnue acceptée");
+  ok(verifierSceauRubrique(null).message && /sans --rubrique/.test(verifierSceauRubrique(null).message), "un état sans rubrique accepté");
 });
 
 // ——— T4 (revue 20261217a) — rien de ce que Claude lit avant l'arbitrage ne nomme un modèle ———
@@ -706,6 +763,15 @@ check("Changement 6 (STR-1, STR-3) ROUGE→VERT : --clore --objet non_dit (l'obj
   const b = lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-2a-${++n}.json`, { ...tout, objet: "non_dit" }), "--confrontation", CONF6], ENV2A);
   ok(b.code === 0 && b.j.ligne.objet === "non_dit", `objet non_dit dans l'arbitrage : exit ${b.code} ${b.brut.slice(0, 200)}`);
   ok(lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-2a-${++n}.json`, tout), "--confrontation", CONF6, "--objet", "autre"], ENV2A).code === 2, "un objet inconnu accepté");
+});
+
+// Trio25 (STR-2, TF-3315, C18) : l'indicateur conception_utilisable ne compte pas comme utilisable une conception dont les oracles de design n'ont pas été joués (NON_JOUE) ni une
+// conception sans page à juger (SANS_OBJET) : seules celles au compte atteint et aux oracles en PASS comptent.
+check("C18 VERT : conception_utilisable ne compte pas une page NON_JOUE (oracles absents, sautés ou coupés) comme utilisable", () => {
+  const ligne = (demande, verdict, oracles) => ({ ts: "2026-12-23T09:00:00.000Z", geste: "concevoir", agent: "codex", demande, essai: 1, verdict, objet: "recette", livrables_attendus: 1, livrables_livres: 1, oracles_design: oracles });
+  const b = bilanStrategies([ligne("d1", "PASS", "PASS"), ligne("d2", "PARTIEL", "NON_JOUE"), ligne("d3", "PARTIEL", "FAIL"), ligne("d4", "PASS", "SANS_OBJET")], []);
+  const u = b.strategies["STR-2"].conception_utilisable;
+  ok(u.numerateur === 1 && u.denominateur === 4, `conception_utilisable : ${JSON.stringify(u)}`);
 });
 
 rmSync(T, { recursive: true, force: true });

@@ -204,6 +204,9 @@ writeFileSync(join(PARC, "digit-ai-forge-design", "oracles", "run-oracles-design
 const avecPython = spawnSync(PYTHON, ["-c", "print(1)"], { encoding: "utf8" }).status === 0;
 
 // ——— Le poste factice ———
+// Trio25 (STR-2, TF-3315, C18) : une page que les oracles de design n'ont pas jugée en entier, coupure comprise, rend PARTIEL ; le poste factice joue donc les oracles factices
+// ci-dessus (PASS par défaut), et ne les coupe que sans Python pour le faux render_page.py (les cas de PASS sur une page ne se jouent alors pas sans lui).
+const ORACLES_PASS = avecPython ? { AGENT_TIERS_RENDER_PAGE: RENDER_FAUX, FORGE_ROOT: PARC, AGENT_TIERS_ORACLES_BORNE_S: "30" } : { AGENT_TIERS_ORACLES_DESIGN: "0" };
 let rang = 0;
 /** Un poste neuf : les agents installés (`agents`, l'autre est absent), leur dernier succès (`succes`), marque, journal et appels à lui ;
  *  `env` ajoute ou retire (null). */
@@ -212,7 +215,7 @@ const poste = ({ agents = ["codex", "antigravity"], succes = agents, env = {} } 
   const e = { ...BASE_ENV, USERPROFILE: H, HOME: H, APPDATA: join(H, "Roaming"), LOCALAPPDATA: join(H, "Local"), CODEX_HOME: join(H, ".codex"),
     FORGE_UTILISATEUR_DIR: join(H, ".digit-ai"), AGENT_TIERS_CODEX_JS: agents.includes("codex") ? FAUX_CODEX : join(H, "codex-absent.cjs"),
     AGENT_TIERS_AGY_JS: agents.includes("antigravity") ? FAUX_AGY : join(H, "agy-absent.cjs"), AGENT_TIERS_AGY_BRAIN: join(H, "brain"),
-    AGENT_TIERS_JOURNAL: "0", AGENT_TIERS_MARGE_S: "0", AGENT_TIERS_ORACLES_DESIGN: "0", AGENT_TIERS_BANC: BANC_FAUX, AGENT_TIERS_SONDE_S: "20",
+    AGENT_TIERS_JOURNAL: "0", AGENT_TIERS_MARGE_S: "0", ...ORACLES_PASS, AGENT_TIERS_BANC: BANC_FAUX, AGENT_TIERS_SONDE_S: "20",
     INTEG_APPELS: join(H, "appels") };
   for (const [k, v] of Object.entries(env)) { if (v === null) delete e[k]; else e[k] = v; }
   mkdirSync(e.CODEX_HOME, { recursive: true }); writeFileSync(join(e.CODEX_HOME, "auth.json"), "{}");
@@ -241,7 +244,9 @@ const poste = ({ agents = ["codex", "antigravity"], succes = agents, env = {} } 
   };
 };
 const RELIRE = ["--entree", E_RELIRE, "--consigne", C_RELIRE, "--json"];
-const CONCEVOIR = ["--entree", E_CONCEVOIR, "--consigne", C_CONCEVOIR];
+// Trio25 (STR-2, TF-3315, C17) : concevoir exige --rubrique ; la rubrique de recette est le gabarit du skill.
+const RUBRIQUE = join(T, "rubrique.json"); copyFileSync(join(dirname(ICI), "references", "rubrique-conception.json"), RUBRIQUE);
+const CONCEVOIR = ["--entree", E_CONCEVOIR, "--consigne", C_CONCEVOIR, "--rubrique", RUBRIQUE];
 const IMAGE = ["--entree", E_IMAGE, "--prompt", "un phare au crépuscule", "--nom", "phare.png"];
 const resume = (r) => JSON.stringify(r.j.agents || r.j.message || r.err.slice(-300));
 const sansDossiersAgents = (p) => !existsSync(join(p.travail, "codex")) && !existsSync(join(p.travail, "antigravity"));
@@ -810,9 +815,10 @@ if (avecPython) {
   });
 } else console.log(`  [NON JOUÉ] changement 8, oracles sur le chemin PARTIEL : ${PYTHON} introuvable, le faux render_page.py ne peut pas être joué (ni compté PASS, ni compté FAIL)`);
 check("Changements 8 et 10 (STR-2) ROUGE→VERT : le journal des gestes distingue NON_JOUE (une page qui ressort, oracles coupés) de SANS_OBJET (aucune page ne ressort : concevoir sans livrable écrit) ; le délai accordé par défaut à concevoir y vaut 900 s", () => {
-  const p = poste({ env: { AGENT_TIERS_JOURNAL: null, INTEG_CODEX: "concevoir-reecrit" }, agents: ["codex"] });
+  const p = poste({ env: { AGENT_TIERS_JOURNAL: null, INTEG_CODEX: "concevoir-reecrit", AGENT_TIERS_ORACLES_DESIGN: "0" }, agents: ["codex"] });
   const r = p.trio("concevoir", [...CONCEVOIR, "--livrables", "maquette.html"]);
-  ok(r.code === 0 && r.j.agents.codex.verdict === "PASS" && r.j.agents.codex.oracles_design_verdict === "NON_JOUE", resume(r));
+  // Trio25 (C18) : une page non jugée (oracles coupés) rend PARTIEL, jamais PASS, avec le motif du lanceur ; elle reste NON_JOUE au journal.
+  ok(r.code === 4 && r.j.verdict === "PARTIEL" && r.j.agents.codex.verdict === "PARTIEL" && r.j.agents.codex.oracles_design_verdict === "NON_JOUE" && /coupés par AGENT_TIERS_ORACLES_DESIGN=0/.test(r.j.agents.codex.motif || ""), resume(r));
   const q = poste({ env: { AGENT_TIERS_JOURNAL: null, INTEG_CODEX: "concevoir-intact" }, agents: ["codex"] });
   q.trio("concevoir", [...CONCEVOIR, "--livrables", "maquette.html"]);
   const [a] = p.journal().filter((g) => g.geste === "concevoir"), [b] = q.journal().filter((g) => g.geste === "concevoir");

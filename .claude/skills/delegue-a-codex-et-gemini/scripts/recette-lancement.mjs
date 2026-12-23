@@ -82,12 +82,18 @@ else { process.stdout.write(JSON.stringify({ status: env.RECETTE_STATUT || "SUCC
 `;
 const PETIT_ENFANT = join(T, "petit-enfant.js"); writeFileSync(PETIT_ENFANT, "setInterval(() => {}, 1000);\n");
 
+// Trio25 (STR-2, TF-3315, C18) : une page que les oracles de design n'ont pas jugée en entier, coupure comprise, rend PARTIEL ; les cas qui jugent autre chose (banc, annexe,
+// journal) les jouent donc contre des doubles qui rendent PASS (render_page.py et run-oracles-design.mjs factices), au lieu de les couper.
+const PARC_PASS = join(T, "parc-oracles-pass"); mkdirSync(join(PARC_PASS, "digit-ai-forge-design", "oracles"), { recursive: true });
+writeFileSync(join(PARC_PASS, "digit-ai-forge-design", "oracles", "run-oracles-design.mjs"), 'process.stdout.write(JSON.stringify({ verdict: "PASS", oracles: [] })); process.exit(0);\n');
+const RENDER_PASS = join(T, "render-pass.js"); writeFileSync(RENDER_PASS, 'process.stdout.write(JSON.stringify({ verdict: "PASS", breakpoints: {} })); process.exit(0);\n');
+const ORACLES_PASS = { AGENT_TIERS_RENDER_PAGE: RENDER_PASS, FORGE_ROOT: PARC_PASS };
 let rang = 0;
 /** Un poste factice : Codex et Antigravity faux ou absents, marque et journal à lui. `lancer(args, {env, sans, lanceur, timeout})`. */
 const poste = ({ codex = true, agy = true, env = {} } = {}) => {
   const H = join(T, `poste-${++rang}`);
   mkdirSync(H, { recursive: true });
-  const e = { ...BASE_ENV, USERPROFILE: H, HOME: H, APPDATA: join(H, "Roaming"), LOCALAPPDATA: join(H, "Local"), CODEX_HOME: join(H, ".codex"), FORGE_UTILISATEUR_DIR: join(H, ".digit-ai"), AGENT_TIERS_MARGE_S: "2", AGENT_TIERS_ORACLES_DESIGN: "0", ...env };
+  const e = { ...BASE_ENV, USERPROFILE: H, HOME: H, APPDATA: join(H, "Roaming"), LOCALAPPDATA: join(H, "Local"), CODEX_HOME: join(H, ".codex"), FORGE_UTILISATEUR_DIR: join(H, ".digit-ai"), AGENT_TIERS_MARGE_S: "2", ...ORACLES_PASS, ...env };
   const npm = join(e.APPDATA, "npm", "node_modules", "@openai", "codex", "bin");
   if (codex) {
     mkdirSync(npm, { recursive: true }); writeFileSync(join(npm, "codex.js"), FAUX_CODEX);

@@ -43,7 +43,9 @@ const J = process.env.FAUX_JOURNAL;
 const lire = () => (J && fs.existsSync(J) ? fs.readFileSync(J, "utf8").split("\\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 // T2 (revue 20261217a) : le sceau de la réponse de Claude que trio-etat.json garde au moment où l'agent est lancé, noté avec chaque appel.
 const sceauVu = () => { try { const e = JSON.parse(fs.readFileSync(path.join(path.dirname(opt("--dossier")), "trio-etat.json"), "utf8")); return e.reponse_claude || null; } catch { return null; } };
-const noter = (o) => { if (J) fs.appendFileSync(J, JSON.stringify(Object.assign({ sceau_vu: sceauVu() }, o)) + "\\n"); };
+// Trio25 (C17) : de même, le sceau de la rubrique que trio-etat.json garde quand l'agent est lancé.
+const rubriqueVue = () => { try { const e = JSON.parse(fs.readFileSync(path.join(path.dirname(opt("--dossier")), "trio-etat.json"), "utf8")); return e.rubrique || null; } catch { return null; } };
+const noter = (o) => { if (J) fs.appendFileSync(J, JSON.stringify(Object.assign({ sceau_vu: sceauVu(), rubrique_vue: rubriqueVue() }, o)) + "\\n"); };
 const dormir = (ms) => { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 const rendre = (o, code) => { process.stdout.write(JSON.stringify(o)); process.exit(code); };
 if (geste === "etat") {
@@ -185,8 +187,12 @@ for (const k of ["AGENT_TIERS_DEMANDE", "AGENT_TIERS_ESSAI", "AGENT_TIERS_OBJET"
 // Lot 1 du challenge ISTO (STR-1, STR-3) : les recettes posent --objet recette ; `lancer` l'ajoute à tout geste de trio.mjs qui n'en donne pas (Trio-25, C1 : --objet est obligatoire ;
 // les cas du refus appellent trio.mjs sans passer par lui).
 const avecObjet = (script, args) => (script === TRIO && ["relire", "concevoir", "image"].includes(args[0]) && !args.includes("--objet") ? [...args, "--objet", "recette"] : args);
+// Trio25 (STR-2, TF-3315, C17) : concevoir exige --rubrique ; `lancer` pose le gabarit du skill (références/rubrique-conception.json, copié ici) à tout concevoir de trio.mjs qui n'en
+// donne pas. Les cas du refus appellent trio.mjs sans passer par lui.
+const RUBRIQUE = join(T, "rubrique.json"); writeFileSync(RUBRIQUE, readFileSync(join(SKILL, "references", "rubrique-conception.json")));
+const avecRubrique = (script, args) => (script === TRIO && args[0] === "concevoir" && !args.includes("--rubrique") ? [...args, "--rubrique", RUBRIQUE] : args);
 const lancer = (script, args, env = {}) => {
-  const r = spawnSync(process.execPath, [script, ...avecObjet(script, args)], { encoding: "utf8", env: { ...ENV_BASE, TRIO_LANCEUR_JS: FAUX, ...env }, timeout: 120000 });
+  const r = spawnSync(process.execPath, [script, ...avecRubrique(script, avecObjet(script, args))], { encoding: "utf8", env: { ...ENV_BASE, TRIO_LANCEUR_JS: FAUX, ...env }, timeout: 120000 });
   let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé par le code */ }
   return { code: r.status, j, brut: r.stdout || "", err: r.stderr || "" };
 };
@@ -1209,13 +1215,75 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const tot = livrer(["--variante", "A"]);
     ok(tot.code === 2 && /variantes/.test(tot.j.message || "") && lignesArbitrage().length === avant, `avant la présentation : exit ${tot.code} ${tot.brut.slice(0, 200)}`);
     const dossierClaude = join(T, "livrables-claude-livrer"); mkdirSync(dossierClaude, { recursive: true }); writeFileSync(join(dossierClaude, "maquette.html"), "<html>variante de Claude</html>");
-    const p = spawnSync(process.execPath, [CONFRONTER, "--variantes", "--claude", dossierClaude, "--codex", join(c.travail, "livrables", "codex"), "--antigravity", join(c.travail, "livrables", "antigravity"), "--sortie", join(c.travail, "variantes")],
+    const p = spawnSync(process.execPath, [CONFRONTER, "--variantes", "--claude", dossierClaude, "--codex", join(c.travail, "livrables", "codex"), "--antigravity", join(c.travail, "livrables", "antigravity"), "--sortie", join(c.travail, "variantes"), "--etat", join(c.travail, "trio-etat.json")],
       { encoding: "utf8", env: { ...ENV_BASE, AGENT_TIERS_RENDER_PAGE: join(T, "absent", "render_page.py") }, timeout: 120000 });
     ok(p.status === 0, `présentation : exit ${p.status} ${String(p.stdout).slice(0, 200)}`);
     const rev = JSON.parse(readFileSync(join(c.travail, "variantes.revelation.json"), "utf8")).revelation, lettre = Object.keys(rev).find((x) => rev[x] === "codex");
-    ok(livrer(["--variante", lettre, "--appliques", "1"]).code === 2 && livrer(["--variante", "D"]).code === 2 && lignesArbitrage().length === avant, "--appliques en conception, ou une lettre hors de A, B, C, acceptés");
-    const bon = livrer(["--variante", lettre]), l = bon.j.ligne || {};
+    // Trio25 (C17) : les notes de la rubrique scellée, que livrer exige en conception : toutes les variantes à 3 sur chaque critère de la rubrique de recette.
+    const notes = join(T, "notes-livrer-concevoir.json"); writeFileSync(notes, JSON.stringify(Object.fromEntries(Object.keys(rev).map((x) => [x, { intention: 3, hierarchie: 3, lisibilite: 3, completude: 3 }]))));
+    ok(livrer(["--variante", lettre, "--appliques", "1", "--notes", notes]).code === 2 && livrer(["--variante", "D", "--notes", notes]).code === 2 && lignesArbitrage().length === avant, "--appliques en conception, ou une lettre hors de A, B, C, acceptés");
+    const bon = livrer(["--variante", lettre, "--notes", notes]), l = bon.j.ligne || {};
     ok(bon.code === 0 && l.type === "livraison" && l.geste === "concevoir" && l.variante_retenue === "codex" && l.objet === "recette" && l.verdict === "PASS" && !("appliques" in l) && lignesArbitrage().length === avant + 1, `livrer : exit ${bon.code} ${bon.brut.slice(0, 300)}`);
+  });
+  // Trio25 (STR-2, TF-3315, C17) : la rubrique de notation, scellée avant le premier agent, exigée à la conception et à la livraison.
+  check("C17 ROUGE→VERT : concevoir sans --rubrique est refusé (code 2) avec ce qu'il faut fournir, avant tout agent ; une rubrique invalide ou absente aussi ; --rubrique n'est admise qu'avec concevoir", () => {
+    const c = nouveau("c17-sans");
+    const direct = (plus) => { const r = spawnSync(process.execPath, [TRIO, "concevoir", "--entree", E, "--consigne", C, "--objet", "recette", "--travail", c.travail, ...plus], { encoding: "utf8", env: { ...ENV_BASE, TRIO_LANCEUR_JS: FAUX, FAUX_JOURNAL: c.journal }, timeout: 120000 }); let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé */ } return { code: r.status, j }; };
+    const sans = direct([]);
+    ok(sans.code === 2 && /--rubrique/.test(sans.j.message || "") && /rubrique-conception\.json/.test(sans.j.message || "") && /AVANT/.test(sans.j.message || ""), `sans --rubrique : exit ${sans.code} ${sans.j.message}`);
+    ok(appels(c.journal).length === 0 && !existsSync(join(c.travail, "trio-etat.json")), "un agent a été lancé, ou un état écrit, malgré le refus");
+    const mauvaise = join(T, "rubrique-c17-mauvaise.json"); writeFileSync(mauvaise, "pas du json");
+    ok(direct(["--rubrique", mauvaise]).code === 2 && direct(["--rubrique", join(T, "rubrique-c17-absente.json")]).code === 2, "une rubrique illisible ou absente acceptée");
+    const horsGeste = lancer(TRIO, ["relire", "--entree", E, "--consigne", C, "--json", "--rubrique", RUBRIQUE, "--travail", nouveau("c17-relire").travail]);
+    ok(horsGeste.code === 2 && /option refusée pour le geste relire/.test(horsGeste.j.message || ""), `relire --rubrique : exit ${horsGeste.code} ${horsGeste.j.message}`);
+  });
+  check("C17 ROUGE→VERT : le sceau de la rubrique (chemin, empreinte, date) est écrit dans trio-etat.json AVANT le lancement du premier agent ; la reprise refuse une rubrique modifiée", () => {
+    const c = nouveau("c17-sceau"), rub = join(T, "rubrique-c17-sceau.json"); writeFileSync(rub, readFileSync(RUBRIQUE));
+    const r = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--rubrique", rub, "--travail", c.travail], { FAUX_JOURNAL: c.journal });
+    const e = etatTrio(c);
+    ok(r.code === 0 && e.rubrique && e.rubrique.chemin === rub && /^[0-9a-f]{64}$/.test(e.rubrique.empreinte) && e.signature.rubrique === rub && r.j.rubrique && r.j.rubrique.empreinte === e.rubrique.empreinte, `état : exit ${r.code} ${JSON.stringify(e.rubrique)}`);
+    const premier = appelsDe(c, "codex")[0];
+    ok(premier && premier.rubrique_vue && premier.rubrique_vue.empreinte === e.rubrique.empreinte && Date.parse(premier.rubrique_vue.scelle_le) <= premier.debut, `le premier agent a été lancé sans le sceau : ${JSON.stringify(premier && premier.rubrique_vue)}`);
+    writeFileSync(rub, readFileSync(RUBRIQUE, "utf8").replace('"poids": 3', '"poids": 9'));
+    const reprise = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--rubrique", rub, "--travail", c.travail, "--reprendre"], { FAUX_JOURNAL: c.journal });
+    ok(reprise.code === 2 && /rubrique a été modifiée/.test(reprise.j.message || ""), `reprise sur rubrique modifiée : exit ${reprise.code} ${reprise.j.message}`);
+  });
+  check("C17 ROUGE→VERT : en conception, livrer exige les notes sur les critères de la rubrique scellée (critère hors rubrique, manquant, hors échelle refusés), refuse une rubrique absente, modifiée ou jamais scellée, et écrit le classement pondéré et le rang de la variante retenue", () => {
+    const c = nouveau("c17-livrer"), rub = join(T, "rubrique-c17-livrer.json"); writeFileSync(rub, readFileSync(RUBRIQUE));
+    const r = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--rubrique", rub, "--travail", c.travail], { FAUX_JOURNAL: c.journal });
+    ok(r.code === 0 && /--notes/.test((r.j.livraison || {}).commande || ""), `concevoir : exit ${r.code} ${JSON.stringify(r.j.livraison)}`);
+    const dossierClaude = join(T, "livrables-claude-c17"); mkdirSync(dossierClaude, { recursive: true }); writeFileSync(join(dossierClaude, "maquette.html"), "<html>variante de Claude</html>");
+    const consigne = r.j.consigne || "", jetonsC = [...consigne.slice(consigne.indexOf("node ") + 5).matchAll(/"([^"]*)"|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1] : m[2]));
+    const k = jetonsC.map((x) => (/^<.*>$/.test(x) ? dossierClaude : x));
+    const p = spawnSync(process.execPath, k, { encoding: "utf8", env: { ...ENV_BASE, AGENT_TIERS_RENDER_PAGE: join(T, "absent", "render_page.py") }, timeout: 120000 });
+    ok(p.status === 0 && JSON.parse(p.stdout).rubrique.verifiee === true, `présentation : exit ${p.status} ${String(p.stdout).slice(0, 300)}`);
+    const rev = JSON.parse(readFileSync(join(c.travail, "variantes.revelation.json"), "utf8")).revelation, lettreDe = (s) => Object.keys(rev).find((x) => rev[x] === s);
+    let avant = lignesArbitrage().length;
+    const livrer = (plus) => lancer(TRIO, ["livrer", "--travail", c.travail, "--oracle", "run-oracles-design", "--verdict", "PASS", ...plus]);
+    const note = (i, h, l, x) => ({ intention: i, hierarchie: h, lisibilite: l, completude: x });
+    const ecrireNotes = (nom, o) => { const f = join(T, `notes-c17-${nom}.json`); writeFileSync(f, JSON.stringify(o)); return f; };
+    const parSource = (par) => Object.fromEntries(Object.entries(par).map(([s, v]) => [lettreDe(s), v]));
+    // Poids 3, 3, 2, 2 : claude (5,1,1,1) = 2,2 ; codex (2,2,2,2) = 2 ; antigravity (1,3,3,3) = 2,4 : classement antigravity, claude, codex ; la moyenne simple mettrait claude et codex à égalité.
+    const bonnes = parSource({ claude: note(5, 1, 1, 1), codex: note(2, 2, 2, 2), antigravity: note(1, 3, 3, 3) });
+    const refuse = (nom, plus, motif) => { const x = livrer(plus); ok(x.code === 2 && motif.test(x.j.message || "") && lignesArbitrage().length === avant, `${nom} : exit ${x.code} ${x.brut.slice(0, 260)}`); };
+    refuse("sans --notes", ["--variante", lettreDe("claude")], /--notes/);
+    refuse("critère hors rubrique", ["--variante", lettreDe("claude"), "--notes", ecrireNotes("hors", { ...bonnes, [lettreDe("claude")]: { ...bonnes[lettreDe("claude")], esthetique: 4 } })], /hors de la rubrique scellée/);
+    const sansCritere = { ...bonnes[lettreDe("codex")] }; delete sansCritere.completude;
+    refuse("critère manquant", ["--variante", lettreDe("claude"), "--notes", ecrireNotes("manque", { ...bonnes, [lettreDe("codex")]: sansCritere })], /n'est pas notée sur « completude »/);
+    refuse("note hors échelle", ["--variante", lettreDe("claude"), "--notes", ecrireNotes("echelle", { ...bonnes, [lettreDe("codex")]: note(2, 2, 2, 7) })], /hors de l'échelle/);
+    refuse("variante sans note", ["--variante", lettreDe("claude"), "--notes", ecrireNotes("sans", Object.fromEntries(Object.entries(bonnes).slice(0, 2)))], /n'a pas de note/);
+    const bonnesNotes = ecrireNotes("bonnes", bonnes);
+    writeFileSync(rub, readFileSync(RUBRIQUE, "utf8").replace('"poids": 3', '"poids": 1'));
+    refuse("rubrique modifiée", ["--variante", lettreDe("claude"), "--notes", bonnesNotes], /a changé depuis son scellement/);
+    rmSync(rub);
+    refuse("rubrique absente", ["--variante", lettreDe("claude"), "--notes", bonnesNotes], /rubrique scellée est absente/);
+    writeFileSync(rub, readFileSync(RUBRIQUE));
+    const bon = livrer(["--variante", lettreDe("claude"), "--notes", bonnesNotes]), l = bon.j.ligne || {};
+    ok(bon.code === 0 && l.type === "livraison" && l.variante_retenue === "claude" && l.rang_variante_retenue === 2 && l.note_variante_retenue === 2.2 && l.variantes_notees === 3 && /^[0-9a-f]{12}$/.test(l.rubrique_empreinte) && lignesArbitrage().length === avant + 1, `livrer : exit ${bon.code} ${bon.brut.slice(0, 400)}`);
+    ok(bon.j.classement.classement.map((x) => rev[x]).join() === "antigravity,claude,codex" && bon.j.classement.scores[lettreDe("antigravity")] === 2.4 && bon.j.classement.scores[lettreDe("codex")] === 2, `classement : ${JSON.stringify(bon.j.classement)}`);
+    avant = lignesArbitrage().length;
+    const e = etatTrio(c); delete e.rubrique; writeFileSync(join(c.travail, "trio-etat.json"), JSON.stringify(e));
+    refuse("conception jamais scellée", ["--variante", lettreDe("claude"), "--notes", bonnesNotes], /sans --rubrique/);
   });
   // Lot 2a du challenge ISTO (changement 6) met à jour ce cas : sans --objet, l'objet n'est plus présumé porteur, il vaut non_dit (dans la signature, comme tout objet autre que porteur).
   check("Trio-25 C1 ROUGE→VERT : sans --objet, relire, concevoir et image sont refusés (code 2) avec les 4 valeurs, avant tout travail (ni dossier de travail ni appel du lanceur) ; un objet inconnu ou non_dit aussi ; --objet recette se garde dans trio-etat.json et passe au lanceur par --objet, jamais par AGENT_TIERS_OBJET ; l'objet n'est plus par défaut", () => {
