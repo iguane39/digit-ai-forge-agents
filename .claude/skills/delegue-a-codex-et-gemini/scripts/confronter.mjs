@@ -97,15 +97,23 @@ const LISTES_HORS_CONSTATS = new Set(["fichiers_lus", "preuves_lecture", "non_ve
 
 const premiereChaine = (n, cles) => { for (const k of cles) if (typeof n[k] === "string" && n[k].trim()) return n[k].trim(); return ""; };
 
+// A1-20261223 : chaque mot de gravité se borne des 2 côtés (une lettre ou un chiffre accolé le disqualifie) et se cherche du plus haut au plus bas.
+const BORNE_G = "(?<![\\p{L}\\p{N}])", BORNE_D = "(?![\\p{L}\\p{N}])";
+const MOTS_GRAVITE = [
+  ["grave", "graves?|gravement|critiques?|critical|bloquants?|blocker|s[ée]v[èe]res?"],
+  ["majeur", "majeure?s?|major|high|[ée]lev\\p{L}*|important\\p{L}*"],
+  ["mineur", "mineure?s?|minor|faibles?|low|cosm\\p{L}*"],
+].map(([gravite, mots]) => [gravite, new RegExp(`${BORNE_G}(?:${mots})${BORNE_D}`, "u")]);
+
 /**
  * La gravité d'un constat ramenée à grave, majeur, mineur ou « non classé ». V31 : « medium », « moyen », « moyenne » et « modéré » ne sont
  * plus rangés en majeur : un relecteur qui dit « moyen » n'a pas dit « majeur », et l'arbitrage lit le constat à la source.
+ * A1-20261223 : « low » n'est plus lu dans « allows » ni dans « follows », qui rangeaient « critical (allows data loss) » en mineur, et la
+ * gravité la plus haute citée l'emporte. Limite : « faible, voire critique » sort grave, et une gravité niée (« not critical ») aussi.
  */
 export function normaliserGravite(g) {
   const s = String(g || "").toLowerCase();
-  if (/mineur|minor|faible|low|cosm/.test(s)) return "mineur";
-  if (/majeur|major|high|élev|elev|important/.test(s)) return "majeur";
-  if (/grave|critique|critical|bloquant|blocker|s[ée]v[èe]re/.test(s)) return "grave";
+  for (const [gravite, motif] of MOTS_GRAVITE) if (motif.test(s)) return gravite;
   return "non classé";
 }
 

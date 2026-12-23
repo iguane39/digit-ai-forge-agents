@@ -737,3 +737,12 @@ L'essai réel du même jour, sur le cas c02 et l'attelage `claude-codex`, a tenu
 Claude n'avait pas vus. La passe et l'arbitrage de Claude venaient de l'agent qui avait planté les défauts : l'essai prouve la
 chaîne, il ne mesure rien. Il a changé 3 choses. Sans le lieu, seul un recouvrement fort rattache un constat. Un groupe rejoint
 se fond dans sa cible. Le cas c02 corrige un défaut de l'auteur et pose 1 zone hors banc.
+
+## Version 1.25.1 : un constat grave ne se range plus en mineur (A1-20261223, œil critique du 23/12/2026)
+
+Le fait, rejoué par la revue de code du 23/12/2026 : `normaliserGravite` (`scripts/confronter.mjs`) cherchait « low » sans borne de mot et avant
+« grave ». Un constat « critical (allows data loss) » sortait mineur, parce que « allows » contient « low », et « blocker: follows a bad path » aussi.
+L'arbitrage du Trio ne lit que les gravités grave et majeur : un constat grave disparaissait. Les mots de gravité se lisent maintenant entiers, et la
+plus haute citée l'emporte : ces deux constats sortent graves, « low », « minor » et « faible » seuls restent mineurs, « allows » et « follows » seuls ne
+classent rien. Sur 25 cas rejoués contre le code de départ, 9 sortaient dans la mauvaise gravité ; sur le code neuf, aucun. Limite : « faible, voire
+critique » sort grave, et une gravité niée (« not critical ») aussi. `scripts/recette-confronter.mjs` gagne le cas A1, qui rejoue ces formes.

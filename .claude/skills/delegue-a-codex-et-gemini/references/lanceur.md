@@ -293,7 +293,7 @@ node confronter.mjs --bilan
   de Claude à celle que `trio.mjs` a gardée avant le lancement : réponse modifiée ou état sans sceau, refus code 2, rien d'écrit ; la sortie porte `sceau_claude` quand il est tenu.
 - **Regroupement.** Par lieu (même fichier, lignes à 3 près ; un nom seul ne rapproche que si l'un des 2 chemins n'a pas de dossier) ou par titre proche, un constat par source et par
   groupe. `fichier` et `ligne` se lisent avant toute chaîne « fichier:ligne », jamais dans l'extrait ; `fichiers_lus`, `preuves_lecture`, `non_verifie`, `ce_qui_tient`, `constats_ecartes`,
-  `sources`, `premisses_non_verifiables` et `fichiers_consultes` ne sont pas des constats. Une gravité « medium », « moyen » ou « modéré » se range en « non classé ». Le regroupement
+  `sources`, `premisses_non_verifiables` et `fichiers_consultes` ne sont pas des constats. Une gravité « medium », « moyen » ou « modéré » se range en « non classé ». Un mot de gravité se lit entier (« low » n'est pas lu dans « allows »), et la plus haute citée l'emporte : « critical (allows data loss) » est grave. Le regroupement
   est une proposition : l'arbitrage le corrige.
 - **Un accord ne se compte qu'entre extraits vérifiés et défauts concordants.** Un extrait introuvable, non vérifiable, absent, non contrôlé ou « hors de la vue des tiers », ou un
   rapprochement par le seul lieu, laisse chaque constat dans son groupe avec `a_confirmer` [{n, motif}] et la mention « rapprochement à confirmer ». Les sources reçoivent A, B, C par

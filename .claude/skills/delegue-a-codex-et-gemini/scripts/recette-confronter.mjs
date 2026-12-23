@@ -70,6 +70,19 @@ check("V31 ROUGE→VERT : « medium », « moyen », « moyenne » et « modér�
   ok(normaliserGravite("faible") === "mineur" && normaliserGravite("critique") === "grave" && normaliserGravite("") === "non classé", "grave, mineur ou vide changés");
 });
 
+check("A1 ROUGE→VERT : « critical (allows data loss) » et « blocker: follows a bad path » sortent graves, « low » n'est plus lu dans « allows » ni « follows », la gravité la plus haute citée l'emporte", () => {
+  for (const g of ["critical (allows data loss)", "Critical (Allows data loss)", "blocker: follows a bad path", "grave", "critiques", "bloquant", "sévère"]) ok(normaliserGravite(g) === "grave", `« ${g} » est rangé en ${normaliserGravite(g)}`);
+  for (const g of ["major (follows the spec)", "high", "élevée", "importante"]) ok(normaliserGravite(g) === "majeur", `« ${g} » est rangé en ${normaliserGravite(g)}`);
+  for (const g of ["low", "minor", "faible", "Mineure", "cosmétique", "low-risk"]) ok(normaliserGravite(g) === "mineur", `« ${g} » est rangé en ${normaliserGravite(g)}`);
+  // La gravité la plus haute citée l'emporte, quel que soit l'ordre des mots.
+  for (const g of ["low to critical", "critical or low", "mineur ou majeur", "faible, voire critique"]) ok(normaliserGravite(g) === ({ "mineur ou majeur": "majeur" }[g] || "grave"), `« ${g} » est rangé en ${normaliserGravite(g)}`);
+  // Témoins : un mot qui contient « low » ou « high » sans le être ne classe rien.
+  for (const g of ["allows", "follows", "lowercase", "highlight", "gravité", "moyen"]) ok(normaliserGravite(g) === "non classé", `« ${g} » est rangé en ${normaliserGravite(g)}`);
+  // Chaîne complète : un constat « critical (allows data loss) » d'un relecteur arrive grave au regroupement, pas mineur.
+  const c = extraireConstats({ findings: [{ title: "Perte de données possible", severity: "critical (allows data loss)", file: "a.md", line: 3 }] });
+  ok(c.length === 1 && c[0].gravite === "grave", `constat extrait en ${c.length ? c[0].gravite : "aucun"}`);
+});
+
 // Des oracles fictifs : la passe de fichier lance 2 oracles qui émettent tous deux la règle bloquante ZZ9.
 const F30 = join(T, "v30"), D30 = join(F30, "design"), P30 = join(F30, "page");
 mkdirSync(D30, { recursive: true }); mkdirSync(P30, { recursive: true });
