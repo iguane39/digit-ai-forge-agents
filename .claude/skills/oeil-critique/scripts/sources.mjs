@@ -23,7 +23,8 @@
  *         (`oracles/oracle-controles-injoignables.mjs --json`), items clos de la période sans gain
  *         constaté, lots de retours de la période et le sort de leurs items.
  *   node sources.mjs silencieux --depuis <iso> [--profils <d1;d2>] [--pilot <chemin>]
- *       → durée des hooks lue aux transcripts (jamais relancés), familles d'avertissements du relevé
+ *       → durée des hooks lue aux transcripts (jamais relancés ; au-dessus de `PLAFOND_HOOK_MS`, 1.6.4, une exécution se compte à
+ *         part dans `hors_plafond`, hors médiane, maximum et total), familles d'avertissements du relevé
  *         d'ouverture par nombre de sessions, domaines d'oracle sans un échec sur la période. Un nom de
  *         répertoire du parc cité par un avertissement passe par `pseudonymeProduit` comme celui d'un
  *         produit (1.3.3, D-106 (b)) ; les dépôts de l'écosystème (`estDepotEcosysteme`) restent nommés.
@@ -226,8 +227,18 @@ export const nomCommande = (c) => {
 export const famille = (l) => l.replace(/[A-Z]:[\\/][^\s,;)]*|`[^`]*`/g, "…").replace(/\d+([.,]\d+)?/g, "N").replace(/\s+/g, " ").trim().slice(0, 110);
 const ALERTE = /\[avert\]|DÉFAUT|DÉRIVE|NON mesur|NON PROTÉG|ILLISIBLE|verdict FAIL|\bFAIL\b|DÉCLENCHEUR|À TRAITER/;
 
+// 1.6.4 (A3-20261223) — PLAFOND D'UNE DURÉE DE HOOK. Le fait, mesuré le 23/12/2026 sur 3 197 exécutions du 16 au 23/12 (36 hooks) : la plus
+// longue durée plausible est de 123 091 ms, mais un hook de fin de tour compte 35 178 697 ms (9,8 heures) et 10 hooks d'avant outil un maximum
+// de 775 104 à 775 353 ms. Le plus long réglage synchrone du pilot est de 240 s (`hook-ouverture`) : ces durées dépassent le délai que le harnais
+// laisse à ces hooks, et mesurent le poste en veille ou la session suspendue (lecture probable), pas le hook. Au-dessus du plafond, une exécution
+// se compte à part, par hook (`hors_plafond`), et sort de la médiane, du maximum et du total. Le plafond, 300 000 ms, est ce réglage de 240 s
+// plus une marge de 60 s. LIMITE DÉCLARÉE : une durée longue et VRAIE au-dessus du plafond est écartée aussi. Le hook asynchrone
+// `hook-suivi-agents --veille` déclare 1 200 s ; aucune de ses exécutions mesurées ne dépasse 16 s, et toute exécution écartée reste visible
+// dans `hors_plafond`, avec son nombre et son maximum.
+export const PLAFOND_HOOK_MS = 300000;
+
 export function lireHooks(fichiers, depuisMs, anonymiser) {
-  const durees = new Map(), familles = new Map(), items = new Map();
+  const durees = new Map(), horsPlafond = new Map(), familles = new Map(), items = new Map();
   let sessions = 0;
   for (const f of fichiers) {
     let vue = false;
@@ -240,8 +251,9 @@ export function lireHooks(fichiers, depuisMs, anonymiser) {
       vue = true;
       if (Number.isFinite(a.durationMs) && a.command) {
         const k = `${a.hookEvent || "?"} ${nomCommande(anonymiser(a.command).texte)}`;
-        if (!durees.has(k)) durees.set(k, []);
-        durees.get(k).push(a.durationMs);
+        const cible = a.durationMs > PLAFOND_HOOK_MS ? horsPlafond : durees;
+        if (!cible.has(k)) cible.set(k, []);
+        cible.get(k).push(a.durationMs);
       }
       if (a.hookEvent === "SessionStart" && /hook-ouverture/.test(String(a.command))) {
         let texte = String(a.stdout || "");
@@ -257,6 +269,7 @@ export function lireHooks(fichiers, depuisMs, anonymiser) {
   return {
     sessions_lues: sessions,
     hooks: [...durees].map(([k, t]) => ({ hook: k, executions: t.length, mediane_ms: med(t), max_ms: Math.max(...t), total_ms: t.reduce((a, b) => a + b, 0) })).sort((a, b) => b.total_ms - a.total_ms).slice(0, 15),
+    hors_plafond: { plafond_ms: PLAFOND_HOOK_MS, executions: [...horsPlafond.values()].reduce((a, t) => a + t.length, 0), hooks: [...horsPlafond].map(([k, t]) => ({ hook: k, executions: t.length, max_ms: Math.max(...t) })).sort((a, b) => b.executions - a.executions || b.max_ms - a.max_ms) },
     avertissements: [...familles].map(([famille, sessions]) => ({ famille, sessions, items: [...(items.get(famille) || [])] })).sort((a, b) => b.sessions - a.sessions).slice(0, 20),
   };
 }
@@ -414,6 +427,20 @@ async function selfTest() {
     if (h.avertissements.length !== 1 || h.avertissements[0].famille !== "- Visibilité NON mesurée pour N dépôt(s) à …") casse.push(`avertissements : 1 famille normalisée attendue, ${JSON.stringify(h.avertissements)}`);
     if (JSON.stringify(h).includes("Produit-Reel")) casse.push("un nom réel sort des durées de hooks");
 
+    // 1.6.4 (A3-20261223) : une durée au-dessus du plafond se compte à part et sort de la médiane, du maximum et du total ; une durée longue
+    // égale au plafond reste comptée (témoin) ; une durée longue et vraie juste au-dessus du plafond est écartée aussi (limite déclarée).
+    const dur = (hookEvent, command, durationMs) => att("2026-10-27T10:00:00Z", { type: "hook_success", hookEvent, command, durationMs });
+    const tr4 = join(tmp, "projects", "C--dev-x", "s-d.jsonl");
+    ecrire(tr4, [dur("Stop", "node hook-fin.mjs", 4000), dur("Stop", "node hook-fin.mjs", 6000), dur("Stop", "node hook-fin.mjs", 35178697),
+      dur("PostToolUse", "node hook-lent.mjs", PLAFOND_HOOK_MS), dur("PostToolUse", "node hook-lent.mjs", PLAFOND_HOOK_MS + 1)].join("\n") + "\n");
+    const hp = lireHooks([tr4], Date.parse(depuis), anonymiser);
+    const fin = hp.hooks.find((x) => x.hook === "Stop hook-fin.mjs"), lent = hp.hooks.find((x) => x.hook === "PostToolUse hook-lent.mjs");
+    if (!fin || fin.executions !== 2 || fin.mediane_ms !== 6000 || fin.max_ms !== 6000 || fin.total_ms !== 10000) casse.push(`plafond : une durée de 9,8 heures doit sortir de la médiane, du maximum et du total (2 exécutions, 6 000 ms, 10 000 ms attendus), ${JSON.stringify(fin)}`);
+    if (!lent || lent.executions !== 1 || lent.max_ms !== PLAFOND_HOOK_MS) casse.push(`plafond : une durée égale au plafond reste comptée, ${JSON.stringify(lent)}`);
+    const hors = hp.hors_plafond, horsFin = hors.hooks.find((x) => x.hook === "Stop hook-fin.mjs"), horsLent = hors.hooks.find((x) => x.hook === "PostToolUse hook-lent.mjs");
+    if (hors.plafond_ms !== PLAFOND_HOOK_MS || hors.executions !== 2 || !horsFin || horsFin.executions !== 1 || horsFin.max_ms !== 35178697 || !horsLent || horsLent.max_ms !== PLAFOND_HOOK_MS + 1) casse.push(`plafond : les 2 durées au-dessus du plafond se comptent à part, par hook, ${JSON.stringify(hors)}`);
+    if (h.hors_plafond.executions !== 0) casse.push(`plafond : aucune durée de la fixture d'origine ne dépasse le plafond, ${JSON.stringify(h.hors_plafond)}`);
+
     // 1.3.0 (D-97 (a)) : avertissements rapprochés de leur item, items dormants, forge aveugle, décisions.
     const ra = rapprocher([{ famille: "a", sessions: 5, items: ["TF-1"] }, { famille: "b", sessions: 5, items: [] }], etats);
     if (!ra[0].survit_a_sa_correction || ra[0].items[0].statut !== "corrige" || !ra[1].sans_porteur) casse.push(`rapprochement : une famille liée à un item corrigé survit à sa correction, une famille sans item n a pas de porteur, ${JSON.stringify(ra)}`);
@@ -486,7 +513,7 @@ async function selfTest() {
     const jl = jetonsRelectures({ indicateurs: { essai_relecture_intention: { jetons: 1234 } } });
     if (jl.jetons !== 1234 || jl.motif !== null) casse.push(`jetons des relectures : 1234 sans motif attendus, ${JSON.stringify(jl)}`);
   } finally { rmSync(tmp, { recursive: true, force: true }); }
-  console.log(JSON.stringify({ outil: "sources", self_test: casse.length ? "FAIL" : "PASS", cas: 31, casse }));
+  console.log(JSON.stringify({ outil: "sources", self_test: casse.length ? "FAIL" : "PASS", cas: 32, casse }));
   process.exit(casse.length ? 1 : 0);
 }
 

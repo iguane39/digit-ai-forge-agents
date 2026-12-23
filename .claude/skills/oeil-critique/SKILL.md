@@ -2,7 +2,7 @@
 name: oeil-critique
 description: Analyse les échanges du poste depuis la dernière exécution, refus de hook compris, et rend la liste des modifications à faire à la Factory, sans écrire de code ni de règle. Sept missions — revue de code, intentions contre livraisons, réponse en une fois, architecture par palier, process attendus, existant et suppressions, agents (pistes au registre en candidat). Modifications automatiques exécutées ensuite par la session qui reçoit la liste ; majeures posées au format B, recommandation scellée avant l'affichage et dévoilée après le choix, cinq au plus par exécution. Repère par poste depuis le 20/10/2026. Use when / déclencher dès que l'utilisateur dit « œil critique », « /oeil-critique », demande l'analyse des échanges depuis la dernière fois, ou ce que la Factory devrait corriger d'après ses échanges récents. Ne pas déclencher pour une revue de code seule (→ code-review), pour juger un livrable fini (→ contre-expertise ou quality-oracles), ni pour relire un seul tour (→ relecture d'intention du pilot).
 metadata:
-  version: "1.6.3"
+  version: "1.6.4"
 ---
 
 # oeil-critique — analyser les échanges du poste et lister les modifications
@@ -73,6 +73,11 @@ ancré en tête, et le corps d'un message d'une autre session, arrivé en 2 bloc
 (3 875 messages `user` hors retours d'outil) : 275 messages d'origine harnais comptaient parmi les messages humains, dont 263 blocs de
 métadonnées d'image et 3 avis d'inactivité d'une autre session. Les valeurs factices du self-test du masque s'assemblent à
 l'exécution : `oracle-secrets` les prenait pour des secrets et refusait l'envoi du skill au Trio.
+Version 1.6.4 du 23/12/2026, œil critique du 23/12/2026 (A3-20261223) : `sources.mjs silencieux` compte à part (`hors_plafond`, par hook) toute
+durée de hook au-dessus de 300 000 ms (`PLAFOND_HOOK_MS`), hors médiane, maximum et total. Sur 3 197 exécutions du 16 au 23/12, la plus longue
+durée plausible était de 123 091 ms, mais un hook de fin de tour comptait 35 178 697 ms (9,8 heures) et 10 hooks d'avant outil environ 775 000 ms :
+le poste était en veille ou la session suspendue, et ces durées faussaient le total et le classement « les plus coûteux ». Le plafond est le plus
+long délai synchrone du pilot (240 s) plus 60 s ; une durée longue et vraie au-dessus du plafond est écartée aussi, et reste visible dans `hors_plafond`.
 
 **Limite déclarée, à lire avant tout usage.** Deux exécutions réelles complètes, une par poste : le
 26/10/2026 sur Dell-XPS-16 et le 29/10/2026 sur DESKTOP-ULTRA7. La seconde est la première à lire les
