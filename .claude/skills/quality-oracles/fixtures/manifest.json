@@ -3907,6 +3907,27 @@
     "FAIL"
    ],
    "provenance": "TF-3209, retour de Produit-90 du 14/12/2026 : un gabarit Azure Pipelines qui ne déclarait aucun des 3 paramètres que le pipeline lui passait, pipeline refusé par Azure Pipelines (contrôle maison de la session du produit, remonté ici). Fixtures FICTIVES : la rouge est le cas réel (gabarit de déploiement sans parameters:, 3 paramètres reçus), la verte le même appel avec les 3 paramètres déclarés (un requis passé, deux avec default), l'autre catégorie le même défaut dans un gabarit d'étapes cité sous steps:, rangé dans un autre dossier (R11). Y1, Y2 et Y4 sont prouvés à double sens par le bloc TF-3209 de la recette"
+  },
+  {
+   "nom": "swot-croise",
+   "cmd": [
+    "node",
+    "{skilldir}/scripts/oracle-swot-croise.mjs",
+    "{fixture}"
+   ],
+   "red": "swot-croise-red.md",
+   "green": "swot-croise-green.md",
+   "attendu_red": [
+    "FAIL"
+   ],
+   "attendu_green": [
+    "PASS"
+   ],
+   "autre_categorie": "swot-croise-autre-categorie.md",
+   "attendu_autre_categorie": [
+    "FAIL"
+   ],
+   "provenance": "Diagnostic « SWOT Actions de la Factory » du pilot, 23/12/2026 (mandat du porteur du 22/12/2026). Fixtures FICTIVES (un atelier de reliure) : la rouge porte des défauts de lien réalistes (SO.1 ne cite que des forces, O2 sans mesure, ACT-02 cite WO.9 qui n'existe pas, W2 et T1 sans stratégie ni acceptation, score de ACT-01 faux), la verte tient les mêmes liens, l'autre catégorie range les mêmes défauts dans une note de cadrage de produit (R11). K1 à K10 sont prouvées à double sens par `oracle-swot-croise.mjs --self-test` (23 cas)"
   }
  ]
 }
