@@ -31,7 +31,7 @@ seul. Cinq stratégies la servent ([references/CASCADE.json](references/CASCADE.
 - **STR-2 plus de choix** : conception et image rendent des variantes utilisables (`conception_utilisable`, `variante_tiers_retenue`, `image_aboutie`).
 - **STR-3 coût proportionné** : une demande se clôt, en peu de gestes et dans un délai mesuré (`cloture`, `arbitrables`, `livraison`, `duree_mediane_s`).
 - **STR-4 jugement juste** : Claude n'écarte pas sans preuve les constats des tiers (`ecart_tiers`, `ecart_claude`, `ecarts_sans_preuve`, `graves_remontes`).
-- **STR-5 évolution prouvée** : chaque évolution a un effet mesuré, lu dans les revues (`non_mesure`) et au [banc](references/banc.md).
+- **STR-5 évolution prouvée** : chaque évolution a un effet mesuré, lu dans les revues (`non_mesure`) et au banc `scripts/banc.mjs` ([détail](references/banc.md)).
 
 Une évolution du skill nomme la stratégie qu'elle sert (STR-1 à STR-5) ; un challenge du Trio rend aussi ses retraits.
 
