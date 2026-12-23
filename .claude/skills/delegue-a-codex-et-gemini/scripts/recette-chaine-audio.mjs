@@ -140,9 +140,10 @@ const chaine = (nom) => {
   const travail = join(T, `travail-${nom}`), md = join(T, `${nom}.md`), sortie = join(T, `${nom}-sortie.json`);
   const sondes = join(T, `${nom}-sondes.jsonl`), journal = join(env.FORGE_UTILISATEUR_DIR, "agents-tiers-journal.jsonl");
   Object.assign(env, { FAUX_SONDES: sondes, FAUX_INDEX: join(travail, "index.json") });
-  const argv =({ contexte = ["--contexte", CONTEXTE_A], audio = AUDIO, trancheS = "30", plus = [], titre = TITRE, participants = PARTICIPANTS, date = "2026-12-10" } = {}) =>
+  // Trio-25 (C1) : --objet est obligatoire ; la recette pose recette, sauf `objet: null` (le cas du refus).
+  const argv =({ contexte = ["--contexte", CONTEXTE_A], audio = AUDIO, trancheS = "30", plus = [], titre = TITRE, participants = PARTICIPANTS, date = "2026-12-10", objet = "recette" } = {}) =>
     [REUNION, "--audio", audio, "--travail", travail, "--transcript", md, ...contexte, "--titre", titre, "--date", date, "--debut", "09:30",
-      "--participants", participants, "--tranche-s", trancheS, "--delai", "40", "--sortie", sortie, ...plus];
+      "--participants", participants, "--tranche-s", trancheS, "--delai", "40", "--sortie", sortie, ...(objet ? ["--objet", objet] : []), ...plus];
   const rendu = (r) => { let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé par le code */ } return { code: r.status, j, stdout: r.stdout || "", stderr: r.stderr || "", sortie }; };
   const run = (o = {}) => rendu(spawnSync(process.execPath, argv(o), { encoding: "utf8", env: { ...env, ...(o.env || {}) } }));
   // La même chaîne, lancée sans bloquer : le cas des coupures (V28) en joue plusieurs à la fois, chacune dans son dossier de travail.
@@ -167,6 +168,22 @@ const resultatActif = (travail, d) => {
   const a = dossierActif(travail, d);
   return a && existsSync(join(a, "resultat.json")) ? lireJ(a, "resultat.json") : lireJ(travail, "resultats", `${d}.json`);
 };
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Trio-25 (C1, C3, STR-3) : l'objet de la réunion est obligatoire et se journalise à chaque tranche, avec le parcours de la chaîne.
+// ---------------------------------------------------------------------------------------------------------------------------------
+check("Trio-25 C1 et C3 ROUGE→VERT : sans --objet, ou avec un objet inconnu ou non_dit, la chaîne est refusée en code 2 (les 4 valeurs au message) avant toute découpe ; avec --objet banc, chaque tranche transcrite porte l'objet banc et le parcours « transcrire-reunion.mjs » au journal du lanceur", () => {
+  for (const objet of [null, "autre", "non_dit"]) {
+    const c = chaine(`trio25-objet-${objet}`);
+    const r = c.run({ objet });
+    ok(r.code === 2 && r.j.verdict === "REFUS" && /porteur, challenge, banc, recette/.test(r.j.message || "") && !existsSync(c.travail) && !existsSync(c.md), `objet ${objet} : exit ${r.code}, ${r.j.message || r.stdout}`);
+  }
+  const c = chaine("trio25-objet-banc");
+  const r = c.run({ objet: "banc" });
+  ok(r.code === 0 && r.j.verdict === "PASS", `objet banc : exit ${r.code} ${r.j.verdict} ${r.j.message || ""}`);
+  const lignes = lire(c.journal).trim().split("\n").map((l) => JSON.parse(l)).filter((x) => x.geste === "transcrire");
+  ok(lignes.length >= 1 && lignes.every((x) => x.objet === "banc" && x.parcours === "transcrire-reunion.mjs"), `journal : ${JSON.stringify(lignes.map((x) => [x.objet, x.parcours]))}`);
+});
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // T20 : une option inconnue ou sans valeur est refusée en code 2, avant toute lecture ; rien n'est découpé ni écrit.
@@ -497,7 +514,7 @@ check("V23 ROUGE→VERT : agent-tiers transcrire --fichier-contexte lit le texte
   const f = join(T, "v23-contexte.txt"); writeFileSync(f, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(`${CONTEXTE_A}\r\n`)]));   // marque UTF-8 en octets
   const copie = join(T, "v23-consigne-copiee.md");
   const joue = (...a) => {
-    const r = spawnSync(process.execPath, [LANCEUR, "transcrire", "--agent", "antigravity", "--dossier", dossier, "--audio", "x.mp3", "--delai", "40", ...a],
+    const r = spawnSync(process.execPath, [LANCEUR, "transcrire", "--agent", "antigravity", "--dossier", dossier, "--audio", "x.mp3", "--delai", "40", "--objet", "recette", ...a],
       { encoding: "utf8", env: { ...env, AGENT_TIERS_AGY_JS: FAUX_COPIE, FAUX_COPIE: copie } });
     let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé par le code */ }
     return { code: r.status, j, stdout: r.stdout || "" };
@@ -512,7 +529,7 @@ check("V23 ROUGE→VERT : agent-tiers transcrire --fichier-contexte lit le texte
   const vide = join(T, "v23-contexte-vide.txt"); writeFileSync(vide, "  \r\n");
   const v = joue("--fichier-contexte", vide);
   ok(v.code === 2 && /--fichier-contexte/.test(v.j.message || ""), `fichier vide : exit ${v.code}, ${v.j.message}`);
-  const relire = spawnSync(process.execPath, [LANCEUR, "relire", "--agent", "codex", "--dossier", dossier, "--consigne", f, "--fichier-contexte", f], { encoding: "utf8", env });
+  const relire = spawnSync(process.execPath, [LANCEUR, "relire", "--agent", "codex", "--dossier", dossier, "--consigne", f, "--fichier-contexte", f, "--objet", "recette"], { encoding: "utf8", env });
   ok(relire.status === 2 && /transcrire/.test(relire.stdout), `relire --fichier-contexte : exit ${relire.status} (l'option est du geste transcrire seulement)`);
 });
 check("V23 ROUGE→VERT : le contexte passe au lanceur par --fichier-contexte, jamais en argument ; la provenance enregistre l'effort demandé et le modèle effectif lu dans la sortie du lanceur ; une reprise les compare : un autre effort, ou un autre modèle effectif, refait la tranche et le dit", () => {

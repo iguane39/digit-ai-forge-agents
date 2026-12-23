@@ -6,7 +6,7 @@ description: Fournit une contre-expertise de fond d'un livrable fini — résult
 # message suivant). Plus fort qu'un rappel en prose, et sans effet sur son analyse.
 disallowed-tools: Write Edit NotebookEdit
 metadata:
-  version: 1.4.0
+  version: 1.4.1
 ---
 
 # contre-expertise — validation de fond d'un livrable fini
@@ -54,11 +54,13 @@ décision, sinon il est supprimé avant restitution.
   par le geste `relire` de `delegue-a-codex-et-gemini` sur une copie dans un dossier
   jetable. Ses objections entrent comme constats à recompter à la source, jamais
   comme verdict ; un modèle différent ne partage pas les angles morts de l'auteur.
-  Les deux ensemble passent par `trio.mjs relire` (T18, revue 20261217a du Trio :
+  Les deux ensemble passent par `trio.mjs relire --objet <objet>` (T18, revue 20261217a du Trio :
   sonde de l'abonnement, copie, relance, demande tracée au journal). Un seul passe
-  par `agent-tiers.mjs etat --verifier`, puis par `relire` lancé avec
-  `AGENT_TIERS_DEMANDE=<12 hexadécimaux>` : jamais le lanceur sans demande, jamais
-  sur un agent que la sonde n'a pas vérifié. Sur un poste sans Codex ni Gemini
+  par `trio.mjs relire --agent codex|antigravity --objet <objet>` (Trio-25, C2) : même sonde, même copie, même
+  clôture, pour un seul tiers ; jamais `agent-tiers.mjs` appelé seul, dont les gestes échappent à la
+  confrontation, à la clôture et au bilan, et jamais sur un agent que la sonde n'a pas vérifié.
+  `--objet porteur` quand la contre-expertise sert une demande du porteur ; `challenge`, `banc` ou
+  `recette` sinon (Trio-25, C1) : sans objet, la commande est refusée. Sur un poste sans Codex ni Gemini
   disponible et vérifié, A3 travaille avec Claude seul, et rien ne le signale
   comme un défaut (consigne du porteur du 23/11/2026).
 

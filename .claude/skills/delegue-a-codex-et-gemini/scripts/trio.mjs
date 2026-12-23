@@ -51,8 +51,8 @@
  * - STR-3 : relire --reponse-claude enchaîne la confrontation à la fin du lancement (confrontation.json, arbitrage-tableau.md, arbitrage-details.md sous --travail,
  *   chemins dans `arbitrer`) ; une confrontation en échec laisse le verdict des agents et se dit dans `arbitrer.motif`, la commande de `consigne` la rejoue.
  *   `trio.mjs clore --travail <dossier> [--arbitrage <f>]` lit trio-etat.json, joue confronter.mjs --clore avec la demande et l'objet, puis rend la révélation.
- * - STR-1, STR-3 : --objet porteur|challenge|banc|recette (défaut porteur, non_dit depuis le lot 2a ; dit `objet_par_defaut: true`), gardé dans trio-etat.json, passé au lanceur par
- *   AGENT_TIERS_OBJET : les 2 journaux séparent le travail du porteur des bancs, des recettes et des challenges.
+ * - STR-1, STR-3 : --objet porteur|challenge|banc|recette (obligatoire depuis Trio-25, C1 ; le défaut porteur, puis non_dit, est retiré), gardé dans trio-etat.json, passé au lanceur par
+ *   --objet : les 2 journaux séparent le travail du porteur des bancs, des recettes et des challenges.
  * - STR-1 à STR-4 : `trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ]` lit les 2 journaux et rend les indicateurs de chaque stratégie (bilanStrategies de
  *   confronter.mjs) ; STR-5 se lit dans les revues.
  * - Contrainte « aucun nom de client chez un tiers » : un lanceur qui rend NON_VERIFIE (porte des noms qui n'a rien pu juger) n'a rien envoyé ; l'agent compte comme
@@ -64,8 +64,17 @@
  *   commande se rejoue sans doubler la ligne (`deja_close`). Journal coupé (AGENT_TIERS_JOURNAL=0) : la clôture se garde dans l'état seul, `journal` nul.
  * - STR-1 (changement 4) : `livrer`, geste à part joué après la correction du livrable et le jugement de l'oracle du domaine, écrit la ligne `type: "livraison"` du journal
  *   d'arbitrage (voir la fonction `livrer`) ; la sortie de `clore` en donne la commande (`livraison`).
- * - STR-1, STR-3 (changement 6) : sans --objet, l'objet vaut non_dit (plus porteur), dit `objet_par_defaut` ; une reprise avec un autre objet est refusée ; la commande de
- *   secours de `cloture` porte --objet ; `bilan` compte `journaux.lignes_non_dit` et avertit dès qu'il y en a (le lanceur accepte aussi --objet).
+ * - STR-1, STR-3 (changement 6) : une reprise avec un autre objet est refusée ; la commande de secours de `cloture` porte --objet ; `bilan` compte `journaux.lignes_non_dit`
+ *   (les lignes d'avant Trio-25) et avertit dès qu'il y en a.
+ *
+ * TRIO-25 (22/12/2026, étude 20261222c, levier L4 : un bilan qui voit tout l'usage du Trio). Chaque ajout nomme la stratégie qu'il sert.
+ * - STR-3 (C1) : --objet est obligatoire sur relire, concevoir et image ; sans lui, ou avec une valeur inconnue, refus (code 2) avant tout travail, le message donne les
+ *   4 valeurs. clore, livrer et bilan ne l'exigent pas (bilan --objet admet encore non_dit, pour les lignes d'avant). Une demande d'avant Trio-25, d'objet non dit, se clôt
+ *   et se livre encore, mais ne se reprend plus.
+ * - STR-3 (C2) : --agent codex|antigravity fait passer un seul tiers par le parcours complet (sonde de ce tiers seul, copie, journal, confrontation, clôture) ; l'autre
+ *   est dit NON_DEMANDE, ni sondé ni lancé. La sortie porte `agent_demande`. --agent fait partie de la demande : une reprise le redit. C'est la voie d'un tiers seul.
+ * - STR-3 (C3) : chaque lancement du lanceur pose AGENT_TIERS_PARCOURS = « trio.mjs <demande> » ; le journal des gestes le recopie (`parcours`), avec la session Claude Code
+ *   (`session`). Un appel direct du lanceur y est « hors parcours » ; `bilan` les compte (`journaux.gestes_hors_parcours`) et avertit.
  * - STR-1 à STR-5 (changement 5) : `bilan` rend les indicateurs sous les noms de references/CASCADE.json (bilanStrategies de confronter.mjs) ; --jusqua et --version
  *   rejouent la mesure avant et après une évolution.
  * - STR-2 (changement 9) : avec --livrables, seuls les fichiers nommés (ou leurs variantes) ressortent sous livrables/<agent>/ ; la liste autorisée s'applique avant le
@@ -76,7 +85,8 @@
  *   `retires_non_verifies` (changement 13, contrainte C-2 : les fichiers que le lanceur n'a pas envoyés, faute de pouvoir les faire lire par la porte des noms).
  *
  * Usage :
- *   node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b] [--objet <objet>]   (T23 : --entree est facultatif pour image)
+ *   node trio.mjs relire|concevoir|image --objet <porteur|challenge|banc|recette> --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b]   (T23 : --entree est facultatif pour image)
+ *        [--agent codex|antigravity]   (Trio-25, C2 : un seul tiers, parcours complet)
  *        [--variantes <N>] [--livrables-claude <dossier>]   (concevoir seulement, lot 2a ; --variantes exige --livrables)
  *        [--pseudonymes <table>] [--correspondance <table>] [--delai <s>] [--modele <id>] [--effort <niveau>]
  *        [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]… --reponse-claude <fichier>]   (relire seulement)
@@ -99,7 +109,7 @@
  *     indicateurs portent les noms de references/CASCADE.json (STR-1 apport_livre, apport_propre ; STR-2 conception_utilisable, variante_tiers_retenue, image_aboutie ;
  *     STR-3 cloture, arbitrables, livraison, duree_mediane_s par geste ; STR-4 ecart_tiers, ecart_claude, ecarts_sans_preuve, graves_remontes) ; --jusqua (le jour
  *     compris) et --version (version_skill des lignes) rejouent les indicateurs avant et après une évolution (STR-5).
- * Sortie : {verdict, geste, travail, objet, objet_par_defaut?, agents: {codex, antigravity}, croisement, annonce, arbitrer?, consigne}
+ * Sortie : {verdict, geste, travail, objet, agent_demande?, agents: {codex, antigravity}, croisement, annonce, arbitrer?, consigne}
  *   croisement (relire --json) : {vu_par_1, vu_par_2, constats_total, sources} ; (concevoir, image) : {livrables}.
  *   agents.<agent> : verdict, statut, motif, erreur_fin, message, avertissement, alerte_noms, essais, relance, reprise, livrables,
  *   copies_non_verifiees… ; NON_VERIFIE : agent qui n'a pas passé `etat --verifier`, avec le motif de sa sonde.
@@ -120,18 +130,20 @@ import { join, resolve, dirname, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { extraireConstats, etatExtrait, regrouper, matrice, lanceur, masquerTiers, bilanStrategies, OBJETS, fichierArbitrage as journalArbitrage, fichierGestes as journalGestes,
-  VERDICTS_LIVRAISON, ligneLivraison, ajouterAuJournalArbitrage, OBJET_NON_DIT, OBJETS_JOURNAL } from "./confronter.mjs";
+  VERDICTS_LIVRAISON, ligneLivraison, ajouterAuJournalArbitrage, OBJETS_JOURNAL } from "./confronter.mjs";
 
 const AGENTS = ["codex", "antigravity"];
+// Les verdicts d'un tiers qui n'a rien rendu : absent du poste, non vérifié, ou non demandé (--agent, Trio-25 C2) ; il n'entre ni dans le croisement ni dans la révélation.
+const SANS_RETOUR = ["ABSENT", "NON_VERIFIE", "NON_DEMANDE"];
 const NOMS = { codex: "Codex", antigravity: "Gemini (par Antigravity)" };
 const GESTES = ["relire", "concevoir", "image"];
 const A_VALEUR = ["--entree", "--consigne", "--prompt", "--nom", "--livrables", "--pseudonymes", "--correspondance", "--travail", "--sortie", "--delai", "--modele", "--effort", "--relancer",
-  "--annexe", "--commit", "--exclure", "--reponse-claude", "--secrets-acceptes", "--objet", "--variantes", "--livrables-claude"];
+  "--annexe", "--commit", "--exclure", "--reponse-claude", "--secrets-acceptes", "--objet", "--variantes", "--livrables-claude", "--agent"];
 // TF-3253 : --exclure se répète, un motif par occurrence, tous relayés au lanceur.
 const REPETABLES = ["--exclure"];
 const DRAPEAUX = ["--json", "--garder", "--reprendre"];
 // Les options admises par tous les gestes ; au-delà, chaque geste n'admet que les siennes (PERMISES), les autres sont refusées (code 2).
-const COMMUNES = ["--entree", "--travail", "--garder", "--reprendre", "--relancer", "--sortie", "--delai", "--modele", "--effort", "--objet"];
+const COMMUNES = ["--entree", "--travail", "--garder", "--reprendre", "--relancer", "--sortie", "--delai", "--modele", "--effort", "--objet", "--agent"];
 // V18 : un dernier succès plus ancien que cette fraîcheur fait passer l'agent par `etat --verifier` avant tout lancement.
 const FRAICHEUR_SUCCES_MS = 24 * 3600 * 1000;
 const CONFRONTER = join(dirname(fileURLToPath(import.meta.url)), "confronter.mjs");
@@ -292,9 +304,14 @@ for (const k of [...A_VALEUR, ...DRAPEAUX]) {
 }
 for (const k of REQUISES[geste]) if (!o[k]) refus(`${geste} : ${k} attendu`);
 // Lot 1 du challenge ISTO (1.20.0, STR-1 et STR-3) : l'objet de la demande, pour que les journaux séparent le travail du porteur des bancs, des recettes et des challenges
-// du Trio. Lot 2a (changement 6) : sans --objet, l'objet n'est plus présumé porteur : il vaut non_dit (la sortie dit objet_par_defaut), que le bilan compte à part.
-if (o["--objet"] !== undefined && !OBJETS.includes(o["--objet"])) refus(`--objet : ${OBJETS.join(", ")} est attendu (sans --objet : ${OBJET_NON_DIT}, que le bilan compte à part)`);
-const objet = o["--objet"] || OBJET_NON_DIT, objetParDefaut = o["--objet"] === undefined;
+// du Trio. Trio-25 (C1, STR-3) : --objet est obligatoire ; sans lui, ou hors de la liste, la demande est refusée avant tout travail. Le défaut non_dit est retiré :
+// il ne reste que sur les lignes d'avant, que le bilan lit et compte à part.
+if (o["--objet"] === undefined) refus(`--objet est obligatoire : ${OBJETS.join(", ")} (porteur pour votre travail, challenge, banc ou recette sinon)`);
+if (!OBJETS.includes(o["--objet"])) refus(`--objet : ${OBJETS.join(", ")} est attendu`);
+const objet = o["--objet"];
+// Trio-25 (C2, STR-3) : --agent codex|antigravity fait passer un seul tiers par le parcours complet (sonde, copie, journal, confrontation, clôture) ; l'autre n'est ni sondé ni lancé.
+if (o["--agent"] !== undefined && !AGENTS.includes(o["--agent"])) refus(`--agent : ${AGENTS.join(" ou ")} est attendu (sans --agent, les 2 tiers prêts sont lancés)`);
+const CIBLES = o["--agent"] ? [o["--agent"]] : AGENTS;
 if (o["--nom"] && (/[\\/]/.test(o["--nom"]) || !/\.png$/i.test(o["--nom"]))) refus("--nom : un nom de fichier .png, sans chemin");
 // Lot 2a du challenge ISTO (STR-2, changement 11, incident RT-68) : --variantes <N> demande N variantes de chaque livrable de --livrables (<nom>-1.<ext> … <nom>-N.<ext>),
 // que le lanceur contrôle et que le compte attend ; --livrables-claude <dossier> compte aussi les livrables de Claude, sous les mêmes noms.
@@ -318,6 +335,7 @@ if (!o["--entree"] && geste !== "image") refus("--entree attendu : le dossier à
 const entree = o["--entree"] ? resolve(o["--entree"]) : null;
 if (entree && (!existsSync(entree) || !statSync(entree).isDirectory())) refus(`--entree : dossier absent (${entree})`);
 if (o["--relancer"] && !AGENTS.includes(o["--relancer"])) refus("--relancer attend codex ou antigravity : l'agent fini à relancer");
+if (o["--relancer"] && !CIBLES.includes(o["--relancer"])) refus(`--relancer ${o["--relancer"]} : la demande ne vise que ${CIBLES.join(", ")} (--agent)`);
 // V8 : --relancer reprend l'état comme --reprendre, et relance en plus l'agent qu'il nomme.
 const reprise = !!(o["--reprendre"] || o["--relancer"]);
 if (reprise && !o["--travail"]) refus(`${o["--relancer"] ? "--relancer" : "--reprendre"} exige --travail : le dossier dont l'état se reprend`);
@@ -357,7 +375,8 @@ if (!existsSync(LANCEUR)) fin("ABSENT_LANCEUR", { message: `lanceur absent : ${L
 
 // L'état du poste : seuls les agents prêts reçoivent un geste ; un agent absent laisse Claude faire sa part, sans erreur.
 const lireEtatPoste = (verifier) => {
-  const r = spawnSync(process.execPath, [LANCEUR, "etat", ...(verifier ? ["--verifier"] : [])], { encoding: "utf8", timeout: 180000 });
+  // Trio-25 (C2) : avec --agent, la sonde réelle ne vise que le tiers demandé (etat --verifier --agent) ; la détection sans sonde garde les 2 agents, et l'annonce unique avec elle.
+  const r = spawnSync(process.execPath, [LANCEUR, "etat", ...(verifier ? ["--verifier"] : []), ...(verifier && o["--agent"] ? ["--agent", o["--agent"]] : [])], { encoding: "utf8", timeout: 180000 });
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* jugé par l'appelant */ }
   return { j, code: r.status };
 };
@@ -395,8 +414,10 @@ const signature = { geste, entree, consigne: o["--consigne"] ? resolve(o["--cons
   ...(reponseClaude ? { reponse_claude: reponseClaude } : {}),
   // TF-3256 : les constats de l'oracle des secrets acceptés par appel font partie de la demande ; sans l'option, la signature reste celle d'avant.
   ...(o["--secrets-acceptes"] ? { secrets_acceptes: resolve(o["--secrets-acceptes"]) } : {}),
-  // Lot 1 du challenge ISTO : un objet autre que porteur fait partie de la demande ; porteur (le défaut), la signature reste celle d'avant.
+  // Lot 1 du challenge ISTO : un objet autre que porteur fait partie de la demande ; porteur, la signature reste celle d'avant.
   ...(objet !== "porteur" ? { objet } : {}),
+  // Trio-25 (C2) : le tiers seul fait partie de la demande ; sans --agent, la signature reste celle d'avant.
+  ...(o["--agent"] ? { agent: o["--agent"] } : {}),
   // Lot 2a (changement 11) : le nombre de variantes fait partie de la demande ; sans --variantes, la signature reste celle d'avant. --livrables-claude n'en fait pas partie.
   ...(o["--variantes"] !== undefined ? { variantes: Number(o["--variantes"]) } : {}) };
 const empreintes = { entree: entree ? empreinteEntree(entree) : null, consigne: signature.consigne ? empreinte(signature.consigne) : null };
@@ -407,8 +428,8 @@ if (travail && existsSync(join(travail, "trio-etat.json"))) {
   if (!reprise) refus(`un état du Trio existe déjà dans ${travail} : --reprendre pour le reprendre, --relancer <agent> pour relancer un agent, ou un autre --travail`);
   try { etat = JSON.parse(readFileSync(join(travail, "trio-etat.json"), "utf8")); } catch { refus("trio-etat.json illisible : un autre --travail est attendu"); }
   if (!etat || etat.version !== 2) refus(`l'état de --travail vient d'une autre version de trio.mjs (version ${etat && etat.version}), sans empreintes : la reprise exige un --travail neuf`);
-  // Lot 2a (changement 6) : une reprise ne change pas l'objet de la demande, dit ou non dit (une demande de la 1.20.0 lancée sans --objet porte porteur).
-  if (etat.objet !== objet) refus(`la reprise porte l'objet ${objet}${objetParDefaut ? " (sans --objet)" : ""}, le premier lancement l'objet ${etat.objet ?? "absent"} : une reprise ne change pas l'objet d'une demande ; ${etat.objet === OBJET_NON_DIT ? "reprendre sans --objet" : OBJETS.includes(etat.objet) ? `reprendre avec --objet ${etat.objet}` : "un --travail neuf est attendu"}`);
+  // Lot 2a (changement 6) : une reprise ne change pas l'objet de la demande. Trio-25 (C1) : l'objet se redit à chaque reprise ; une demande d'avant, d'objet non dit (non_dit), ne se reprend plus.
+  if (etat.objet !== objet) refus(`la reprise porte l'objet ${objet}, le premier lancement l'objet ${etat.objet ?? "absent"} : une reprise ne change pas l'objet d'une demande ; ${OBJETS.includes(etat.objet) ? `reprendre avec --objet ${etat.objet}` : "cette demande n'a pas d'objet dit (lancée avant la 1.25) : un --travail neuf est attendu"}`);
   if (JSON.stringify(etat.signature) !== JSON.stringify(signature)) refus("l'état de --travail porte une autre demande (geste, entrée ou options) : la reprise exige la même commande");
   // V8 : la reprise compare des contenus, pas des chemins : une entrée ou une consigne réécrite au même chemin est une autre demande.
   if (!etat.empreintes || etat.empreintes.entree !== empreintes.entree) refus(`l'entrée a été modifiée depuis le premier lancement (${entree}, d'après l'empreinte de son contenu) : la reprise ne mêle pas deux entrées, un --travail neuf est attendu`);
@@ -428,7 +449,7 @@ if (travail && existsSync(join(travail, "trio-etat.json"))) {
 // V8 : une tâche finie se reprend telle quelle si sa sortie est intacte (empreinte) ; disparue, modifiée, ou nommée par --relancer, elle se relance.
 const relancer = o["--relancer"] || null;
 const finies = [], motifsReprise = {};
-if (etat) for (const a of AGENTS) {
+if (etat) for (const a of CIBLES) {
   const t = etat.taches[a];
   if (!t || t.etat !== "finie") continue;
   const f = join(travail, "sorties", `${a}.json`);
@@ -441,7 +462,7 @@ if (etat) for (const a of AGENTS) {
   }
 }
 if (relancer && !etatPoste.disponibles.includes(relancer)) refus(`--relancer ${relancer} : ${NOMS[relancer]} n'est pas prêt sur ce poste`);
-let aLancer = AGENTS.filter((a) => !finies.includes(a) && etatPoste.disponibles.includes(a));
+let aLancer = CIBLES.filter((a) => !finies.includes(a) && etatPoste.disponibles.includes(a));
 // V18 : avant de lancer, un agent sans dernier succès, ou au dernier succès de plus de 24 heures, passe par `etat --verifier` ; un agent
 // non vérifié n'est pas lancé et Claude fait sa part. La sonde vise tous les agents installés : un agent sondé au passage suit sa sonde.
 const nonVerifies = {};
@@ -459,11 +480,13 @@ if (aLancer.some(perime)) {
   }
   aLancer = aLancer.filter((a) => !nonVerifies[a]);
 }
-const sansAgent = (a) => (nonVerifies[a]
+const sansAgent = (a) => (!CIBLES.includes(a)
+  ? { verdict: "NON_DEMANDE", message: `${NOMS[a]} n'est pas demandé (--agent ${o["--agent"]}) : il n'est ni sondé ni lancé ; ce n'est pas une erreur.` }
+  : nonVerifies[a]
   ? { verdict: "NON_VERIFIE", motif: nonVerifies[a], message: `${NOMS[a]} n'a pas passé la vérification de son abonnement (etat --verifier) : il n'est pas lancé, Claude fait sa part. Le motif de la sonde se dit au porteur ; ce n'est pas un échec du geste.` }
   : { verdict: "ABSENT", message: `${NOMS[a]} n'est pas configuré sur ce poste : Claude fait sa part. Ce n'est pas une erreur.` });
 if (!finies.length && !aLancer.length) {
-  fin("CLAUDE_SEUL", { objet: etat && etat.objet ? etat.objet : objet, ...(objetParDefaut ? { objet_par_defaut: true } : {}), ...(annexe ? { annexe } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, sansAgent(a)])), croisement: null, annonce,
+  fin("CLAUDE_SEUL", { objet: etat && etat.objet ? etat.objet : objet, ...(o["--agent"] ? { agent_demande: o["--agent"] } : {}), ...(annexe ? { annexe } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, sansAgent(a)])), croisement: null, annonce,
     consigne: Object.keys(nonVerifies).length
       ? "Aucun agent n'est à la fois prêt et vérifié sur ce poste : Claude fait le geste seul. Le motif de chaque agent non vérifié est dans agents ; ce n'est pas un échec du geste."
       : "Aucun agent n'est prêt sur ce poste : Claude fait le geste seul. Ce n'est pas une erreur, ne le signale pas comme tel." }, 0);
@@ -533,15 +556,18 @@ if (annexe) { passage.push("--annexe", annexe.depot, "--commit", annexe.commit);
 // V3 (interface 4) : --modele et --effort passent tels quels, le lanceur les valide ; --delai aussi, sauf à la relance d'un délai atteint.
 if (o["--modele"]) passage.push("--modele", o["--modele"]);
 if (o["--effort"]) passage.push("--effort", o["--effort"]);
+// Trio-25 (C1) : l'objet de la demande passe au lanceur en argument (--objet y est obligatoire) ; l'objet gardé dans l'état prime, pour qu'une reprise ne le change pas.
+passage.push("--objet", objetDemande);
 
-/** Lance le lanceur pour un essai ; `delaiRelance` (V7) remplace --delai. V25 (interface 5) : la demande et l'essai passent par l'environnement. */
+/** Lance le lanceur pour un essai ; `delaiRelance` (V7) remplace --delai. V25 (interface 5) : la demande et l'essai passent par l'environnement ; Trio-25 (C3) :
+ *  le parcours aussi (« trio.mjs <demande> »), que le journal du lanceur recopie : un geste sans lui est « hors parcours ». */
 function lancerAgent(agent, dossierAgent, essai, delaiRelance) {
   const delai = delaiRelance ? String(delaiRelance) : o["--delai"] || null;
   return new Promise((rendre) => {
     let fini = false;
     const finir = (s) => { if (!fini) { fini = true; rendre(s); } };
     const p = spawn(process.execPath, [LANCEUR, geste, "--agent", agent, "--dossier", dossierAgent, ...passage, ...(delai ? ["--delai", delai] : [])],
-      { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, AGENT_TIERS_DEMANDE: etat.demande, AGENT_TIERS_ESSAI: String(essai), AGENT_TIERS_OBJET: objetDemande } });
+      { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, AGENT_TIERS_DEMANDE: etat.demande, AGENT_TIERS_ESSAI: String(essai), AGENT_TIERS_PARCOURS: `trio.mjs ${etat.demande}` } });
     etat.taches[agent].pid = p.pid; ecrireEtat();
     let out = "", err = "";
     p.stdout.on("data", (d) => { out += d; });
@@ -703,7 +729,7 @@ const comptes = {};
 let compteDemande = null;
 if (geste === "concevoir") {
   const attendu = livrablesAttendus.length ? livrablesAttendus.length : null;
-  for (const a of AGENTS.filter((x) => !["ABSENT", "NON_VERIFIE"].includes(resultats[x].verdict))) {
+  for (const a of AGENTS.filter((x) => !SANS_RETOUR.includes(resultats[x].verdict))) {
     const sortis = ((etat.taches[a] && etat.taches[a].livrables) || []).map((f) => f.slice(`livrables/${a}/`.length));
     comptes[a] = { attendu, livre: attendu === null ? sortis.length : livrablesAttendus.filter((f) => sortis.includes(f)).length };
   }
@@ -753,13 +779,13 @@ const resume = (a) => {
 };
 // T4 : ce qui désigne un agent par un nombre ou un nom de modèle, écrit à part, à lire APRÈS l'arbitrage (comme `revelation` de confronter.mjs).
 const constatsParAgent = {};
-const comptesDeRevelation = () => Object.fromEntries(AGENTS.filter((a) => !["ABSENT", "NON_VERIFIE"].includes(resultats[a].verdict)).map((a) => {
+const comptesDeRevelation = () => Object.fromEntries(AGENTS.filter((a) => !SANS_RETOUR.includes(resultats[a].verdict)).map((a) => {
   const s = resultats[a], ce = s.controle_extraits;
   return [a, { modele: s.modele ?? null, ...(a in constatsParAgent ? { constats: constatsParAgent[a] } : {}),
     controle_extraits: ce ? { total: ce.total ?? null, verifies: ce.verifies ?? null, introuvables: (ce.introuvables || []).length, non_verifiables: (ce.non_verifiables || []).length } : null }];
 }));
 let croisement = null;
-const rendus = AGENTS.filter((a) => !["ABSENT", "NON_VERIFIE"].includes(resultats[a].verdict));
+const rendus = AGENTS.filter((a) => !SANS_RETOUR.includes(resultats[a].verdict));
 if (geste === "relire" && o["--json"]) {
   // V13 : seules les sorties en PASS ou PARTIEL comptent ; V9 (interface 9) : des totaux, jamais un compte par agent nommé avant l'arbitrage.
   const parSource = rendus.filter((a) => ["PASS", "PARTIEL"].includes(resultats[a].verdict) && resultats[a].json && typeof resultats[a].json === "object")
@@ -836,7 +862,7 @@ if (geste === "relire" && sceauClaude && arbitrables.length) {
 // posée (les 2 lisent le même commit avec les mêmes motifs) ; jamais les fichiers cités par agent, qui restent dans sorties/<agent>.json.
 const posee = rendus.map((a) => resultats[a] && resultats[a].annexe).find((x) => x && typeof x === "object");
 const annexeSortie = annexe ? { ...annexe, ...(posee ? { fichiers: posee.fichiers, ko: posee.ko, exclus: posee.exclus, renommes: posee.renommes, ...(posee.motifs ? { motifs: posee.motifs } : {}) } : {}) } : null;
-fin(verdict, { travail, objet: objetDemande, ...(objetParDefaut ? { objet_par_defaut: true } : {}), ...(etat.reponse_claude ? { reponse_claude: etat.reponse_claude } : {}), ...(annexeSortie ? { annexe: annexeSortie } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}), ...(cloture ? { cloture } : {}), ...(baseScellee ? { base_scellee: baseScellee } : {}),
+fin(verdict, { travail, objet: objetDemande, ...(o["--agent"] ? { agent_demande: o["--agent"] } : {}), ...(etat.reponse_claude ? { reponse_claude: etat.reponse_claude } : {}), ...(annexeSortie ? { annexe: annexeSortie } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}), ...(cloture ? { cloture } : {}), ...(baseScellee ? { base_scellee: baseScellee } : {}),
   // Lot 2a (STR-2, changement 11) : le compte de la demande, et le motif d'un PARTIEL qu'il cause seul.
   ...(compteDemande ? { compte: compteDemande } : {}), ...(compteCourt && verdictAgents === "PASS" ? { motif: `compte court : ${compteDemande.livre} livrable(s) sur ${compteDemande.attendu} attendu(s)${comptes.claude && comptes.claude.livre < comptes.claude.attendu ? `, dont ${comptes.claude.livre} sur ${comptes.claude.attendu} chez Claude` : ""} ; la conception n'est pas rendue comme complète` } : {}),
   ...(revelationTrio ? { revelation: { fichier: revelationTrio, consigne: "le modèle et les comptes d'extraits de chaque agent se lisent après l'arbitrage, jamais avant" } } : {}),

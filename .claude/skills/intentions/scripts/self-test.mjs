@@ -144,7 +144,7 @@ cas('8. paquet modifié après son contrôle refusé', async () => {
   const paquet = path.join(d, 'paquet'); fs.mkdirSync(paquet);
   fs.writeFileSync(path.join(paquet, 'page.md'), 'Une page sans nom ni secret.\n', 'utf8');
   fs.writeFileSync(path.join(d, 'consigne.md'), 'Relis le dossier.\n', 'utf8');
-  const commun = ['--dossier', paquet, '--consigne', path.join(d, 'consigne.md'), '--journal', path.join(d, 'j.envois.jsonl'), '--agent', 'codex', '--geste', 'relire'];
+  const commun = ['--dossier', paquet, '--consigne', path.join(d, 'consigne.md'), '--journal', path.join(d, 'j.envois.jsonl'), '--agent', 'codex', '--geste', 'relire', '--objet', 'recette'];
   const c = node([S('envoi.mjs'), 'controler', ...commun]);
   if (c.status !== 0) { fs.rmSync(d, { recursive: true, force: true }); return ['SKIP', 'le contrôle n\'autorise pas un paquet propre sur ce poste (table des noms absente ?)']; }
   fs.appendFileSync(path.join(paquet, 'page.md'), 'Ligne ajoutée après le contrôle.\n', 'utf8');
@@ -327,7 +327,7 @@ cas('16. envoi : la demande et l\'essai passent au lanceur, l\'agent périmé pa
     "  console.log(JSON.stringify({ verdict: 'A_BLANC', geste, controle_noms: { verdict: process.env.FAUX_NOMS || 'PASS' }, controle_secrets: { verdict: process.env.FAUX_SECRETS || 'PASS' } }));",
     "  process.exit(0);",
     "}",
-    "note({ appel: 'geste', geste, demande: process.env.AGENT_TIERS_DEMANDE || null, essai: process.env.AGENT_TIERS_ESSAI || null });",
+    "note({ appel: 'geste', geste, demande: process.env.AGENT_TIERS_DEMANDE || null, essai: process.env.AGENT_TIERS_ESSAI || null, objet: reste.includes('--objet') ? reste[reste.indexOf('--objet') + 1] : null });",
     "console.log(JSON.stringify({ verdict: 'PASS', geste }));",
   ].join('\n') + '\n', 'utf8');
   const paquet = path.join(d, 'paquet'); fs.mkdirSync(paquet);
@@ -335,7 +335,7 @@ cas('16. envoi : la demande et l\'essai passent au lanceur, l\'agent périmé pa
   fs.writeFileSync(path.join(d, 'consigne.md'), 'Relis le dossier.\n', 'utf8');
   const journal = path.join(d, 'j.envois.jsonl');
   const appels = path.join(d, 'appels.jsonl');
-  const commun = ['--dossier', paquet, '--consigne', path.join(d, 'consigne.md'), '--journal', journal, '--agent', 'codex', '--geste', 'relire'];
+  const commun = ['--dossier', paquet, '--consigne', path.join(d, 'consigne.md'), '--journal', journal, '--agent', 'codex', '--geste', 'relire', '--objet', 'recette'];
   const jouer = (mode, extra = [], env = {}) => node([S('envoi.mjs'), mode, ...commun, ...extra], { env: { ...process.env, ENVOI_LANCEUR_JS: faux, FAUX_JOURNAL: appels, ...env } });
   const lignes = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
   const vider = () => { fs.rmSync(appels, { force: true }); };
@@ -392,7 +392,23 @@ cas('16. envoi : la demande et l\'essai passent au lanceur, l\'agent périmé pa
     for (const f of ['SKILL.md', path.join('references', 'procedure.md')]) {
       const t = fs.readFileSync(path.join(SKILLDIR, f), 'utf8');
       if (!/--demande/.test(t) || !/etat --verifier/.test(t)) faute.push(`${f} ne prescrit pas --demande et etat --verifier`);
+      if (!/--objet/.test(t)) faute.push(`${f} ne prescrit pas --objet (Trio-25, C1)`);
     }
+    // 7. Trio-25 (C1) : l'objet est obligatoire avec envoyer et arrive au lanceur ; sans objet, avec un objet inconnu ou non_dit, ou donné après « -- », refus d'usage (exit 2) avant tout appel.
+    const sansObjet = commun.slice(0, -2);
+    fs.rmSync(journal, { force: true }); vider();
+    const c7 = jouer('controler', ['--demande', 'abc123def456']);
+    vider();
+    const e7 = jouer('envoyer', ['--demande', 'abc123def456', '--objet', 'banc']);
+    const g7 = lignes(appels).find((a) => a.appel === 'geste');
+    if (e7.status !== 0 || !g7 || g7.objet !== 'banc') faute.push(`--objet banc : exit ${e7.status}, le lanceur reçoit l'objet « ${g7 && g7.objet} » (banc attendu)`);
+    for (const [nom, args] of [['sans --objet', sansObjet], ['--objet autre', [...sansObjet, '--objet', 'autre']], ['--objet non_dit', [...sansObjet, '--objet', 'non_dit']], ['--objet après « -- »', [...commun, '--', '--objet', 'banc']]]) {
+      vider();
+      const r7 = node([S('envoi.mjs'), 'envoyer', ...args, '--demande', 'abc123def456'], { env: { ...process.env, ENVOI_LANCEUR_JS: faux, FAUX_JOURNAL: appels } });
+      if (r7.status !== 2 || lignes(appels).some((a) => a.appel === 'geste')) faute.push(`envoyer ${nom} : exit ${r7.status} (2 attendu) ou geste lancé`);
+      if (nom === 'sans --objet' && !/porteur, challenge, banc, recette/.test(String(r7.stderr))) faute.push('envoyer sans --objet : le message ne donne pas les 4 valeurs');
+    }
+    if (c7.status !== 0) faute.push(`contrôle avant le cas 7 : exit ${c7.status}`);
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
   return faute.length ? ['FAIL', faute.join(' ; ')] : ['PASS', 'demande (donnée ou tirée au contrôle) et essai posés au lanceur et recopiés au journal ; agent périmé sondé : échec = NON_VERIFIE sans envoi, réussite = envoi ; noms et secrets refusés sur le verdict du lanceur'];
 });
@@ -426,7 +442,7 @@ cas('17. envoi : la garde des formules de nommage est celle du lanceur, jouée �
     fs.writeFileSync(path.join(d, 'consigne.md'), 'Relis le dossier.\n', 'utf8');
     const journal = path.join(d, 'j.envois.jsonl');
     const appels = path.join(d, 'appels.jsonl');
-    const commun = ['--dossier', paquet, '--consigne', path.join(d, 'consigne.md'), '--journal', journal, '--agent', 'codex', '--geste', 'relire'];
+    const commun = ['--dossier', paquet, '--consigne', path.join(d, 'consigne.md'), '--journal', journal, '--agent', 'codex', '--geste', 'relire', '--objet', 'recette'];
     const jouer = (mode, env = {}) => node([S('envoi.mjs'), mode, ...commun], { env: { ...process.env, ENVOI_LANCEUR_JS: faux, FAUX_JOURNAL: appels, ...env } });
     const lignes = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
     const sortie = (r) => { try { return JSON.parse(r.stdout); } catch { return null; } };

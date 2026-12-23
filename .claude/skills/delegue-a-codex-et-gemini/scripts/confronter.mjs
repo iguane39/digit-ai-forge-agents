@@ -714,7 +714,9 @@ export function bilanArbitrage(lignes) {
  * revues (`non_mesure`). Chaque indicateur rend { numerateur, denominateur, valeur, source } ; sans ligne, `valeur` null et un `motif`, jamais une erreur.
  * Filtres : `objet` (une valeur de OBJETS_JOURNAL ; une ligne sans objet se lit non_dit), `depuis` et `jusqua` (AAAA-MM-JJ, de minuit à minuit à l'heure du poste, bornes
  * comprises), `version` (x.y.z : les seules lignes que cette version du skill a écrites, `version_skill`) ; `jusqua` et `version` rejouent les indicateurs avant et
- * après une évolution (STR-5). `journaux.lignes_non_dit` compte les lignes de la période sans objet dit, quel que soit --objet, et `avertissements` le dit.
+ * après une évolution (STR-5). `journaux.lignes_non_dit` compte les lignes de la période sans objet dit, quel que soit --objet, et `avertissements` le dit. Trio-25 (C3) :
+ * `journaux.gestes_hors_parcours` compte de même les gestes dont la ligne dit `parcours: "hors parcours"` (appel direct du lanceur), et `avertissements` le dit ; une ligne d'avant
+ * Trio-25, sans `parcours`, n'y entre pas.
  * - STR-1 : apport_livre = demandes closes dont la dernière livraison (`type: "livraison"`, trio.mjs livrer) porte appliques_seuls_tiers > 0 et le verdict PASS ÷ demandes
  *   closes ; apport_propre = demandes closes dont un groupe vu par les seuls tiers est retenu ÷ demandes closes aux comptes des tiers (lignes de la 1.20.0 et après).
  * - STR-2 : par demande et agent, le dernier essai d'un geste lancé (PASS, PARTIEL ou FAIL ; une ligne sans demande compte seule). conception_utilisable = conceptions au
@@ -745,6 +747,9 @@ export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = nul
   // Les lignes de la période dont l'objet n'est pas dit, quel que soit le filtre --objet : le bilan les compte et avertit (elles peuvent porter le travail du porteur).
   const nonDit = { gestes: gestes.filter((l) => dansLaPeriode(l) && GESTES_JOURNAL.includes(l.geste) && objetDe(l) === OBJET_NON_DIT).length,
     arbitrage: arbitrages.filter((l) => dansLaPeriode(l) && GESTES_JOURNAL.includes(l.geste) && objetDe(l) === OBJET_NON_DIT).length };
+  // Trio-25 (C3, STR-3) : les gestes de la période lancés hors parcours (appel direct du lanceur, sans trio.mjs), quel que soit --objet : ils échappent à la confrontation et à la clôture.
+  // Une ligne d'avant Trio-25 ne porte pas `parcours` : elle ne compte pas ici.
+  const horsParcours = gestes.filter((l) => dansLaPeriode(l) && GESTES_JOURNAL.includes(l.geste) && l.parcours === "hors parcours").length;
   // Les clôtures (lignes d'arbitrage, la dernière par demande) et les livraisons (lot 2a, changement 4 : `type: "livraison"`, la dernière par demande).
   const parDemande = new Map(), sansDemande = [], livraisons = new Map();
   for (const l of arbitrages.filter((x) => garde(x) && GESTES_JOURNAL.includes(x.geste))) {
@@ -838,8 +843,11 @@ export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = nul
   return {
     filtres: { objet, depuis, jusqua, version },
     journaux: { gestes: G.length, arbitrage: A.length, livraisons: livraisons.size, arbitrage_sans_comptes_des_tiers: A.length - avecTiers.length, arbitrage_sans_preuves: avecTiers.length - avecPreuves.length,
-      conceptions_non_jugees: conceptions.length - jugees.length, lignes_non_dit: nonDit },
-    ...(nonDit.gestes + nonDit.arbitrage ? { avertissements: [`${nonDit.gestes + nonDit.arbitrage} ligne(s) de la période sans objet dit (non_dit : ${nonDit.gestes} au journal des gestes, ${nonDit.arbitrage} au journal d'arbitrage) : elles ne comptent sous aucun objet dit ; une demande se lance avec --objet porteur, challenge, banc ou recette`] } : {}),
+      conceptions_non_jugees: conceptions.length - jugees.length, lignes_non_dit: nonDit, gestes_hors_parcours: horsParcours },
+    ...(nonDit.gestes + nonDit.arbitrage || horsParcours ? { avertissements: [
+      ...(nonDit.gestes + nonDit.arbitrage ? [`${nonDit.gestes + nonDit.arbitrage} ligne(s) de la période sans objet dit (non_dit : ${nonDit.gestes} au journal des gestes, ${nonDit.arbitrage} au journal d'arbitrage) : elles ne comptent sous aucun objet dit ; une demande se lance avec --objet porteur, challenge, banc ou recette`] : []),
+      ...(horsParcours ? [`${horsParcours} geste(s) de la période hors parcours (appel direct du lanceur, sans trio.mjs) : ils échappent à la confrontation et à la clôture ; la voie d'un tiers seul est trio.mjs relire|concevoir|image --agent`] : []),
+    ] } : {}),
     strategies: {
       "STR-1": { apport_livre: apportLivre, apport_propre: apportPropre },
       "STR-2": { conception_utilisable: conceptionUtilisable, variante_tiers_retenue: varianteTiersRetenue, image_aboutie: imageAboutie },

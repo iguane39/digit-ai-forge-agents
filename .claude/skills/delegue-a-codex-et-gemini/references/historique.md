@@ -594,3 +594,25 @@ Claude seul grâce à Codex et Gemini, sur ses abonnements, sans dépense ni nom
 temps qui n'efface pas le gain » (réponse « 305a », registre des décisions du pilot). `references/CASCADE.json` passe en
 1.3.0 : sa validation porte la date, le décideur et la trace, et sa règle de référence devient ISTO 3.0.0 du pilot
 (D-308 (b)), où la cascade d'un produit vit en annexe. `SKILL.md` retire « à valider ». Aucun comportement ne change.
+
+## trio25 — l'objet obligatoire, le tiers seul et le parcours (levier L4, TF-3312, D-314 (b), 23/12/2026)
+
+Le porteur a demandé le 22/12/2026 d'améliorer les performances et la qualité des réponses du Trio sur chaque demande future. L'étude
+du 22/12/2026 (`Digit-AI - Etude - Leviers de progres du Trio - 20261222c`) a mesuré que 12 lignes sur 26 du journal des gestes n'avaient
+pas d'objet dit, et que 3 conceptions de Codex et 3 relectures de Gemini, lancées le 20/12 par `agent-tiers.mjs` seul, sans demande ni objet,
+échappaient au bilan. Les 3 changements servent STR-3 (coût proportionné : une demande se clôt) et rendent au bilan tout l'usage du Trio.
+
+- **C1, l'objet obligatoire.** `--objet porteur|challenge|banc|recette` est exigé par `trio.mjs relire|concevoir|image`, par `agent-tiers.mjs relire|concevoir|image|transcrire`
+  (hors `--a-blanc`) et par `transcrire-reunion.mjs`. Sans lui, ou avec une autre valeur, l'appel est refusé en code 2 avant tout travail, avec les 4 valeurs au message, et le
+  lanceur n'écrit aucune ligne au journal : un refus d'objet ne se compte pas comme un geste sans objet. Le défaut `non_dit` est retiré pour les lignes neuves ; `trio.mjs bilan`
+  lit encore les lignes anciennes en `non_dit` et les compte à part. `trio.mjs` passe l'objet au lanceur par `--objet` ; `AGENT_TIERS_OBJET` n'est plus lue. Une demande d'avant,
+  d'objet `non_dit`, se clôt et se livre encore, mais ne se reprend plus (un `--travail` neuf).
+- **C2, un tiers seul.** `trio.mjs relire|concevoir|image --agent codex|antigravity` fait passer un seul tiers par le parcours complet : sonde de ce tiers seul
+  (`etat --verifier --agent`), copie, journal, confrontation, clôture. L'autre tiers sort `NON_DEMANDE`. `agent-tiers.mjs` appelé seul reste possible, mais il est « hors parcours ».
+- **C3, le parcours et la session.** Chaque ligne neuve du journal des gestes porte `parcours` (`trio.mjs <demande>`, `transcrire-reunion.mjs` ou `hors parcours`) et `session`
+  (l'identifiant de session Claude Code, `CLAUDE_CODE_SESSION_ID`, sinon `null`). `trio.mjs bilan` compte les gestes `hors parcours` de la période (`journaux.gestes_hors_parcours`)
+  et avertit.
+- **Les skills appelants.** `contre-expertise` 1.4.1, `prompt-analyzer-l99` 2.17.2 et `intentions` 1.1.2 prescrivent `--objet` à chaque commande du Trio ; les deux premiers
+  passent par `trio.mjs relire --agent` pour un seul tiers, `intentions` (qui lance le lanceur par `envoi.mjs`) reçoit `--objet` à `envoyer`.
+- **Recettes.** Les recettes qui lançaient un geste sans objet posent `recette`. Cas neufs, rouges sur la version de départ : `recette-lancement.mjs` (refus de l'objet, parcours et
+  session), `recette-trio.mjs` (refus, parcours posé, bilan hors parcours, tiers seul, tiers seul absent), `recette-chaine-audio.mjs` (objet de la chaîne).

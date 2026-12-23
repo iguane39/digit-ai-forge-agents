@@ -20,7 +20,12 @@ node agent-tiers.mjs image      --agent codex|antigravity --dossier <jetable> --
 node agent-tiers.mjs transcrire --agent antigravity --dossier <jetable> --audio <extrait.mp3> [--duree <s>] [--contexte "<texte>" | --fichier-contexte <f>] [--nom transcript.json]
 node agent-tiers.mjs verifier-extraits --json <f.json> --dossier <d> [--correspondance <table>]
 options communes : --sortie <f> · --delai <s> · --modele <id> · --effort <niveau> · --a-blanc (rend la commande construite, sans rien lancer)
+                   --objet porteur|challenge|banc|recette (OBLIGATOIRE pour relire, concevoir, image et transcrire, hors --a-blanc)
 ```
+
+- **Objet obligatoire (Trio-25 C1, STR-3).** Sans `--objet`, ou avec une autre valeur (`non_dit` compris), `relire`, `concevoir`, `image` et `transcrire` sont refusés en code 2
+  avant tout travail ; le message donne les 4 valeurs et le journal des gestes n'écrit aucune ligne. `etat`, `verifier-extraits` et `--a-blanc` ne l'exigent pas. La variable
+  `AGENT_TIERS_OBJET` n'est plus lue. La voie d'un tiers seul est `trio.mjs relire|concevoir|image --agent` : le lanceur appelé seul ne passe ni par la confrontation, ni par la clôture.
 
 - **Contrôle strict des options.** Une option inconnue du geste, ou à valeur donnée sans valeur, est refusée en code 2. **Consigne par fichier** : la consigne
   assemblée s'écrit dans un fichier réservé du dossier jetable et l'agent reçoit une invite courte qui la nomme (Windows refuse une ligne de plus de 32 767 caractères) ; un lancement impossible recopie sa cause (`r.error`).
@@ -142,22 +147,33 @@ Le dossier jetable reste la règle ; l'annexe s'y ajoute, à consulter et non à
   deux écritures simultanées de clés différentes peuvent se perdre.
 - **Journal des gestes.** Chaque geste d'agent (ni `etat`, ni `verifier-extraits`, ni `--a-blanc`) ajoute une ligne à `agents-tiers-journal.jsonl`, sous `FORGE_UTILISATEUR_DIR` ou
   `~/.digit-ai` : {ts, geste, agent, modele, effort, duree_s, verdict, statut, extraits ou null, fichiers_ecrits (un nombre), version_skill, delai_s, taille_entree_ko, nb_fichiers, essai,
-  demande}, plus les champs d'annexe et `secrets_acceptes` quand l'option est donnée. Aucun chemin, contenu ni nom. `AGENT_TIERS_JOURNAL=0` le coupe ; une écriture qui échoue ne change
+  demande, objet, parcours, session}, plus les champs d'annexe et `secrets_acceptes` quand l'option est donnée. Aucun chemin, contenu ni nom. Trio-25 (C3, STR-3) : `parcours` dit la
+  demande qui a lancé le geste, `trio.mjs <demande>` (posé par `trio.mjs`) ou `transcrire-reunion.mjs`, lus de `AGENT_TIERS_PARCOURS` ; un appel direct du lanceur, ou toute autre valeur, écrit
+  `hors parcours`. `session` est l'identifiant de session Claude Code lu de `CLAUDE_CODE_SESSION_ID` (64 caractères `[A-Za-z0-9_-]` au plus), `null` sans variable ; ni l'un ni l'autre ne porte un chemin. `AGENT_TIERS_JOURNAL=0` le coupe ; une écriture qui échoue ne change
   pas le verdict. Il mesure durées et verdicts par membre ; la part des constats retenus se lit au journal d'arbitrage.
 
 ## trio.mjs : le parcours d'une demande (TAC-3, TAC-4, C-3)
 
 ```
-node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b]
+node trio.mjs relire|concevoir|image --objet porteur|challenge|banc|recette --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b]
      [--pseudonymes <table>] [--correspondance <table>] [--delai <s>] [--modele <id>] [--effort <niveau>]
      [--reponse-claude <fichier>] [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]…] [--secrets-acceptes <f.json>]
-     [--travail <dossier hors dépôt>] [--garder] [--reprendre | --relancer codex|antigravity] [--objet porteur|challenge|banc|recette] [--sortie <f>]
+     [--travail <dossier hors dépôt>] [--garder] [--reprendre | --relancer codex|antigravity] [--agent codex|antigravity] [--sortie <f>]
 node trio.mjs clore --travail <dossier> [--arbitrage <f>] [--sortie <f>]
 node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]
 ```
 
-- **Objet (STR-1, STR-3).** `--objet` dit pour qui la demande est faite : `porteur`, `challenge`, `banc` ou `recette` ; sans lui, `non_dit` (refusé s'il est écrit).
-  `trio-etat.json` le garde, une reprise exige le même, le lanceur le reçoit par `AGENT_TIERS_OBJET` et les 2 journaux le recopient. Les recettes posent `recette`.
+- **Objet (STR-1, STR-3).** `--objet` dit pour qui la demande est faite : `porteur`, `challenge`, `banc` ou `recette`. Il est obligatoire depuis Trio-25 (C1) : sans lui, ou avec une autre
+  valeur (`non_dit` compris), `trio.mjs` refuse la demande en code 2 avant tout travail, et le message donne les 4 valeurs. `clore`, `livrer` et `bilan` ne l'exigent pas.
+  `trio-etat.json` le garde, une reprise exige le même, le lanceur le reçoit par `--objet` et les 2 journaux le recopient. Une demande d'avant Trio-25, d'objet `non_dit`, se clôt
+  et se livre encore ; elle ne se reprend plus. Les recettes posent `recette`.
+- **Un tiers seul (Trio-25 C2, STR-3).** `--agent codex|antigravity` (`relire`, `concevoir`, `image`) fait passer un seul tiers par le parcours complet : sonde de ce tiers seul
+  (`etat --verifier --agent`), copie, journal des gestes, confrontation enchaînée avec `--reponse-claude`, clôture. L'autre tiers sort `NON_DEMANDE` : ni sondé ni lancé, sans erreur. La
+  sortie porte `agent_demande`. L'option fait partie de la demande : une reprise la redit, et `--relancer` ne nomme que ce tiers. Un tiers seul absent ou non vérifié rend `CLAUDE_SEUL`.
+  C'est la voie d'un tiers seul : plus rien n'oblige à appeler `agent-tiers.mjs` seul, dont les gestes échappent à la confrontation, à la clôture et au bilan.
+- **Parcours et session (Trio-25 C3, STR-3).** `trio.mjs` pose `AGENT_TIERS_PARCOURS=trio.mjs <demande>` à chaque lancement du lanceur, relances comprises ; `transcrire-reunion.mjs` pose
+  `transcrire-reunion.mjs`. Le journal des gestes les recopie (`parcours`) avec la session Claude Code (`session`). `trio.mjs bilan` compte les gestes `hors parcours` de la période
+  (`journaux.gestes_hors_parcours`, quel que soit `--objet`) et avertit ; une ligne d'avant Trio-25, sans `parcours`, n'y entre pas.
 - **Confrontation enchaînée (STR-3).** Seulement si un tiers a rendu PASS ou PARTIEL. Avec `--reponse-claude`, `relire` joue lui-même la confrontation à la fin du lancement : `confrontation.json`, `arbitrage-tableau.md`
   et `arbitrage-details.md` sous `--travail`, et `arbitrer` {verdict, tableau, details, fichier_arbitrage, confrontation, commande_clore, consigne}, sans texte de constat ni
   correspondance. Une confrontation qui n'aboutit pas laisse le verdict des agents tel quel : `arbitrer` porte {verdict, motif}, `consigne` garde la commande à rejouer.
@@ -278,7 +294,8 @@ nommés. Une exclusion vaut pour le couple oracle et règle, jamais pour l'ident
 - `AGENT_TIERS_ORACLES_BORNE_S` (120 s par page), `AGENT_TIERS_SONDE_S` (60 s), `AGENT_TIERS_MARGE_S` (30 s au-delà du délai) et `AGENT_TIERS_BANC_S` (60 s par page chargée,
   TF-3283 ; une valeur illisible ou nulle garde 60 s) bornent oracles, sonde, marge et banc. `SELF_TEST_DELAI_FACTEUR` multiplie les délais des sous-recettes
   (`2` les double, une valeur illisible garde 1, TF-3289). `AGENT_TIERS_DEMANDE`,
-  `AGENT_TIERS_ESSAI` et `AGENT_TIERS_OBJET` portent la demande, l'essai et l'objet du journal ; `trio.mjs` et `transcrire-reunion.mjs` les posent. `RECETTE_SEULEMENT`, `RECETTE_CHAINE_FILTRE` et `RECETTE_CHAINE_SCRIPTS`
+  `AGENT_TIERS_ESSAI` et `AGENT_TIERS_PARCOURS` portent la demande, l'essai et le parcours du journal ; `trio.mjs` et `transcrire-reunion.mjs` les posent (l'objet passe par `--objet`).
+  `CLAUDE_CODE_SESSION_ID` donne la session du journal. `RECETTE_SEULEMENT`, `RECETTE_CHAINE_FILTRE` et `RECETTE_CHAINE_SCRIPTS`
   ne jouent que les cas dont le nom satisfait le motif, ou rejouent la chaîne contre une version antérieure. `FORGE_DEPENSE_GO` et `FORGE_POSTE_GO` sont lues par la garde de commande du pilote,
   jamais par le lanceur (`transcription.md`).
 

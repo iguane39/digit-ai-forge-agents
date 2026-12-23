@@ -3,7 +3,11 @@
 //
 //   node envoi.mjs controler --dossier <jetable> --consigne <consigne.md> --journal <radical.envois.jsonl>
 //                            --agent codex|antigravity --geste relire|concevoir [--noms-produit <noms.txt>] [--demande <id>]
-//   node envoi.mjs envoyer   (mêmes options) [--sortie <res.json>] -- <options passées au lanceur>
+//   node envoi.mjs envoyer   (mêmes options) --objet porteur|challenge|banc|recette [--sortie <res.json>] -- <options passées au lanceur>
+//
+// Trio-25 (C1, STR-3) : --objet est obligatoire avec `envoyer` (refus d'usage, exit 2, avant tout contrôle) et passé au lanceur, qui l'exige pour relire et concevoir ;
+// `controler` l'accepte sans l'employer (le lanceur joue à blanc). `porteur` quand la revue sert une demande du porteur, `challenge`, `banc` ou `recette` sinon.
+// La revue lance le lanceur directement : le journal des gestes la compte « hors parcours » (le parcours est celui de trio.mjs, dont elle ne passe pas).
 //
 // T18 (revue 20261217a du Trio) : ce script ne rejoue plus ce que le lanceur de delegue-a-codex-et-gemini fait déjà. La porte des noms
 // (tables du poste), la garde des formules de nommage d'une personne (TF-3107, T15 du lanceur, TF-3288) et l'oracle des secrets sont ceux
@@ -29,6 +33,7 @@ import { lireNomsProduit } from './preparer-dossier.mjs';
 
 const ajouter = (journal, ligne) => fs.appendFileSync(journal, JSON.stringify({ ts: new Date().toISOString(), ...ligne }) + '\n', 'utf8');
 const FORME_DEMANDE = /^[A-Za-z0-9_-]{1,64}$/;
+const OBJETS = ['porteur', 'challenge', 'banc', 'recette'];
 const FRAICHEUR_SUCCES_MS = 24 * 3600 * 1000;
 const lanceurChemin = () => process.env.ENVOI_LANCEUR_JS || path.join(SKILLSROOT, 'delegue-a-codex-et-gemini', 'scripts', 'agent-tiers.mjs');
 
@@ -91,9 +96,17 @@ function verifierAgent(lanceur, agent) {
 
 async function main() {
   const [mode, ...reste] = process.argv.slice(2);
-  const o = options(reste, ['dossier', 'consigne', 'journal', 'agent', 'geste', 'noms-produit', 'sortie', 'demande']);
+  const o = options(reste, ['dossier', 'consigne', 'journal', 'agent', 'geste', 'noms-produit', 'sortie', 'demande', 'objet']);
   if (!['controler', 'envoyer'].includes(mode) || !o.dossier || !o.journal || !o.agent || !o.geste) {
-    console.error('usage : node envoi.mjs controler|envoyer --dossier <d> --consigne <c.md> --journal <j.envois.jsonl> --agent codex|antigravity --geste relire|concevoir [--noms-produit f] [--demande <id>] [--sortie r.json] [-- options du lanceur]');
+    console.error('usage : node envoi.mjs controler|envoyer --dossier <d> --consigne <c.md> --journal <j.envois.jsonl> --agent codex|antigravity --geste relire|concevoir [--noms-produit f] [--demande <id>] [--objet porteur|challenge|banc|recette (obligatoire avec envoyer)] [--sortie r.json] [-- options du lanceur]');
+    process.exit(2);
+  }
+  if ((mode === 'envoyer' || o.objet !== undefined) && !OBJETS.includes(o.objet)) {
+    console.error(`--objet est obligatoire avec envoyer : ${OBJETS.join(', ')} (porteur pour une demande du porteur, challenge, banc ou recette sinon)`);
+    process.exit(2);
+  }
+  if ((o['--'] || []).includes('--objet')) {
+    console.error('--objet se donne avant « -- », pas dans les options du lanceur');
     process.exit(2);
   }
   if (o.demande !== undefined && !FORME_DEMANDE.test(String(o.demande))) {
@@ -133,7 +146,7 @@ async function main() {
   // L'essai est le rang de cet envoi dans la demande : le nombre d'envois déjà partis pour le même agent et le même geste, plus un.
   const essai = 1 + lignesDuJournal(o.journal).filter((l) => l.etape === 'envoi' && l.statut === 'envoyé' && l.demande === demande && l.agent === o.agent && l.geste === o.geste).length;
   ajouter(o.journal, { ...base, etape: 'envoi', empreinte: maintenant, statut: 'envoyé', essai });
-  const args = [lanceur, o.geste, '--agent', o.agent, '--dossier', dossier, ...(consigne ? ['--consigne', consigne] : []), ...(o.sortie ? ['--sortie', o.sortie] : []), ...(o['--'] || [])];
+  const args = [lanceur, o.geste, '--agent', o.agent, '--dossier', dossier, ...(consigne ? ['--consigne', consigne] : []), ...(o.sortie ? ['--sortie', o.sortie] : []), '--objet', o.objet, ...(o['--'] || [])];
   const debut = Date.now();
   const r = spawnSync(process.execPath, args, { encoding: 'utf8', maxBuffer: 64e6, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AGENT_TIERS_DEMANDE: demande, AGENT_TIERS_ESSAI: String(essai) } });
   let verdict = 'FAIL';

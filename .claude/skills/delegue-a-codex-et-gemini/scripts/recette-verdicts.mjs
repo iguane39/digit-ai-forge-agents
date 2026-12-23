@@ -59,7 +59,8 @@ const poste = (nom, { codex = false, agy = false, codexJs = "", env: extra = {} 
     mkdirSync(join(env.LOCALAPPDATA, "agy", "bin"), { recursive: true }); writeFileSync(join(env.LOCALAPPDATA, "agy", "bin", "agy.exe"), "");
     mkdirSync(join(H, ".gemini", "antigravity-cli"), { recursive: true }); writeFileSync(join(H, ".gemini", "antigravity-cli", "settings.json"), "{}");
   }
-  return (script, ...a) => { const r = spawnSync(process.execPath, [script, ...a], { encoding: "utf8", env }); let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé par le code */ } return { code: r.status, j, stdout: r.stdout, stderr: r.stderr }; };
+  // Trio-25 (C1) : --objet est obligatoire sur relire, concevoir, image et transcrire du lanceur (hors --a-blanc) ; la recette pose recette quand l'appel ne le donne pas.
+  return (script, ...a0) => { const a = ["relire", "concevoir", "image", "transcrire"].includes(a0[0]) && !a0.includes("--a-blanc") && !a0.includes("--objet") ? [...a0, "--objet", "recette"] : a0; const r = spawnSync(process.execPath, [script, ...a], { encoding: "utf8", env }); let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé par le code */ } return { code: r.status, j, stdout: r.stdout, stderr: r.stderr }; };
 };
 const encoder = (ecrits) => JSON.stringify(Object.fromEntries(Object.entries(ecrits).map(([k, v]) => [k, Buffer.isBuffer(v) ? { b64: v.toString("base64") } : v])));
 const ECRIRE = (cheminDossier, ecrits) => `const E = ${encoder(ecrits)};
