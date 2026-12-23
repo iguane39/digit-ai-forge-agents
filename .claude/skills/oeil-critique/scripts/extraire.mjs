@@ -74,6 +74,19 @@ export function masqueurParc(racine, pseudoProduit, estPublic) {
 // du 17/11 au 16/12 ont trouvé dans leurs extraits des mots de passe, une clé de fonction et des valeurs de clés en clair, copiés des
 // réponses et des messages. La pseudonymisation ne voit que des noms. Ici, la clé reste lisible et seule la valeur devient « ***masqué*** ».
 // NON JUGÉ : un secret sans forme reconnaissable (mot de passe seul sur sa ligne, sans clé ni préfixe connu).
+// 1.6.5 (A4-20261223) — LE CODE DE CONNEXION PAR CODE D'APPAREIL. Le fait : le 23/12/2026, 2 extraits portaient en clair un code Microsoft à
+// usage unique de 9 caractères, rendu par `az login --use-device-code`. Un code ne se reconnaît pas à sa forme (9 majuscules et chiffres, comme
+// n'importe quel identifiant) : il se masque quand son CONTEXTE le désigne. Formes lues : GitHub, documentation de l'API (« user_code », 8
+// caractères dont un trait d'union au milieu, page `github.com/login/device`) et `gh auth login` (« First copy your one-time code: »,
+// chaîne du binaire) ; Microsoft, documentation d'Entra (« user_code », « verification_uri », message localisable) et `az login`
+// (page `aka.ms/devicelogin`). La phrase exacte d'`az login` n'a pas été relue à la source : une connexion de test ne se fait pas depuis ce
+// script ; elle est reprise de la mémoire, « enter the code », et sa version française est un tour probable, non relevé.
+// Le contexte est (1) un libellé qui précède le code, en anglais ou en français, ou (2) l'adresse de la page de saisie sur la même ligne, avant
+// ou après le code. NON JUGÉ : un code seul sur sa ligne, loin de tout libellé et de toute adresse ; un code minuscule ou de longueur autre
+// que 8 à 10 caractères (Microsoft en rend 9 le 23/12/2026) ; un libellé d'une autre langue.
+const CODE_APPAREIL = "(?:[A-Z0-9]{4}-[A-Z0-9]{4}|[A-Z0-9]{8,10})(?![A-Za-z0-9-])";
+const ADRESSE_SAISIE = "(?:microsoft\\.com/devicelogin|aka\\.ms/devicelogin|login\\.microsoft(?:online)?\\.com/[A-Za-z0-9/._-]*device[A-Za-z0-9/._-]*|github\\.com/login/device)";
+const LIBELLE_CODE = "(?:(?:[Oo]ne-time|[Dd]evice|[Uu]ser)[ _-]code|[Ee]nter (?:the |your )?code|(?:[Ss]aisissez|[Ee]ntrez|[Tt]apez|[Rr]enseignez|[Ss]aisir|[Ee]ntrer) (?:le |votre )?code|code (?:à usage unique|d['’]appareil|de l['’]appareil))(?:\\s+(?:below|following|suivant|ci-dessous))?";
 const MASQUE_SECRET = "***masqué***";
 const SECRETS = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, () => MASQUE_SECRET],
@@ -81,6 +94,10 @@ const SECRETS = [
   [/([?&](?:code|sig|key|token|access_token|client_secret)=)[^\s&"'<>]{8,}/gi, (_m, a) => `${a}${MASQUE_SECRET}`],
   [/(?<![A-Za-z])((?:password|passwd|pwd|mot de passe|mdp|secret|client_secret|api[_-]?key|apikey|access[_-]?key|accountkey|token|jeton)\s*["']?\s*[:=]\s*["']?)[^\s"',;<>]{6,}/gi, (_m, a) => `${a}${MASQUE_SECRET}`],
   [/\b(?:sk-(?:ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g, () => MASQUE_SECRET],
+  // A4-20261223 : le code d'appareil, désigné par le libellé qui le précède, par l'adresse qui le suit ou par l'adresse qu'il suit.
+  [new RegExp(`(${LIBELLE_CODE}["']?\\s*[:=]?\\s*["']?\\s*)${CODE_APPAREIL}`, "g"), (_m, a) => `${a}${MASQUE_SECRET}`],
+  [new RegExp(`(${ADRESSE_SAISIE}[^\\n]{0,200}?[^A-Za-z0-9-])${CODE_APPAREIL}`, "g"), (_m, a) => `${a}${MASQUE_SECRET}`],
+  [new RegExp(`(?<![A-Za-z0-9-])${CODE_APPAREIL}(?=[^\\n]{0,200}${ADRESSE_SAISIE})`, "g"), () => MASQUE_SECRET],
 ];
 export function masquerSecrets(t) {
   let s = String(t ?? "");
@@ -320,6 +337,31 @@ function selfTest() {
     for (const [entree, valeur] of formes) if (masquerSecrets(entree).includes(valeur)) casse.push(`secret non masqué : ${entree.slice(0, 30)}…`);
     const temoin = "Le mot de passe se range dans le coffre R-64 ; la clé reste à demander.";
     if (masquerSecrets(temoin) !== temoin) casse.push("témoin sans secret modifié par le masque");
+    // 1.6.5 (A4-20261223) : le code d'appareil se masque quand son contexte le désigne (libellé anglais ou français, adresse de saisie avant ou
+    // après le code, forme de l'API) ; un mot de 9 caractères hors de ce contexte reste en clair. Valeurs factices assemblées à l'exécution.
+    const codeMs = ["Q7LK", "M2X", "9R"].join(""), codeGh = ["A1B2", "C3D4"].join("-");
+    const appareil = [
+      [`To sign in, use a web browser to open the page https://microsoft.com/devicelogin and enter the code ${codeMs} to authenticate.`, codeMs],
+      [`To sign in, use a web browser to open the page https://login.microsoft.com/device and enter the code ${codeMs} to authenticate.`, codeMs],
+      [`Pour vous connecter, ouvrez la page https://microsoft.com/devicelogin et saisissez le code ${codeMs} pour vous authentifier.`, codeMs],
+      [`! First copy your one-time code: ${codeGh}`, codeGh],
+      [`Copiez d'abord votre code à usage unique : ${codeGh}`, codeGh],
+      [`Ouvrez https://github.com/login/device puis tapez ${codeGh} dans la page.`, codeGh],
+      [`Le code ${codeMs} se saisit sur https://aka.ms/devicelogin`, codeMs],
+      ["user_code" + "=" + codeGh + "&verification_uri=https%3A%2F%2Fgithub.com%2Flogin%2Fdevice", codeGh],
+      [`{"user_code": "${codeGh}", "expires_in": 900}`, codeGh],
+    ];
+    for (const [entree, valeur] of appareil) {
+      const sortie = masquerSecrets(entree);
+      if (sortie.includes(valeur) || !sortie.includes(MASQUE_SECRET)) casse.push(`code d'appareil non masqué : ${entree.slice(0, 40)}…`);
+    }
+    const sansContexte = [
+      `Le mot ${codeMs} n'a rien à voir avec une connexion.`,
+      "Please enter the code below to authenticate on the page.",
+      "Ouvrez https://microsoft.com/devicelogin puis patientez, la page Microsoft s'ouvre.",
+      `${codeGh} suit un autre format.`,
+    ];
+    for (const t of sansContexte) if (masquerSecrets(t) !== t) casse.push(`texte sans code d'appareil modifié par le masque : ${t.slice(0, 40)}…`);
     // 1.6.3 (TF-3257, note 20261216c) : les 4 failles de la revue du commit 3f81f80 et le signal structurel du harnais, sur des sessions
     // SYNTHÉTIQUES (aucun texte d'un transcript réel). Chaque cas est une session à part ; `attendu` liste les rôles hors réponse, dans l'ordre.
     // « Sans origine » : une session dont aucun message ne porte `origin`, le préfixe de texte décide ; « avec origine » : un message
@@ -348,7 +390,7 @@ function selfTest() {
       ["structure : un appel automatique (turnOrigin sdk) reste compté à part", [u("Appel automatique de juge.", { turnOrigin: "sdk" })], "automatique"],
     ];
     mkdirSync(join(tmp, "failles"), { recursive: true });
-    casAjoutes = casFailles.length;
+    casAjoutes = casFailles.length + appareil.length + sansContexte.length; // 1.6.5 : + les formes du code d'appareil et leurs témoins
     casFailles.forEach(([nom, lignes, attendu], i) => {
       const f = join(tmp, "failles", `f${i}.jsonl`);
       writeFileSync(f, lignes.join("\n") + "\n");

@@ -2,7 +2,7 @@
 name: oeil-critique
 description: Analyse les échanges du poste depuis la dernière exécution, refus de hook compris, et rend la liste des modifications à faire à la Factory, sans écrire de code ni de règle. Sept missions — revue de code, intentions contre livraisons, réponse en une fois, architecture par palier, process attendus, existant et suppressions, agents (pistes au registre en candidat). Modifications automatiques exécutées ensuite par la session qui reçoit la liste ; majeures posées au format B, recommandation scellée avant l'affichage et dévoilée après le choix, cinq au plus par exécution. Repère par poste depuis le 20/10/2026. Use when / déclencher dès que l'utilisateur dit « œil critique », « /oeil-critique », demande l'analyse des échanges depuis la dernière fois, ou ce que la Factory devrait corriger d'après ses échanges récents. Ne pas déclencher pour une revue de code seule (→ code-review), pour juger un livrable fini (→ contre-expertise ou quality-oracles), ni pour relire un seul tour (→ relecture d'intention du pilot).
 metadata:
-  version: "1.6.4"
+  version: "1.6.5"
 ---
 
 # oeil-critique — analyser les échanges du poste et lister les modifications
@@ -78,6 +78,13 @@ durée de hook au-dessus de 300 000 ms (`PLAFOND_HOOK_MS`), hors médiane, maxim
 durée plausible était de 123 091 ms, mais un hook de fin de tour comptait 35 178 697 ms (9,8 heures) et 10 hooks d'avant outil environ 775 000 ms :
 le poste était en veille ou la session suspendue, et ces durées faussaient le total et le classement « les plus coûteux ». Le plafond est le plus
 long délai synchrone du pilot (240 s) plus 60 s ; une durée longue et vraie au-dessus du plafond est écartée aussi, et reste visible dans `hors_plafond`.
+Version 1.6.5 du 23/12/2026, œil critique du 23/12/2026 (A4-20261223) : `extraire.mjs` masque le code de connexion à usage unique d'une connexion par
+code d'appareil. 2 extraits portaient en clair un code Microsoft de 9 caractères, rendu par `az login --use-device-code`. Un tel code n'a pas de forme
+propre : il se masque quand son contexte le désigne, par un libellé qui le précède (« enter the code », « one-time code », « saisissez le code »,
+« code à usage unique », « user_code »), ou par l'adresse de la page où il se saisit sur la même ligne (`microsoft.com/devicelogin`, `aka.ms/devicelogin`,
+`login.microsoft.com/device`, `github.com/login/device`), avant ou après lui. Un mot de 9 caractères hors de ce contexte reste en clair. Le rejeu sur les
+2 730 textes réels du 16 au 23/12 change 2 textes de plus qu'avant. Non jugé : un code seul sur sa ligne, une phrase d'`az login` relue à la source (aucune
+connexion d'essai n'a été faite), un code minuscule ou de longueur autre que 8 à 10 caractères.
 
 **Limite déclarée, à lire avant tout usage.** Deux exécutions réelles complètes, une par poste : le
 26/10/2026 sur Dell-XPS-16 et le 29/10/2026 sur DESKTOP-ULTRA7. La seconde est la première à lire les
