@@ -92,8 +92,14 @@ C'est le point dur du banc : un constat rendu doit se relier au défaut qu'il vi
 - le lieu : la ligne du constat à 2 lignes près d'une ligne de l'élément ou de l'une de ses ancres, ces lignes hors du texte
   planté qu'un constat juste peut citer.
 
-Recouvrement et lieu sur un seul élément donnent « sûr », le recouvrement seul « probable ». Le lieu seul, ou plusieurs éléments
-au même niveau, donnent « douteux ». Sans aucun signal, le constat est un faux constat.
+Recouvrement et lieu sur un seul élément donnent « sûr ». Sans le lieu, seul un recouvrement fort donne « probable » : un fragment
+contenu, la marque citée, ou une sous-chaîne commune de 80 % du texte visé. Le lieu seul, un recouvrement faible sans lieu, ou
+plusieurs éléments au même niveau donnent « douteux ». Sans aucun signal, le constat est un faux constat. L'essai réel du
+23/12/2026 a fixé la règle du recouvrement fort : un constat qui partageait « retours par semaine » avec un texte planté, à
+33 lignes de lui, s'y était rattaché.
+
+Une unité est un groupe de la confrontation, ou un constat pour un attelage sans tiers. Un groupe qui en rejoint un autre
+(`rejoint`) se fond dans sa cible et prend sa décision : 2 titres pour un même défaut font une seule unité.
 
 Un douteux se tranche par `--decisions <f.json>`, avec un motif d'au moins 15 caractères :
 `{"decisions": [{"constat": "c03:codex#2", "rattache": "D4", "motif": "…"}]}`. Le rattachement vaut D1 à D5, P1, P2, H<n>,

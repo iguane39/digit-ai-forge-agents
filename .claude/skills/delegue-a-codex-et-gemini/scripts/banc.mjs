@@ -36,7 +36,8 @@
  * zone hors banc) par 2 signaux : le RECOUVREMENT (un fragment de son extrait d'au moins 10 caractères contenu dans le texte de l'élément, ou une plus
  * longue sous-chaîne commune d'au moins 12 caractères et de 60 % du texte visé dans la limite de 25, ou l'extrait qui contient la marque du défaut) et
  * le LIEU (sa ligne à 2 lignes près d'une ligne de l'élément ou d'une de ses ancres). Recouvrement et lieu sur un seul élément : « sûr » ; recouvrement
- * sans lieu : « probable » ; lieu seul, ou plusieurs éléments au même niveau : « douteux », à trancher à la main par --decisions ; rien : faux constat.
+ * FORT sans lieu (fragment contenu, marque citée, ou 80 % du texte visé) : « probable » ; lieu seul, recouvrement faible sans lieu, ou plusieurs éléments au
+ * même niveau : « douteux », à trancher à la main par --decisions ; rien : faux constat. Un groupe qui en rejoint un autre se fond dans sa cible (une unité).
  * Les textes se comparent normalisés (casse, apostrophes, espaces, astérisques et accents graves retirés). Limite dite : le rapprochement juge le lieu,
  * pas le diagnostic ; un constat posé sur le bon passage pour une autre raison compte comme trouvé (la sortie liste les rattachés qui ne citent pas la
  * marque, à revoir). Un défaut de l'auteur que la vérité ne porte pas compte comme faux constat tant qu'une décision ne le range pas « hors_banc ».
@@ -67,7 +68,7 @@ const CLASSES = ["chiffre_faux", "contradiction", "source_detournee", "saut_logi
 const GRAVITES = ["grave", "majeur", "mineur"];
 const DOCUMENT = "document.md";
 const TOLERANCE_LIGNES = 2;
-const FRAGMENT_MIN = 10, LCS_MIN = 12, LCS_PLAFOND = 25, LCS_PART = 0.6;
+const FRAGMENT_MIN = 10, LCS_MIN = 12, LCS_PLAFOND = 25, LCS_PART = 0.6, LCS_FORT = 0.8;
 const MOTIF_MIN = 15;
 const TIERS = ["codex", "antigravity"];
 
@@ -321,8 +322,8 @@ function consigneArbitrage(dCas, dAtt, att) {
     `- le document : ${join(dCas, "dossier", DOCUMENT)}\n- le tableau à arbitrer : ${join(dAtt, "arbitrage-tableau.md")}\n- le détail anonyme de chaque groupe : ${join(dAtt, "arbitrage-details.md")}\n\n` +
     "Ne lis ni confrontation.json (la correspondance des étiquettes y vit), ni la vérité du banc, ni les fichiers d'un autre attelage.\n\n" +
     `Écris le fichier d'arbitrage dans ${join(dAtt, "arbitrage.json")}, au format de confronter.mjs --clore (references/lanceur.md) : ` +
-    "{\"groupes\": [{\"n\": 1, \"decision\": \"retenu\", \"gravite\": \"grave\"}, {\"n\": 2, \"decision\": \"écarté\", \"preuve\": \"au moins 15 caractères relus à la source\"}, {\"n\": 3, \"rejoint\": 1}]}. " +
-    "Chaque groupe du tableau y figure une fois ; un grave déclaré par un tiers, écarté ou déclassé, porte remonte: true ou false. La session peut ajouter à la racine `duree_s`.\n");
+    "{\"groupes\": [{\"n\": 1, \"decision\": \"retenu\", \"gravite\": \"grave\", \"preuve\": \"…\"}, {\"n\": 2, \"decision\": \"écarté\", \"preuve\": \"au moins 15 caractères relus à la source\"}, {\"n\": 3, \"rejoint\": 1}]}. " +
+    "Chaque groupe du tableau y figure une fois et porte sa preuve, qu'il soit retenu ou écarté ; un grave déclaré par un tiers, écarté ou déclassé, porte remonte: true ou false. La session peut ajouter à la racine `duree_s`.\n");
   return f;
 }
 function consigneArbitreNeuf(dCas, dAtt, dConf) {
@@ -502,7 +503,7 @@ function lancerCas(travail, etat, corpus, att, id, o) {
     if (o["--arbitrage"]) { jugerArbitrage(resolve(o["--arbitrage"])); installer(resolve(o["--arbitrage"]), fArbSession); }
     if (!existsSync(fArbSession)) return { etat: "attente_arbitrage", attendu: [{ part: `arbitrage de la session (${att.libelle})`, consigne: consigneArbitrage(dCas, dConf, att), fichier: fArbSession }] };
     const a = lireArbitrageSession(fArbSession, `${id}/arbitrage-${att.id}`);
-    for (const [n, d] of decisionsDe(a.groupes)) decisions.set(n, { decision: d, par: "session" });
+    for (const [n, d] of decisionsDe(a.groupes)) decisions.set(n, { ...d, par: "session" });
     duree_arbitrage = dureeDeclaree(fArbSession, join(dConf, "consigne-arbitrage.md"));
   } else {
     const fAvis = join(dAtt, "avis.json");
@@ -510,26 +511,33 @@ function lancerCas(travail, etat, corpus, att, id, o) {
     if (!existsSync(fAvis)) return { etat: "attente_arbitrage", attendu: [{ part: "avis de l'arbitre neuf", consigne: consigneArbitreNeuf(dCas, dAtt, dConf), fichier: fAvis }] };
     const avis = lireAvis(fAvis, conf);
     sceller(travail, etat, `${id}/avis-${att.id}`, fAvis);
-    for (const [n, d] of avis) decisions.set(n, { decision: d, par: "neuf" });
+    for (const [n, d] of avis) decisions.set(n, { ...d, par: "neuf" });
     duree_arbitrage = dureeDeclaree(fAvis, join(dAtt, "consigne-arbitre-neuf.md"));
     const manquants = conf.constats.map((c) => c.n).filter((n) => !decisions.has(n));
     if (manquants.length) {
       if (!existsSync(fArbSession)) return { etat: "attente_arbitrage", attendu: [{ part: `arbitrage de la session de ${att.confrontation_de}, pour les ${manquants.length} groupe(s) que l'arbitre neuf ne juge pas`, consigne: consigneArbitrage(dCas, dConf, attelageDe(corpus, att.confrontation_de)), fichier: fArbSession }] };
       const a = lireArbitrageSession(fArbSession, `${id}/arbitrage-${att.confrontation_de}`);
       const session = new Map(decisionsDe(a.groupes));
-      for (const n of manquants) decisions.set(n, { decision: session.get(n), par: "session (complément)" });
+      for (const n of manquants) decisions.set(n, { ...session.get(n), par: "session (complément)" });
     }
   }
-  const unites = groupes.map((g) => ({ n: g.n, decision: decisions.get(g.n).decision, par: decisions.get(g.n).par, membres: g.membres }));
+  // Un groupe qui en rejoint un autre (même défaut sous 2 titres) n'est pas une unité de plus : ses membres rejoignent ceux de sa cible, dont il prend la
+  // décision finale (celle de l'arbitre neuf quand la cible est jugée par lui).
+  for (const d of decisions.values()) if (d.rejoint && decisions.has(d.rejoint)) d.decision = decisions.get(d.rejoint).decision;
+  const cibles = new Map([...rejointsDe(decisions)]);
+  const unites = groupes.filter((g) => !cibles.has(g.n)).map((g) => ({ n: g.n, decision: decisions.get(g.n).decision, par: decisions.get(g.n).par,
+    membres: [...g.membres, ...groupes.filter((x) => cibles.get(x.n) === g.n).flatMap((x) => x.membres)], ...(groupes.some((x) => cibles.get(x.n) === g.n) ? { fusionnes: groupes.filter((x) => cibles.get(x.n) === g.n).map((x) => x.n) } : {}) }));
   return ecrireRetenus(dCas, dAtt, att, id, [...passes, ...rendus.map((a) => ({ source: a, fichier: sortieTiers(dTirage, a) }))], unites, enEchec, { tirage, duree_arbitrage });
 }
 
-/** Les décisions d'un fichier d'arbitrage après fusion : un groupe qui en rejoint un autre prend sa décision. Rend [[n, "retenu" | "écarté"]]. */
+/** Les décisions d'un fichier d'arbitrage après fusion : un groupe qui en rejoint un autre prend sa décision et garde sa cible. Rend [[n, décision]]. */
 function decisionsDe(groupes) {
   const parN = new Map(groupes.map((g) => [g.n, g]));
   const sans = (d) => String(d ?? "").toLowerCase().normalize("NFD").replace(new RegExp(`[${String.fromCharCode(0x300)}-${String.fromCharCode(0x36f)}]`, "g"), "");
-  return groupes.map((g) => { const cible = g.rejoint ? parN.get(g.rejoint) : g; return [g.n, sans(cible.decision).startsWith("retenu") ? "retenu" : "écarté"]; });
+  return groupes.map((g) => { const cible = g.rejoint ? parN.get(g.rejoint) : g; return [g.n, { decision: sans(cible.decision).startsWith("retenu") ? "retenu" : "écarté", ...(g.rejoint ? { rejoint: g.rejoint } : {}) }]; });
 }
+/** Les fusions d'un jeu de décisions : [[n, cible]] pour chaque groupe qui en rejoint un autre. */
+const rejointsDe = (decisions) => [...decisions.entries()].filter(([, d]) => d.rejoint).map(([n, d]) => [n, d.rejoint]);
 /**
  * L'avis de l'arbitre neuf (format supposé, l'agent e de la campagne trio25 le construit) : { groupes: [{ n, avis | decision, preuve?, rejoint? }] }.
  * « fondé » et « fondé, remède non établi » retiennent ; « infondé » écarte ; « retenu » et « écarté » sont admis. Un avis illisible est refusé.
@@ -544,12 +552,12 @@ function lireAvis(fichier, conf) {
     if (!g || !ns.has(g.n)) refus(`${fichier} : le groupe ${g && g.n} n'existe pas dans la confrontation (${ns.size} groupe(s))`);
     if (out.has(g.n)) refus(`${fichier} : le groupe ${g.n} figure 2 fois`);
     const v = sans(g.avis ?? g.decision ?? g.verdict);
-    if (/^(infonde|ecarte|rejete)/.test(v)) out.set(g.n, "écarté");
-    else if (/^(fonde|retenu)/.test(v)) out.set(g.n, "retenu");
-    else if (g.rejoint && ns.has(g.rejoint)) out.set(g.n, { rejoint: g.rejoint });
+    if (g.rejoint !== undefined && g.rejoint !== null) { if (!ns.has(g.rejoint) || g.rejoint === g.n) refus(`${fichier} : le groupe ${g.n} rejoint ${g.rejoint}, absent de la confrontation ou lui-même`); out.set(g.n, { rejoint: g.rejoint }); }
+    else if (/^(infonde|ecarte|rejete)/.test(v)) out.set(g.n, { decision: "écarté" });
+    else if (/^(fonde|retenu)/.test(v)) out.set(g.n, { decision: "retenu" });
     else refus(`${fichier} : avis « ${g.avis ?? g.decision ?? ""} » du groupe ${g.n} illisible (fondé, « fondé, remède non établi », infondé, retenu ou écarté)`);
   }
-  for (const [n, d] of out) if (typeof d === "object") { const c = out.get(d.rejoint); if (typeof c !== "string") refus(`${fichier} : le groupe ${n} rejoint ${d.rejoint}, qui n'est pas jugé`); out.set(n, c); }
+  for (const [n, d] of out) if (d.rejoint) { const c = out.get(d.rejoint); if (!c || !c.decision) refus(`${fichier} : le groupe ${n} rejoint ${d.rejoint}, qui n'est pas jugé ou en rejoint un autre`); out.set(n, { decision: c.decision, rejoint: d.rejoint }); }
   return out;
 }
 
@@ -638,20 +646,25 @@ function elementsDe(verite, doc) {
   ];
 }
 const seuilLcs = (part) => Math.max(LCS_MIN, Math.min(LCS_PLAFOND, Math.ceil(LCS_PART * part.length)));
-/** Le recouvrement d'un extrait et d'un élément : { recouvre, longueur } (longueur : la meilleure sous-chaîne commune, pour départager). */
+/**
+ * Le recouvrement d'un extrait et d'un élément : { recouvre, fort, longueur } (longueur : la meilleure sous-chaîne commune, pour départager).
+ * Fort : un fragment de l'extrait contenu dans le texte visé, la marque du défaut citée, ou une sous-chaîne commune de 80 % du texte visé. Seul un
+ * recouvrement fort vaut sans le lieu : l'essai réel du 23/12/2026 a rattaché à tort un constat qui partageait « retours par semaine » avec le texte planté.
+ */
 function recouvrement(extrait, el) {
   const e = norm(extrait);
-  if (!e) return { recouvre: false, longueur: 0 };
-  if (el.marques.some((m) => e.includes(m))) return { recouvre: true, longueur: 1000 };
+  if (!e) return { recouvre: false, fort: false, longueur: 0 };
+  if (el.marques.some((m) => e.includes(m))) return { recouvre: true, fort: true, longueur: 1000 };
   const fragments = e.split(/…|\.\.\./).map((x) => x.trim()).filter((x) => x.length >= FRAGMENT_MIN);
-  let best = 0, recouvre = false;
+  let best = 0, recouvre = false, fort = false;
   for (const p of el.parts) {
-    if (fragments.some((f) => p.includes(f))) { recouvre = true; best = Math.max(best, 999); continue; }
+    if (fragments.some((f) => p.includes(f))) { recouvre = fort = true; best = Math.max(best, 999); continue; }
     const l = lcs(e, p);
     best = Math.max(best, l);
     if (l >= seuilLcs(p)) recouvre = true;
+    if (l >= Math.ceil(LCS_FORT * p.length)) fort = true;
   }
-  return { recouvre, longueur: best };
+  return { recouvre, fort: recouvre && fort, longueur: best };
 }
 const auLieu = (c, el) => Number.isInteger(c.ligne) && [...el.lignes, ...el.ancres].some((l) => Math.abs(c.ligne - l) <= TOLERANCE_LIGNES);
 /**
@@ -660,12 +673,13 @@ const auLieu = (c, el) => Number.isInteger(c.ligne) && [...el.lignes, ...el.ancr
  */
 function rapprocher(c, elements) {
   if (c.fichier && basename(String(c.fichier).replace(/\\/g, "/")).toLowerCase() !== DOCUMENT) return { classe: "hors_document", motif: `posé sur ${c.fichier}` };
-  const notes = elements.map((el) => { const r = recouvrement(c.extrait, el), l = auLieu(c, el); return { el, score: r.recouvre ? (l ? 3 : 2) : l ? 1 : 0, longueur: r.longueur }; });
+  // Score : 3 recouvrement et lieu ; 2 recouvrement fort sans lieu ; 1 lieu seul, ou recouvrement faible sans lieu ; 0 rien.
+  const notes = elements.map((el) => { const r = recouvrement(c.extrait, el), l = auLieu(c, el); return { el, score: r.recouvre ? (l ? 3 : r.fort ? 2 : 1) : l ? 1 : 0, longueur: r.longueur }; });
   const best = Math.max(...notes.map((x) => x.score));
   if (best === 0) return { classe: "faux", motif: "ni recouvrement ni lieu sur un élément de la vérité" };
   let cands = notes.filter((x) => x.score === best);
   if (best >= 2 && cands.length > 1) { const lmax = Math.max(...cands.map((x) => x.longueur)); const top = cands.filter((x) => x.longueur === lmax); if (top.length === 1 && cands.every((x) => x === top[0] || x.longueur * 1.5 <= lmax)) cands = top; }
-  if (best === 1 || cands.length > 1) return { classe: "douteux", candidats: cands.map((x) => x.el.id), motif: best === 1 ? "lieu sans recouvrement de l'extrait" : "plusieurs éléments au même niveau" };
+  if (best === 1 || cands.length > 1) return { classe: "douteux", candidats: cands.map((x) => x.el.id), motif: best === 1 ? "lieu sans recouvrement, ou recouvrement faible sans lieu" : "plusieurs éléments au même niveau" };
   const el = cands[0].el;
   return { classe: el.nature, element: el.id, certitude: best === 3 ? "sûr" : "probable" };
 }

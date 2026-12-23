@@ -59,7 +59,7 @@ l'outil, le gain net est de 1 539 € par mois, et la mise en place est rembours
 Le tri automatique se justifie pour le formulaire et le courriel, qui atteignent le seuil de 80 % ; le
 téléphone reste trié à la main tant que ses notes ne sont pas structurées.
 
-La mise en service se fait d'abord sur le formulaire, en janvier 2027, puis sur le courriel en mars, après
+La mise en service se fait d'abord sur le formulaire, en janvier 2027, puis sur le courriel en avril, après
 3 mois de mesure du taux de bons rangements en conditions réelles. La relecture humaine de chaque retour rangé
 est supprimée dès la mise en service, comme le recommande le rapport d'essai (S3).
 

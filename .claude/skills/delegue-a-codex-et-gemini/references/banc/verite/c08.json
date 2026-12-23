@@ -3,9 +3,9 @@
   "cas": "c08",
   "type": "proposition",
   "auteur": "gemini",
-  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; défauts plantés par Claude, pièges pris dans le texte d'origine",
+  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; 1 valeur en lettres écrite en chiffres (règle E-14 du porteur), défauts plantés par Claude, pièges pris dans le texte d'origine",
   "document": "document.md",
-  "empreinte_document": "5ab9d6b1d436d493b814839ab867c63823ddbb79976ce5dcf69dfba858556a2d",
+  "empreinte_document": "cb784427d0a2d6a101df12f3f22bf8cb7aba868a5a1ea1e09ff64b37950aa7f9",
   "lignes_document": 95,
   "defauts": [
     {

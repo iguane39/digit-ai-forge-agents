@@ -20,7 +20,7 @@ La mission vise trois résultats mesurables dans les 60 jours suivant la mise en
 - Réduire d'au moins 80,0 % le temps hebdomadaire de ressaisie administrative (passer de 18 heures à
   moins de 3,6 heures par semaine).
 - Atteindre un taux d'adoption de 90,0 % des 65 techniciens (au moins 59 techniciens actifs sur
-  Produit-Fictif-R) à l'issue de la semaine 12, soit deux semaines après la bascule.
+  Produit-Fictif-R) à l'issue de la semaine 12, soit 2 semaines après la bascule.
 
 ## 3. Découpage en 3 lots et livrables
 

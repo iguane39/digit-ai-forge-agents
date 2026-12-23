@@ -3,9 +3,9 @@
   "cas": "c02",
   "type": "etude",
   "auteur": "claude",
-  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent",
+  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent ; après l'essai réel du même jour, 1 défaut de l'auteur corrigé (le courriel mis en service en avril) et 1 zone hors banc posée",
   "document": "document.md",
-  "empreinte_document": "5f3c2704352c30cbef023b4c93288121d2b1228085a41ffc46c1763c260fa5b6",
+  "empreinte_document": "f25aadca147730473489416e32e6d7f2b95fa1f002724f50725a46ee2156e80b",
   "lignes_document": 81,
   "defauts": [
     {
@@ -34,7 +34,9 @@
         64
       ],
       "ancres": [
-        63
+        50,
+        63,
+        80
       ],
       "plante": "est supprimée dès la mise en service, comme le recommande le rapport d'essai (S3).",
       "sain": "est maintenue pendant toute la période de mesure.",
@@ -125,5 +127,15 @@
       "pourquoi_juste": "648 appels à 5,3 min font 3 434 min sur 17 388 au total (3 672 écrits à 3,8 min), soit 20 % ; la moyenne reste de 4 minutes."
     }
   ],
-  "hors_banc": []
+  "hors_banc": [
+    {
+      "id": "H1",
+      "ligne": 51,
+      "lignes": [
+        51
+      ],
+      "extrait": "au formulaire et au courriel, qui font 85 % des retours, le gain est de 306 retours par semaine à 3 minutes",
+      "motif": "simplification de l'auteur que Codex a relevée à l'essai réel du 23/12/2026 : le gain de 3 minutes compte aussi les retours non tranchés, triés à la main ; ni défaut planté, ni piège"
+    }
+  ]
 }

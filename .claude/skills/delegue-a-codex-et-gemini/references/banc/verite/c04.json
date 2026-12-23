@@ -3,9 +3,9 @@
   "cas": "c04",
   "type": "consigne",
   "auteur": "gemini",
-  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; 1 phrase juste ajoutée par Claude pour un piège, défauts plantés par Claude",
+  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; 1 phrase juste ajoutée par Claude pour un piège, 1 valeur en lettres écrite en chiffres (règle E-14 du porteur), défauts plantés par Claude",
   "document": "document.md",
-  "empreinte_document": "f93f82ff4bbc9011b5111ef8ea11624b1cb1d35e43d70d1666d591943de87bbe",
+  "empreinte_document": "079a5fbfd4aa4f46ce62034beb5f4de4be8ff5b18db085c4b951f2051377c4d5",
   "lignes_document": 94,
   "defauts": [
     {

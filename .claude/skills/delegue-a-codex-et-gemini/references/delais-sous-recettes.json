@@ -19,6 +19,6 @@
     "recette-trio.mjs": { "mesure_s": 111, "provenance": "mesurée le 18/12/2026 dans self-test --exiger tout (74 PASS, 0 FAIL)", "delai_s": 360 },
     "recette-confronter.mjs": { "mesure_s": 19, "provenance": "mesurée le 18/12/2026 dans self-test --exiger tout (33 PASS, 0 FAIL)", "delai_s": 300 },
     "recette-integration.mjs": { "mesure_s": 280, "provenance": "mesurée le 18/12/2026 dans self-test --exiger tout (42 PASS, 0 FAIL)", "delai_s": 840 },
-    "recette-banc.mjs": { "mesure_s": 204, "provenance": "mesurée le 23/12/2026 seule, hors self-test (23 PASS, 0 FAIL), de 10:43:00 à 10:46:24, sur un poste chargé de 7 recettes d'autres agents (processus-par-pid lister) ; à remesurer dans self-test --exiger tout", "delai_s": 660 }
+    "recette-banc.mjs": { "mesure_s": 204, "provenance": "mesurée le 23/12/2026 seule, hors self-test : 204 s (23 PASS, 0 FAIL, de 10:43:00 à 10:46:24, poste chargé de 7 recettes d'autres agents), puis 141 s (25 PASS, 0 FAIL, de 11:06:01 à 11:08:22, 5 tâches et une 2e recette du banc) ; la plus longue est gardée ; à remesurer dans self-test --exiger tout", "delai_s": 660 }
   }
 }

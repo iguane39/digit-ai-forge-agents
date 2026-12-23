@@ -610,3 +610,9 @@ décision : `references/banc.md`. Le corpus vit sous `references/banc/`. Codex e
 Le tirage des tiers passe par `trio.mjs relire --objet banc`, une fois par cas, et sert les 4 attelages à tiers. La part de Claude
 reste à la session : le banc écrit chaque consigne et attend un fichier, scellé à sa première lecture. `recette-banc.mjs` joue la
 chaîne avec un faux lanceur et rejoint les sous-recettes de `self-test.mjs`.
+
+L'essai réel du même jour, sur le cas c02 et l'attelage `claude-codex`, a tenu de bout en bout : le tirage a duré 214 s, Codex en
+110 s et Gemini en 210 s, tous 2 en PASS. Codex a retrouvé les 5 défauts plantés, et 2 vrais défauts de la version saine que
+Claude n'avait pas vus. La passe et l'arbitrage de Claude venaient de l'agent qui avait planté les défauts : l'essai prouve la
+chaîne, il ne mesure rien. Il a changé 3 choses. Sans le lieu, seul un recouvrement fort rattache un constat. Un groupe rejoint
+se fond dans sa cible. Le cas c02 corrige un défaut de l'auteur et pose 1 zone hors banc.

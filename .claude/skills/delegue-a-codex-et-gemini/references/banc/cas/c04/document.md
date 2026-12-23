@@ -12,7 +12,7 @@ et tu produis un rapport de contrôle normalisé sans modifier aucun fichier sou
 
 ## 2. Entrées fournies
 
-Trois fichiers sont déposés dans le dossier de travail avant ton lancement :
+3 fichiers sont déposés dans le dossier de travail avant ton lancement :
 
 - `dossier-source.md` : le dossier technique à relire ; il fait plus de 50 lignes, il est donc complet.
 - `grille-controle.csv` : les 4 critères notés et leurs pondérations totalisant exactement 100

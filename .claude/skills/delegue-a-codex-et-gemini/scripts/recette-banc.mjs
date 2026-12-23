@@ -223,6 +223,18 @@ check("noter VERT : la voie manuelle tranche un douteux et se trace ; ROUGE : un
   const n = JSON.parse(readFileSync(join(TRAVAIL, "notes", "claude-seul.json"), "utf8")).cas.c01;
   ok(r.code === 0 && n.rappel === 0.6 && n.douteux.length === 0 && n.constats["c01:claude-1#5"].certitude === "manuelle" && r.j.decisions.appliquees === 1, `rappel ${n.rappel}, ${r.brut}`);
 });
+check("noter ROUGE→VERT (essai réel du 23/12/2026) : un extrait qui partage une phrase banale avec le texte planté, loin de sa ligne, est douteux, jamais « probable » ; le texte planté cité à une autre ligne reste probable", () => {
+  const c4 = cas("c04");
+  const passe = ecrire(join(T, "claude-c04.json"), { defauts: [
+    { titre: "La source S1 est mal citée", gravite: "mineur", fichier: "document.md", ligne: 14, extrait: "selon la source S1 dit que le budget reste stable" },
+    surElement(c4, "D3", "Source détournée", 1),
+  ], preuves_lecture: [] });
+  ok(banc(["lancer", "--attelage", "claude-seul", "--travail", TRAVAIL, "--cas", "c04", "--reponse-claude", passe]).code === 0, "lancer c04");
+  ok(banc(["noter", "--travail", TRAVAIL, "--attelage", "claude-seul"]).code === 0, "noter");
+  const n = JSON.parse(readFileSync(join(TRAVAIL, "notes", "claude-seul.json"), "utf8")).cas.c04;
+  ok(n.constats["c04:claude-1#1"].classe === "douteux" && JSON.stringify(n.constats["c04:claude-1#1"].candidats) === '["D3"]', `phrase banale : ${JSON.stringify(n.constats["c04:claude-1#1"])}`);
+  ok(n.constats["c04:claude-1#2"].classe === "defaut" && n.constats["c04:claude-1#2"].certitude === "probable", `texte planté à une autre ligne : ${JSON.stringify(n.constats["c04:claude-1#2"])}`);
+});
 check("lancer ROUGE : une passe de Claude modifiée après son sceau est refusée (code 2)", () => {
   const f = join(TRAVAIL, "cas", "c01", "claude", "passe-1.json");
   const avant = readFileSync(f, "utf8");
@@ -244,10 +256,12 @@ const FICHIER_TABLE = ecrire(join(T, "table.json"), TABLE(IDS));
 const ENV_TIERS = { BANC_FAUX_CONSTATS: FICHIER_TABLE, BANC_FAUX_JOURNAL: join(T, "journal-tiers.jsonl") };
 const T2 = join(T, "travail-tiers");
 const passeClaude = (id) => ecrire(join(T, `passe-${id}.json`), { duree_s: 100, defauts: [surElement(cas(id), "D4", "La conclusion sur les ventes ne suit pas")], preuves_lecture: [] });
-/** L'arbitrage de la session : chaque groupe retenu, sauf les numéros donnés, écartés avec leur preuve. */
+/** L'arbitrage de la session : chaque groupe retenu, sauf les numéros donnés, écartés ; chaque groupe porte sa preuve (le levier L3 l'exige aussi pour retenir). */
 const arbitrer = (dAtt, ecartes = []) => {
   const conf = JSON.parse(readFileSync(join(dAtt, "confrontation.json"), "utf8"));
-  return ecrire(join(T, `arb-${Math.random().toString(36).slice(2)}.json`), { duree_s: 60, groupes: conf.constats.map((c) => (ecartes.includes(c.n) ? { n: c.n, decision: "écarté", preuve: "relu à la source : le passage visé est juste", remonte: false } : { n: c.n, decision: "retenu" })) });
+  return ecrire(join(T, `arb-${Math.random().toString(36).slice(2)}.json`), { duree_s: 60, groupes: conf.constats.map((c) => (ecartes.includes(c.n)
+    ? { n: c.n, decision: "écarté", preuve: "relu à la source : le passage visé est juste", remonte: false }
+    : { n: c.n, decision: "retenu", preuve: "relu à la source : le défaut tient à la ligne citée" })) });
 };
 check("lancer VERT (trio, agents simulés) : passe scellée, tirage par trio.mjs objet banc, confrontation, ATTENTE de l'arbitrage, puis retenus.json", () => {
   ok(banc(["preparer", "--travail", T2, "--corpus", CORPUS]).code === 0, "préparation");
@@ -304,6 +318,17 @@ check("attelages VERT (trio-arbitre-neuf) : l'avis neuf écarte le piège que la
   ok(n.rappel === 0.8 && n.retenus.unites_piege === 0 && n.ecartes.faux_ecartes === 1, `neuf : rappel ${n.rappel}, ${JSON.stringify(n.retenus)} ${JSON.stringify(n.ecartes)}`);
   const ko = banc(["lancer", "--attelage", "trio-arbitre-neuf", "--travail", T2, "--cas", "c02", "--avis", ecrire(join(T, "avis-ko.json"), { groupes: [{ n: 1, avis: "peut-être" }] })], ENV_TIERS);
   ok(ko.code !== 0, `un avis illisible n'est pas accepté : exit ${ko.code}`);
+});
+check("lancer ROUGE→VERT (essai réel du 23/12/2026) : un groupe qui en rejoint un autre se fond dans sa cible, une unité et non 2 ; il prend sa décision", () => {
+  const dAtt = join(T2, "cas", "c02", "attelages", "trio");
+  ok(banc(["lancer", "--attelage", "trio", "--travail", T2, "--cas", "c02"], ENV_TIERS).code === 3, "attente de l'arbitrage du Trio sur c02");
+  const conf = JSON.parse(readFileSync(join(dAtt, "confrontation.json"), "utf8"));
+  const piege = conf.constats.find((c) => /février/i.test(c.titre)), source = conf.constats.find((c) => /source/i.test(c.titre));
+  const arb = ecrire(join(T, "arb-rejoint.json"), { groupes: conf.constats.map((c) => (c === piege ? { n: c.n, rejoint: source.n } : { n: c.n, decision: "retenu", preuve: "relu à la source : le défaut tient à la ligne citée" })) });
+  ok(banc(["lancer", "--attelage", "trio", "--travail", T2, "--cas", "c02", "--arbitrage", arb], ENV_TIERS).code === 0, "arbitrage avec fusion");
+  const r = JSON.parse(readFileSync(join(dAtt, "retenus.json"), "utf8"));
+  const fondue = r.unites.find((u) => u.n === source.n);
+  ok(r.unites.length === conf.constats.length - 1 && fondue && fondue.membres.length === 2 && JSON.stringify(fondue.fusionnes) === JSON.stringify([piege.n]) && fondue.decision === "retenu", `unités ${JSON.stringify(r.unites.map((u) => [u.n, u.membres.length, u.fusionnes || []]))}`);
 });
 check("lancer PARTIEL : sans Gemini, Claude et Gemini est non jouable (code 4), le motif le dit ; Claude et Codex se joue", () => {
   const t = join(T, "travail-sans-gemini");
