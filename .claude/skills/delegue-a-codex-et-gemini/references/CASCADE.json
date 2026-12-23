@@ -97,7 +97,7 @@
       "manque": "Avant le 18/12/2026, aucun outil ne disait si une demande au Trio avait changé le livrable ; les revues comptaient l'apport des tiers à la main.",
       "indicateur": {
         "formule": "apport_livre = demandes closes avec constats appliqués et oracle PASS ÷ demandes closes (et apport_propre = demandes closes où un constat des seuls tiers est retenu ÷ demandes closes)",
-        "numerateur": "demandes du porteur closes dont livraison.constats_appliques > 0 et livraison.verdict PASS",
+        "numerateur": "demandes du porteur closes dont la dernière livraison (trio.mjs livrer) applique un groupe vu par les seuls tiers, oracle en PASS",
         "denominateur": "demandes du porteur closes",
         "source": "trio.mjs bilan --objet porteur (lignes de livraison écrites par trio.mjs livrer)"
       },
@@ -128,7 +128,7 @@
       "effet": "Une demande au Trio se clôt dans le même tour, en peu de gestes de Claude et dans un délai que le porteur accepte.",
       "manque": "9 gestes de Claude dont 4 commandes recopiées par relecture ; la clôture se sautait.",
       "indicateur": {
-        "formule": "cloture = relectures closes ÷ relectures à retour arbitrable ; arbitrables, livraison et duree_mediane_s par geste à côté",
+        "formule": "cloture = relectures closes ÷ relectures à retour arbitrable ; abandon = relectures abandonnées avec un motif et jamais closes ÷ relectures à retour arbitrable, par motif ; ni_close_ni_abandonnee = relectures sans clôture ni abandon 7 jours après leur lancement ÷ relectures à retour arbitrable ; arbitrables, livraison et duree_mediane_s par geste à côté ; duree_arbitrage_mediane_s, delai_cloture_median_s et delai_correction_median_s, médianes des délais écrits au journal d'arbitrage",
         "numerateur": "demandes relire closes au journal d'arbitrage",
         "denominateur": "demandes relire où un tiers a rendu PASS ou PARTIEL",
         "source": "trio.mjs bilan"

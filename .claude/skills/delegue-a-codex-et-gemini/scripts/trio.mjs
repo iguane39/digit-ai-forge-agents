@@ -75,6 +75,17 @@
  *   Un compte court de la demande rend PARTIEL (code 4) et le dit dans `motif`. Les agents relaient aussi `oracles_design_verdict` (changement 8) et
  *   `retires_non_verifies` (changement 13, contrainte C-2 : les fichiers que le lanceur n'a pas envoyés, faute de pouvoir les faire lire par la porte des noms).
  *
+ * TRIO25, LEVIER L2 DE L'ÉTUDE 20261222c DU PILOT (TF-3311, STR-3 : « toute demande du porteur lancée est close » ; le 22/12/2026, 1 relecture du porteur close sur 7).
+ * - C4 : une demande neuve d'objet porteur est refusée (code 2) tant qu'une relecture du porteur au retour arbitrable, lancée depuis moins de JOURS_OUVERTE jours (7), n'est ni
+ *   close ni abandonnée ; le refus (`ouvertes`) nomme chaque relecture ouverte, sa date, son geste et son dossier de travail, avec les 2 commandes qui la ferment (clore,
+ *   abandonner). Le dossier se lit au fichier des demandes (fichierDemandes de confronter.mjs), où une demande du porteur se note à son premier lancement ; inconnu ou disparu, la
+ *   commande devient abandonner --demande. Ni challenge, ni banc, ni recette ne bloquent ou ne sont bloqués ; une reprise n'est pas une demande neuve ; sans agent prêt (C-3) ou
+ *   journal coupé, rien ne bloque.
+ * - C5 : `abandonner`, à motifs fermés (MOTIFS_ABANDON ; autre exige --note), écrit la ligne `type: "abandon"` du journal d'arbitrage et garde l'abandon dans trio-etat.json.
+ * - C7 : le champ livraison du fichier d'arbitrage est retiré (confronter.mjs l'ignore et le signale) : la livraison ne se déclare que par `livrer`.
+ * - C8 : `clore` passe à confronter.mjs --clore le lancement et le retour des tiers (`--lance-le`, `--retour-le`), qui écrivent delai_cloture_s et duree_arbitrage_s ; `livrer`
+ *   écrit delai_correction_s, de la clôture à la livraison ; la commande de secours de `cloture` porte les 2 heures.
+ *
  * Usage :
  *   node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b] [--objet <objet>]   (T23 : --entree est facultatif pour image)
  *        [--variantes <N>] [--livrables-claude <dossier>]   (concevoir seulement, lot 2a ; --variantes exige --livrables)
@@ -94,6 +105,9 @@
  *   node trio.mjs livrer --travail <dossier> [--appliques <n,n,…>] [--variante A|B|C] --oracle <nom> --verdict PASS|PARTIEL|FAIL|NON_JOUE [--sortie <f>]   (lot 2a, STR-1)
  *     relire : --appliques, après clore ; concevoir et image : --variante, après confronter.mjs --variantes. Sortie {verdict, geste, travail, demande, objet, ligne, journal} ;
  *     code 2 avant clore, sur un groupe non retenu, une variante absente, un oracle en chemin ou un verdict inconnu ; code 1 quand le journal ne s'écrit pas.
+ *   node trio.mjs abandonner (--travail <dossier> | --demande <id>) --motif <livrable_abandonne|demande_doublon|retours_inexploitables|delai_depasse|autre> [--note "<texte>"] [--sortie <f>]
+ *     (trio25, STR-3) sortie {verdict, geste, travail?, demande, objet, ligne, journal, deja_abandonnee?} ; code 2 sur une demande close, inconnue, d'un autre geste que relire, ou
+ *     déjà abandonnée d'un autre motif ; code 1 quand le journal ou l'état ne s'écrit pas.
  *   node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--jusqua AAAA-MM-JJ] [--version x.y.z] [--sortie <f>]   (STR-1 à STR-4) sortie {verdict PASS, geste, filtres,
  *     journaux, avertissements?, strategies, non_mesure} ; --objet admet aussi non_dit (lot 2a), qui retient les lignes sans objet dit. Lot 2a (changement 5) : les
  *     indicateurs portent les noms de references/CASCADE.json (STR-1 apport_livre, apport_propre ; STR-2 conception_utilisable, variante_tiers_retenue, image_aboutie ;
@@ -121,6 +135,9 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { extraireConstats, etatExtrait, regrouper, matrice, lanceur, masquerTiers, bilanStrategies, OBJETS, fichierArbitrage as journalArbitrage, fichierGestes as journalGestes,
   VERDICTS_LIVRAISON, ligneLivraison, ajouterAuJournalArbitrage, OBJET_NON_DIT, OBJETS_JOURNAL } from "./confronter.mjs";
+// trio25 (TF-3311, STR-3) : l'abandon, les relectures ouvertes et le fichier des demandes du porteur.
+import { MOTIFS_ABANDON, JOURS_OUVERTE, PREUVE_MIN, ligneAbandon, relecturesOuvertes, fichierDemandes } from "./confronter.mjs";
+import { appendFileSync } from "node:fs";
 
 const AGENTS = ["codex", "antigravity"];
 const NOMS = { codex: "Codex", antigravity: "Gemini (par Antigravity)" };
@@ -191,7 +208,8 @@ async function sousGeste() {
   const arbitrage = resolve(opts["--arbitrage"] || join(travailClos, "arbitrage.json"));
   if (!existsSync(arbitrage)) refus(`clore : fichier d'arbitrage absent (${arbitrage}) : Claude l'écrit d'abord (format : references/lanceur.md, journal d'arbitrage)`);
   const objet = OBJETS_JOURNAL.includes(e.objet) ? e.objet : null;
-  const r = spawnSync(process.execPath, [CONFRONTER, "--clore", arbitrage, "--confrontation", confrontation, "--demande", e.demande, ...(objet ? ["--objet", objet] : [])], { encoding: "utf8", timeout: 120000, windowsHide: true });
+  // trio25 (C8, STR-3) : le lancement et le retour des tiers de trio-etat.json passent à la clôture, qui en écrit les délais (heuresDeLaDemande).
+  const r = spawnSync(process.execPath, [CONFRONTER, "--clore", arbitrage, "--confrontation", confrontation, "--demande", e.demande, ...(objet ? ["--objet", objet] : []), ...heuresDeLaDemande(e)], { encoding: "utf8", timeout: 120000, windowsHide: true });
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* jugé ci-dessous */ }
   // Lot 2a du challenge ISTO (STR-3, STR-4, changement 3) : une clôture qui n'est pas persistée ne révèle rien. Un journal inaccessible rend FAIL (code 1), relançable : la même
   // commande se rejoue, et la clôture rejouée ne double pas la ligne (confronter.mjs --clore, idempotent par demande et empreinte de la confrontation).
@@ -213,7 +231,7 @@ async function sousGeste() {
   let correspondance = null, revelation = null;
   try { correspondance = JSON.parse(readFileSync(confrontation, "utf8")).revelation || null; } catch { /* dite nulle */ }
   try { revelation = JSON.parse(readFileSync(join(travailClos, "revelation-trio.json"), "utf8")); } catch { /* dite nulle */ }
-  fin("PASS", { travail: travailClos, demande: e.demande, objet, ligne: j.ligne, journal: j.journal, ...(j.deja_close ? { deja_close: true } : {}), ...(j.motif ? { motif: j.motif } : {}),
+  fin("PASS", { travail: travailClos, demande: e.demande, objet, ligne: j.ligne, journal: j.journal, ...(j.deja_close ? { deja_close: true } : {}), ...(j.motif ? { motif: j.motif } : {}), ...(j.avertissement ? { avertissement: j.avertissement } : {}),
     groupes_retenus: e.cloture ? e.cloture.groupes_retenus : null, correspondance, revelation,
     // Lot 2a (STR-1, changement 4) : la livraison est un geste à part, joué après la correction du livrable et le jugement de l'oracle du domaine.
     livraison: { commande: `node "${TRIO_JS}" livrer --travail "${travailClos}" --appliques <n,n,…> --oracle <nom de l'oracle du domaine> --verdict <PASS|PARTIEL|FAIL|NON_JOUE>`,
@@ -268,15 +286,95 @@ async function livrer(opts) {
     compte = { variante_retenue: source };
   } else refus(`livrer : le geste « ${g} » de trio-etat.json ne se livre pas (relire, concevoir ou image)`);
   const ligne = ligneLivraison({ geste: g, demande: e.demande, objet: objetLivre, oracle: opts["--oracle"], verdict: opts["--verdict"], ...compte });
+  // trio25 (C8, STR-3) : le délai de correction, de la ligne de clôture à la livraison, en secondes (null avant une clôture qui n'a pas gardé son heure).
+  if (g === "relire") { const s = Math.round((Date.parse(ligne.ts) - Date.parse(e.cloture.ligne_ts)) / 1000); ligne.delai_correction_s = Number.isFinite(s) && s >= 0 ? s : null; }
   const ecrit = ajouterAuJournalArbitrage(ligne);
   if (ecrit.echec) fin("FAIL", { travail: travailLivre, message: ecrit.motif }, 1);
   fin("PASS", { travail: travailLivre, demande: e.demande, objet: objetLivre, ligne, journal: ecrit.journal, ...(ecrit.motif ? { motif: ecrit.motif } : {}) }, 0);
 }
+
+/** trio25 (C8, STR-3) : les heures qui fondent les délais de la clôture, lues dans un état du Trio : le lancement (`debut`) et le retour des tiers (la fin la plus tardive des
+ *  tâches) ; rend les options --lance-le et --retour-le de confronter.mjs --clore, une heure illisible omise. */
+function heuresDeLaDemande(e) {
+  const iso = (x) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}T/.test(x) && Number.isFinite(Date.parse(x));
+  const retour = Object.values((e && e.taches) || {}).map((t) => t && t.fin).filter(iso).sort().pop();
+  return [...(e && iso(e.debut) ? ["--lance-le", e.debut] : []), ...(retour ? ["--retour-le", retour] : [])];
+}
+/** trio25 : les lignes lisibles d'un journal JSONL ; un fichier absent ou illisible n'en a aucune, une ligne illisible s'ignore. */
+function lignesDe(f) {
+  let texte = ""; try { texte = readFileSync(f, "utf8"); } catch { return []; }
+  return texte.split("\n").filter((x) => x.trim()).flatMap((l) => { try { const x = JSON.parse(l); return x && typeof x === "object" ? [x] : []; } catch { return []; } });
+}
+
+/**
+ * trio25 (C5, STR-3 ; levier L2 de l'étude 20261222c du pilot, TF-3311) : `trio.mjs abandonner (--travail <d> | --demande <id>) --motif <code> [--note "<texte>"]`. Une relecture
+ * qui ne se clôt pas s'abandonne avec un motif fermé (MOTIFS_ABANDON ; `autre` exige --note) : la ligne `type: "abandon"` du journal d'arbitrage (ligneAbandon de confronter.mjs)
+ * porte la demande, l'objet, le motif et la note, jamais un chemin. --travail lit la demande dans trio-etat.json et y garde l'abandon (`abandon`) ; --demande sert quand le
+ * dossier est perdu, et l'objet se lit alors au journal des gestes. Refusé (code 2) sur une demande close (clôture gardée dans l'état, ou ligne de clôture au journal), inconnue,
+ * d'un autre geste que relire (une conception ou une image se livre, elle ne se clôt pas) ou déjà abandonnée d'un autre motif ; le même abandon rejoué rend la ligne écrite
+ * (`deja_abandonnee`). Journal inaccessible : FAIL (code 1), rien d'écrit ; coupé (AGENT_TIERS_JOURNAL=0) : PASS, `journal` nul, l'état seul garde l'abandon. Une clôture jouée
+ * après un abandon l'emporte au bilan. Non jugé : qu'une note ne nomme ni client ni personne (Claude la pseudonymise) ; elle compte de PREUVE_MIN à 200 caractères, sur une
+ * ligne, sans chemin, adresse ni emplacement entre chevrons.
+ */
+async function abandonner() {
+  const opts = {}, connues = ["--travail", "--demande", "--motif", "--note", "--sortie"];
+  for (let i = 0; i < reste.length; i += 2) {
+    if (!connues.includes(reste[i])) refus(`option inconnue avec abandonner : ${reste[i]} (attendues : ${connues.join(", ")})`);
+    if (reste[i + 1] === undefined || reste[i + 1].startsWith("--")) refus(`${reste[i]} attend une valeur`);
+    if (reste[i] in opts) refus(`${reste[i]} donnée deux fois`);
+    opts[reste[i]] = reste[i + 1];
+  }
+  sortieDemandee = opts["--sortie"] ? resolve(opts["--sortie"]) : null;
+  if (!!opts["--travail"] === !!opts["--demande"]) refus("abandonner : --travail <dossier de travail de la demande> attendu, ou --demande <identifiant> quand le dossier est perdu ; l'un ou l'autre, jamais les 2");
+  const motif = opts["--motif"];
+  if (!MOTIFS_ABANDON.includes(motif)) refus(`abandonner : --motif attendu, l'un de ${MOTIFS_ABANDON.join(", ")} (autre exige --note "<texte>")`);
+  const note = opts["--note"] === undefined ? null : opts["--note"].trim();
+  if (motif === "autre" && !note) refus("abandonner : --motif autre exige --note \"<texte>\", la raison de l'abandon");
+  if (note !== null && ([...note].length < PREUVE_MIN || [...note].length > 200 || /[\r\n]/.test(note) || /<[^<>\r\n]+>/.test(note)))
+    refus(`abandonner : --note attend de ${PREUVE_MIN} à 200 caractères, sur une ligne, sans emplacement entre chevrons`);
+  if (note !== null && /[A-Za-z]:[\\/]|\\|:\/\/|\/[^\s/]+\//.test(note)) refus("abandonner : --note ne porte ni chemin ni adresse (le journal d'arbitrage n'en garde aucun) ; la raison se dit en mots");
+  let e = null, demande, g, objetAbandon;
+  const travailAbandon = opts["--travail"] ? resolve(opts["--travail"]) : null;
+  if (travailAbandon) {
+    try { e = JSON.parse(readFileSync(join(travailAbandon, "trio-etat.json"), "utf8")); } catch { /* jugé ci-dessous */ }
+    if (!e || typeof e !== "object" || typeof e.demande !== "string") refus(`abandonner : trio-etat.json absent, illisible ou sans identifiant de demande dans ${travailAbandon}`);
+    demande = e.demande; g = e.signature && e.signature.geste; objetAbandon = OBJETS_JOURNAL.includes(e.objet) ? e.objet : null;
+    if (e.cloture) refus(`abandonner : la demande ${demande} est close (le ${e.cloture.le}) : une demande close ne s'abandonne pas`);
+  } else {
+    demande = opts["--demande"];
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(demande)) refus("abandonner : --demande attend un identifiant de 1 à 64 caractères (lettres, chiffres, _ et -), jamais un chemin");
+    const gestes = lignesDe(journalGestes()).filter((l) => l.demande === demande);
+    if (!gestes.length) refus(`abandonner : la demande ${demande} est absente du journal des gestes (${journalGestes()}) : --travail <dossier> la désigne par son état`);
+    g = gestes[0].geste; objetAbandon = OBJETS_JOURNAL.includes(gestes[0].objet) ? gestes[0].objet : null;
+  }
+  if (g !== "relire") refus(`abandonner : la demande ${demande} est un geste ${g} ; abandonner vaut pour une relecture (une conception ou une image se livre, trio.mjs livrer --variante)`);
+  const journal = lignesDe(journalArbitrage());
+  const close = journal.find((l) => l.type === undefined && l.demande === demande && l.par_membre);
+  if (close) refus(`abandonner : la demande ${demande} est close au journal d'arbitrage (${close.ts}) : une demande close ne s'abandonne pas`);
+  const deja = journal.filter((l) => l.type === "abandon" && l.demande === demande).pop();
+  if (deja && (deja.motif !== motif || (deja.note ?? null) !== note)) refus(`abandonner : la demande ${demande} est déjà abandonnée (${deja.ts}, motif ${deja.motif}) : un abandon ne se réécrit pas`);
+  const ligne = deja || ligneAbandon({ geste: g, demande, objet: objetAbandon, motif, note });
+  const ecrit = deja ? { journal: journalArbitrage() } : ajouterAuJournalArbitrage(ligne);
+  if (ecrit.echec) fin("FAIL", { ...(travailAbandon ? { travail: travailAbandon } : {}), demande, message: ecrit.motif }, 1);
+  // L'abandon se garde dans trio-etat.json, comme la clôture : écrit à côté puis renommé ; un état qui ne s'écrit pas rend FAIL, et la commande se rejoue sans doubler la ligne.
+  if (e && !(e.abandon && e.abandon.ligne_ts === ligne.ts)) {
+    e.abandon = { le: new Date().toISOString(), ligne_ts: ligne.ts, motif, note, journal: ecrit.journal ? "écrit" : "coupé" };
+    const fichierEtat = join(travailAbandon, "trio-etat.json"), texte = JSON.stringify(e, null, 1) + "\n", tmp = fichierEtat + ".tmp";
+    try {
+      writeFileSync(tmp, texte);
+      let renomme = false;
+      for (let essai = 0; essai < 3 && !renomme; essai++) { try { renameSync(tmp, fichierEtat); renomme = true; } catch { /* rejoué */ } }
+      if (!renomme) { writeFileSync(fichierEtat, texte); rmSync(tmp, { force: true }); }
+    } catch (x) { fin("FAIL", { travail: travailAbandon, demande, message: `la ligne d'abandon est écrite, mais trio-etat.json ne garde pas l'abandon (${x.code || x.message}) ; la même commande se rejoue sans doubler la ligne` }, 1); }
+  }
+  fin("PASS", { ...(travailAbandon ? { travail: travailAbandon } : {}), demande, objet: objetAbandon, ligne, journal: ecrit.journal, ...(deja ? { deja_abandonnee: true } : {}), ...(ecrit.motif ? { motif: ecrit.motif } : {}) }, 0);
+}
 if (geste === "clore" || geste === "bilan" || geste === "livrer") await sousGeste();
+if (geste === "abandonner") await abandonner();
 
 // Contrôle strict des options : une option inconnue, ou à valeur sans valeur, est refusée avant tout geste.
 const o = {};
-if (!GESTES.includes(geste)) refus("geste attendu : relire, concevoir, image, clore, livrer ou bilan (transcrire passe par transcrire-reunion.mjs, Gemini seul)");
+if (!GESTES.includes(geste)) refus("geste attendu : relire, concevoir, image, clore, livrer, abandonner ou bilan (transcrire passe par transcrire-reunion.mjs, Gemini seul)");
 for (let i = 0; i < reste.length; i++) {
   const a = reste[i];
   if (DRAPEAUX.includes(a)) { o[a] = true; continue; }
@@ -364,6 +462,30 @@ const lireEtatPoste = (verifier) => {
 const { j: etatPoste, code: codeEtat } = lireEtatPoste(false);
 if (!etatPoste || !Array.isArray(etatPoste.disponibles)) fin("FAIL", { message: `le lanceur n'a pas rendu son état (code ${codeEtat})` }, 1);
 const annonce = etatPoste.annonce || null;
+
+// trio25 (C4, STR-3 ; levier L2 de l'étude 20261222c du pilot, TF-3311) : « toute demande du porteur lancée est close ». Une demande neuve du porteur est refusée (code 2) tant
+// qu'une relecture du porteur au retour arbitrable, lancée depuis moins de JOURS_OUVERTE jours, n'est ni close (clore) ni abandonnée avec un motif (abandonner). Les 2 journaux
+// se lisent avec les définitions du bilan (relecturesOuvertes) ; le dossier de travail de chaque relecture ouverte se lit au fichier des demandes. Rien ne bloque une reprise
+// (ce n'est pas une demande neuve), un autre objet, un poste sans agent prêt (C-3 : Claude fait seul, sans erreur) ni un journal coupé (rien ne s'y mesure).
+if (objet === "porteur" && !reprise && etatPoste.disponibles.length && process.env.AGENT_TIERS_JOURNAL !== "0") {
+  const ouvertes = relecturesOuvertes(lignesDe(journalGestes()), lignesDe(journalArbitrage()));
+  if (ouvertes.length) {
+    const dossiers = new Map();
+    for (const l of lignesDe(fichierDemandes())) if (typeof l.demande === "string" && typeof l.travail === "string") dossiers.set(l.demande, l.travail);
+    const motifs = `<${MOTIFS_ABANDON.join("|")}>`;
+    const detail = ouvertes.map(({ demande, lancee_le }) => {
+      const d = dossiers.get(demande);
+      let connu = false; try { connu = !!d && JSON.parse(readFileSync(join(d, "trio-etat.json"), "utf8")).demande === demande; } catch { /* dossier disparu : inconnu */ }
+      return { demande, geste: "relire", lancee_le, travail: connu ? d : null, commandes: connu
+        ? { clore: `node "${TRIO_JS}" clore --travail "${d}"`, abandonner: `node "${TRIO_JS}" abandonner --travail "${d}" --motif ${motifs}` }
+        : { clore: `node "${TRIO_JS}" clore --travail <dossier de travail de la demande>`, abandonner: `node "${TRIO_JS}" abandonner --demande ${demande} --motif ${motifs}` } };
+    });
+    fin("REFUS", { objet, ouvertes: detail, motifs_abandon: MOTIFS_ABANDON,
+      message: `${detail.length} relecture(s) du porteur lancée(s) depuis moins de ${JOURS_OUVERTE} jours, au retour arbitrable, ni close(s) ni abandonnée(s) : une demande neuve du porteur attend que chacune le soit (STR-3, toute demande du porteur lancée est close). `
+        + detail.map((x) => `Demande ${x.demande}, relire, lancée le ${x.lancee_le}, dossier de travail ${x.travail || "non relevé"} : ${x.commandes.clore} après l'arbitrage, ou ${x.commandes.abandonner}`).join(" ; ")
+        + ` (autre exige --note "<texte>").` }, 2);
+  }
+}
 
 /** V8 et V1 : l'empreinte SHA-256 du contenu d'un fichier, lu par blocs. */
 function empreinte(p) {
@@ -477,6 +599,7 @@ mkdirSync(join(travail, "sorties"), { recursive: true });
 process.stderr.write(`trio : dossier de travail ${travail}\n`);
 // V25 : l'identifiant de la demande se tire une fois et se garde : une reprise le conserve, le journal du lanceur le recopie.
 // Lot 1 du challenge ISTO : l'objet de la demande se garde avec elle ; `trio.mjs clore` le lit pour la ligne du journal d'arbitrage.
+const demandeNeuve = !etat;   // trio25 (C4) : une demande neuve du porteur se note au fichier des demandes, plus bas
 if (!etat) etat = { version: 2, signature, empreintes, demande: randomBytes(6).toString("hex"), objet, debut: new Date().toISOString(), taches: {}, ...(annexe ? { annexe_commit: annexe.commit } : {}), ...(sceauClaude ? { reponse_claude: sceauClaude } : {}) };
 const objetDemande = OBJETS_JOURNAL.includes(etat.objet) ? etat.objet : objet;
 for (const a of aLancer) {
@@ -494,6 +617,12 @@ const ecrireEtat = () => {
   writeFileSync(fichierEtat, texte); rmSync(t, { force: true });
 };
 ecrireEtat();
+// trio25 (C4, STR-3) : une demande neuve du porteur se note au fichier des demandes (demande → dossier de travail), que le refus des relectures ouvertes lit pour nommer leur
+// dossier ; coupé avec les journaux (AGENT_TIERS_JOURNAL=0), et une écriture qui échoue ne change rien au geste.
+if (demandeNeuve && objetDemande === "porteur" && process.env.AGENT_TIERS_JOURNAL !== "0") {
+  try { mkdirSync(dirname(fichierDemandes()), { recursive: true }); appendFileSync(fichierDemandes(), JSON.stringify({ ts: etat.debut, demande: etat.demande, geste, objet: objetDemande, travail }) + "\n"); }
+  catch { /* le refus dira « dossier de travail non relevé » et donnera abandonner --demande */ }
+}
 
 /** Copie l'entrée sans `.git` (dossier ou fichier d'un arbre lié), sans `.env` ni `.env.*`, sans lien symbolique ; rend les comptes. */
 function copier(src, dst, exclus = { git: 0, env: 0, liens: 0 }) {
@@ -814,7 +943,8 @@ const fichierArbitrage = join(travail, "arbitrage.json"), fichierConfrontation =
 const arbitrables = rendus.filter((a) => ["PASS", "PARTIEL"].includes(resultats[a].verdict));
 const cloture = geste === "relire" && arbitrables.length ? {
   // Lot 2a (changement 6) : la commande de secours porte l'objet de la demande, comme `trio.mjs clore`.
-  commande: `node ${entreGuillemets(CONFRONTER)} --clore ${entreGuillemets(fichierArbitrage)} --confrontation ${entreGuillemets(fichierConfrontation)} --demande ${etat.demande} --objet ${objetDemande}`,
+  // trio25 (C8) : et le lancement et le retour des tiers, dont la ligne tire ses délais.
+  commande: `node ${entreGuillemets(CONFRONTER)} --clore ${entreGuillemets(fichierArbitrage)} --confrontation ${entreGuillemets(fichierConfrontation)} --demande ${etat.demande} --objet ${objetDemande}${heuresDeLaDemande(etat).map((x) => ` ${x}`).join("")}`,
   arbitrage: fichierArbitrage, confrontation: fichierConfrontation, demande: etat.demande,
   consigne: "après l'arbitrage seulement : Claude écrit le fichier d'arbitrage à l'emplacement donné (format : references/lanceur.md, journal d'arbitrage), puis joue cette commande ; la demande y est déjà, inutile de la recopier",
 } : null;
@@ -829,7 +959,7 @@ if (geste === "relire" && sceauClaude && arbitrables.length) {
   arbitrer = aboutie
     ? { verdict: jc.verdict, ...(jc.motif ? { motif: masquerTiers(jc.motif) } : {}), tableau: tableauArbitrage, details: detailsArbitrage, fichier_arbitrage: fichierArbitrage, confrontation: sortieConfrontation,
       commande_clore: `node ${entreGuillemets(TRIO_JS)} clore --travail ${entreGuillemets(travail)}`,
-      consigne: "Claude arbitre sur le tableau et le détail (retenu ou écarté, preuve relue à la source), écrit le fichier d'arbitrage (format : references/lanceur.md, journal d'arbitrage ; `livraison` facultatif ; lot 2a : un groupe écarté porte sa `preuve`, 15 caractères au moins sans emplacement entre chevrons, un grave d'un tiers écarté ou déclassé porte `remonte`, et `rejoint: <n>` fond le même défaut vu sous 2 titres), puis joue commande_clore, qui rend la révélation" }
+      consigne: "Claude arbitre sur le tableau et le détail (retenu ou écarté, preuve relue à la source), écrit le fichier d'arbitrage (format : references/lanceur.md, journal d'arbitrage ; lot 2a : un groupe écarté porte sa `preuve`, 15 caractères au moins sans emplacement entre chevrons, un grave d'un tiers écarté ou déclassé porte `remonte`, et `rejoint: <n>` fond le même défaut vu sous 2 titres), puis joue commande_clore, qui rend la révélation" }
     : { verdict: jc && typeof jc.verdict === "string" ? jc.verdict : "ECHEC", motif: masquerTiers(`la confrontation enchaînée n'a pas abouti (code ${rc.status}${rc.error ? `, ${rc.error.code || rc.error.message}` : ""}${jc && jc.message ? ` : ${jc.message}` : ""}) : le verdict des agents tient ; la commande de confrontation de consigne la rejoue`) };
 }
 // TF-3253 : l'annexe dans la sortie, le commit d'abord (« sans --commit, HEAD, écrit dans la sortie »), puis les comptes du premier lanceur qui l'a

@@ -153,6 +153,7 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
      [--reponse-claude <fichier>] [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]…] [--secrets-acceptes <f.json>]
      [--travail <dossier hors dépôt>] [--garder] [--reprendre | --relancer codex|antigravity] [--objet porteur|challenge|banc|recette] [--sortie <f>]
 node trio.mjs clore --travail <dossier> [--arbitrage <f>] [--sortie <f>]
+node trio.mjs abandonner (--travail <dossier> | --demande <id>) --motif <code> [--note "<texte>"] [--sortie <f>]
 node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]
 ```
 
@@ -164,15 +165,31 @@ node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]
 - **Clôture (STR-3).** Idempotente par demande et empreinte de la confrontation ; la révélation ne sort qu'une fois la clôture écrite et gardée dans l'état.
   `trio.mjs clore --travail <d> [--arbitrage <f>]` lit `trio-etat.json`, exige la confrontation et `arbitrage.json`, joue `confronter.mjs --clore`
   avec `--demande` et `--objet`, puis rend `ligne`, `correspondance` (étiquette → membre) et `revelation`. Code 2 sans état, confrontation ou arbitrage valable ; rien d'écrit.
+  Depuis trio25, `clore` passe aussi le lancement (`debut`) et le retour des tiers (la `fin` la plus tardive des tâches) de `trio-etat.json`. La ligne en tire
+  `delai_cloture_s` et `duree_arbitrage_s`, en secondes ; la commande de secours de `cloture` porte les mêmes heures.
+- **Relectures du porteur ouvertes (STR-3, trio25).** Une demande neuve d'objet `porteur` est refusée (code 2) tant qu'une relecture du porteur au retour arbitrable,
+  lancée depuis moins de 7 jours, n'est ni close ni abandonnée. Le refus porte `ouvertes` : par relecture, `demande`, `geste`, `lancee_le`, `travail` et `commandes`
+  {clore, abandonner}, à jouer telles quelles une fois le motif choisi. Ni `challenge`, ni `banc`, ni `recette` ne bloquent ou ne sont bloqués ; une reprise n'est pas une
+  demande neuve. Sans agent prêt ou journal coupé, rien ne bloque. Au-delà de 7 jours, la relecture ne bloque plus et le bilan la compte « ni close ni abandonnée ».
+- **Fichier des demandes (trio25).** Le dossier de travail d'une relecture ouverte se lit à `agents-tiers-demandes.jsonl`, où une demande du porteur se note à son premier
+  lancement. C'est le seul fichier du poste qui garde un chemin : ni le bilan ni les journaux ne le lisent. Dossier inconnu ou disparu : `travail` nul, et la commande
+  devient `abandonner --demande <id>`.
+- **Abandon (STR-3, trio25).** `trio.mjs abandonner --travail <d> | --demande <id> --motif <code> [--note "<texte>"]` écrit une ligne `type: "abandon"` au journal
+  d'arbitrage : `geste`, `demande`, `objet`, `motif`, `note`. Avec `--travail`, il garde aussi `abandon` dans `trio-etat.json`. Motifs fermés : `livrable_abandonne`,
+  `demande_doublon`, `retours_inexploitables`, `delai_depasse`, `autre` (avec `--note`). La note compte de 15 à 200 caractères, sans chemin ni adresse. Code 2 sur une
+  demande close, inconnue, autre qu'une relecture, ou déjà abandonnée d'un autre motif. Le même abandon rejoué rend `deja_abandonnee` ; code 1 quand le journal ne s'écrit pas.
 - **Bilan (STR-1 à STR-5).** `trio.mjs bilan [--objet] [--depuis AAAA-MM-JJ] [--jusqua AAAA-MM-JJ] [--version x.y.z]` lit les 2 journaux et rend, sous les noms
   de `CASCADE.json`, chaque indicateur {numerateur, denominateur, valeur, source} : STR-1 `apport_livre` (lignes de livraison dont un groupe appliqué vient des
   seuls tiers, oracle PASS), `apport_propre` ; STR-2 `conception_utilisable` (compte atteint et toutes les pages en PASS), `variante_tiers_retenue`, `image_aboutie` ;
   STR-3 `cloture` (relectures closes sur relectures à retour arbitrable), `arbitrables`, `livraison`, `duree_mediane_s` par geste ; STR-4 `ecart_tiers`, `ecart_claude`,
   `ecarts_sans_preuve` (0 par construction), `graves_remontes`. Une demande compte sur le dernier essai de chaque agent. `--jusqua` et `--version` servent le rejeu
   avant et après une évolution (STR-5). Sans ligne, `valeur` vaut null avec un `motif` ; `journaux.lignes_non_dit` avertit des demandes sans objet.
+  Depuis trio25, STR-3 rend aussi `abandon`, par motif, qui ne compte jamais comme clôture, et `ni_close_ni_abandonnee`, au-delà de 7 jours, avec la liste des `ouvertes`.
+  Ses médianes `duree_arbitrage_mediane_s`, `delai_cloture_median_s` et `delai_correction_median_s` ne lisent que les lignes qui portent ces délais.
 - **Livraison (STR-1).** `trio.mjs livrer --travail <d> [--appliques n,…] [--variante A|B|C] --oracle <nom> --verdict PASS|PARTIEL|FAIL|NON_JOUE`, après `clore`
   (en conception et en image, après la présentation sous A, B, C), écrit une ligne `type: "livraison"` : groupes appliqués, `appliques_tiers`,
-  `appliques_seuls_tiers`, `variante_retenue`. Un groupe non retenu est refusé. `confronter.mjs --bilan` compte ces lignes à part.
+  `appliques_seuls_tiers`, `variante_retenue`. Un groupe non retenu est refusé. `confronter.mjs --bilan` compte ces lignes à part. En relecture, la ligne porte depuis
+  trio25 `delai_correction_s`, de la ligne de clôture à la livraison. C'est la seule voie qui déclare une livraison.
 - **Compte et ressortie (STR-2).** `--variantes <N>` (concevoir, 1 à 20, exige `--livrables`) demande `<nom>-1.<ext>` … `<nom>-N.<ext>` à chaque agent ;
   `--livrables-claude <dossier>` compte ceux de Claude. Le résumé porte `compte {attendu, livre}` par agent et pour la demande ; un compte court rend PARTIEL.
   Avec `--livrables`, seuls les fichiers nommés ressortent ; les autres se listent dans `fichiers_non_ressortis`.
@@ -219,7 +236,7 @@ node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]
 node confronter.mjs --claude <c.json> [--codex <x.json>] [--antigravity <g.json>] --dossier <d> [--correspondance <table>]
      [--etat <trio-etat.json>] [--annexe <dépôt git> --commit <sha> [--exclure <motif>]…] [--sortie <f>] [--md <f>] [--details <f.md>]
 node confronter.mjs --variantes --claude <dossier> --codex <dossier> --antigravity <dossier> --sortie <dossier> [--revelation <f>]
-node confronter.mjs --clore <arbitrage.json> --confrontation <f.json> [--demande <id>] [--objet <objet>]
+node confronter.mjs --clore <arbitrage.json> --confrontation <f.json> [--demande <id>] [--objet <objet>] [--lance-le <ISO>] [--retour-le <ISO>]
 node confronter.mjs --bilan
 ```
 
@@ -246,8 +263,9 @@ node confronter.mjs --bilan
   à côté du journal des gestes, coupé par `AGENT_TIERS_JOURNAL=0` ; une écriture qui échoue ne change pas le verdict. Dans le fichier d'arbitrage, `rejoint: <n>` fond un groupe dans un autre (cible absente, soi-même ou chaîne : code 2) ; un groupe écarté exige `preuve` (15 caractères
   au moins, sans chevrons) ; un grave déclaré par un tiers, écarté ou déclassé, exige `remonte: true|false`. La ligne porte aussi `gravites`, `graves_tiers_ecartes`,
   `graves_tiers_declasses`, `graves_remontes`, `fusionnes`, `objet`, `tiers` {groupes,
-  retenus, ecartes, graves, graves_ecartes}, `tiers_seuls` {groupes, retenus} et `livraison` : le champ facultatif {constats_appliques, oracle, verdict PASS|PARTIEL|FAIL|NON_JOUE}
-  du fichier d'arbitrage, que Claude remplit après avoir corrigé le livrable (STR-1) ; une livraison mal formée est refusée en code 2. Le fichier que Claude remplit :
+  retenus, ecartes, graves, graves_ecartes}, `tiers_seuls` {groupes, retenus}, et depuis trio25 `delai_cloture_s` et `duree_arbitrage_s` (null sans `--lance-le` ni
+  `--retour-le`). Le champ `livraison` du fichier d'arbitrage est retiré par trio25 : un fichier ancien qui le porte reste lisible, la ligne ne le recopie pas et la sortie
+  le signale (`avertissement`) ; la livraison se déclare par `trio.mjs livrer`. `--bilan` compte à part les lignes de livraison et d'abandon. Le fichier que Claude remplit :
 
 ```json
 { "geste": "relire", "demande": "<identifiant de trio-etat.json, facultatif>",
