@@ -595,7 +595,16 @@ temps qui n'efface pas le gain » (réponse « 305a », registre des décisions 
 1.3.0 : sa validation porte la date, le décideur et la trace, et sa règle de référence devient ISTO 3.0.0 du pilot
 (D-308 (b)), où la cascade d'un produit vit en annexe. `SKILL.md` retire « à valider ». Aucun comportement ne change.
 
-## trio25 — l'objet obligatoire, le tiers seul et le parcours (levier L4, TF-3312, D-314 (b), 23/12/2026)
+## Version 1.25.0 : les leviers de progrès du Trio, lots 1 et 2 (D-314 (b), 23/12/2026)
+
+Le porteur a décidé le 22/12/2026 (D-314, option b) que les lots 1 et 2 des leviers de progrès du Trio se construisent ensemble.
+Six agents ont construit chacun son sujet (TF-3310 à TF-3315 du registre du pilot), et la fusion les réunit en une version. Les six
+entrées ci-dessous gardent le texte de leur lot. La fusion y ajoute 17 adaptations croisées. Avec `--agent`, l'unique angle de
+`--angles` va au seul tiers demandé. Les clôtures de chaque lot suivent la règle de l'arbitre neuf. Le banc lit l'avis au format réel
+du lot e, sur la consigne que le parcours écrit. Ses tirages, d'objet `banc`, ne bloquent rien et ne sont pas bloqués. La cascade
+passe en 1.4.0, et l'arbitre neuf et le banc y prennent `OP-14` et `OP-15`. `SKILL.md` est resserré sous 12 000 octets.
+
+### trio25 — l'objet obligatoire, le tiers seul et le parcours (levier L4, TF-3312, D-314 (b), 23/12/2026)
 
 Le porteur a demandé le 22/12/2026 d'améliorer les performances et la qualité des réponses du Trio sur chaque demande future. L'étude
 du 22/12/2026 (`Digit-AI - Etude - Leviers de progres du Trio - 20261222c`) a mesuré que 12 lignes sur 26 du journal des gestes n'avaient
@@ -617,7 +626,7 @@ pas d'objet dit, et que 3 conceptions de Codex et 3 relectures de Gemini, lancé
 - **Recettes.** Les recettes qui lançaient un geste sans objet posent `recette`. Cas neufs, rouges sur la version de départ : `recette-lancement.mjs` (refus de l'objet, parcours et
   session), `recette-trio.mjs` (refus, parcours posé, bilan hors parcours, tiers seul, tiers seul absent), `recette-chaine-audio.mjs` (objet de la chaîne).
 
-## trio25 — un dossier de sources et un angle par tiers (levier L7, changements C9 et C11, STR-1)
+### trio25 — un dossier de sources et un angle par tiers (levier L7, changements C9 et C11, STR-1)
 
 Le fait : en relecture, Codex et Gemini n'ont ni commande ni accès au web. Sur une question ou une étude, ils répondent de mémoire, sans dossier de
 sources ni rôle propre. La voie essayée le 22/12/2026 (étude 20261222c du pilot, levier L7, sujet TF-3313) : Claude monte un dossier de sources daté, un tiers
@@ -635,7 +644,7 @@ est une sortie que la porte des noms ne voit pas.
   au journal des gestes, par demande, sans que ce lot décide de cet essai.
 - Non jugé : l'équité du hasard, qu'un tiers suive l'angle reçu, et qu'une source citée soit exacte (Claude relit les sources qu'il cite).
 
-## trio25 — un classement des variantes qui vaut mesure (TF-3315, levier L6, changements C17 et C18 ; stratégie STR-2)
+### trio25 — un classement des variantes qui vaut mesure (TF-3315, levier L6, changements C17 et C18 ; stratégie STR-2)
 
 Le fait : le 18/12/2026, en conception, Claude reconnaissait sa propre variante, et la rubrique de notation a été fixée après avoir vu les captures,
 contre la règle du skill (« notées sur une rubrique figée avant de les voir »). Le contrat du lanceur rendait en plus PASS une page dont les oracles
@@ -655,7 +664,7 @@ de design n'avaient pas été joués. Le but pour le porteur : un classement des
   cas qui jugent autre chose ; elles les jouent désormais contre des doubles qui rendent PASS. Les assertions de verdict ne changent pas, sauf celles qui attendaient PASS d'une page non jugée :
   `recette-verdicts.mjs` (T18, V5), `recette-integration.mjs` (changements 8 et 10).
 
-## trio25 — toute demande du porteur finit close ou abandonnée (levier L2 de l'étude 20261222c, TF-3311 du pilot)
+### trio25 — toute demande du porteur finit close ou abandonnée (levier L2 de l'étude 20261222c, TF-3311 du pilot)
 
 Le 22/12/2026, les 2 journaux du poste comptaient 7 relectures du porteur au retour arbitrable, dont 1 seule close. Ce que les 6 autres
 ont apporté à leur livrable n'est tracé nulle part, alors que la cible de STR-3 dit « toute demande du porteur lancée est close ».
@@ -679,7 +688,7 @@ Chaque changement sert STR-3 ; le champ retiré sert aussi STR-1.
 Retraits : la recopie du champ `livraison` dans la ligne de clôture, et son refus quand il était mal formé. Les recettes qui
 l'attendaient changent et le disent : `recette-confronter.mjs` (STR-1 et STR-4) et `recette-trio.mjs` (STR-3 et STR-1).
 
-## trio25 — l'arbitre neuf (TF-3314, levier L3 de l'étude 20261222c, STR-4)
+### trio25 — l'arbitre neuf (TF-3314, levier L3 de l'étude 20261222c, STR-4)
 
 Le fait : à la relecture close du 20/12/2026, l'auteur a retenu 32 groupes de constats sur 33, et 8 sur 8 de ses propres constats.
 Il arbitrait seul les objections à son texte, et le contrat exigeait une preuve pour écarter, aucune pour retenir. À l'essai du 22/12/2026,
@@ -707,7 +716,7 @@ au bilan comme toute dérogation. Les cas de recette écrits avant suivent la m�
 Non jugé : que l'avis enregistré soit la réponse de l'arbitre telle quelle, et que `avant_avis` ait été écrit avant de lire l'avis.
 Une annexe dont l'arbre de travail a changé depuis le commit figé peut faire refuser une citation que l'arbitre a lue juste.
 
-## trio25 — le banc de mesure du Trio (TF-3310, levier L1 de l'étude 20261222c, STR-5)
+### trio25 — le banc de mesure du Trio (TF-3310, levier L1 de l'étude 20261222c, STR-5)
 
 Le fait : les indicateurs du Trio comptaient des constats retenus et appliqués, jamais des constats vrais. Ni le rappel, ni les
 faux constats, ni les régressions après correction n'étaient mesurés, et aucun gain du Trio sur Claude seul ne pouvait se prouver.

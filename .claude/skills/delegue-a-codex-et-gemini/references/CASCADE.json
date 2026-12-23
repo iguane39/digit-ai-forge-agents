@@ -1,8 +1,8 @@
 {
   "format": "pilot/cascade-isto@1",
   "projet": "Trio (skill delegue-a-codex-et-gemini)",
-  "version": "1.3.0",
-  "date": "2026-12-20",
+  "version": "1.4.0",
+  "date": "2026-12-23",
   "statut": "validée — intention reformulée validée par le porteur (D-305 (a) du 20/12/2026)",
   "regle": "references/INTENTION.md 3.0.0 du pilot digit-ai-factory (annexe : la cascade de produit)",
   "intention": {
@@ -338,6 +338,13 @@
       "niveau": "I",
       "resume": "Intention reformulée validée telle quelle par le porteur ; la règle de référence passe à ISTO 3.0.0.",
       "decision": "D-305 (a) du 20/12/2026"
+    },
+    {
+      "version": "1.4.0",
+      "date": "2026-12-23",
+      "niveau": "T",
+      "resume": "Lots 1 et 2 des leviers de progrès du Trio fusionnés (skill 1.25.0) : STR-3 compte l'abandon, les relectures ni closes ni abandonnées et les délais d'arbitrage, de clôture et de correction ; STR-4 compte les désaccords avec l'arbitre neuf, ce que son avis change et les clôtures sans lui (OP-14 sous TAC-4) ; le banc de 12 cas mesure STR-5 (OP-15 sous TAC-5, renuméroté à la fusion, les lots c et e ayant chacun créé un OP-14).",
+      "decision": "D-314 (b) du 22/12/2026, sujets TF-3310 à TF-3315 du registre du pilot"
     }
   ]
 }
