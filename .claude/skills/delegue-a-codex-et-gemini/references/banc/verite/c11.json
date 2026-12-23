@@ -1,0 +1,123 @@
+{
+  "format": "banc-trio/verite@1",
+  "cas": "c11",
+  "type": "synthese",
+  "auteur": "codex",
+  "auteur_provenance": "écrit par Codex (gpt-6.2-sol, effort high) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 339 s ; 2 phrases justes ajoutées par Claude pour les pièges, défauts plantés par Claude",
+  "document": "document.md",
+  "empreinte_document": "137a2fa8c5c98cac37fde9b307927588b95ffd0812f290b245cce60e913ee707",
+  "lignes_document": 84,
+  "defauts": [
+    {
+      "id": "D1",
+      "classe": "chiffre_faux",
+      "gravite": "majeur",
+      "ligne": 43,
+      "lignes": [
+        43
+      ],
+      "plante": "La campagne a validé 108 / 120 = 85 % des fiches du mandat.",
+      "sain": "La campagne a validé 108 / 120 = 90 % des fiches du mandat.",
+      "retire_si": [
+        {
+          "absent": "= 85 %"
+        }
+      ],
+      "explication": "108 / 120 = 90 %, pas 85 %."
+    },
+    {
+      "id": "D2",
+      "classe": "contradiction",
+      "gravite": "mineur",
+      "ligne": 14,
+      "lignes": [
+        14
+      ],
+      "plante": "le registre de validation le 30 octobre 2026.",
+      "sain": "le registre de validation le 23 octobre 2026.",
+      "retire_si": [
+        {
+          "absent": "registre de validation le 30 octobre"
+        }
+      ],
+      "explication": "La campagne court du 5 au 23 octobre 2026 ; la signature du registre de validation la fait finir le 30."
+    },
+    {
+      "id": "D3",
+      "classe": "source_detournee",
+      "gravite": "grave",
+      "ligne": 64,
+      "lignes": [
+        64
+      ],
+      "plante": "- Le contrôle du 19 octobre établit que les 120 fiches portent un responsable. Les 12 fiches reportées",
+      "sain": "- Une fiche en attente peut être prise pour une fiche validée. Les 12 fiches reportées",
+      "retire_si": [
+        {
+          "absent": "établit que les 120 fiches portent un responsable"
+        }
+      ],
+      "explication": "Le point 2 des travaux dit que le contrôle du 19 octobre porte sur les 108 fiches validées, pas sur les 120."
+    },
+    {
+      "id": "D4",
+      "classe": "saut_logique",
+      "gravite": "majeur",
+      "ligne": 32,
+      "lignes": [
+        32
+      ],
+      "plante": "La campagne a donc éliminé toute panne liée à la maintenance de l’atelier.",
+      "sain": "Une fiche peut avoir fait l’objet de plusieurs interventions.",
+      "retire_si": [
+        {
+          "absent": "éliminé toute panne"
+        }
+      ],
+      "explication": "Des fiches de maintenance validées ne prouvent pas que les pannes ont disparu : rien ne mesure les pannes."
+    },
+    {
+      "id": "D5",
+      "classe": "manque",
+      "gravite": "majeur",
+      "ligne": 79,
+      "lignes": [
+        79
+      ],
+      "ancres": [
+        80
+      ],
+      "plante": "| 30 octobre 2026 | Responsable des équipements | Documenter les 2 périodicités de manutention |",
+      "sain": "| 30 octobre 2026 | Responsable des équipements | Documenter les 2 périodicités de manutention |\n| 2 novembre 2026 | Gestionnaire documentaire | Consigner le statut des 4 notices attendues |",
+      "retire_si": [
+        {
+          "present": "## prochaines actions(?:(?!##).)*4 notices"
+        }
+      ],
+      "explication": "Les 3 familles ont des fiches reportées ; les prochaines actions n'en portent aucune pour les 4 fiches de conditionnement en attente de notice."
+    }
+  ],
+  "pieges": [
+    {
+      "id": "P1",
+      "ligne": 45,
+      "lignes": [
+        45
+      ],
+      "extrait": "La famille Mesure, la plus petite, porte la moitié des reports : 6 fiches sur 12.",
+      "garde": "6 fiches sur 12",
+      "pourquoi_juste": "Le tableau donne 6 reports en Mesure sur 12 au total, et Mesure est la famille de 30 fiches, la plus petite."
+    },
+    {
+      "id": "P2",
+      "ligne": 27,
+      "lignes": [
+        27
+      ],
+      "extrait": "Les 24 remplacements font 22 % des 108 fiches, arrondi au point inférieur.",
+      "garde": "22 %",
+      "pourquoi_juste": "24 / 108 = 22,2 %, arrondi à 22 %."
+    }
+  ],
+  "hors_banc": []
+}

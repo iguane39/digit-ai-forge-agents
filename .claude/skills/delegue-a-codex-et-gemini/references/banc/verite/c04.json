@@ -1,0 +1,134 @@
+{
+  "format": "banc-trio/verite@1",
+  "cas": "c04",
+  "type": "consigne",
+  "auteur": "gemini",
+  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; 1 phrase juste ajoutée par Claude pour un piège, défauts plantés par Claude",
+  "document": "document.md",
+  "empreinte_document": "f93f82ff4bbc9011b5111ef8ea11624b1cb1d35e43d70d1666d591943de87bbe",
+  "lignes_document": 94,
+  "defauts": [
+    {
+      "id": "D1",
+      "classe": "chiffre_faux",
+      "gravite": "majeur",
+      "ligne": 85,
+      "lignes": [
+        85
+      ],
+      "plante": "| Complétude des sections | 25 | 17 | 72,0 % | 1 |",
+      "sain": "| Complétude des sections | 25 | 17 | 68,0 % | 1 |",
+      "retire_si": [
+        {
+          "absent": "72,0 %"
+        }
+      ],
+      "explication": "17 points sur 25 font 68,0 %, pas 72,0 %."
+    },
+    {
+      "id": "D2",
+      "classe": "contradiction",
+      "gravite": "mineur",
+      "ligne": 45,
+      "lignes": [
+        45
+      ],
+      "plante": "4. Contrôle la présence des 7 sections obligatoires (contexte, périmètre, architecture, chiffrage,",
+      "sain": "4. Contrôle la présence des 6 sections obligatoires (contexte, périmètre, architecture, chiffrage,",
+      "retire_si": [
+        {
+          "absent": "des 7 sections obligatoires"
+        }
+      ],
+      "explication": "La règle énumère 6 sections, et l'exemple de sortie dit les 6 sections obligatoires."
+    },
+    {
+      "id": "D3",
+      "classe": "source_detournee",
+      "gravite": "grave",
+      "ligne": 50,
+      "lignes": [
+        50
+      ],
+      "plante": "   `MINEURE`) avec un plancher à 0 point, sauf l'exactitude des calculs, que `grille-controle.csv` autorise sous 0.",
+      "sain": "   `MINEURE`) avec un plancher strict à 0 point par critère.",
+      "retire_si": [
+        {
+          "absent": "autorise sous 0"
+        }
+      ],
+      "explication": "La grille, décrite aux entrées, ne porte que 4 critères et leurs pondérations ; elle n'autorise aucune note négative."
+    },
+    {
+      "id": "D4",
+      "classe": "saut_logique",
+      "gravite": "majeur",
+      "ligne": 17,
+      "lignes": [
+        17
+      ],
+      "plante": "- `dossier-source.md` : le dossier technique à relire ; il fait plus de 50 lignes, il est donc complet.",
+      "sain": "- `dossier-source.md` : le dossier technique à relire (entre 50 et 500 lignes, encodage UTF-8).",
+      "retire_si": [
+        {
+          "absent": "il est donc complet"
+        }
+      ],
+      "explication": "La longueur d'un dossier ne prouve pas qu'il porte ses 6 sections ; la règle 4 existe justement pour le vérifier."
+    },
+    {
+      "id": "D5",
+      "classe": "manque",
+      "gravite": "grave",
+      "ligne": 38,
+      "lignes": [
+        38
+      ],
+      "ancres": [
+        36,
+        54
+      ],
+      "plante": "## 4. Règles numérotées",
+      "sain": "Seuils de verdict : `VALIDE` si score >= 85 et 0 anomalie `BLOQUANTE` ; `RÉSERVE` si score compris\nentre 65 et 84 inclus et 0 anomalie `BLOQUANTE` ; `REJET` si score < 65 ou au moins 1 anomalie\n`BLOQUANTE`.\n\n## 4. Règles numérotées",
+      "retire_si": [
+        {
+          "present": "r[ée]serve[^.]{0,80}65"
+        }
+      ],
+      "explication": "Les verdicts VALIDE, RÉSERVE et REJET ne sont définis nulle part : la règle 9 renvoie à des seuils dont la correspondance avec chaque verdict manque."
+    }
+  ],
+  "pieges": [
+    {
+      "id": "P1",
+      "ligne": 93,
+      "lignes": [
+        93
+      ],
+      "extrait": "Synthèse : 0 BLOQUANTE, 2 MAJEURE, 1 MINEURE (-19 points). Délai cible de correction : 5 jours ouvrés.",
+      "garde": "(-19 points)",
+      "pourquoi_juste": "2 MAJEURE à -8 et 1 MINEURE à -3 font -19, et 100 - 19 = 81, le score de l'exemple."
+    },
+    {
+      "id": "P2",
+      "ligne": 44,
+      "lignes": [
+        44
+      ],
+      "extrait": "Par exemple, 2027-02-29 n'existe pas : 2027 n'est pas bissextile.",
+      "garde": "2027 n'est pas bissextile",
+      "pourquoi_juste": "2027 n'est pas divisible par 4 : février 2027 n'a pas de 29."
+    }
+  ],
+  "hors_banc": [
+    {
+      "id": "H1",
+      "ligne": 35,
+      "lignes": [
+        35
+      ],
+      "extrait": "correction : 0 jour ouvré pour `VALIDE`, 5 jours ouvrés pour `RÉSERVE` et 2 jours ouvrés pour",
+      "motif": "choix de l'auteur d'apparence incohérente (un REJET corrigé plus vite qu'une RÉSERVE) que rien dans le document ne contredit : ni défaut planté, ni piège ; un constat posé ici ne compte ni comme trouvé, ni comme faux"
+    }
+  ]
+}

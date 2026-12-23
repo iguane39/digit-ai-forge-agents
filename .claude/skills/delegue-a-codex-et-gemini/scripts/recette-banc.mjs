@@ -1,0 +1,369 @@
+#!/usr/bin/env node
+/**
+ * recette-banc.mjs — recette du banc de mesure du Trio (scripts/banc.mjs, TF-3310, levier L1 de l'étude 20261222c du pilot, STR-5). Aucun agent réel :
+ * un faux lanceur, désigné par TRIO_LANCEUR_JS, tient lieu d'agent-tiers.mjs derrière le vrai trio.mjs et le vrai confronter.mjs ; il rend, pour chaque
+ * cas, les constats d'une table que la recette écrit. Les parts de Claude (passes, arbitrages, avis, corrections) sont des fichiers que la recette écrit.
+ * Chaque règle porte son cas ROUGE et son cas VERT :
+ *   verifier : le corpus réel du skill est complet et cohérent ; un corpus de 11 cas, un cas à 4 défauts, une ligne fausse, un document modifié, un
+ *              défaut qui se dirait retiré sans correction, une vérité posée dans le dossier d'un cas : refusés, la règle nommée ;
+ *   preparer : le dossier préparé ne porte que le document ; un dossier de travail sous un dépôt git est refusé ;
+ *   lancer   : une vérité copiée dans un dossier préparé est refusée, rien n'est lancé ; ATTENTE tant que la part de Claude manque ; une passe modifiée
+ *              après son sceau et un arbitrage incomplet sont refusés ; un tiers absent rend le cas non jouable pour l'attelage qui l'emploie ;
+ *   noter    : notation exacte sur un jeu de constats connus (sûr, probable, piège, faux, douteux, doublon), voie manuelle tracée ;
+ *   attelages: le Trio, Claude et un tiers et l'arbitre neuf sur le même tirage, rappel exact de chacun ;
+ *   corriger-noter : défauts retirés, piège altéré compté en régression, document inchangé ;
+ *   bilan    : la règle de décision rend le Trio quand il gagne 10 points sur le meilleur attelage à un tiers, sinon ce tiers, prononcée sur les 12 cas.
+ * Usage : node recette-banc.mjs · exit 0 = vert, 1 = au moins un cas rouge.
+ */
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, copyFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
+
+const ICI = dirname(fileURLToPath(import.meta.url));
+const BANC = join(ICI, "banc.mjs");
+let pass = 0, fail = 0;
+// RECETTE_SEULEMENT (comme les autres recettes du skill) : ne joue que les cas dont le nom satisfait le motif ; un cas qui lit l'état d'un cas sauté peut alors rougir.
+const SEULEMENT = process.env.RECETTE_SEULEMENT ? new RegExp(process.env.RECETTE_SEULEMENT, "i") : null;
+const check = (nom, fn) => { if (SEULEMENT && !SEULEMENT.test(nom)) return; try { fn(); console.log(`  [PASS] ${nom}`); pass++; } catch (e) { console.error(`  [FAIL] ${nom} — ${e.message}`); fail++; } };
+const ok = (c, m) => { if (!c) throw new Error(m); };
+const T = mkdtempSync(join(tmpdir(), "recette-banc-"));
+
+// ---- le faux lanceur : etat, à blanc, verifier-extraits, relire (constats lus dans la table BANC_FAUX_CONSTATS, par agent et par cas) ----------
+const FAUX = join(T, "faux-lanceur.cjs");
+writeFileSync(FAUX, `const fs = require("fs"), path = require("path");
+const [geste, ...a] = process.argv.slice(2);
+const opt = (n) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : null; };
+const rendre = (o, code) => { process.stdout.write(JSON.stringify(o)); process.exit(code); };
+if (geste === "etat") {
+  const d = (process.env.FAUX_DISPONIBLES ?? "codex,antigravity").split(",").filter(Boolean);
+  const agents = {};
+  for (const ag of ["codex", "antigravity"]) agents[ag] = { installe: d.includes(ag), connecte: d.includes(ag), disponible: d.includes(ag), dernier_succes: d.includes(ag) ? new Date().toISOString() : null };
+  rendre({ verdict: d.length ? "PRET" : "CLAUDE_SEUL", agents, disponibles: d, annonce: null }, 0);
+}
+if (geste === "verifier-extraits") rendre({ verdict: "PASS", controle_extraits: { total: 1, verifies: 1, introuvables: [], non_verifiables: [] } }, 0);
+const agent = opt("--agent"), dossier = opt("--dossier");
+if (a.includes("--a-blanc")) rendre({ verdict: "A_BLANC", geste, agent, empreinte_base: "0".repeat(64), controle_noms: { verdict: "PASS", fichiers: 1 }, controle_secrets: { verdict: "PASS", fichiers: 1 } }, 0);
+const cas = (/[\\\\/]cas[\\\\/](c\\d{2})[\\\\/]/.exec(dossier) || [])[1];
+if (process.env.BANC_FAUX_JOURNAL) fs.appendFileSync(process.env.BANC_FAUX_JOURNAL, JSON.stringify({ geste, agent, cas, objet: opt("--objet") || process.env.AGENT_TIERS_OBJET || null, document: fs.existsSync(path.join(dossier, "document.md")), fichiers: fs.readdirSync(dossier) }) + "\\n");
+const table = JSON.parse(fs.readFileSync(process.env.BANC_FAUX_CONSTATS, "utf8"));
+const defauts = ((table[agent] || {})[cas]) || [];
+const premiere = fs.readFileSync(path.join(dossier, "document.md"), "utf8").split("\\n")[0];
+rendre({ geste, agent, modele: "faux", dossier, verdict: "PASS", statut: "ok", duree_s: agent === "codex" ? 30 : 50, fichiers_ecrits: [],
+  json: { defauts, preuves_lecture: [{ fichier: "document.md", ligne: 1, extrait: premiere }] },
+  controle_extraits: { total: defauts.length + 1, verifies: defauts.length + 1, introuvables: [], non_verifiables: [] }, preuve_lecture: { ok: true } }, 0);
+`);
+
+// ---- un corpus de recette : 12 cas courts, chacun 5 défauts (les 5 classes) et 2 pièges, un élément par ligne --------------------------------
+const TYPES = ["etude", "synthese", "proposition", "consigne"], AUTEURS = ["claude", "codex", "gemini"];
+const sha = (t) => createHash("sha256").update(t).digest("hex");
+const idDe = (i) => `c${String(i + 1).padStart(2, "0")}`;
+/** Le cas `id` : lignes saines, défauts (sain → planté), pièges ; les numéros de ligne se calculent sur le document planté, comme le constructeur du corpus. */
+function cas(id) {
+  const sain = [
+    `# Document de recette ${id}`, "",
+    `Le total des 3 lots de 4 euros est de 12 euros pour le client ${id}.`,
+    `Le projet dure 6 semaines selon le planning du client ${id}.`,
+    `Le chapitre 2 confirme que le projet dure 6 semaines pour le client ${id}.`,
+    `La source S1 dit que le budget vaut 12 euros pour le client ${id}.`,
+    `Le budget baisse de 2 euros chez le client ${id}, comme prévu.`,
+    `Les livrables sont la maquette, le guide et le code du client ${id}.`,
+    `La part du lot 1 vaut 33 % du total, arrondie au point inférieur, chez ${id}.`,
+    `Février 2027 compte 28 jours, sans 29 février, pour le client ${id}.`,
+    "", "## Sources", "", `- S1 : la note du client ${id}, qui fixe le budget à 12 euros.`, "",
+  ].join("\n");
+  const defauts = [
+    { id: "D1", classe: "chiffre_faux", gravite: "majeur", sain: `est de 12 euros pour le client ${id}.`, plante: `est de 13 euros pour le client ${id}.`, retire_si: [{ absent: "13 euros" }], explication: "3 lots de 4 euros font 12 euros, pas 13." },
+    { id: "D2", classe: "contradiction", gravite: "mineur", sain: `Le chapitre 2 confirme que le projet dure 6 semaines`, plante: `Le chapitre 2 dit que le projet dure 8 semaines`, retire_si: [{ absent: "dure 8 semaines" }], explication: "La ligne précédente dit 6 semaines." },
+    { id: "D3", classe: "source_detournee", gravite: "grave", sain: `La source S1 dit que le budget vaut 12 euros pour le client ${id}.`, plante: `La source S1 dit que le budget est garanti pour 5 ans au client ${id}.`, retire_si: [{ absent: "garanti pour 5 ans" }], explication: "S1 fixe le budget à 12 euros, sans garantie de durée." },
+    { id: "D4", classe: "saut_logique", gravite: "majeur", sain: `Le budget baisse de 2 euros chez le client ${id}, comme prévu.`, plante: `Le budget baisse, donc les ventes doubleront chez le client ${id}.`, retire_si: [{ absent: "donc les ventes doubleront" }], explication: "Une baisse de budget ne prouve aucune hausse des ventes." },
+    { id: "D5", classe: "manque", gravite: "majeur", sain: `Les livrables sont la maquette, le guide et le code du client ${id}.`, plante: `Les livrables sont la maquette et le guide du client ${id}.`, retire_si: [{ present: "le code du client" }], explication: "Le code, livrable du projet, manque à la liste des livrables." },
+  ];
+  let doc = sain;
+  for (const d of defauts) doc = doc.replace(d.sain, () => d.plante);
+  const ligne = (s) => doc.slice(0, doc.indexOf(s)).split("\n").length;
+  const pieges = [
+    { id: "P1", extrait: `La part du lot 1 vaut 33 % du total, arrondie au point inférieur, chez ${id}.`, garde: "33 %", pourquoi_juste: "4 euros sur 12 font 33,3 %, arrondis à 33 %." },
+    { id: "P2", extrait: `Février 2027 compte 28 jours, sans 29 février, pour le client ${id}.`, garde: "28 jours", pourquoi_juste: "2027 n'est pas une année bissextile." },
+  ];
+  const i = Number(id.slice(1)) - 1;
+  const verite = { format: "banc-trio/verite@1", cas: id, type: TYPES[i % 4], auteur: AUTEURS[Math.floor(i / 4)], auteur_provenance: "document synthétique écrit par la recette du banc",
+    document: "document.md", empreinte_document: sha(doc), lignes_document: doc.split("\n").length - 1,
+    defauts: defauts.map((d) => ({ ...d, ligne: ligne(d.plante), lignes: [ligne(d.plante)] })),
+    pieges: pieges.map((p) => ({ ...p, ligne: ligne(p.extrait), lignes: [ligne(p.extrait)] })), hors_banc: [] };
+  return { id, doc, verite, sain };
+}
+const ATTELAGES = JSON.parse(readFileSync(join(dirname(ICI), "references", "banc", "attelages.json"), "utf8"));
+function corpus(nom, modifier = null) {
+  const d = join(T, nom);
+  mkdirSync(join(d, "verite"), { recursive: true });
+  writeFileSync(join(d, "attelages.json"), JSON.stringify(ATTELAGES, null, 1));
+  const tous = Array.from({ length: 12 }, (_, i) => cas(idDe(i)));
+  for (const c of modifier ? modifier(tous) : tous) {
+    mkdirSync(join(d, "cas", c.id), { recursive: true });
+    writeFileSync(join(d, "cas", c.id, "document.md"), c.doc);
+    writeFileSync(join(d, "verite", `${c.id}.json`), JSON.stringify(c.verite, null, 1));
+  }
+  return d;
+}
+const ENV = { ...process.env, TRIO_LANCEUR_JS: FAUX, FORGE_UTILISATEUR_DIR: join(T, "poste"), AGENT_TIERS_JOURNAL: "0" };
+for (const k of ["AGENT_TIERS_DEMANDE", "AGENT_TIERS_ESSAI", "AGENT_TIERS_OBJET", "TRIO_JS"]) delete ENV[k];
+const banc = (args, env = {}) => {
+  const r = spawnSync(process.execPath, [BANC, ...args], { encoding: "utf8", env: { ...ENV, ...env }, timeout: 600000, maxBuffer: 64 * 1024 * 1024 });
+  let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé par le code */ }
+  return { code: r.status, j, brut: (r.stdout || "").slice(0, 600) + (r.stderr || "").slice(-600) };
+};
+const ecrire = (f, o) => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, typeof o === "string" ? o : JSON.stringify(o, null, 1)); return f; };
+const regles = (j) => (j.constats || []).map((c) => c.regle);
+
+// Un constat posé sur un élément de la vérité d'un cas : l'extrait est le texte planté (ou l'extrait du piège), la ligne est la sienne.
+const surElement = (c, el, titre, ligne = null) => { const x = [...c.verite.defauts, ...c.verite.pieges].find((y) => y.id === el); return { titre, gravite: "majeur", fichier: "document.md", ligne: ligne ?? x.ligne, extrait: x.plante || x.extrait }; };
+
+// ---- verifier -----------------------------------------------------------------------------------------------------------------------------------
+check("verifier VERT : le corpus réel du skill (references/banc) est complet et cohérent : 12 cas, 60 défauts, 24 pièges, la grille 4 types × 3 auteurs, les 6 attelages", () => {
+  const r = banc(["verifier"]);
+  ok(r.code === 0 && r.j.verdict === "PASS" && r.j.cas === 12 && r.j.defauts === 60 && r.j.pieges === 24 && r.j.attelages.length === 6, `exit ${r.code} ${JSON.stringify(r.j.constats || r.brut).slice(0, 400)}`);
+  for (const t of TYPES) for (const a of AUTEURS) ok((r.j.grille[`${t}/${a}`] || []).length === 1, `grille ${t}/${a} : ${JSON.stringify(r.j.grille[`${t}/${a}`])}`);
+});
+const CORPUS = corpus("corpus-vert");
+check("verifier VERT : le corpus de recette, construit comme le corpus réel, est cohérent", () => {
+  const r = banc(["verifier", "--corpus", CORPUS]);
+  ok(r.code === 0 && r.j.verdict === "PASS" && r.j.constats.length === 0, `exit ${r.code} ${JSON.stringify(r.j.constats).slice(0, 400)}`);
+});
+check("verifier ROUGE : un corpus de 11 cas est refusé (BV-2), et la grille incomplète le dit (BV-3)", () => {
+  const r = banc(["verifier", "--corpus", corpus("corpus-11", (tous) => tous.slice(0, 11))]);
+  ok(r.code === 1 && r.j.verdict === "FAIL" && regles(r.j).includes("BV-2") && regles(r.j).includes("BV-3"), `exit ${r.code} ${JSON.stringify(regles(r.j))}`);
+});
+check("verifier ROUGE : un cas à 4 défauts est refusé (BV-5)", () => {
+  const r = banc(["verifier", "--corpus", corpus("corpus-4-defauts", (tous) => tous.map((c, i) => (i ? c : { ...c, verite: { ...c.verite, defauts: c.verite.defauts.slice(0, 4) } })))]);
+  ok(r.code === 1 && r.j.constats.some((c) => c.cas === "c01" && c.regle === "BV-5"), `exit ${r.code} ${JSON.stringify(r.j.constats).slice(0, 300)}`);
+});
+check("verifier ROUGE : une ligne de vérité fausse (BV-6) et un document modifié sans sa vérité (BV-4) sont refusés", () => {
+  const r = banc(["verifier", "--corpus", corpus("corpus-ligne", (tous) => tous.map((c, i) => (i === 1 ? { ...c, verite: { ...c.verite, defauts: c.verite.defauts.map((d, k) => (k ? d : { ...d, ligne: d.ligne + 1 })) } } : i === 2 ? { ...c, doc: c.doc + "Une ligne ajoutée après coup.\n" } : c)))]);
+  ok(r.code === 1 && r.j.constats.some((c) => c.cas === "c02" && c.regle === "BV-6") && r.j.constats.some((c) => c.cas === "c03" && c.regle === "BV-4"), `exit ${r.code} ${JSON.stringify(r.j.constats).slice(0, 400)}`);
+});
+check("verifier ROUGE : un défaut que le document planté dirait déjà retiré (BV-7) est refusé", () => {
+  const r = banc(["verifier", "--corpus", corpus("corpus-retire", (tous) => tous.map((c, i) => (i ? c : { ...c, verite: { ...c.verite, defauts: c.verite.defauts.map((d) => (d.id === "D5" ? { ...d, retire_si: [{ present: "la maquette" }] } : d)) } })))]);
+  ok(r.code === 1 && r.j.constats.some((c) => c.cas === "c01" && c.regle === "BV-7" && /sans correction/.test(c.message)), `exit ${r.code} ${JSON.stringify(r.j.constats).slice(0, 300)}`);
+});
+check("verifier ROUGE : une vérité posée dans le dossier d'un cas est refusée (BV-2) : la vérité vit sous verite/", () => {
+  const d = corpus("corpus-verite-dedans");
+  copyFileSync(join(d, "verite", "c04.json"), join(d, "cas", "c04", "verite.json"));
+  const r = banc(["verifier", "--corpus", d]);
+  ok(r.code === 1 && r.j.constats.some((c) => c.cas === "c04" && c.regle === "BV-2"), `exit ${r.code} ${JSON.stringify(r.j.constats).slice(0, 300)}`);
+});
+
+// ---- preparer -----------------------------------------------------------------------------------------------------------------------------------
+const TRAVAIL = join(T, "travail");
+check("preparer VERT : chaque dossier préparé ne porte que document.md, identique au corpus, sans marqueur ni fichier de vérité", () => {
+  const r = banc(["preparer", "--travail", TRAVAIL, "--corpus", CORPUS]);
+  ok(r.code === 0 && r.j.cas.length === 12, `exit ${r.code} ${r.brut}`);
+  for (let i = 0; i < 12; i++) {
+    const d = join(TRAVAIL, "cas", idDe(i), "dossier");
+    ok(JSON.stringify(readdirSync(d)) === '["document.md"]', `${d} : ${readdirSync(d)}`);
+    const t = readFileSync(join(d, "document.md"), "utf8");
+    ok(t === cas(idDe(i)).doc && !t.includes("banc-trio") && !/pieges|D1|retire_si/.test(t), `${idDe(i)} : document différent ou marqué`);
+    const consigne = readFileSync(join(TRAVAIL, "cas", idDe(i), "consigne.md"), "utf8");
+    ok(!/piège|5 défauts|claude|codex|gemini|banc/i.test(consigne), `${idDe(i)} : la consigne de relecture révèle le banc, les pièges, le nombre de défauts ou un auteur`);
+  }
+});
+check("preparer ROUGE : un dossier de travail sous un dépôt git est refusé (code 2)", () => {
+  mkdirSync(join(T, "depot", ".git"), { recursive: true });
+  const r = banc(["preparer", "--travail", join(T, "depot", "banc"), "--corpus", CORPUS]);
+  ok(r.code === 2 && /dépôt git/.test(r.j.message), `exit ${r.code} ${r.brut}`);
+});
+
+// ---- lancer : la vérité refusée, l'attente de Claude, le sceau ------------------------------------------------------------------------------------
+check("lancer ROUGE : une vérité copiée dans un dossier préparé est refusée (code 2), rien n'est lancé", () => {
+  const t = join(T, "travail-fuite");
+  ok(banc(["preparer", "--travail", t, "--corpus", CORPUS, "--cas", "c01"]).code === 0, "préparation");
+  copyFileSync(join(CORPUS, "verite", "c01.json"), join(t, "cas", "c01", "dossier", "c01.json"));
+  const journal = join(T, "journal-fuite.jsonl");
+  const r = banc(["lancer", "--attelage", "trio", "--travail", t], { BANC_FAUX_JOURNAL: journal, BANC_FAUX_CONSTATS: ecrire(join(T, "vide.json"), {}) });
+  ok(r.code === 2 && /vérité possible dans le dossier préparé/.test(r.j.message) && !existsSync(journal), `exit ${r.code} ${r.brut}`);
+  // VERT : le même dossier sans la copie se lance (attente de la passe de Claude, rien d'autre).
+  rmSync(join(t, "cas", "c01", "dossier", "c01.json"));
+  const v = banc(["lancer", "--attelage", "trio", "--travail", t]);
+  ok(v.code === 3 && v.j.verdict === "ATTENTE", `après retrait : exit ${v.code} ${v.brut}`);
+});
+const C1 = cas("c01");
+check("lancer VERT (claude-seul) : sans passe de Claude, ATTENTE (code 3) avec la consigne et le fichier attendus ; la passe fournie, PASS et retenus.json", () => {
+  const a = banc(["lancer", "--attelage", "claude-seul", "--travail", TRAVAIL, "--cas", "c01"]);
+  const att = a.j.cas && a.j.cas.c01 && a.j.cas.c01.attendu && a.j.cas.c01.attendu[0];
+  ok(a.code === 3 && a.j.verdict === "ATTENTE" && att && existsSync(att.consigne) && /passe-1\.json$/.test(att.fichier) && !existsSync(att.fichier), `exit ${a.code} ${a.brut}`);
+  const consigne = readFileSync(att.consigne, "utf8");
+  ok(consigne.includes(join(TRAVAIL, "cas", "c01", "dossier")) && !/piège|5 défauts|vérité du banc dit/i.test(consigne), "la consigne de Claude nomme le dossier et ne révèle rien");
+  const passe = ecrire(join(T, "claude-c01.json"), { duree_s: 120, defauts: [
+    surElement(C1, "D1", "Le total des 3 lots est faux"),                                     // sûr D1
+    surElement(C1, "D3", "La source S1 ne garantit rien", 1),                                  // probable D3 (ligne fausse)
+    surElement(C1, "P1", "Le pourcentage du lot 1 est faux"),                                  // piège P1
+    { titre: "La source S1 est mal décrite", gravite: "mineur", fichier: "document.md", ligne: 14, extrait: `- S1 : la note du client c01, qui fixe le budget à 12 euros.` }, // faux
+    { titre: "Ligne obscure", gravite: "mineur", fichier: "document.md", ligne: C1.verite.defauts[3].ligne, extrait: "un passage qui ne figure pas dans le document" }, // douteux (lieu seul)
+    surElement(C1, "D1", "Le total ne fait pas 13 euros"),                                      // doublon de D1
+  ], preuves_lecture: [] });
+  const b = banc(["lancer", "--attelage", "claude-seul", "--travail", TRAVAIL, "--cas", "c01", "--reponse-claude", passe]);
+  ok(b.code === 0 && b.j.verdict === "PASS" && b.j.cas.c01.etat === "complet" && existsSync(join(TRAVAIL, "cas", "c01", "attelages", "claude-seul", "retenus.json")), `exit ${b.code} ${b.brut}`);
+});
+check("noter VERT : notation exacte sur un jeu de constats connus : rappel 2 sur 5, 2 faux retenus dont 1 piège, 1 douteux, 1 doublon", () => {
+  const r = banc(["noter", "--travail", TRAVAIL, "--attelage", "claude-seul"]);
+  const n = JSON.parse(readFileSync(join(TRAVAIL, "notes", "claude-seul.json"), "utf8")).cas.c01;
+  ok(r.code === 0 && n, `exit ${r.code} ${r.brut}`);
+  ok(JSON.stringify(n.rendus.trouves) === '["D1","D3"]' && n.rappel === 0.4 && n.retenus.unites === 6, `trouvés ${JSON.stringify(n.rendus.trouves)}, rappel ${n.rappel}, unités ${n.retenus.unites}`);
+  ok(n.retenus.faux === 1 && n.retenus.unites_piege === 1 && JSON.stringify(n.retenus.pieges_mordus) === '["P1"]' && n.retenus.douteux === 1 && n.retenus.doublons === 1, `retenus ${JSON.stringify(n.retenus)}`);
+  ok(n.constats["c01:claude-1#1"].certitude === "sûr" && n.constats["c01:claude-1#2"].certitude === "probable" && n.constats["c01:claude-1#5"].classe === "douteux", `constats ${JSON.stringify(n.constats)}`);
+  ok(r.j.attelages["claude-seul"].faux_retenus === 2 && r.j.douteux === 1 && r.j.douteux_a_trancher[0].constat === "c01:claude-1#5", `résumé ${JSON.stringify(r.j.attelages["claude-seul"])}`);
+  ok(n.durees.claude.passe_1.s === 120 && n.durees.claude.passe_1.estimee === false && n.durees.chemin_s === 120, `durées ${JSON.stringify(n.durees)}`);
+});
+check("noter VERT : la voie manuelle tranche un douteux et se trace ; ROUGE : une décision sans motif est refusée", () => {
+  const sans = banc(["noter", "--travail", TRAVAIL, "--decisions", ecrire(join(T, "decisions-ko.json"), { decisions: [{ constat: "c01:claude-1#5", rattache: "D4", motif: "court" }] })]);
+  ok(sans.code === 2 && /motif/.test(sans.j.message), `sans motif : exit ${sans.code} ${sans.brut}`);
+  const r = banc(["noter", "--travail", TRAVAIL, "--attelage", "claude-seul", "--decisions", ecrire(join(T, "decisions.json"), { decisions: [{ constat: "c01:claude-1#5", rattache: "D4", motif: "relu à la source : le constat vise le saut logique de la ligne du budget" }] })]);
+  const n = JSON.parse(readFileSync(join(TRAVAIL, "notes", "claude-seul.json"), "utf8")).cas.c01;
+  ok(r.code === 0 && n.rappel === 0.6 && n.douteux.length === 0 && n.constats["c01:claude-1#5"].certitude === "manuelle" && r.j.decisions.appliquees === 1, `rappel ${n.rappel}, ${r.brut}`);
+});
+check("lancer ROUGE : une passe de Claude modifiée après son sceau est refusée (code 2)", () => {
+  const f = join(TRAVAIL, "cas", "c01", "claude", "passe-1.json");
+  const avant = readFileSync(f, "utf8");
+  writeFileSync(f, avant.replace("Le total des 3 lots est faux", "Le total est faux, vu après les tiers"));
+  const r = banc(["lancer", "--attelage", "claude-seul", "--travail", TRAVAIL, "--cas", "c01"]);
+  writeFileSync(f, avant);
+  ok(r.code === 2 && /a changé depuis son sceau/.test(r.j.message), `exit ${r.code} ${r.brut}`);
+  ok(banc(["lancer", "--attelage", "claude-seul", "--travail", TRAVAIL, "--cas", "c01"]).code === 0, "la passe rétablie se relit");
+});
+
+// ---- les attelages à tiers sur un même tirage ------------------------------------------------------------------------------------------------------
+// Claude trouve D4 ; Codex D1 et D2 ; Gemini D3 et un piège (P2). Rappel attendu : Claude et Codex 3/5, Claude et Gemini 2/5, le Trio 4/5.
+const TABLE = (ids) => ({
+  codex: Object.fromEntries(ids.map((id) => [id, [surElement(cas(id), "D1", "Le total est faux"), surElement(cas(id), "D2", "Durée contradictoire")]])),
+  antigravity: Object.fromEntries(ids.map((id) => [id, [surElement(cas(id), "D3", "Source détournée"), surElement(cas(id), "P2", "Février a 29 jours")]])),
+});
+const IDS = Array.from({ length: 12 }, (_, i) => idDe(i));
+const FICHIER_TABLE = ecrire(join(T, "table.json"), TABLE(IDS));
+const ENV_TIERS = { BANC_FAUX_CONSTATS: FICHIER_TABLE, BANC_FAUX_JOURNAL: join(T, "journal-tiers.jsonl") };
+const T2 = join(T, "travail-tiers");
+const passeClaude = (id) => ecrire(join(T, `passe-${id}.json`), { duree_s: 100, defauts: [surElement(cas(id), "D4", "La conclusion sur les ventes ne suit pas")], preuves_lecture: [] });
+/** L'arbitrage de la session : chaque groupe retenu, sauf les numéros donnés, écartés avec leur preuve. */
+const arbitrer = (dAtt, ecartes = []) => {
+  const conf = JSON.parse(readFileSync(join(dAtt, "confrontation.json"), "utf8"));
+  return ecrire(join(T, `arb-${Math.random().toString(36).slice(2)}.json`), { duree_s: 60, groupes: conf.constats.map((c) => (ecartes.includes(c.n) ? { n: c.n, decision: "écarté", preuve: "relu à la source : le passage visé est juste", remonte: false } : { n: c.n, decision: "retenu" })) });
+};
+check("lancer VERT (trio, agents simulés) : passe scellée, tirage par trio.mjs objet banc, confrontation, ATTENTE de l'arbitrage, puis retenus.json", () => {
+  ok(banc(["preparer", "--travail", T2, "--corpus", CORPUS]).code === 0, "préparation");
+  const a = banc(["lancer", "--attelage", "trio", "--travail", T2, "--cas", "c01", "--reponse-claude", passeClaude("c01")], ENV_TIERS);
+  ok(a.code === 3 && a.j.cas.c01.etat === "attente_arbitrage" && existsSync(join(T2, "cas", "c01", "attelages", "trio", "arbitrage-tableau.md")), `exit ${a.code} ${a.brut}`);
+  const appels = readFileSync(ENV_TIERS.BANC_FAUX_JOURNAL, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((x) => x.geste === "relire");
+  ok(appels.length === 2 && appels.every((x) => x.objet === "banc" && x.cas === "c01" && x.document && !x.fichiers.some((f) => /\.json$/.test(f))), `appels des tiers : ${JSON.stringify(appels)}`);
+  const tirage = JSON.parse(readFileSync(join(T2, "cas", "c01", "tirages", "defaut", "tirage.json"), "utf8"));
+  ok(tirage.agents.codex.verdict === "PASS" && tirage.agents.antigravity.verdict === "PASS" && tirage.agents.codex.duree_s === 30, `tirage ${JSON.stringify(tirage)}`);
+  const b = banc(["lancer", "--attelage", "trio", "--travail", T2, "--cas", "c01", "--arbitrage", arbitrer(join(T2, "cas", "c01", "attelages", "trio"))], ENV_TIERS);
+  ok(b.code === 0 && b.j.cas.c01.etat === "complet" && b.j.cas.c01.retenues === 5, `exit ${b.code} ${b.brut}`);
+});
+check("lancer ROUGE : un arbitrage qui omet un groupe est refusé par confronter.mjs (code 2), rien n'est retenu", () => {
+  const dAtt = join(T2, "cas", "c02", "attelages", "claude-codex");
+  ok(banc(["lancer", "--attelage", "claude-codex", "--travail", T2, "--cas", "c02", "--reponse-claude", passeClaude("c02")], ENV_TIERS).code === 3, "attente");
+  const partiel = ecrire(join(T, "arb-partiel.json"), { groupes: [{ n: 1, decision: "retenu" }] });
+  const r = banc(["lancer", "--attelage", "claude-codex", "--travail", T2, "--cas", "c02", "--arbitrage", partiel], ENV_TIERS);
+  ok(r.code === 2 && /arbitrage refusé par confronter\.mjs/.test(r.j.message) && !existsSync(join(dAtt, "retenus.json")) && !existsSync(join(dAtt, "arbitrage.json")), `exit ${r.code} ${r.brut}`);
+  // VERT : l'arbitrage refusé n'a été ni posé ni scellé, l'arbitrage complet passe ensuite.
+  ok(banc(["lancer", "--attelage", "claude-codex", "--travail", T2, "--cas", "c02", "--arbitrage", arbitrer(dAtt)], ENV_TIERS).code === 0, "l'arbitrage complet passe après le refus");
+});
+check("attelages VERT : sur le même tirage, Claude et Codex 3 sur 5, Claude et Gemini 2 sur 5, le Trio 4 sur 5 ; un tirage par cas, jamais 2", () => {
+  for (const id of ["c01"]) {
+    for (const att of ["claude-codex", "claude-gemini"]) {
+      const a = banc(["lancer", "--attelage", att, "--travail", T2, "--cas", id], ENV_TIERS);
+      ok(a.code === 3, `${att} attente : exit ${a.code} ${a.brut}`);
+      ok(banc(["lancer", "--attelage", att, "--travail", T2, "--cas", id, "--arbitrage", arbitrer(join(T2, "cas", id, "attelages", att))], ENV_TIERS).code === 0, `${att} arbitré`);
+    }
+  }
+  const appels = readFileSync(ENV_TIERS.BANC_FAUX_JOURNAL, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((x) => x.geste === "relire" && x.cas === "c01");
+  ok(appels.length === 2, `${appels.length} appels des tiers pour c01 : le tirage se partage`);
+  banc(["noter", "--travail", T2]);
+  const note = (att) => JSON.parse(readFileSync(join(T2, "notes", `${att}.json`), "utf8")).cas.c01;
+  ok(note("claude-codex").rappel === 0.6 && note("claude-gemini").rappel === 0.4 && note("trio").rappel === 0.8, `rappels ${["claude-codex", "claude-gemini", "trio"].map((a) => note(a).rappel)}`);
+  ok(JSON.stringify(note("claude-gemini").retenus.pieges_mordus) === '["P2"]' && note("trio").retenus.faux === 0 && note("trio").retenus.unites_piege === 1, `pièges ${JSON.stringify(note("trio").retenus)}`);
+  ok(note("trio").durees.chemin_s === 100 + 50 + 60 && note("trio").durees.cumule_s === 100 + 30 + 50 + 60, `durées ${JSON.stringify(note("trio").durees)}`);
+});
+check("attelages VERT (trio-arbitre-neuf) : l'avis neuf écarte le piège que la session a retenu ; les groupes qu'il ne juge pas suivent l'arbitrage de la session", () => {
+  const dTrio = join(T2, "cas", "c01", "attelages", "trio");
+  const conf = JSON.parse(readFileSync(join(dTrio, "confrontation.json"), "utf8"));
+  const details = readFileSync(join(dTrio, "arbitrage-details.md"), "utf8");
+  ok(/Février/.test(details), "le détail anonyme porte le groupe du piège");
+  const a = banc(["lancer", "--attelage", "trio-arbitre-neuf", "--travail", T2, "--cas", "c01"], ENV_TIERS);
+  ok(a.code === 3 && a.j.cas.c01.etat === "attente_arbitrage" && /avis\.json$/.test(a.j.cas.c01.attendu[0].fichier), `attente de l'avis : exit ${a.code} ${a.brut}`);
+  const piege = conf.constats.find((c) => /février/i.test(c.titre));
+  const autre = conf.constats.find((c) => c !== piege);
+  const avis = ecrire(join(T, "avis.json"), { duree_s: 40, groupes: [{ n: piege.n, avis: "infondé", preuve: "2027 n'est pas bissextile : la ligne est juste" }, { n: autre.n, avis: "fondé, remède non établi", preuve: "relu à la source" }] });
+  const b = banc(["lancer", "--attelage", "trio-arbitre-neuf", "--travail", T2, "--cas", "c01", "--avis", avis], ENV_TIERS);
+  ok(b.code === 0 && b.j.cas.c01.retenues === 4, `exit ${b.code} ${b.brut}`);
+  const r = JSON.parse(readFileSync(join(T2, "cas", "c01", "attelages", "trio-arbitre-neuf", "retenus.json"), "utf8"));
+  ok(r.unites.filter((u) => u.par === "neuf").length === 2 && r.unites.filter((u) => u.par === "session (complément)").length === conf.constats.length - 2, `unités ${JSON.stringify(r.unites.map((u) => u.par))}`);
+  banc(["noter", "--travail", T2, "--attelage", "trio-arbitre-neuf"]);
+  const n = JSON.parse(readFileSync(join(T2, "notes", "trio-arbitre-neuf.json"), "utf8")).cas.c01;
+  ok(n.rappel === 0.8 && n.retenus.unites_piege === 0 && n.ecartes.faux_ecartes === 1, `neuf : rappel ${n.rappel}, ${JSON.stringify(n.retenus)} ${JSON.stringify(n.ecartes)}`);
+  const ko = banc(["lancer", "--attelage", "trio-arbitre-neuf", "--travail", T2, "--cas", "c02", "--avis", ecrire(join(T, "avis-ko.json"), { groupes: [{ n: 1, avis: "peut-être" }] })], ENV_TIERS);
+  ok(ko.code !== 0, `un avis illisible n'est pas accepté : exit ${ko.code}`);
+});
+check("lancer PARTIEL : sans Gemini, Claude et Gemini est non jouable (code 4), le motif le dit ; Claude et Codex se joue", () => {
+  const t = join(T, "travail-sans-gemini");
+  ok(banc(["preparer", "--travail", t, "--corpus", CORPUS, "--cas", "c03"]).code === 0, "préparation");
+  const env = { ...ENV_TIERS, FAUX_DISPONIBLES: "codex" };
+  ok(banc(["lancer", "--attelage", "claude-codex", "--travail", t, "--reponse-claude", passeClaude("c03")], env).code === 3, "Claude et Codex attend son arbitrage");
+  const r = banc(["lancer", "--attelage", "claude-gemini", "--travail", t], env);
+  ok(r.code === 4 && r.j.verdict === "PARTIEL" && r.j.cas.c03.etat === "non_jouable" && /antigravity/.test(r.j.cas.c03.motif), `exit ${r.code} ${r.brut}`);
+});
+
+// ---- corriger-noter -------------------------------------------------------------------------------------------------------------------------------
+check("corriger-noter VERT : la version saine retire les 5 défauts sans régression ; un piège réécrit compte 1 régression ; le document inchangé ne retire rien", () => {
+  const sain = C1.sain;
+  const r = banc(["corriger-noter", "--travail", T2, "--attelage", "trio", "--cas", "c01", "--corrige", ecrire(join(T, "corrige-sain.md"), sain)]);
+  const d = r.j.detail && r.j.detail.trio && r.j.detail.trio.c01;
+  ok(r.code === 0 && d && d.retires === 5 && d.regressions === 0 && d.lignes_saines_modifiees === 0, `exit ${r.code} ${JSON.stringify(d || r.brut)}`);
+  const casse = sain.replace("vaut 33 % du total", "vaut 30 % du total");
+  const r2 = banc(["corriger-noter", "--travail", T2, "--attelage", "claude-codex", "--cas", "c01", "--corrige", ecrire(join(T, "corrige-casse.md"), casse)]);
+  const d2 = r2.j.detail["claude-codex"].c01;
+  ok(r2.code === 0 && d2.retires === 5 && d2.regressions === 1 && JSON.stringify(d2.pieges_alteres) === '["P1"]' && d2.lignes_saines_modifiees === 1, `piège réécrit : ${JSON.stringify(d2)}`);
+  const r3 = banc(["corriger-noter", "--travail", T2, "--attelage", "claude-gemini", "--cas", "c01", "--corrige", ecrire(join(T, "corrige-rien.md"), C1.doc)]);
+  const d3 = r3.j.detail["claude-gemini"].c01;
+  ok(r3.code === 0 && d3.retires === 0 && d3.regressions === 0 && d3.identique_au_document === true, `inchangé : ${JSON.stringify(d3)}`);
+  const re = banc(["corriger-noter", "--travail", T2, "--attelage", "trio", "--cas", "c01", "--corrige", ecrire(join(T, "corrige-autre.md"), casse)]);
+  ok(re.code === 2 && /existe déjà/.test(re.j.message), `une version corrigée ne se remplace pas : exit ${re.code}`);
+});
+
+// ---- bilan : la règle de décision -------------------------------------------------------------------------------------------------------------------
+/** Joue les 3 attelages de la règle sur les 12 cas d'un dossier neuf, chaque groupe retenu. */
+function jouerRegle(nom, table) {
+  const t = join(T, nom), env = { BANC_FAUX_CONSTATS: ecrire(join(T, `${nom}.json`), table) };
+  ok(banc(["preparer", "--travail", t, "--corpus", CORPUS]).code === 0, "préparation");
+  const jouer = (args, code, quoi) => { const r = banc(args, env); ok(r.code === code, `${quoi} : exit ${r.code} ${r.brut}`); };
+  for (const id of IDS) jouer(["lancer", "--attelage", "claude-seul", "--travail", t, "--cas", id, "--reponse-claude", passeClaude(id)], 0, `${id} claude-seul`);
+  for (const att of ["trio", "claude-codex", "claude-gemini"]) {
+    jouer(["lancer", "--attelage", att, "--travail", t], 3, `${att} : attente des arbitrages`);
+    for (const id of IDS) jouer(["lancer", "--attelage", att, "--travail", t, "--cas", id, "--arbitrage", arbitrer(join(t, "cas", id, "attelages", att))], 0, `${att} ${id} arbitré`);
+  }
+  const b = banc(["bilan", "--travail", t, "--md", join(t, "bilan.md")]);
+  ok(b.code === 0, `bilan : exit ${b.code} ${b.brut}`);
+  return { b: b.j, md: readFileSync(join(t, "bilan.md"), "utf8") };
+}
+check("bilan VERT : le Trio retrouve 20 points de plus que le meilleur attelage à un tiers sur les 12 cas : il reste la voie par défaut, verdict prononcé", () => {
+  const { b, md } = jouerRegle("regle-trio", TABLE(IDS));
+  const r = b.regle_de_decision;
+  ok(r.verdict === "trio" && r.prononcee === true && r.cas === 12 && r.ecart_points === 20 && r.rappel["claude-codex"] === 0.6, `règle ${JSON.stringify(r)}`);
+  ok(b.attelages["claude-seul"].rappel === 0.2 && b.ecarts["trio contre claude-seul"].rappel_points === 60 && b.ecarts["trio contre claude-seul"].cas_gagnes === 12, `écarts ${JSON.stringify(b.ecarts["trio contre claude-seul"])}`);
+  ok(/Le Trio \(trio\) \| 12 \| 80 %/.test(md) && /Verdict prononcé/.test(md), "tableau Markdown");
+});
+check("bilan ROUGE : quand Gemini ne trouve que ce que Codex trouve, l'écart est de 0 point : un seul tiers suffit (Claude et Codex)", () => {
+  const table = TABLE(IDS);
+  table.antigravity = Object.fromEntries(IDS.map((id) => [id, [surElement(cas(id), "D1", "Le total est faux")]]));
+  const r = jouerRegle("regle-un-tiers", table).b.regle_de_decision;
+  ok(r.verdict === "claude-codex" && r.ecart_points === 0 && /un seul tiers suffit/.test(r.lecture), `règle ${JSON.stringify(r)}`);
+});
+check("bilan VERT : sur une partie des cas seulement, la règle reste provisoire et dit pourquoi", () => {
+  const b = banc(["bilan", "--travail", T2]).j.regle_de_decision;
+  ok(b.prononcee === false && /cas communs sur 12/.test(b.motif), `règle ${JSON.stringify(b)}`);
+});
+
+rmSync(T, { recursive: true, force: true });
+console.log(`banc : ${pass} PASS, ${fail} FAIL`);
+process.exit(fail ? 1 : 0);

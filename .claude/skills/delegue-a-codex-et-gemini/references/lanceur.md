@@ -270,6 +270,22 @@ Lit dans le code des oracles chaque règle bloquante qu'ils jugent sur une page 
 Chacune doit être citée par `regles-jugees-concevoir.md` ou écartée avec un motif de 30 caractères au moins dans `regles-jugees-exclusions.json` ; sinon FAIL, la règle et son oracle
 nommés. Une exclusion vaut pour le couple oracle et règle, jamais pour l'identifiant seul ; sans oracle elle ne couvre rien et se signale. Non lus : les oracles joués hors de la passe de fichier, `oracle-a11y.py`, les échéances qui durcissent une famille.
 
+## banc.mjs : le banc de mesure du Trio (STR-5, TF-3310)
+
+```
+node banc.mjs verifier [--corpus <dossier>]
+node banc.mjs preparer --travail <dossier hors dépôt> [--cas c01,…]
+node banc.mjs lancer --attelage <nom> --travail <dossier> [--cas …] [--reponse-claude <f> --cas <id> [--passe 1|2]] [--arbitrage <f> --cas <id>] [--avis <f> --cas <id>]
+node banc.mjs noter|bilan --travail <dossier> [--decisions <f.json>] · node banc.mjs corriger-noter --travail <dossier> [--attelage <nom> --cas <id> --corrige <f.md>]
+```
+
+- **Ce qu'il rend.** Par attelage, sur 12 documents à défauts plantés (`references/banc/`) : rappel, faux constats retenus, pièges mordus, défauts
+  retirés et régressions après correction, durée. Corpus, attelages, règle de rapprochement et règle de décision : `references/banc.md`.
+- **Codes.** 0 PASS, 1 FAIL (corpus incohérent, règles BV-1 à BV-12), 2 REFUS (usage, dossier sous un dépôt git, vérité dans un dossier préparé, fichier de Claude
+  modifié après son sceau ou invalide), 3 ATTENTE (une part de Claude attendue : consigne et fichier nommés), 4 PARTIEL (un cas non jouable).
+- **Tiers.** Le tirage passe par `trio.mjs relire --objet banc --reponse-claude <passe 1>`, une fois par cas ; `TRIO_JS` remplace `trio.mjs` (recettes).
+  `recette-banc.mjs` joue la chaîne derrière un faux lanceur (`TRIO_LANCEUR_JS`).
+
 ## Variables de réglage et de recette
 
 - `AGENT_TIERS_JOURNAL=0` coupe le journal des gestes et celui d'arbitrage ; `AGENT_TIERS_ORACLES_DESIGN=0` coupe les oracles de design joués après `concevoir` (recettes).

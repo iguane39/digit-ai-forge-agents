@@ -1008,7 +1008,8 @@ check("TF-3184 VERT : SKILL.md et references/transcription.md documentent la cha
 // Le délai de chaque sous-recette est maintenant une donnée datée et sourcée (references/delais-sous-recettes.json : durée MESURÉE seule, marge écrite, délai),
 // que SELF_TEST_DELAI_FACTEUR (nombre positif, 2 pour doubler) allonge ; un délai atteint se dit « délai atteint » pour la sous-recette nommée, se compte à part
 // d'un FAIL, et fait sortir le self-test en code 3 (verdict non prononcé) au lieu de 1.
-const SOUS_RECETTES = [["recette-verdicts.mjs"], ["recette-lancement.mjs"], ["recette-chaine-audio.mjs"], ["recette-trio.mjs"], ["recette-confronter.mjs"], ["recette-integration.mjs", "--exiger", "tout"]];
+// TF-3310 (campagne trio25, levier L1 de l'étude 20261222c du pilot, STR-5) : la recette du banc de mesure du Trio (banc.mjs) s'y ajoute.
+const SOUS_RECETTES = [["recette-verdicts.mjs"], ["recette-lancement.mjs"], ["recette-chaine-audio.mjs"], ["recette-trio.mjs"], ["recette-confronter.mjs"], ["recette-integration.mjs", "--exiger", "tout"], ["recette-banc.mjs"]];
 const FICHIER_DELAIS = join(dirname(dirname(SCRIPT)), "references", "delais-sous-recettes.json");
 const lireDelais = () => { try { return JSON.parse(readFileSync(FICHIER_DELAIS, "utf8")); } catch (e) { throw new Error(`référentiel des délais absent ou illisible (${FICHIER_DELAIS}) : ${e.code || e.message}`); } };
 const facteurDelai = () => { const f = Number(process.env.SELF_TEST_DELAI_FACTEUR); return Number.isFinite(f) && f > 0 ? f : 1; };
@@ -1055,7 +1056,7 @@ check("TF-3289 ROUGE→VERT : le compte final distingue un délai atteint (code 
   delais.length = avant.delais;
   ok(ajoute === 1 && echecs === 0, `un DelaiAtteint doit compter 1 délai (${ajoute}) et 0 FAIL (${echecs})`);
 });
-check("TF-3289 VERT : references/delais-sous-recettes.json couvre les 6 sous-recettes, chaque délai tient la marge écrite sur la durée mesurée, SELF_TEST_DELAI_FACTEUR l'allonge", () => {
+check("TF-3289 VERT : references/delais-sous-recettes.json couvre chaque sous-recette, chaque délai tient la marge écrite sur la durée mesurée, SELF_TEST_DELAI_FACTEUR l'allonge", () => {
   const t = lireDelais();
   ok(t.mesure && t.mesure.date && t.mesure.source && t.mesure.charge_du_poste && t.marge && Number(t.marge.facteur) > 1 && t.marge.motif && Number(t.defaut_s) > 0, `en-tête incomplet : ${JSON.stringify({ mesure: t.mesure, marge: t.marge, defaut_s: t.defaut_s })}`);
   for (const [recette] of SOUS_RECETTES) {

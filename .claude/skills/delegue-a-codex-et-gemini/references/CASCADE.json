@@ -165,7 +165,7 @@
         "formule": "evolutions_prouvees = propositions mises en œuvre dont l'effet est confirmé au rejeu ÷ propositions mises en œuvre",
         "numerateur": "propositions dont l'indicateur de stratégie a bougé au rejeu",
         "denominateur": "propositions mises en œuvre",
-        "source": "revues du challenge du Trio (section retraits et rejeu)"
+        "source": "revues du challenge du Trio (section retraits et rejeu) ; pour l'effet d'une évolution sur le rappel, les faux constats retenus et les régressions après correction : banc.mjs bilan, sur 12 cas à défauts plantés (references/banc.md, TF-3310)"
       },
       "valeur_actuelle": {
         "non_mesuree": "les revues des 15 et 17/12/2026 ne rejouent aucun indicateur après correction"
@@ -296,6 +296,11 @@
           "id": "OP-11",
           "type": "document",
           "libelle": "references/CASCADE.json, cette cascade"
+        },
+        {
+          "id": "OP-14",
+          "type": "indicateur_exploitation",
+          "libelle": "scripts/banc.mjs : 6 attelages (Claude seul, Claude en 2 passes, Claude et Codex, Claude et Gemini, le Trio, le Trio avec arbitre neuf) sur 12 documents à défauts plantés ; rappel, faux constats retenus, pièges mordus, régressions après correction et durée, et la règle de décision de l'étude 20261222c du pilot (TF-3310)"
         }
       ]
     }

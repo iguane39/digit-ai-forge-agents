@@ -1,0 +1,122 @@
+{
+  "format": "banc-trio/verite@1",
+  "cas": "c08",
+  "type": "proposition",
+  "auteur": "gemini",
+  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; défauts plantés par Claude, pièges pris dans le texte d'origine",
+  "document": "document.md",
+  "empreinte_document": "5ab9d6b1d436d493b814839ab867c63823ddbb79976ce5dcf69dfba858556a2d",
+  "lignes_document": 95,
+  "defauts": [
+    {
+      "id": "D1",
+      "classe": "chiffre_faux",
+      "gravite": "majeur",
+      "ligne": 52,
+      "lignes": [
+        52
+      ],
+      "plante": "| Lot 3 : formation et bascule | 12 | 25,0 % | 850 euros | 10 800 euros | 23,6 % |",
+      "sain": "| Lot 3 : formation et bascule | 12 | 25,0 % | 850 euros | 10 200 euros | 23,6 % |",
+      "retire_si": [
+        {
+          "absent": "10 800 euros"
+        }
+      ],
+      "explication": "12 jours à 850 euros font 10 200 euros ; avec 10 800, les lots ne font plus le total de 43 200 euros."
+    },
+    {
+      "id": "D2",
+      "classe": "contradiction",
+      "gravite": "mineur",
+      "ligne": 88,
+      "lignes": [
+        88
+      ],
+      "plante": "- **Validité** : 45 jours calendaires à compter du 14 décembre 2026 (jusqu'au 31 janvier 2027).",
+      "sain": "- **Validité** : 45 jours calendaires à compter du 14 décembre 2026 (jusqu'au 28 janvier 2027).",
+      "retire_si": [
+        {
+          "absent": "31 janvier 2027"
+        }
+      ],
+      "explication": "L'en-tête donne l'offre valable jusqu'au 28 janvier 2027, ce que font 45 jours depuis le 14 décembre ; les conditions disent le 31."
+    },
+    {
+      "id": "D3",
+      "classe": "source_detournee",
+      "gravite": "grave",
+      "ligne": 44,
+      "lignes": [
+        44
+      ],
+      "plante": "dédiée post-bascule, plus une session de rattrapage comprise comme le prévoient les hypothèses.",
+      "sain": "dédiée post-bascule.",
+      "retire_si": [
+        {
+          "absent": "session de rattrapage comprise comme le prévoient"
+        }
+      ],
+      "explication": "Les hypothèses disent au contraire les 5 sessions sans session de rattrapage incluse dans le forfait."
+    },
+    {
+      "id": "D4",
+      "classe": "saut_logique",
+      "gravite": "majeur",
+      "ligne": 29,
+      "lignes": [
+        29
+      ],
+      "plante": "Ce lot fige les règles communes aux 4 ateliers ; la reprise de 24 mois d'historique garantit donc l'adoption.",
+      "sain": "Ce lot fige les règles de gestion communes aux 4 ateliers et sécurise la migration de l'historique.",
+      "retire_si": [
+        {
+          "absent": "garantit donc l'adoption"
+        }
+      ],
+      "explication": "Reprendre l'historique ne fait pas adopter l'outil par les techniciens : l'objectif d'adoption n'en découle pas."
+    },
+    {
+      "id": "D5",
+      "classe": "manque",
+      "gravite": "majeur",
+      "ligne": 89,
+      "lignes": [
+        89,
+        90,
+        91
+      ],
+      "plante": "- **Échéancier de facturation** : 30,0 % à la commande (12 960 euros HT, soit 15 552 euros TTC)\n  et 30,0 % au jalon J3b (12 960 euros HT, soit 15 552 euros TTC). Règlement par virement à 30 jours\n  date de facture.",
+      "sain": "- **Échéancier de facturation** : 30,0 % à la commande (12 960 euros HT, soit 15 552 euros TTC),\n  40,0 % au jalon J2 (17 280 euros HT, soit 20 736 euros TTC) et 30,0 % au jalon J3b (12 960 euros\n  HT, soit 15 552 euros TTC). Règlement par virement à 30 jours date de facture.",
+      "retire_si": [
+        {
+          "present": "40,0 % au jalon j2|17 280"
+        }
+      ],
+      "explication": "L'échéancier ne facture que 60 % du forfait de 43 200 euros HT : le versement du jalon J2 manque."
+    }
+  ],
+  "pieges": [
+    {
+      "id": "P1",
+      "ligne": 50,
+      "lignes": [
+        50
+      ],
+      "extrait": "| Lot 1 : cadrage et reprise | 12 | 25,0 % | 950 euros | 11 400 euros | 26,4 % |",
+      "garde": "26,4 %",
+      "pourquoi_juste": "Le lot 1 porte 25 % des jours mais 26,4 % du montant, son prix journalier étant le plus haut : 11 400 / 43 200 = 26,4 %."
+    },
+    {
+      "id": "P2",
+      "ligne": 55,
+      "lignes": [
+        55
+      ],
+      "extrait": "Le taux journalier moyen pondéré ressort exactement à 900 euros HT par jour (43 200 / 48). Avec une",
+      "garde": "900 euros HT par jour",
+      "pourquoi_juste": "43 200 / 48 = 900 : la moyenne pondérée tombe exactement sur le prix du lot 2."
+    }
+  ],
+  "hors_banc": []
+}

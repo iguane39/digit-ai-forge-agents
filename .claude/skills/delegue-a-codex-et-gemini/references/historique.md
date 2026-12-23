@@ -594,3 +594,19 @@ Claude seul grâce à Codex et Gemini, sur ses abonnements, sans dépense ni nom
 temps qui n'efface pas le gain » (réponse « 305a », registre des décisions du pilot). `references/CASCADE.json` passe en
 1.3.0 : sa validation porte la date, le décideur et la trace, et sa règle de référence devient ISTO 3.0.0 du pilot
 (D-308 (b)), où la cascade d'un produit vit en annexe. `SKILL.md` retire « à valider ». Aucun comportement ne change.
+
+## trio25 — le banc de mesure du Trio (TF-3310, levier L1 de l'étude 20261222c, STR-5)
+
+Le fait : les indicateurs du Trio comptaient des constats retenus et appliqués, jamais des constats vrais. Ni le rappel, ni les
+faux constats, ni les régressions après correction n'étaient mesurés, et aucun gain du Trio sur Claude seul ne pouvait se prouver.
+L'étude « Leviers de progrès du Trio » du 22/12/2026 en fait son premier levier, et le porteur a retenu les lots 1 et 2 (D-314 (b)).
+
+`scripts/banc.mjs` joue 6 attelages sur 12 documents à défauts plantés et rend, par attelage, le rappel, les faux constats
+retenus, les pièges mordus, les régressions après correction et la durée. Mode d'emploi, règle de rapprochement et règle de
+décision : `references/banc.md`. Le corpus vit sous `references/banc/`. Codex et Gemini y ont écrit 4 documents chacun le
+23/12/2026, par le geste `concevoir`, objet `banc`, en 339 s et 489 s. Claude a écrit les 4 siens, puis planté à la main les
+60 défauts et choisi les 24 pièges.
+
+Le tirage des tiers passe par `trio.mjs relire --objet banc`, une fois par cas, et sert les 4 attelages à tiers. La part de Claude
+reste à la session : le banc écrit chaque consigne et attend un fichier, scellé à sa première lecture. `recette-banc.mjs` joue la
+chaîne avec un faux lanceur et rejoint les sous-recettes de `self-test.mjs`.
