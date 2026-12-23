@@ -152,7 +152,7 @@ node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt
      [--pseudonymes <table>] [--correspondance <table>] [--delai <s>] [--modele <id>] [--effort <niveau>]
      [--reponse-claude <fichier>] [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]…] [--secrets-acceptes <f.json>]
      [--travail <dossier hors dépôt>] [--garder] [--reprendre | --relancer codex|antigravity] [--objet porteur|challenge|banc|recette] [--sortie <f>]
-node trio.mjs clore --travail <dossier> [--arbitrage <f>] [--sortie <f>]
+node trio.mjs clore --travail <dossier> [--arbitrage <f>] [--avis <f>] [--sans-arbitre <motif>] [--sortie <f>]
 node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]
 ```
 
@@ -164,11 +164,14 @@ node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]
 - **Clôture (STR-3).** Idempotente par demande et empreinte de la confrontation ; la révélation ne sort qu'une fois la clôture écrite et gardée dans l'état.
   `trio.mjs clore --travail <d> [--arbitrage <f>]` lit `trio-etat.json`, exige la confrontation et `arbitrage.json`, joue `confronter.mjs --clore`
   avec `--demande` et `--objet`, puis rend `ligne`, `correspondance` (étiquette → membre) et `revelation`. Code 2 sans état, confrontation ou arbitrage valable ; rien d'écrit.
+  L'avis de l'arbitre neuf se lit dans `<travail>/avis-arbitre.md`, ou `--avis <f>` (absent : code 2). `clore` le passe avec l'entrée, la table de correspondance et
+  l'annexe de `trio-etat.json`, où ses preuves se vérifient, et relaie `--sans-arbitre <motif>` (voir « Arbitre neuf »).
 - **Bilan (STR-1 à STR-5).** `trio.mjs bilan [--objet] [--depuis AAAA-MM-JJ] [--jusqua AAAA-MM-JJ] [--version x.y.z]` lit les 2 journaux et rend, sous les noms
   de `CASCADE.json`, chaque indicateur {numerateur, denominateur, valeur, source} : STR-1 `apport_livre` (lignes de livraison dont un groupe appliqué vient des
   seuls tiers, oracle PASS), `apport_propre` ; STR-2 `conception_utilisable` (compte atteint et toutes les pages en PASS), `variante_tiers_retenue`, `image_aboutie` ;
   STR-3 `cloture` (relectures closes sur relectures à retour arbitrable), `arbitrables`, `livraison`, `duree_mediane_s` par geste ; STR-4 `ecart_tiers`, `ecart_claude`,
-  `ecarts_sans_preuve` (0 par construction), `graves_remontes`. Une demande compte sur le dernier essai de chaque agent. `--jusqua` et `--version` servent le rejeu
+  `ecarts_sans_preuve` (0 par construction), `graves_remontes`, et pour l'arbitre neuf `desaccords_arbitre`, `arbitre_change_issue`, `sans_arbitre` (lignes qui
+  portent le bloc `arbitre` ; une ligne d'avant se compte dans `journaux.arbitrage_avant_arbitre_neuf`). Une demande compte sur le dernier essai de chaque agent. `--jusqua` et `--version` servent le rejeu
   avant et après une évolution (STR-5). Sans ligne, `valeur` vaut null avec un `motif` ; `journaux.lignes_non_dit` avertit des demandes sans objet.
 - **Livraison (STR-1).** `trio.mjs livrer --travail <d> [--appliques n,…] [--variante A|B|C] --oracle <nom> --verdict PASS|PARTIEL|FAIL|NON_JOUE`, après `clore`
   (en conception et en image, après la présentation sous A, B, C), écrit une ligne `type: "livraison"` : groupes appliqués, `appliques_tiers`,
@@ -211,15 +214,16 @@ node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]
 - **Champ `consigne`.** La commande `confronter.mjs` complète, exécutable telle quelle (dossier, sources qui ont rendu, annexe et commit résolu, `--exclure`, `--etat`, `--md`, `--details`,
   `--sortie` sous le dossier de travail ; sans `--reponse-claude`, l'emplacement `<reponse-claude.json>` reste à remplir). En conception, la commande `--variantes` ne laisse que le dossier
   des livrables de Claude. En `relire`, `cloture` {commande, arbitrage, confrontation, demande, consigne} donne `confronter.mjs --clore <travail>/arbitrage.json --confrontation
-  <travail>/confrontation.json --demande <demande>` : Claude écrit l'arbitrage, puis joue la commande.
+  <travail>/confrontation.json --demande <demande>` : Claude écrit l'arbitrage, puis joue la commande. Elle porte aussi `--avis <travail>/avis-arbitre.md --dossier <entrée>`.
 
 ## confronter.mjs : regrouper à l'aveugle, arbitrer, clore (TAC-4, C-4)
 
 ```
 node confronter.mjs --claude <c.json> [--codex <x.json>] [--antigravity <g.json>] --dossier <d> [--correspondance <table>]
-     [--etat <trio-etat.json>] [--annexe <dépôt git> --commit <sha> [--exclure <motif>]…] [--sortie <f>] [--md <f>] [--details <f.md>]
+     [--etat <trio-etat.json>] [--annexe <dépôt git> --commit <sha> [--exclure <motif>]…] [--sortie <f>] [--md <f>] [--details <f.md>] [--consigne-arbitre <f.md>]
 node confronter.mjs --variantes --claude <dossier> --codex <dossier> --antigravity <dossier> --sortie <dossier> [--revelation <f>]
 node confronter.mjs --clore <arbitrage.json> --confrontation <f.json> [--demande <id>] [--objet <objet>]
+     [--avis <f> --dossier <entrée> [--correspondance <table>] [--annexe <dépôt git> --commit <sha>]] [--sans-arbitre <motif>]
 node confronter.mjs --bilan
 ```
 
@@ -260,6 +264,35 @@ node confronter.mjs --bilan
   `graves_ecartes`, `vu_par`, `retenus_par_gravite`, `annexe {groupes, retenus}` et, par membre (`claude`, `codex`, `antigravity`), `vus`, `retenus`, `ecartes`, `seuls`, `seuls_retenus`,
   `annexe`, `annexe_retenus` ; aucun chemin, contenu, titre, étiquette ni nom de personne. `--bilan` somme le journal par geste et par membre (`part_retenue` = retenus ÷ vus) ; une
   ligne illisible se compte dans `ignorees`. Les recettes écrivent dans un `FORGE_UTILISATEUR_DIR` jetable.
+- **Arbitre neuf (TF-3314, STR-4).** L'auteur arbitrait seul les objections à son texte : 32 groupes retenus sur 33 à la relecture close du 20/12/2026.
+  `--consigne-arbitre <f.md>` écrit, après la confrontation, une consigne prête à donner telle quelle à un agent de lecture seule, sans le fil de la session.
+  Elle porte les groupes graves et majeurs au tableau, sous leurs lettres, avec titres, lieux, extraits, preuves et propositions masqués comme le détail.
+  Elle porte aussi les chemins des sources à relire, l'empreinte de la confrontation et le format de l'avis ; jamais la correspondance des lettres ni un arbitrage.
+  `trio.mjs relire` l'écrit dans `<travail>/consigne-arbitre.md` et rend `arbitrer.arbitre` {du, groupes, consigne, avis, agent, phrase}, ou {du: false, motif}.
+  La session lance un agent `relecteur` sur `phrase`, puis enregistre sa réponse telle quelle dans `avis`, `<travail>/avis-arbitre.md`.
+- **L'avis.** Un objet JSON, ou le message de l'arbitre tel quel, en-tête de provenance compris, qui porte un seul bloc json. `lireAvisArbitre` de `confronter.mjs` le lit.
+  Sa forme exacte :
+
+```json
+{ "confrontation": "<empreinte de 16 caractères, recopiée de la consigne>",
+  "groupes": [ { "n": 1, "jugement": "fondé, remède non établi",
+    "preuve": { "fichier": "doc.md", "ligne": 12, "extrait": "la citation exacte, copiée de la ligne relue" }, "raison": "une ou deux phrases" } ] }
+```
+
+  `jugement` prend l'une des 4 valeurs « fondé », « fondé, remède non établi », « infondé » et « indécidable sur pièces », casse et accents libres.
+  Chaque groupe soumis y figure une fois, et aucun autre ; `raison` est facultative. `ligne` vaut un entier, ou « 12-14 ».
+  `--clore` refuse (code 2, motif dit) un avis illisible, à 2 blocs json, d'une autre confrontation, incomplet ou hors du jeu fermé.
+  Chaque preuve passe ensuite le contrôle des extraits du lanceur sur `--dossier`, sans seuil : une citation introuvable ou non vérifiable refuse l'avis.
+- **Clôture avec l'arbitre.** Dès qu'un groupe est grave ou majeur au tableau, `--clore` refuse sans avis, sauf `--sans-arbitre <motif>` écrit au journal.
+  Le motif compte de 15 à 300 caractères, sans chevrons ni chemin absolu. Un avis joint à une dérogation est refusé ; sans grave ni majeur, elle est sans objet.
+- **Preuve, désaccord et remède.** Un groupe grave ou majeur, au tableau ou recompté, retenu exige sa `preuve` comme un écarté.
+  Retenir un « infondé » ou écarter un « fondé » exige `desaccord: "<motif>"`, écrit au journal ; un grave écarté contre l'avis exige `remonte: true`.
+  Sous « fondé, remède non établi », un groupe retenu dit `remede` ou `applique: false` ; `trio.mjs livrer` refuse de déclarer appliqué ce dernier.
+  `avant_avis` (retenu ou écarté) dit la décision écrite avant de lire l'avis : le bilan en tire la part des issues que l'avis a changées.
+- **La ligne de l'arbitre.** Elle porte le bloc `arbitre` : `du`, `groupes_dus`, `avis`, `sans_arbitre`, `jugements` et `juges`.
+  Puis `desaccords`, `motifs_desaccord` [{n, jugement, decision, motif}], `avant_avis`, `issue_changee`, `remedes` {dits, sans_application} et `graves_contre_avis`.
+  `jugements` compte les 4 clés `fonde`, `fonde_remede_non_etabli`, `infonde` et `indecidable`.
+  Les motifs de dérogation et de désaccord sont les seuls textes libres du journal. Une demande ouverte avant l'arbitre neuf se clôt par `--sans-arbitre`, la règle de transition.
 - **`--variantes`.** Tire A, B, C au hasard pour les dossiers de livrables de conception, les copie sous `<sortie>/A`, `B`, `C` sans `.git`, `node_modules` ni `.env*`, noms de modèle masqués
   (tout nom, composé ou non), joint les captures à 375 et 1 280 px quand `render_page.py` est présent (sinon le dit), signale les binaires qui portent un nom de modèle
   (`binaires_a_verifier`) et écrit la révélation dans un fichier à part.

@@ -75,6 +75,11 @@
  *   Un compte court de la demande rend PARTIEL (code 4) et le dit dans `motif`. Les agents relaient aussi `oracles_design_verdict` (changement 8) et
  *   `retires_non_verifies` (changement 13, contrainte C-2 : les fichiers que le lanceur n'a pas envoyés, faute de pouvoir les faire lire par la porte des noms).
  *
+ * TF-3314 (levier L3 de l'étude 20261222c du pilot, C12 à C16, STR-4) : l'auteur arbitrait seul les objections à son texte (32 groupes retenus sur 33 le 20/12/2026). relire
+ * écrit la consigne de l'arbitre neuf (<travail>/consigne-arbitre.md, `arbitrer.arbitre`) ; la session lance un agent de lecture seule sur elle et enregistre sa réponse dans
+ * <travail>/avis-arbitre.md ; clore la passe à confronter.mjs --clore avec l'entrée, la table de correspondance et l'annexe de la demande, qui en vérifient les preuves, ou
+ * relaie --sans-arbitre <motif> ; livrer refuse un groupe retenu sans l'appliquer (applique: false).
+ *
  * Usage :
  *   node trio.mjs relire|concevoir|image --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b] [--objet <objet>]   (T23 : --entree est facultatif pour image)
  *        [--variantes <N>] [--livrables-claude <dossier>]   (concevoir seulement, lot 2a ; --variantes exige --livrables)
@@ -88,7 +93,8 @@
  *     interrompue l'est, sur une copie neuve. Une tâche dont le processus noté vit encore refuse la reprise (code 2), PID nommé.
  *   --relancer <agent> : reprend l'état et relance cet agent même fini, l'essai suivant gardé dans sorties/ ; l'autre suit --reprendre.
  *   TRIO_LANCEUR_JS (recettes seulement) : un faux lanceur à la place d'agent-tiers.mjs.
- *   node trio.mjs clore --travail <dossier> [--arbitrage <f>] [--sortie <f>]   (STR-3) --arbitrage absent : <travail>/arbitrage.json ; sortie {verdict, geste, travail,
+ *   node trio.mjs clore --travail <dossier> [--arbitrage <f>] [--avis <f>] [--sans-arbitre <motif>] [--sortie <f>]   (STR-3 ; TF-3314 : --avis absent, <travail>/avis-arbitre.md
+ *     s'il existe) --arbitrage absent : <travail>/arbitrage.json ; sortie {verdict, geste, travail,
  *     demande, objet, ligne, journal, deja_close?, groupes_retenus, correspondance (étiquette → membre), revelation (contenu de revelation-trio.json)} ; code 2 sans état,
  *     confrontation ou arbitrage, ou sur un arbitrage refusé ; code 1 (lot 2a) quand le journal ou l'état ne s'écrit pas : rien n'est révélé, la commande se rejoue.
  *   node trio.mjs livrer --travail <dossier> [--appliques <n,n,…>] [--variante A|B|C] --oracle <nom> --verdict PASS|PARTIEL|FAIL|NON_JOUE [--sortie <f>]   (lot 2a, STR-1)
@@ -157,7 +163,7 @@ const refus = (message) => fin("REFUS", { message }, 2);
 // Lot 1 du challenge ISTO (1.20.0) : 2 sous-gestes sans agent, chacun avec ses seules options. `clore` (STR-3) clôt l'arbitrage d'une demande sans commande à
 // recopier : l'état donne la demande et l'objet, la clôture faite, la sortie rend la révélation. `bilan` (STR-1 à STR-4) rend les indicateurs de la cascade.
 async function sousGeste() {
-  const opts = {}, connues = geste === "clore" ? ["--travail", "--arbitrage", "--sortie"] : geste === "livrer" ? ["--travail", "--appliques", "--variante", "--oracle", "--verdict", "--sortie"] : ["--objet", "--depuis", "--jusqua", "--version", "--sortie"];
+  const opts = {}, connues = geste === "clore" ? ["--travail", "--arbitrage", "--avis", "--sans-arbitre", "--sortie"] : geste === "livrer" ? ["--travail", "--appliques", "--variante", "--oracle", "--verdict", "--sortie"] : ["--objet", "--depuis", "--jusqua", "--version", "--sortie"];
   for (let i = 0; i < reste.length; i += 2) {
     if (!connues.includes(reste[i])) refus(`option inconnue avec ${geste} : ${reste[i]} (attendues : ${connues.join(", ")})`);
     if (reste[i + 1] === undefined || reste[i + 1].startsWith("--")) refus(`${reste[i]} attend une valeur`);
@@ -191,7 +197,13 @@ async function sousGeste() {
   const arbitrage = resolve(opts["--arbitrage"] || join(travailClos, "arbitrage.json"));
   if (!existsSync(arbitrage)) refus(`clore : fichier d'arbitrage absent (${arbitrage}) : Claude l'écrit d'abord (format : references/lanceur.md, journal d'arbitrage)`);
   const objet = OBJETS_JOURNAL.includes(e.objet) ? e.objet : null;
-  const r = spawnSync(process.execPath, [CONFRONTER, "--clore", arbitrage, "--confrontation", confrontation, "--demande", e.demande, ...(objet ? ["--objet", objet] : [])], { encoding: "utf8", timeout: 120000, windowsHide: true });
+  // TF-3314 (C13, C14) : l'avis de l'arbitre neuf, la réponse de l'arbitre enregistrée telle quelle, se contrôle à la source de la demande (entrée, table de correspondance,
+  // annexe au commit figé, gardées dans trio-etat.json) ; --sans-arbitre dit la dérogation. confronter.mjs --clore juge l'un et l'autre.
+  const avis = resolve(opts["--avis"] || join(travailClos, "avis-arbitre.md")), sig = e.signature && typeof e.signature === "object" ? e.signature : {};
+  if (opts["--avis"] !== undefined && !existsSync(avis)) refus(`clore : --avis ${avis} absent : la réponse de l'arbitre neuf s'y enregistre telle quelle`);
+  const relaisArbitre = [...(existsSync(avis) ? ["--avis", avis, ...(sig.entree ? ["--dossier", sig.entree] : []), ...(sig.correspondance ? ["--correspondance", sig.correspondance] : []),
+    ...(sig.annexe && e.annexe_commit ? ["--annexe", sig.annexe, "--commit", e.annexe_commit] : [])] : []), ...(opts["--sans-arbitre"] !== undefined ? ["--sans-arbitre", opts["--sans-arbitre"]] : [])];
+  const r = spawnSync(process.execPath, [CONFRONTER, "--clore", arbitrage, "--confrontation", confrontation, "--demande", e.demande, ...(objet ? ["--objet", objet] : []), ...relaisArbitre], { encoding: "utf8", timeout: 120000, windowsHide: true });
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* jugé ci-dessous */ }
   // Lot 2a du challenge ISTO (STR-3, STR-4, changement 3) : une clôture qui n'est pas persistée ne révèle rien. Un journal inaccessible rend FAIL (code 1), relançable : la même
   // commande se rejoue, et la clôture rejouée ne double pas la ligne (confronter.mjs --clore, idempotent par demande et empreinte de la confrontation).
@@ -253,6 +265,8 @@ async function livrer(opts) {
         const fondu = cl.groupes_retenus.find((gr) => gr && Array.isArray(gr.fusionnes) && gr.fusionnes.includes(k));
         refus(fondu ? `livrer : le groupe n° ${k} a rejoint le groupe n° ${fondu.n} à la clôture : cite le n° ${fondu.n}` : `livrer : le groupe n° ${k} n'est pas un groupe retenu de la clôture (écarté, ou absent de la confrontation) : un groupe non retenu ne se livre pas`);
       }
+      // TF-3314 (C15) : un groupe retenu sans l'appliquer (applique: false, sous « fondé, remède non établi ») ne se livre pas comme appliqué.
+      if (r.applique === false) refus(`livrer : le groupe n° ${k} a été retenu sans l'appliquer à la clôture (applique: false) : il ne se livre pas comme appliqué`);
       appliques.push(r);
     }
     const sources = (r) => (Array.isArray(r.sources) ? r.sources : []);
@@ -793,12 +807,14 @@ const entreGuillemets = (p) => `"${p}"`;
 // il ne reste d'emplacement à remplir que la réponse de Claude, quand le lancement ne l'a pas reçue.
 // Lot 1 du challenge ISTO (STR-3) : la commande s'écrit d'une liste d'options [option, valeur, entre guillemets], que la confrontation enchaînée joue telle quelle.
 const tableauArbitrage = join(travail, "arbitrage-tableau.md"), detailsArbitrage = join(travail, "arbitrage-details.md"), sortieConfrontation = join(travail, "confrontation.json");
+// TF-3314 (C12) : la consigne de l'arbitre neuf, que la confrontation écrit, et l'avis que la session y enregistre, la réponse de l'arbitre telle quelle.
+const consigneArbitre = join(travail, "consigne-arbitre.md"), avisArbitre = join(travail, "avis-arbitre.md");
 const optionsConfronter = [["--claude", sceauClaude ? sceauClaude.chemin : null],
   ...rendus.filter((a) => existsSync(join(travail, "sorties", `${a}.json`))).map((a) => [`--${a}`, join(travail, "sorties", `${a}.json`)]),
   ["--dossier", entree], ...(o["--correspondance"] ? [["--correspondance", resolve(o["--correspondance"])]] : []),
   // R2 : les motifs --exclure du lancement, relayés tels quels : la confrontation écarte des « vérifiés » un extrait de Claude sur un fichier que les tiers n'ont pas reçu.
   ...(annexe ? [["--annexe", annexe.depot], ["--commit", annexe.commit, false], ...annexe.exclure.map((m) => ["--exclure", m])] : []), ...(sceauClaude ? [["--etat", fichierEtat]] : []),
-  ["--md", tableauArbitrage], ["--details", detailsArbitrage], ["--sortie", sortieConfrontation]];
+  ["--md", tableauArbitrage], ["--details", detailsArbitrage], ["--sortie", sortieConfrontation], ["--consigne-arbitre", consigneArbitre]];
 const commandeConfronter = [`node ${entreGuillemets(CONFRONTER)}`, ...optionsConfronter.map(([k, v, guillemets = true]) => `${k} ${v === null ? "<reponse-claude.json>" : guillemets ? entreGuillemets(v) : v}`)].join(" ");
 // T3 : en conception, la commande qui présente les variantes sous A, B, C : les dossiers de livrables des tiers qui en ont rendu, la sortie sous le dossier de travail.
 const livrablesDesTiers = rendus.filter((a) => (etat.taches[a] && etat.taches[a].livrables || []).length && existsSync(join(travail, "livrables", a)));
@@ -814,7 +830,8 @@ const fichierArbitrage = join(travail, "arbitrage.json"), fichierConfrontation =
 const arbitrables = rendus.filter((a) => ["PASS", "PARTIEL"].includes(resultats[a].verdict));
 const cloture = geste === "relire" && arbitrables.length ? {
   // Lot 2a (changement 6) : la commande de secours porte l'objet de la demande, comme `trio.mjs clore`.
-  commande: `node ${entreGuillemets(CONFRONTER)} --clore ${entreGuillemets(fichierArbitrage)} --confrontation ${entreGuillemets(fichierConfrontation)} --demande ${etat.demande} --objet ${objetDemande}`,
+  // TF-3314 (C13) : elle porte aussi l'avis de l'arbitre et la source où ses preuves se vérifient ; un avis absent s'y lit « pas d'avis ».
+  commande: `node ${entreGuillemets(CONFRONTER)} --clore ${entreGuillemets(fichierArbitrage)} --confrontation ${entreGuillemets(fichierConfrontation)} --demande ${etat.demande} --objet ${objetDemande} --avis ${entreGuillemets(avisArbitre)} --dossier ${entreGuillemets(entree)}${o["--correspondance"] ? ` --correspondance ${entreGuillemets(resolve(o["--correspondance"]))}` : ""}${annexe ? ` --annexe ${entreGuillemets(annexe.depot)} --commit ${annexe.commit}` : ""}`,
   arbitrage: fichierArbitrage, confrontation: fichierConfrontation, demande: etat.demande,
   consigne: "après l'arbitrage seulement : Claude écrit le fichier d'arbitrage à l'emplacement donné (format : references/lanceur.md, journal d'arbitrage), puis joue cette commande ; la demande y est déjà, inutile de la recopier",
 } : null;
@@ -829,7 +846,11 @@ if (geste === "relire" && sceauClaude && arbitrables.length) {
   arbitrer = aboutie
     ? { verdict: jc.verdict, ...(jc.motif ? { motif: masquerTiers(jc.motif) } : {}), tableau: tableauArbitrage, details: detailsArbitrage, fichier_arbitrage: fichierArbitrage, confrontation: sortieConfrontation,
       commande_clore: `node ${entreGuillemets(TRIO_JS)} clore --travail ${entreGuillemets(travail)}`,
-      consigne: "Claude arbitre sur le tableau et le détail (retenu ou écarté, preuve relue à la source), écrit le fichier d'arbitrage (format : references/lanceur.md, journal d'arbitrage ; `livraison` facultatif ; lot 2a : un groupe écarté porte sa `preuve`, 15 caractères au moins sans emplacement entre chevrons, un grave d'un tiers écarté ou déclassé porte `remonte`, et `rejoint: <n>` fond le même défaut vu sous 2 titres), puis joue commande_clore, qui rend la révélation" }
+      // TF-3314 (C12) : l'arbitre neuf, dû dès qu'un groupe est grave ou majeur ; un agent de lecture seule, sans le fil de la session, que la session lance sur la phrase.
+      arbitre: jc.arbitre && jc.arbitre.du
+        ? { du: true, groupes: jc.arbitre.groupes, consigne: consigneArbitre, avis: avisArbitre, agent: "relecteur", phrase: `Lis en entier ${consigneArbitre} et suis-la : juge chaque constat à la source, puis rends ton avis dans un seul bloc json, à la fin de ta réponse.` }
+        : { du: false, motif: "aucun groupe grave ni majeur : l'arbitre neuf n'est pas dû, la demande se clôt sans lui" },
+      consigne: "Si arbitre.du, la session lance d'abord l'arbitre neuf (un agent arbitre.agent, sans le fil, sur arbitre.phrase) et enregistre sa réponse telle quelle dans arbitre.avis. Claude arbitre sur le tableau et le détail (retenu ou écarté, preuve relue à la source), écrit le fichier d'arbitrage (format : references/lanceur.md, journal d'arbitrage ; `livraison` facultatif ; lot 2a : un groupe écarté porte sa `preuve`, 15 caractères au moins sans emplacement entre chevrons, un grave d'un tiers écarté ou déclassé porte `remonte`, et `rejoint: <n>` fond le même défaut vu sous 2 titres), puis joue commande_clore, qui rend la révélation. TF-3314 : un groupe grave ou majeur retenu porte aussi sa `preuve`, une décision contraire à l'avis son `desaccord` ; à défaut de l'avis dû, commande_clore --sans-arbitre \"<motif>\" dit pourquoi" }
     : { verdict: jc && typeof jc.verdict === "string" ? jc.verdict : "ECHEC", motif: masquerTiers(`la confrontation enchaînée n'a pas abouti (code ${rc.status}${rc.error ? `, ${rc.error.code || rc.error.message}` : ""}${jc && jc.message ? ` : ${jc.message}` : ""}) : le verdict des agents tient ; la commande de confrontation de consigne la rejoue`) };
 }
 // TF-3253 : l'annexe dans la sortie, le commit d'abord (« sans --commit, HEAD, écrit dans la sortie »), puis les comptes du premier lanceur qui l'a

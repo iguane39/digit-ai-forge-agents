@@ -502,7 +502,13 @@ const CONF6 = join(lotT6, "confrontation.json");
 const conf6 = lancer(CONFRONTER, ["--claude", CL6, "--codex", CX6, "--antigravity", AG6, "--dossier", E, "--sortie", CONF6]);
 const ENV6 = { FORGE_UTILISATEUR_DIR: join(lotT6, "poste"), AGENT_TIERS_JOURNAL: "" };
 const journal6 = () => { const f = join(ENV6.FORGE_UTILISATEUR_DIR, "agents-tiers-arbitrage.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []; };
-const clore6 = (arbitrage, env = {}) => lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-${++n}.json`, arbitrage), "--confrontation", CONF6], { ...ENV6, ...env });
+// TF-3314 (levier L3, C14 et C15) : depuis l'arbitre neuf, un groupe grave ou majeur retenu porte sa preuve, et une clôture où l'arbitre est dû porte son avis ou la
+// dérogation dite. Les cas écrits avant ne jugent ni l'un ni l'autre : `prouve` donne une preuve à chaque groupe retenu qui n'en a pas, SANS_ARBITRE la dérogation, la
+// règle de transition des demandes ouvertes avant le changement. Les règles neuves ont leurs cas propres, en fin de recette.
+const PREUVE_RETENU = "relu à la source, à la ligne citée : le défaut y est";
+const prouve = (a) => (a && Array.isArray(a.groupes) ? { ...a, groupes: a.groupes.map((g) => (g && /^retenu$/i.test(String(g.decision || "")) && g.rejoint === undefined && g.preuve === undefined ? { ...g, preuve: PREUVE_RETENU } : g)) } : a);
+const SANS_ARBITRE = ["--sans-arbitre", "cas de recette écrit avant l'arbitre neuf : la dérogation de transition"];
+const clore6 = (arbitrage, env = {}) => lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-${++n}.json`, prouve(arbitrage)), "--confrontation", CONF6, ...SANS_ARBITRE], { ...ENV6, ...env });
 check("T6 ROUGE→VERT : confronter.mjs --clore écrit UNE ligne par demande dans le journal d'arbitrage — retenus, écartés, propres à chaque membre, gravité recomptée, constats de l'annexe — sans chemin, contenu ni nom de personne", () => {
   ok(conf6.code === 0 && conf6.j.constats.length === 3, `confrontation de départ : exit ${conf6.code} ${JSON.stringify(conf6.j.constats)}`);
   const num = (g) => conf6.j.constats.find((c) => c.gravite === g).n;
@@ -559,7 +565,7 @@ check("T6 ROUGE : un arbitrage qui laisse un groupe sans décision, nomme un gro
 // sans que Claude recopie l'identifiant dans son fichier d'arbitrage, au journal des gestes qui porte la même demande.
 check("R5 ROUGE→VERT : --clore --demande <id> inscrit la demande dans la ligne du journal quand l'arbitrage n'en porte pas ; la même demande dans l'arbitrage passe ; une autre demande, ou un identifiant invalide, refuse en code 2 sans rien écrire ; sans --demande, l'arbitrage seul décide", () => {
   const tout = (plus = {}) => ({ ...plus, groupes: conf6.j.constats.map((c) => ({ n: c.n, decision: "retenu" })) });
-  const avec = (arbitrage, demande) => lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-${++n}.json`, arbitrage), "--confrontation", CONF6, ...(demande === undefined ? [] : ["--demande", demande])], ENV6);
+  const avec = (arbitrage, demande) => lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-${++n}.json`, prouve(arbitrage)), "--confrontation", CONF6, ...(demande === undefined ? [] : ["--demande", demande]), ...SANS_ARBITRE], ENV6);
   const avant = journal6().length;
   const a = avec(tout(), "a1b2c3d4e5f6");
   ok(a.code === 0 && a.j.verdict === "PASS" && a.j.ligne.demande === "a1b2c3d4e5f6" && journal6().length === avant + 1 && journal6()[avant].demande === "a1b2c3d4e5f6", `--demande seul : exit ${a.code} ${a.brut.slice(0, 300)}`);
@@ -580,7 +586,7 @@ check("R5 ROUGE→VERT : --clore --demande <id> inscrit la demande dans la ligne
 check("STR-1 et STR-4 ROUGE→VERT : --clore --objet inscrit l'objet ; la livraison se recopie ; tiers compte les groupes vus par un tiers au moins, tiers_seuls ceux sans Claude ; un objet inconnu ou contraire, une livraison mal formée refusent en code 2 sans rien écrire", () => {
   const num = (g) => conf6.j.constats.find((c) => c.gravite === g).n;
   const arbitrage = (plus = {}) => ({ groupes: [{ n: num("grave"), decision: "retenu", gravite: "grave" }, { n: num("majeur"), decision: "écarté", gravite: "grave", preuve: "seul.md:5 relu : la ligne ne porte pas le défaut" }, { n: num("mineur"), decision: "retenu", gravite: "majeur", annexe: true }], ...plus });
-  const clore = (a, plus = []) => lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-${++n}.json`, a), "--confrontation", CONF6, ...plus], ENV6);
+  const clore = (a, plus = []) => lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-${++n}.json`, prouve(a)), "--confrontation", CONF6, ...plus, ...SANS_ARBITRE], ENV6);
   const avant = journal6().length;
   const r = clore(arbitrage({ livraison: { constats_appliques: 1, oracle: "oracle-synthese", verdict: "PASS" } }), ["--objet", "porteur"]);
   const l = r.j.ligne || {};
@@ -610,7 +616,7 @@ check("T6 : AGENT_TIERS_JOURNAL=0 coupe le journal d'arbitrage comme celui des g
 // Un journal à part (poste-2a) : les comptes des cas T6 ne bougent pas.
 const ENV2A = { FORGE_UTILISATEUR_DIR: join(lotT6, "poste-2a"), AGENT_TIERS_JOURNAL: "" };
 const journal2a = () => { const f = join(ENV2A.FORGE_UTILISATEUR_DIR, "agents-tiers-arbitrage.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []; };
-const clore2a = (arbitrage, env = {}) => lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-2a-${++n}.json`, arbitrage), "--confrontation", CONF6], { ...ENV2A, ...env });
+const clore2a = (arbitrage, env = {}) => lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-2a-${++n}.json`, prouve(arbitrage)), "--confrontation", CONF6, ...SANS_ARBITRE], { ...ENV2A, ...env });
 const n2a = (g) => conf6.j.constats.find((c) => c.gravite === g).n;
 check("Changement 1 (STR-4) ROUGE→VERT : rejoint <n> fond le même défaut vu sous 2 titres ; le groupe fondu hérite des sources et de l'annexe de l'autre, un membre n'y compte qu'une fois ; la sortie rend les groupes retenus après fusion avec leurs sources", () => {
   const [G, M, m] = [n2a("grave"), n2a("majeur"), n2a("mineur")];
@@ -683,11 +689,11 @@ check("Changement 3 (STR-3) ROUGE→VERT : la même clôture rejouée (même dem
 });
 check("Changement 3 (STR-3) ROUGE→VERT : un journal d'arbitrage inaccessible rend FAIL (code 1), relançable, sans ligne ni groupes ; la même commande rejouée une fois le journal accessible écrit sa ligne", () => {
   const fichier = ecrire(lotT6, "pas-un-dossier-2a", "x");
-  const f = ecrire(lotT6, `arbitrage-2a-${++n}.json`, { demande: "f7a7b7c7d7e7", groupes: conf6.j.constats.map((c) => ({ n: c.n, decision: "retenu" })) });
-  const ko = lancer(CONFRONTER, ["--clore", f, "--confrontation", CONF6], { FORGE_UTILISATEUR_DIR: fichier, AGENT_TIERS_JOURNAL: "" });
+  const f = ecrire(lotT6, `arbitrage-2a-${++n}.json`, prouve({ demande: "f7a7b7c7d7e7", groupes: conf6.j.constats.map((c) => ({ n: c.n, decision: "retenu" })) }));
+  const ko = lancer(CONFRONTER, ["--clore", f, "--confrontation", CONF6, ...SANS_ARBITRE], { FORGE_UTILISATEUR_DIR: fichier, AGENT_TIERS_JOURNAL: "" });
   ok(ko.code === 1 && ko.j.verdict === "FAIL" && /inaccessible/.test(ko.j.message || "") && /rejoue/.test(ko.j.message || "") && !("ligne" in ko.j) && !("groupes_retenus" in ko.j), `journal inaccessible : exit ${ko.code} ${ko.brut.slice(0, 300)}`);
   const avant = journal2a().length;
-  const bon = lancer(CONFRONTER, ["--clore", f, "--confrontation", CONF6], ENV2A);
+  const bon = lancer(CONFRONTER, ["--clore", f, "--confrontation", CONF6, ...SANS_ARBITRE], ENV2A);
   ok(bon.code === 0 && bon.j.verdict === "PASS" && journal2a().length === avant + 1, `rejouée : exit ${bon.code} ${bon.brut.slice(0, 200)}`);
 });
 check("Changement 4 (STR-1) ROUGE→VERT : --bilan ne compte pas une ligne de livraison (type livraison, écrite par trio.mjs livrer) parmi les lignes ignorées : elle se compte à part, et la clôture s'agrège comme avant", () => {
@@ -700,12 +706,147 @@ check("Changement 4 (STR-1) ROUGE→VERT : --bilan ne compte pas une ligne de li
   ok(b.code === 0 && b.j.lignes === 1 && b.j.ignorees === 0 && b.j.livraisons === 1 && b.j.par_geste.relire && b.j.par_geste.relire.demandes === 1, `bilan : exit ${b.code} ${b.brut.slice(0, 300)}`);
 });
 check("Changement 6 (STR-1, STR-3) ROUGE→VERT : --clore --objet non_dit (l'objet d'une demande lancée sans --objet, que trio.mjs clore passe) inscrit non_dit dans la ligne ; un objet inconnu reste refusé", () => {
-  const tout = { groupes: conf6.j.constats.map((c) => ({ n: c.n, decision: "retenu" })) };
-  const a = lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-2a-${++n}.json`, tout), "--confrontation", CONF6, "--objet", "non_dit"], ENV2A);
+  const tout = prouve({ groupes: conf6.j.constats.map((c) => ({ n: c.n, decision: "retenu" })) });
+  const a = lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-2a-${++n}.json`, tout), "--confrontation", CONF6, "--objet", "non_dit", ...SANS_ARBITRE], ENV2A);
   ok(a.code === 0 && a.j.ligne.objet === "non_dit", `--objet non_dit : exit ${a.code} ${a.brut.slice(0, 200)}`);
-  const b = lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-2a-${++n}.json`, { ...tout, objet: "non_dit" }), "--confrontation", CONF6], ENV2A);
+  const b = lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-2a-${++n}.json`, { ...tout, objet: "non_dit" }), "--confrontation", CONF6, ...SANS_ARBITRE], ENV2A);
   ok(b.code === 0 && b.j.ligne.objet === "non_dit", `objet non_dit dans l'arbitrage : exit ${b.code} ${b.brut.slice(0, 200)}`);
   ok(lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-2a-${++n}.json`, tout), "--confrontation", CONF6, "--objet", "autre"], ENV2A).code === 2, "un objet inconnu accepté");
+});
+
+// ——— TF-3314 (levier L3 de l'étude 20261222c du pilot, changements C12 à C16, STR-4) : l'arbitre neuf juge à l'aveugle les groupes graves et majeurs ———
+// Les sources des cas T6, confrontées de nouveau avec --consigne-arbitre : G1 grave vu par les 3, G2 majeur de Claude seul, G3 mineur de Codex seul. Un arbitrage déjà
+// écrit dans le dossier porte une décision envisagée : la consigne ne doit jamais la lire. Journal jetable à part (poste-arbitre) : les comptes des cas T6 ne bougent pas.
+const lotA = join(T, "arbitre-neuf"); mkdirSync(lotA);
+const CONF_A = join(lotA, "confrontation.json"), CONSIGNE_A = join(lotA, "consigne-arbitre.md");
+ecrire(lotA, "arbitrage.json", { groupes: [{ n: 1, decision: "écarté", preuve: "DECISION-ENVISAGEE-PAR-L-AUTEUR" }] });
+const confA = lancer(CONFRONTER, ["--claude", CL6, "--codex", CX6, "--antigravity", AG6, "--dossier", E, "--sortie", CONF_A, "--consigne-arbitre", CONSIGNE_A]);
+const consA = existsSync(CONSIGNE_A) ? readFileSync(CONSIGNE_A, "utf8") : "";
+const confAj = existsSync(CONF_A) ? JSON.parse(readFileSync(CONF_A, "utf8")) : { constats: [] };
+const nA = (g) => (confAj.constats.find((c) => c.gravite === g) || {}).n;
+const EMPREINTE_A = (/`([0-9a-f]{16})`/.exec(consA) || [])[1] || "absente";
+const ENVA = { FORGE_UTILISATEUR_DIR: join(lotA, "poste-arbitre"), AGENT_TIERS_JOURNAL: "", FAUX_JOURNAL: join(lotA, "appels.jsonl") };
+const journalA = () => { const f = join(ENVA.FORGE_UTILISATEUR_DIR, "agents-tiers-arbitrage.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []; };
+const PREUVE_G = "doc.md:3 relu : le JSON vide passe encore la garde", PREUVE_M = "seul.md:5 relu : la ligne ne porte pas ce défaut";
+const MOTIF_DEROGATION = "demande ouverte avant l'arbitre neuf, close par la règle de transition";
+const preuveA = (extrait = "ligne dix du document") => ({ fichier: "doc.md", ligne: 3, extrait });
+const avisA = (groupes, plus = {}) => ({ confrontation: EMPREINTE_A, groupes, ...plus });
+// L'avis tel que la session l'enregistre : le message de l'arbitre, son en-tête de provenance, puis un seul bloc json.
+const ecrireAvis = (avis) => ecrire(lotA, `avis-${++n}.md`, typeof avis === "string" ? avis : `Provenance : arbitre neuf (relecteur), aucune hypothèse non résolue.\n\n\`\`\`json\n${JSON.stringify(avis, null, 1)}\n\`\`\`\n`);
+const avecAvis = (avis) => ["--avis", ecrireAvis(avis), "--dossier", E];
+const cloreA = (arbitrage, plus = [], env = {}) => lancer(CONFRONTER, ["--clore", ecrire(lotA, `arbitrage-${++n}.json`, arbitrage), "--confrontation", CONF_A, ...plus], { ...ENVA, ...env });
+const AVIS_BON = () => avisA([{ n: nA("grave"), jugement: "fondé", preuve: preuveA(), raison: "la garde laisse passer le JSON vide" }, { n: nA("majeur"), jugement: "infondé", preuve: preuveA(), raison: "la source ne porte pas ce défaut" }]);
+const ARB_A = () => ({ groupes: [{ n: nA("grave"), decision: "retenu", preuve: PREUVE_G }, { n: nA("majeur"), decision: "écarté", preuve: PREUVE_M }, { n: nA("mineur"), decision: "retenu" }] });
+check("TF-3314 C12 ROUGE→VERT : --consigne-arbitre écrit la consigne de l'arbitre neuf : les groupes graves et majeurs sous leurs lettres, leurs extraits, les sources à relire, le format exact de l'avis et l'empreinte de la confrontation ; ni le groupe mineur, ni un nom de modèle, ni la correspondance des lettres, ni l'arbitrage déjà écrit", () => {
+  ok(confA.code === 0 && consA, `confrontation : exit ${confA.code} ${confA.brut.slice(0, 200)}`);
+  const [G, M, m] = [nA("grave"), nA("majeur"), nA("mineur")];
+  ok(new RegExp(`## Constat n° ${G} \\(grave\\)`).test(consA) && new RegExp(`## Constat n° ${M} \\(majeur\\)`).test(consA) && !new RegExp(`Constat n° ${m}\\b`).test(consA), `groupes de la consigne : ${(consA.match(/## Constat n° \d+ \(\S+\)/g) || []).join(", ")}`);
+  ok(consA.includes("ligne dix du document") && consA.includes("ligne cinq de seul") && !consA.includes("export function total"), "les extraits des groupes soumis manquent, ou celui du mineur y est");
+  ok(consA.includes(join(E, "doc.md")) && /seul\.md/.test(consA), "les sources à relire ne sont pas nommées");
+  ok(["fondé", "fondé, remède non établi", "infondé", "indécidable sur pièces"].every((x) => consA.includes(`"${x}"`)) && /```json/.test(consA) && /"preuve"/.test(consA) && /"extrait"/.test(consA), "le format de l'avis n'est pas donné");
+  ok(/^#### [ABC]$/m.test(consA) && !MODELE.test(consA) && !/revelation|"[ABC]"\s*:/.test(consA) && !consA.includes("DECISION-ENVISAGEE"), "la consigne trahit une source, la correspondance ou l'arbitrage déjà écrit");
+  ok(EMPREINTE_A !== "absente" && confA.j.arbitre && confA.j.arbitre.du === true && JSON.stringify(confA.j.arbitre.groupes) === JSON.stringify([G, M]) && confA.j.arbitre.consigne === CONSIGNE_A, `sortie : ${JSON.stringify(confA.j.arbitre)}`);
+  // Sans groupe grave ni majeur, la consigne dit que l'arbitre n'est pas dû.
+  const CLm = ecrire(lotA, "claude-mineurs.json", { propositions: [{ titre: "Le titre du document est trop court", gravite: "mineur", fichier: "doc.md", ligne: 1, extrait: "# Document" }] });
+  const CONSIGNE_m = join(lotA, "consigne-mineurs.md");
+  const sansDu = lancer(CONFRONTER, ["--claude", CLm, "--dossier", E, "--sortie", join(lotA, "confrontation-mineurs.json"), "--consigne-arbitre", CONSIGNE_m]);
+  ok(sansDu.code === 0 && sansDu.j.arbitre && sansDu.j.arbitre.du === false && existsSync(CONSIGNE_m) && /aucun constat grave ni majeur/i.test(readFileSync(CONSIGNE_m, "utf8")), `sans grave ni majeur : exit ${sansDu.code} ${JSON.stringify(sansDu.j.arbitre)}`);
+});
+check("TF-3314 C13 ROUGE→VERT : la clôture lit l'avis (message tel quel ou JSON nu), vérifie sa forme, que chaque groupe soumis y a son jugement, et chaque citation de preuve à la source par le contrôle des extraits du lanceur ; un avis malformé, d'une autre confrontation ou aux preuves introuvables est refusé avec son motif, rien d'écrit", () => {
+  const [G, M, m] = [nA("grave"), nA("majeur"), nA("mineur")];
+  const avant = journalA().length;
+  const P = preuveA();
+  const cas = {
+    "sans JSON": ["Je juge les 2 constats fondés.", /JSON|json/],
+    "deux blocs json": ["```json\n{}\n```\n\n```json\n{}\n```\n", /bloc/],
+    "autre confrontation": [avisA([{ n: G, jugement: "fondé", preuve: P }, { n: M, jugement: "fondé", preuve: P }], { confrontation: "0123456789abcdef" }), /autre confrontation/],
+    "jugement hors du jeu fermé": [avisA([{ n: G, jugement: "probable", preuve: P }, { n: M, jugement: "fondé", preuve: P }]), /jugement/],
+    "groupe soumis sans jugement": [avisA([{ n: G, jugement: "fondé", preuve: P }]), new RegExp(`n° ${M}`)],
+    "groupe non soumis": [avisA([{ n: G, jugement: "fondé", preuve: P }, { n: M, jugement: "fondé", preuve: P }, { n: m, jugement: "fondé", preuve: P }]), /soumis/],
+    "groupe jugé deux fois": [avisA([{ n: G, jugement: "fondé", preuve: P }, { n: G, jugement: "infondé", preuve: P }, { n: M, jugement: "fondé", preuve: P }]), /deux fois/],
+    "preuve sans citation": [avisA([{ n: G, jugement: "fondé", preuve: { fichier: "doc.md", ligne: 3 } }, { n: M, jugement: "fondé", preuve: P }]), /preuve/] };
+  for (const [nom, [avis, cause]] of Object.entries(cas)) { const r = cloreA(ARB_A(), avecAvis(avis)); ok(r.code === 2 && r.j.verdict === "REFUS" && /avis/.test(r.j.message || "") && cause.test(r.j.message || ""), `${nom} : exit ${r.code} ${r.brut.slice(0, 250)}`); }
+  // Le contrôle des extraits du lanceur (le faux de cette recette, réglé par FAUX_CTL) dit la preuve du 2e groupe introuvable, puis celle du 1er non vérifiable.
+  const introuvable = cloreA(ARB_A(), avecAvis(AVIS_BON()), { FAUX_CTL: JSON.stringify({ "avis-preuves.json": { introuvables: [{ chemin: "[1]", fichier: "doc.md", ligne: 3 }] } }) });
+  ok(introuvable.code === 2 && /introuvable/.test(introuvable.j.message || "") && new RegExp(`n° ${M}`).test(introuvable.j.message || ""), `preuve introuvable : exit ${introuvable.code} ${introuvable.brut.slice(0, 250)}`);
+  const nonVerifiable = cloreA(ARB_A(), avecAvis(AVIS_BON()), { FAUX_CTL: JSON.stringify({ "avis-preuves.json": { non_verifiables: [{ chemin: "[0]", motif: "extrait trop court pour se comparer" }] } }) });
+  ok(nonVerifiable.code === 2 && /non vérifiable/.test(nonVerifiable.j.message || "") && new RegExp(`n° ${G}`).test(nonVerifiable.j.message || ""), `preuve non vérifiable : exit ${nonVerifiable.code} ${nonVerifiable.brut.slice(0, 250)}`);
+  const sansDossier = cloreA(ARB_A(), ["--avis", ecrireAvis(AVIS_BON())]);
+  ok(sansDossier.code === 2 && /--dossier/.test(sansDossier.j.message || ""), `--avis sans --dossier : exit ${sansDossier.code} ${sansDossier.brut.slice(0, 200)}`);
+  ok(journalA().length === avant, `le journal a grandi malgré les refus : ${avant} → ${journalA().length}`);
+  // L'avis bien formé, aux preuves retrouvées : la clôture passe, la ligne compte l'avis et ses jugements ; les preuves ont été passées au contrôle des extraits, sur l'entrée.
+  const bon = cloreA(ARB_A(), avecAvis(AVIS_BON()));
+  const x = (bon.j.ligne || {}).arbitre || {};
+  ok(bon.code === 0 && bon.j.verdict === "PASS" && x.du === true && x.avis === true && x.groupes_dus === 2 && x.juges === 2 && x.desaccords === 0 && x.sans_arbitre === null
+    && JSON.stringify(x.jugements) === JSON.stringify({ fonde: 1, fonde_remede_non_etabli: 0, infonde: 1, indecidable: 0 }), `avis bien formé : exit ${bon.code} ${bon.brut.slice(0, 400)}`);
+  ok(appels(ENVA.FAUX_JOURNAL).some((c) => c.geste === "verifier-extraits" && /avis-preuves\.json$/.test(c.json || "") && c.dossier === E), "les preuves de l'avis n'ont pas été passées au contrôle des extraits, sur l'entrée");
+  const nu = cloreA(ARB_A(), ["--avis", ecrire(lotA, `avis-nu-${++n}.json`, AVIS_BON()), "--dossier", E]);
+  ok(nu.code === 0 && nu.j.ligne.arbitre.avis === true, `avis en JSON nu : exit ${nu.code} ${nu.brut.slice(0, 200)}`);
+});
+check("TF-3314 C14 ROUGE→VERT : dès qu'un groupe est grave ou majeur, l'arbitre est dû : sans avis ni dérogation, ou sur un avis absent, la clôture refuse (code 2, rien d'écrit) et nomme la consigne ; --sans-arbitre « motif » clôt et écrit le motif au journal ; un motif court, à chevrons, à chemin absolu ou trop long, un avis joint à une dérogation refusent ; sans groupe grave ni majeur, la clôture se fait sans arbitre", () => {
+  const avant = journalA().length;
+  const sans = cloreA(ARB_A());
+  ok(sans.code === 2 && /arbitre neuf est dû/.test(sans.j.message || "") && /consigne-arbitre/.test(sans.j.message || "") && /--sans-arbitre/.test(sans.j.message || ""), `sans avis : exit ${sans.code} ${sans.brut.slice(0, 300)}`);
+  const absent = cloreA(ARB_A(), ["--avis", join(lotA, "avis-absent.md"), "--dossier", E]);
+  ok(absent.code === 2 && /arbitre neuf est dû/.test(absent.j.message || "") && /avis-absent\.md/.test(absent.j.message || ""), `avis absent : exit ${absent.code} ${absent.brut.slice(0, 300)}`);
+  for (const [nom, motif] of [["court", "pas le temps"], ["à chevrons", "<motif de la dérogation à écrire>"], ["à chemin absolu", "voir C:\\travail\\notes.md pour le motif complet"], ["trop long", "x".repeat(301)]]) {
+    const r = cloreA(ARB_A(), ["--sans-arbitre", motif]);
+    ok(r.code === 2 && /--sans-arbitre/.test(r.j.message || ""), `motif ${nom} : exit ${r.code} ${r.brut.slice(0, 200)}`);
+  }
+  const deux = cloreA(ARB_A(), [...avecAvis(AVIS_BON()), "--sans-arbitre", MOTIF_DEROGATION]);
+  ok(deux.code === 2 && /--sans-arbitre/.test(deux.j.message || "") && /avis/.test(deux.j.message || ""), `avis et dérogation : exit ${deux.code} ${deux.brut.slice(0, 200)}`);
+  ok(journalA().length === avant, `le journal a grandi malgré les refus : ${avant} → ${journalA().length}`);
+  const d = cloreA(ARB_A(), ["--sans-arbitre", MOTIF_DEROGATION]), x = (d.j.ligne || {}).arbitre || {};
+  ok(d.code === 0 && x.du === true && x.avis === false && x.sans_arbitre === MOTIF_DEROGATION && journalA().length === avant + 1 && readFileSync(join(ENVA.FORGE_UTILISATEUR_DIR, "agents-tiers-arbitrage.jsonl"), "utf8").includes(MOTIF_DEROGATION), `dérogation : exit ${d.code} ${d.brut.slice(0, 300)}`);
+  // Une confrontation sans grave ni majeur se clôt sans avis ni dérogation ; une dérogation y est sans objet, ni écrite ni comptée.
+  const confM = JSON.parse(readFileSync(join(lotA, "confrontation-mineurs.json"), "utf8"));
+  const arbM = ecrire(lotA, `arbitrage-mineurs-${++n}.json`, { groupes: confM.constats.map((c) => ({ n: c.n, decision: "retenu" })) });
+  const k = lancer(CONFRONTER, ["--clore", arbM, "--confrontation", join(lotA, "confrontation-mineurs.json")], ENVA);
+  ok(k.code === 0 && k.j.ligne.arbitre.du === false && k.j.ligne.arbitre.sans_arbitre === null, `sans grave ni majeur : exit ${k.code} ${k.brut.slice(0, 300)}`);
+  const k2 = lancer(CONFRONTER, ["--clore", arbM, "--confrontation", join(lotA, "confrontation-mineurs.json"), "--sans-arbitre", MOTIF_DEROGATION], ENVA);
+  ok(k2.code === 0 && k2.j.ligne.arbitre.sans_arbitre === null && /sans objet/.test(k2.j.motif || ""), `dérogation sans objet : exit ${k2.code} ${k2.brut.slice(0, 300)}`);
+});
+check("TF-3314 C15 ROUGE→VERT : un groupe grave ou majeur, au tableau ou recompté, retenu sans preuve est refusé comme un écarté ; un mineur retenu sans preuve passe ; « fondé, remède non établi » exige le remède appliqué (remede) ou applique: false, que la sortie garde", () => {
+  const [G, M, m] = [nA("grave"), nA("majeur"), nA("mineur")];
+  const D = ["--sans-arbitre", MOTIF_DEROGATION];
+  const avant = journalA().length;
+  const cas = {
+    "grave retenu sans preuve": [{ n: G, decision: "retenu" }, { n: M, decision: "écarté", preuve: PREUVE_M }, { n: m, decision: "retenu" }],
+    "majeur déclassé en mineur et retenu sans preuve": [{ n: G, decision: "retenu", preuve: PREUVE_G }, { n: M, decision: "retenu", gravite: "mineur" }, { n: m, decision: "retenu" }],
+    "mineur recompté majeur et retenu sans preuve": [{ n: G, decision: "retenu", preuve: PREUVE_G }, { n: M, decision: "écarté", preuve: PREUVE_M }, { n: m, decision: "retenu", gravite: "majeur" }],
+    "preuve à chevrons": [{ n: G, decision: "retenu", preuve: "<fichier:ligne relu, ou la mesure rejouée>" }, { n: M, decision: "écarté", preuve: PREUVE_M }, { n: m, decision: "retenu" }] };
+  for (const [nom, groupes] of Object.entries(cas)) { const r = cloreA({ groupes }, D); ok(r.code === 2 && /retenu/.test(r.j.message || "") && /preuve/.test(r.j.message || ""), `${nom} : exit ${r.code} ${r.brut.slice(0, 250)}`); }
+  const bon = cloreA({ groupes: [{ n: G, decision: "retenu", preuve: PREUVE_G }, { n: M, decision: "retenu", preuve: "seul.md:5 relu : le défaut y est bien" }, { n: m, decision: "retenu" }] }, D);
+  ok(bon.code === 0 && bon.j.ligne.retenus === 3, `retenus prouvés, mineur sans preuve : exit ${bon.code} ${bon.brut.slice(0, 250)}`);
+  const avisR = avisA([{ n: G, jugement: "Fondé, remède non établi", preuve: preuveA() }, { n: M, jugement: "fondé", preuve: preuveA() }]);
+  const arbR = (plusG) => ({ groupes: [{ n: G, decision: "retenu", preuve: PREUVE_G, ...plusG }, { n: M, decision: "retenu", preuve: "seul.md:5 relu : le défaut y est bien" }, { n: m, decision: "retenu" }] });
+  const refus = { "sans remède ni applique": [{}, /remède non établi/], "remède trop court": [{ remede: "un test" }, /remede/], "remède et applique: false": [{ remede: "une garde stricte refuse le JSON vide", applique: false }, /applique/] };
+  for (const [nom, [plus, cause]] of Object.entries(refus)) { const r = cloreA(arbR(plus), avecAvis(avisR)); ok(r.code === 2 && cause.test(r.j.message || ""), `${nom} : exit ${r.code} ${r.brut.slice(0, 250)}`); }
+  const dit = cloreA(arbR({ remede: "une garde stricte refuse le JSON vide, et un test la juge" }), avecAvis(avisR));
+  ok(dit.code === 0 && JSON.stringify(dit.j.ligne.arbitre.remedes) === JSON.stringify({ dits: 1, sans_application: 0 }), `remède dit : exit ${dit.code} ${dit.brut.slice(0, 300)}`);
+  const sansAppl = cloreA(arbR({ applique: false }), avecAvis(avisR)), g = (sansAppl.j.groupes_retenus || []).find((x) => x.n === G) || {};
+  ok(sansAppl.code === 0 && JSON.stringify(sansAppl.j.ligne.arbitre.remedes) === JSON.stringify({ dits: 0, sans_application: 1 }) && g.applique === false, `retenu sans application : exit ${sansAppl.code} ${sansAppl.brut.slice(0, 300)}`);
+  ok(journalA().length === avant + 3, `${journalA().length - avant} ligne(s) écrite(s), 3 attendues`);
+});
+check("TF-3314 C16 ROUGE→VERT : retenir un « infondé » ou écarter un « fondé » exige un desaccord motivé, écrit au journal et compté ; un grave écarté contre l'avis remonte (remonte: true) ; avant_avis compte les groupes dont l'avis a changé l'issue", () => {
+  const [G, M, m] = [nA("grave"), nA("majeur"), nA("mineur")];
+  const avant = journalA().length;
+  const avis = avisA([{ n: G, jugement: "fondé", preuve: preuveA() }, { n: M, jugement: "infondé", preuve: preuveA() }]);
+  const MOTIF_G = "doc.md:3 relu deux fois : la garde refuse déjà le JSON vide, l'avis lit une autre version";
+  const MOTIF_M = "seul.md:5 relu : le défaut y est, la citation de l'arbitre vise une autre ligne";
+  const cas = {
+    "infondé retenu sans motif": [[{ n: G, decision: "retenu", preuve: PREUVE_G }, { n: M, decision: "retenu", preuve: PREUVE_M }, { n: m, decision: "retenu" }], /infondé/],
+    "fondé écarté sans motif": [[{ n: G, decision: "écarté", preuve: PREUVE_G, remonte: true }, { n: M, decision: "écarté", preuve: PREUVE_M }, { n: m, decision: "retenu" }], /fondé/],
+    "grave écarté contre l'avis sans remontée": [[{ n: G, decision: "écarté", preuve: PREUVE_G, remonte: false, desaccord: MOTIF_G }, { n: M, decision: "écarté", preuve: PREUVE_M }, { n: m, decision: "retenu" }], /remonte: true/],
+    "motif à chevrons": [[{ n: G, decision: "retenu", preuve: PREUVE_G }, { n: M, decision: "retenu", preuve: PREUVE_M, desaccord: "<le motif du désaccord>" }, { n: m, decision: "retenu" }], /desaccord/],
+    "desaccord sur le groupe qui rejoint": [[{ n: G, decision: "retenu", preuve: PREUVE_G }, { n: M, decision: "écarté", preuve: PREUVE_M }, { n: m, rejoint: G, desaccord: MOTIF_G }], /groupe rejoint/] };
+  for (const [nom, [groupes, cause]] of Object.entries(cas)) { const r = cloreA({ groupes }, avecAvis(avis)); ok(r.code === 2 && cause.test(r.j.message || ""), `${nom} : exit ${r.code} ${r.brut.slice(0, 250)}`); }
+  ok(journalA().length === avant, `le journal a grandi malgré les refus : ${avant} → ${journalA().length}`);
+  const v = cloreA({ groupes: [{ n: G, decision: "écarté", preuve: PREUVE_G, remonte: true, desaccord: MOTIF_G, avant_avis: "écarté" }, { n: M, decision: "retenu", preuve: PREUVE_M, desaccord: MOTIF_M, avant_avis: "écarté" }, { n: m, decision: "retenu" }] }, avecAvis(avis));
+  const l = v.j.ligne || {}, a = l.arbitre || {};
+  ok(v.code === 0 && a.desaccords === 2 && a.juges === 2 && a.graves_contre_avis === 1 && a.avant_avis === 2 && a.issue_changee === 1 && l.graves_remontes === 1, `désaccords motivés : exit ${v.code} ${v.brut.slice(0, 400)}`);
+  ok(JSON.stringify((a.motifs_desaccord || []).map((x) => [x.n, x.jugement, x.decision, x.motif])) === JSON.stringify([[G, "fonde", "ecarte", MOTIF_G], [M, "infonde", "retenu", MOTIF_M]]), `motifs : ${JSON.stringify(a.motifs_desaccord)}`);
+  ok(readFileSync(join(ENVA.FORGE_UTILISATEUR_DIR, "agents-tiers-arbitrage.jsonl"), "utf8").includes(MOTIF_M), "le motif du désaccord n'est pas écrit au journal");
 });
 
 rmSync(T, { recursive: true, force: true });

@@ -145,7 +145,7 @@
       "effet": "Claude arbitre sans écarter sans preuve les constats des tiers, en particulier sur ses propres livrables.",
       "manque": "Le masquage vise une préférence entre Codex et Gemini ; le biais de l'auteur qui arbitre les critiques de son propre travail n'était pas mesuré.",
       "indicateur": {
-        "formule": "ecarts_sans_preuve = constats des tiers écartés sans preuve ÷ constats des tiers écartés (cible 0) ; graves_remontes = graves des tiers écartés et remontés au porteur ÷ graves des tiers écartés",
+        "formule": "ecarts_sans_preuve = constats des tiers écartés sans preuve ÷ constats des tiers écartés (cible 0) ; graves_remontes = graves des tiers écartés et remontés au porteur ÷ graves des tiers écartés ; desaccords_arbitre = groupes jugés par l'arbitre neuf et décidés contre son avis, chacun motivé ÷ groupes jugés ; arbitre_change_issue = groupes jugés dont la décision a changé après l'avis ÷ groupes jugés qui disent la décision d'avant ; sans_arbitre = demandes closes sans avis, par dérogation dite ÷ demandes où l'arbitre était dû",
         "numerateur": "constats des tiers écartés sans preuve écrite",
         "denominateur": "constats des tiers écartés",
         "source": "trio.mjs bilan (journal d'arbitrage, champ preuve de chaque écart)"
@@ -253,9 +253,9 @@
     {
       "id": "TAC-4",
       "strategie": "STR-4",
-      "moyen": "Réponse de Claude scellée avant lecture des tiers, confrontation à étiquettes, part des constats des tiers écartés mesurée, grave écarté remonté au porteur.",
-      "alternative_ecartee": "Un arbitre Claude neuf, distinct de l'auteur du livrable : enlève le biais de l'auteur, mais coûte un agent de plus par demande ; à éprouver sur les graves disputés.",
-      "justification": "Un juge Claude notait seul Claude face aux 2 autres modèles (biais relevé par Gemini le 05/12/2026). Le biais de l'auteur qui arbitre les critiques de son propre livrable se mesure par ecarts_sans_preuve.",
+      "moyen": "Réponse de Claude scellée avant lecture des tiers, confrontation à étiquettes, part des constats des tiers écartés mesurée, grave écarté remonté au porteur ; un arbitre Claude neuf, sans le fil de la session, juge à l'aveugle les groupes graves et majeurs, et une preuve relue à la source est exigée pour retenir comme pour écarter.",
+      "alternative_ecartee": "L'auteur arbitre seul les objections à son texte : un agent de moins par demande, mais il retenait 32 groupes sur 33 et 8 de ses constats sur 8 à la relecture close du 20/12/2026, sans preuve exigée pour retenir.",
+      "justification": "Un juge Claude notait seul Claude face aux 2 autres modèles (biais relevé par Gemini le 05/12/2026). Le biais de l'auteur qui arbitre les critiques de son propre livrable se mesure par ecarts_sans_preuve. À l'essai du 22/12/2026, un arbitre neuf a jugé 10 constats disputés en 146 s et changé 3 décisions de l'auteur (étude 20261222c du pilot, levier L3).",
       "source": "references/historique.md",
       "statut_justification": "sourcée",
       "exigences": [],
@@ -274,6 +274,11 @@
           "id": "OP-13",
           "type": "composant",
           "libelle": "fichier d'arbitrage : rejoint, preuve d'écart, remonte d'un grave des tiers"
+        },
+        {
+          "id": "OP-14",
+          "type": "composant",
+          "libelle": "arbitre neuf (TF-3314) : consigne écrite par confronter.mjs --consigne-arbitre, avis contrôlé à la source par trio.mjs clore, désaccord motivé, dérogation dite --sans-arbitre"
         }
       ]
     },

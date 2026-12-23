@@ -38,6 +38,9 @@
  *     lot 1 du challenge ISTO (1.20.0) : --objet (porteur, challenge, banc, recette), que `trio.mjs clore` lit dans trio-etat.json, l'inscrit de même ;
  *   node confronter.mjs --bilan   (T6) ce journal agrégé par geste puis par membre ; lot 2a : une ligne de livraison (`type: "livraison"`, écrite par trio.mjs livrer) se compte
  *     à part (`livraisons`), jamais parmi les lignes ignorées. Format du fichier d'arbitrage : voir plus bas, `ligneArbitrage`.
+ *   TF-3314 (levier L3 de l'étude 20261222c du pilot, C12 à C16, STR-4) : --consigne-arbitre <f.md> écrit, après la confrontation, la consigne de l'arbitre neuf
+ *     (consigneArbitreMarkdown) ; --clore lit son avis, --avis <f> --dossier <entrée> [--correspondance <table>] [--annexe <dépôt> --commit <sha>], ou la dérogation
+ *     --sans-arbitre <motif> (jugerAvis, principalArbitrage, arbitrer).
  *   TRIO_LANCEUR_JS (recettes seulement) : un faux lanceur à la place d'agent-tiers.mjs ; AGENT_TIERS_RENDER_PAGE : un faux rendu.
  * T4 (revue 20261217a) : rien de ce que Claude lit avant l'arbitrage ne nomme un modèle : le titre et le lieu de chaque constat passent par `masquer` dans le tableau et
  *   la sortie standard comme dans le détail anonyme (Codex, GPT, Gemini, Antigravity, Claude et les identifiants de references/modeles-tiers.json, en entier) ; `masquerTiers`
@@ -528,6 +531,10 @@ function principalVariantes(opt, refus) {
  * - `--clore` (changement 3) ne double pas la ligne d'une même clôture (même demande, même empreinte de la confrontation, `empreinte_confrontation`) : il rend la ligne
  *   déjà écrite (`deja_close`) ; un journal inaccessible rend FAIL (code 1), rien d'écrit, la clôture se rejoue telle quelle. La sortie standard porte les groupes
  *   retenus après fusion, avec leurs sources (`groupes_retenus`), que `trio.mjs clore` garde dans trio-etat.json ; le journal n'en porte que les comptes.
+ * TF-3314 (C14 à C16, STR-4) : l'arbitre neuf est dû dès qu'un groupe est grave ou majeur au tableau ; sans avis, la dérogation dite (--sans-arbitre). Un groupe grave ou
+ *   majeur, au tableau ou recompté, retenu exige sa `preuve` comme un écarté. Sur le groupe qui décide : `desaccord` (motif écrit au journal) quand la décision contredit
+ *   l'avis, `remede` ou `applique: false` sous « fondé, remède non établi », `avant_avis` (retenu ou écarté, la décision écrite avant de lire l'avis). La ligne porte
+ *   `arbitre` {du, groupes_dus, avis, sans_arbitre, jugements, juges, desaccords, motifs_desaccord, avant_avis, issue_changee, remedes, graves_contre_avis}.
  */
 const GESTES_JOURNAL = ["relire", "concevoir", "image", "transcrire"];
 const dossierUtilisateur = () => process.env.FORGE_UTILISATEUR_DIR || join(homedir(), ".digit-ai");
@@ -560,14 +567,140 @@ const EMPLACEMENT_CHEVRONS = /<[^<>\r\n]+>/;
 const decisionNormale = (d) => String(d ?? "").toLowerCase().normalize("NFD").replace(DIACRITIQUES, "");
 const plusGrave = (liste) => liste.filter((g) => g in ORDRE_GRAVITE).sort((x, y) => ORDRE_GRAVITE[x] - ORDRE_GRAVITE[y])[0] || null;
 
-/** La ligne du journal d'arbitrage d'après le fichier d'arbitrage et la confrontation ; lève une Error dont le message dit le défaut. */
-export function ligneArbitrage(arbitrage, confrontation) { return arbitrer(arbitrage, confrontation).ligne; }
+// TF-3314 (levier L3 de l'étude 20261222c du pilot, C12 à C16, STR-4). Le fait : à la relecture close du 20/12/2026, l'auteur a retenu 32 groupes sur 33, et 8 sur 8 de ses
+// propres constats ; un arbitre Claude neuf, sans le fil de la session, a changé 3 de ses décisions sur 10 constats disputés (essai du 22/12/2026). L'arbitre neuf juge à
+// l'aveugle les groupes graves et majeurs, dans un jeu fermé de 4 jugements ; la ligne compte chacun sous sa clé.
+export const JUGEMENTS = ["fondé", "fondé, remède non établi", "infondé", "indécidable sur pièces"];
+const CLES_JUGEMENT = ["fonde", "fonde_remede_non_etabli", "infonde", "indecidable"];
+const jugementNormal = (j) => decisionNormale(j).replace(/\s+/g, " ").replace(/\s*,\s*/g, ", ").trim();
+const CLE_JUGEMENT = new Map(JUGEMENTS.map((j, i) => [jugementNormal(j), CLES_JUGEMENT[i]]));
+const LIBELLE_JUGEMENT = Object.fromEntries(CLES_JUGEMENT.map((k, i) => [k, JUGEMENTS[i]]));
+export const GRAVITES_ARBITRE = ["grave", "majeur"];
+export const MOTIF_MAX = 300;
+/** Les groupes que l'arbitre neuf juge : ceux de la confrontation dont la gravité au tableau est grave ou majeur, sous leur numéro du tableau. */
+export const groupesDus = (confrontation) => (confrontation && Array.isArray(confrontation.constats) ? confrontation.constats.filter((c) => c && GRAVITES_ARBITRE.includes(c.gravite)).map((c) => c.n) : []);
+/** L'empreinte d'une confrontation, SHA-256 de son fichier sur 16 caractères : la clôture la garde, la consigne de l'arbitre la porte, son avis la recopie. */
+export const empreinteConfrontation = (fichier) => createHash("sha256").update(readFileSync(fichier)).digest("hex").slice(0, 16);
+const preuveValide = (p) => typeof p === "string" && [...p.trim()].length >= PREUVE_MIN && !EMPLACEMENT_CHEVRONS.test(p);
+const CHEMIN_ABSOLU = /(^|[\s(«"'])([A-Za-z]:[\\/]|\\\\|\/[^\s/]+\/)/;
+const motifNormal = (m) => String(m).replace(/\s+/g, " ").trim();
+/** Le défaut d'un motif que le journal garde (dérogation, désaccord), ou null : de PREUVE_MIN à MOTIF_MAX caractères, sans emplacement entre chevrons ni chemin absolu. */
+const defautMotif = (m) => {
+  const t = typeof m === "string" ? motifNormal(m) : "";
+  if ([...t].length < PREUVE_MIN) return `un motif de ${PREUVE_MIN} caractères au moins est attendu`;
+  if ([...t].length > MOTIF_MAX) return `le motif dépasse ${MOTIF_MAX} caractères`;
+  if (EMPLACEMENT_CHEVRONS.test(t)) return "le motif garde un emplacement entre chevrons (<…>)";
+  return CHEMIN_ABSOLU.test(t) ? "le motif porte un chemin absolu, que le journal ne garde jamais" : null;
+};
+
+/**
+ * C13 : l'avis tel que la session l'enregistre, un objet JSON ou le message de l'arbitre tel quel (en-tête de provenance compris) qui porte UN bloc ```json. Rend { avis }
+ * ou { motif }. Exportée pour le banc du Trio, qui lit l'avis par elle.
+ */
+export function lireAvisArbitre(texte) {
+  const t = String(texte ?? ""), brut = (t.charCodeAt(0) === 0xfeff ? t.slice(1) : t).trim();
+  const objet = (s) => { try { const j = JSON.parse(s); return j !== null && typeof j === "object" && !Array.isArray(j) ? j : null; } catch { return null; } };
+  const entier = objet(brut);
+  if (entier) return { avis: entier };
+  const blocs = [...brut.matchAll(/```json[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```/gi)].map((m) => m[1]);
+  if (blocs.length > 1) return { motif: `l'avis porte ${blocs.length} blocs json : un seul est attendu, celui que l'arbitre rend` };
+  if (!blocs.length) return { motif: "l'avis n'est ni un objet JSON ni un message qui porte un bloc ```json" };
+  const j = objet(blocs[0].trim());
+  return j ? { avis: j } : { motif: "le bloc json de l'avis n'est pas un objet JSON lisible" };
+}
+
+/**
+ * C13 : l'avis jugé contre la confrontation : son empreinte (`confrontation`), puis pour chaque groupe soumis un jugement du jeu fermé et une preuve { fichier, ligne,
+ * extrait } ; aucun groupe hors des soumis, aucun deux fois. Rend une Map n → { n, jugement (clé), preuve } dans l'ordre de l'avis, ou lève une Error qui dit le défaut.
+ * La citation se vérifie à part, par le contrôle des extraits du lanceur (principalArbitrage). `raison` se lit sans être exigée.
+ */
+export function jugerAvis(avis, confrontation, empreinte) {
+  if (!avis || typeof avis !== "object" || Array.isArray(avis) || !Array.isArray(avis.groupes)) throw new Error("avis : un objet { confrontation, groupes: [{ n, jugement, preuve: { fichier, ligne, extrait } }] } est attendu");
+  if (avis.confrontation !== empreinte) throw new Error(`avis : il porte une autre confrontation (${typeof avis.confrontation === "string" ? avis.confrontation.slice(0, 16) : "aucune"} ; celle-ci a l'empreinte ${empreinte}) : un avis se lit sur la confrontation de sa consigne, la session relance l'arbitre sur la consigne de celle-ci`);
+  const dus = groupesDus(confrontation), juges = new Map();
+  for (const g of avis.groupes) {
+    const n = g && typeof g === "object" ? g.n : undefined;
+    if (!Number.isInteger(n)) throw new Error("avis : chaque groupe porte son numéro n, celui du tableau");
+    if (!dus.includes(n)) throw new Error(`avis : le groupe n° ${n} n'était pas soumis à l'arbitre (soumis : n° ${dus.join(", ") || "aucun"})`);
+    if (juges.has(n)) throw new Error(`avis : le groupe n° ${n} y est jugé deux fois`);
+    const cle = CLE_JUGEMENT.get(jugementNormal(g.jugement));
+    if (!cle) throw new Error(`avis, groupe n° ${n} : jugement « ${String(g.jugement ?? "").slice(0, 60)} » hors du jeu fermé (${JUGEMENTS.map((x) => `« ${x} »`).join(", ")})`);
+    const p = g.preuve;
+    const ligneLue = !!p && (Number.isInteger(p.ligne) ? p.ligne >= 1 : typeof p.ligne === "string" && /^L?\d+(\s*[-–]\s*L?\d+)?$/.test(p.ligne.trim()));
+    if (!p || typeof p !== "object" || typeof p.fichier !== "string" || !p.fichier.trim() || !ligneLue || typeof p.extrait !== "string" || !p.extrait.trim())
+      throw new Error(`avis, groupe n° ${n} : la preuve attend { fichier, ligne, extrait }, la citation exacte relue à la source`);
+    juges.set(n, { n, jugement: cle, preuve: { fichier: p.fichier.trim(), ligne: p.ligne, extrait: p.extrait } });
+  }
+  const manquants = dus.filter((k) => !juges.has(k));
+  if (manquants.length) throw new Error(`avis : le(s) groupe(s) n° ${manquants.join(", ")}, soumis à l'arbitre, n'y ont pas de jugement`);
+  return juges;
+}
+
+/** La table « nom d'emprunt => chemin lisible » du lanceur, lue comme il la lit (un objet JSON, ou une entrée par ligne) ; illisible, elle ne résout rien. */
+function tableCorrespondance(fichier) {
+  try {
+    const t0 = readFileSync(fichier, "utf8"), t = t0.charCodeAt(0) === 0xfeff ? t0.slice(1) : t0, norme = (s) => String(s).trim().replace(/\\/g, "/");
+    if (/^\s*\{/.test(t)) return Object.entries(JSON.parse(t)).filter(([, l]) => typeof l === "string").map(([a, l]) => [norme(a), norme(l)]);
+    return t.split(/\r?\n/).filter((x) => x.trim() && !x.trim().startsWith("#")).map((x) => /^(.*?)\s*(?:=>|\t)\s*(.+)$/.exec(x)).filter((m) => m && m[1].trim()).map((m) => [norme(m[1]), norme(m[2])]);
+  } catch { return []; }
+}
+
+/**
+ * C12 : la consigne de l'arbitre neuf, prête à donner telle quelle à un agent de lecture seule, sans le fil de la session. Les groupes graves et majeurs sous leurs
+ * lettres, et sous chaque lettre le titre, le lieu, l'extrait, la preuve et la proposition de la source, masqués comme le détail anonyme ; les sources à relire ; le
+ * format exact de l'avis ; l'empreinte de la confrontation, que l'avis recopie. Jamais l'auteur d'un constat (aucune correspondance des lettres) ni une décision : la
+ * fonction ne lit que la confrontation en mémoire, jamais un fichier d'arbitrage. Non jugé : une annexe dont l'arbre de travail a changé depuis le commit figé.
+ */
+export function consigneArbitreMarkdown({ groupes, etiquette, empreinte, dossier, annexe = null, correspondance = null }) {
+  const dus = groupes.map((g, i) => ({ g, n: i + 1 })).filter((x) => GRAVITES_ARBITRE.includes(x.g.gravite));
+  const titre = ["# Consigne de l'arbitre neuf", ""];
+  if (!dus.length) return [...titre, `Confrontation \`${empreinte}\` : aucun constat grave ni majeur. L'arbitre neuf n'est pas dû ; cette consigne ne se donne à aucun agent.`].join("\n");
+  const v = (s) => (s === null || s === undefined || String(s).trim() === "" ? "—" : masquer(String(s).replace(/\s+/g, " ").trim()));
+  const lieu = (m) => (m.fichier ? `${m.fichier}${m.ligne !== null ? `:${m.ligne}` : ""}` : null);
+  const table = correspondance ? tableCorrespondance(correspondance) : [];
+  // Où l'arbitre relit chaque fichier cité : dans l'entrée, sous le nom d'emprunt de la table de correspondance, ou dans l'annexe projet/ du dépôt au commit figé.
+  const ou = (cite) => {
+    const c = String(cite).trim().replace(/\\/g, "/").replace(/^(\.\/)+/, "");
+    if (existsSync(join(dossier, c))) return join(dossier, c);
+    const emprunt = table.find(([, l]) => l === c);
+    if (emprunt && existsSync(join(dossier, emprunt[0]))) return join(dossier, emprunt[0]);
+    if (annexe && c.startsWith(`${DOSSIER_ANNEXE}/`)) return `${join(annexe.depot, c.slice(DOSSIER_ANNEXE.length + 1))}, tel qu'au commit ${annexe.commit.slice(0, 12)} : la ligne citée est celle de ce commit`;
+    return "absent du dossier sous ce chemin : la preuve cite ce que tu trouves à la place, ou le jugement le dit";
+  };
+  const cites = [...new Set(dus.flatMap(({ g }) => g.membres.map((m) => m.fichier).filter(Boolean)))].sort();
+  const squelette = dus.map(({ n }, i) => `  { "n": ${n}, "jugement": "<l'un des 4>", "preuve": { "fichier": "<chemin cité>", "ligne": <numéro>, "extrait": "<citation exacte>" }, "raison": "<une ou deux phrases>" }${i < dus.length - 1 ? "," : ""}`);
+  const out = [...titre,
+    `Tu juges, à l'aveugle et sur pièces, ${dus.length} constat(s) grave(s) ou majeur(s) qu'une relecture a rendus. Des relecteurs les ont écrits chacun de son côté ; leurs lettres A, B, C ne disent pas qui ils sont, et tu ne cherches pas à le savoir. Ton avis précède toute décision sur ces constats.`, "",
+    "Pour chaque constat, relis la source à la ligne citée, puis juge le défaut et sa correction, jamais l'accord des relecteurs : un constat vu par 3 peut être infondé, un constat vu par un seul peut être fondé. Tu n'écris aucun fichier et tu ne lances aucune commande : tu rends ton avis dans ta réponse.", "",
+    `Confrontation : \`${empreinte}\`.`, "",
+    "## Les 4 jugements", "",
+    `- "${JUGEMENTS[0]}" : le défaut est à la source, et la correction proposée le corrige.`,
+    `- "${JUGEMENTS[1]}" : le défaut est à la source, mais rien n'établit que la correction proposée le corrige, ou aucune n'est proposée.`,
+    `- "${JUGEMENTS[2]}" : la source ne porte pas ce défaut (citation fausse, lecture erronée, règle mal appliquée).`,
+    `- "${JUGEMENTS[3]}" : les sources données ne suffisent pas à trancher.`, "",
+    "## La preuve", "",
+    "Chaque jugement porte une citation relue à la source : `fichier` (le chemin tel que la liste des sources le cite), `ligne` (la ligne relue) et `extrait` (copié tel quel de cette ligne, 15 caractères au moins ; « … » sépare 2 fragments qui se suivent). Chaque citation se vérifie à la clôture, à 2 lignes près : une seule citation introuvable fait refuser tout l'avis.", "",
+    "## Ce que tu rends", "",
+    "Un seul bloc json, à la fin de ta réponse, de cette forme exacte ; chaque constat ci-dessous y figure une fois, et `confrontation` se recopie telle quelle :", "",
+    "```json", "{", ` "confrontation": "${empreinte}",`, ' "groupes": [', ...squelette, " ]", "}", "```", "",
+    "## Les sources à relire", "", ...cites.map((f) => `- \`${v(f)}\` : ${ou(f)}`), "",
+    "## Les constats à juger", ""];
+  for (const { g, n } of dus) {
+    out.push(`### Constat n° ${n} (${g.gravite}) : ${v(g.titre)}`, "", `Lieu : ${v(g.lieu)}.`, "");
+    for (const m of [...g.membres].sort((a, b) => etiquette[a.source].localeCompare(etiquette[b.source])))
+      out.push(`#### ${etiquette[m.source]}`, "", `- Titre : ${v(m.titre)}`, `- Lieu : ${v(lieu(m))}`, `- Extrait : ${v(m.extrait)}`, `- Preuve : ${v(m.preuve)}`, `- Proposition : ${v(m.correction)}`, "");
+  }
+  return out.join("\n");
+}
+
+/** La ligne du journal d'arbitrage d'après le fichier d'arbitrage et la confrontation ; lève une Error dont le message dit le défaut. TF-3314 : `opts` porte l'avis jugé. */
+export function ligneArbitrage(arbitrage, confrontation, opts) { return arbitrer(arbitrage, confrontation, opts).ligne; }
 
 /**
  * Lot 2a du challenge ISTO : l'arbitrage jugé et compté. Rend { ligne, fondus } : `fondus`, les groupes après fusion ({ n, retenu, gravite (recomptée), declaree_tiers,
  * annexe, sources (membres du Trio), fusionnes (numéros des groupes qui l'ont rejoint) }), que la sortie de --clore rend pour ses seuls groupes retenus.
  */
-function arbitrer(arbitrage, confrontation) {
+function arbitrer(arbitrage, confrontation, { avis = null, sansArbitre = null, fichierAvis = null } = {}) {
   if (!arbitrage || typeof arbitrage !== "object" || !Array.isArray(arbitrage.groupes)) throw new Error("l'arbitrage attend { groupes: [{ n, decision, gravite?, annexe?, preuve?, remonte?, rejoint? }] }");
   const geste = arbitrage.geste === undefined ? "relire" : arbitrage.geste;
   if (!GESTES_JOURNAL.includes(geste)) throw new Error(`geste « ${geste} » inconnu (attendus : ${GESTES_JOURNAL.join(", ")})`);
@@ -597,7 +730,7 @@ function arbitrer(arbitrage, confrontation) {
     if (e.rejoint !== undefined && e.rejoint !== null) {
       if (!Number.isInteger(e.rejoint) || !parN.has(e.rejoint)) throw new Error(`groupe n° ${e.n} : rejoint ${JSON.stringify(e.rejoint)} ne désigne aucun groupe de la confrontation (${parN.size} groupe(s))`);
       if (e.rejoint === e.n) throw new Error(`groupe n° ${e.n} : rejoint ne désigne pas le groupe lui-même ; un groupe sans fusion se décide (retenu ou écarté)`);
-      for (const k of ["gravite", "preuve", "remonte"]) if (e[k] !== undefined && e[k] !== null && e[k] !== "") throw new Error(`groupe n° ${e.n} : ${k} se dit sur le groupe rejoint (n° ${e.rejoint}), pas sur celui qui le rejoint`);
+      for (const k of ["gravite", "preuve", "remonte", "desaccord", "remede", "applique", "avant_avis"]) if (e[k] !== undefined && e[k] !== null && e[k] !== "") throw new Error(`groupe n° ${e.n} : ${k} se dit sur le groupe rejoint (n° ${e.rejoint}), pas sur celui qui le rejoint`);
       rejoints.set(e.n, { vers: e.rejoint, decision: e.decision === undefined || e.decision === null || e.decision === "" ? null : decisionNormale(e.decision), annexe: e.annexe === true });
       continue;
     }
@@ -608,7 +741,12 @@ function arbitrer(arbitrage, confrontation) {
       const p = typeof e.preuve === "string" ? e.preuve.trim() : "";
       if ([...p].length < PREUVE_MIN || EMPLACEMENT_CHEVRONS.test(p)) throw new Error(`groupe n° ${e.n} : un groupe écarté exige une preuve d'au moins ${PREUVE_MIN} caractères, sans emplacement entre chevrons (<…>) : le fichier et la ligne relus, ou la mesure rejouée ; une balise HTML se cite sans ses chevrons`);
     }
-    entrees.set(e.n, { retenu: decision === "retenu", gravite: e.gravite === undefined || e.gravite === null || e.gravite === "" ? null : normaliserGravite(e.gravite), annexe: e.annexe === true, remonte: typeof e.remonte === "boolean" ? e.remonte : null });
+    // TF-3314 (C15, C16) : ce que le groupe qui décide dit de l'avis de l'arbitre ; preuve, desaccord et remede se jugent plus bas, quand la gravité ou l'avis les exige.
+    if (e.applique !== undefined && e.applique !== null && typeof e.applique !== "boolean") throw new Error(`groupe n° ${e.n} : applique attend true ou false`);
+    const avantAvis = e.avant_avis === undefined || e.avant_avis === null || e.avant_avis === "" ? null : decisionNormale(e.avant_avis);
+    if (avantAvis !== null && !["retenu", "ecarte"].includes(avantAvis)) throw new Error(`groupe n° ${e.n} : avant_avis « ${e.avant_avis} » inconnu (retenu ou écarté : la décision écrite avant de lire l'avis de l'arbitre)`);
+    entrees.set(e.n, { retenu: decision === "retenu", gravite: e.gravite === undefined || e.gravite === null || e.gravite === "" ? null : normaliserGravite(e.gravite), annexe: e.annexe === true, remonte: typeof e.remonte === "boolean" ? e.remonte : null,
+      preuve: typeof e.preuve === "string" ? e.preuve : null, desaccord: e.desaccord ?? null, remede: e.remede === undefined || e.remede === null || e.remede === "" ? null : e.remede, applique: typeof e.applique === "boolean" ? e.applique : null, avant_avis: avantAvis });
   }
   const manquants = [...parN.keys()].filter((n) => !vus.has(n));
   if (manquants.length) throw new Error(`l'arbitrage ne couvre pas le(s) groupe(s) n° ${manquants.join(", ")} de la confrontation : chaque groupe est retenu ou écarté`);
@@ -616,6 +754,12 @@ function arbitrer(arbitrage, confrontation) {
     if (rejoints.has(r.vers)) throw new Error(`groupe n° ${n} : il rejoint le n° ${r.vers}, qui en rejoint lui-même un autre ; une fusion ne se fait pas en chaîne, chaque groupe rejoint directement celui qui reste`);
     if (r.decision !== null && r.decision !== (entrees.get(r.vers).retenu ? "retenu" : "ecarte")) throw new Error(`groupe n° ${n} : sa decision contredit celle du groupe n° ${r.vers} qu'il rejoint ; un même défaut n'a qu'une décision`);
   }
+  // TF-3314 (C14) : l'arbitre neuf est dû dès qu'un groupe de la confrontation est grave ou majeur au tableau ; sans son avis, la clôture attend la dérogation dite.
+  const dus = groupesDus(confrontation), du = dus.length > 0;
+  if (du && !avis && sansArbitre === null) throw new Error(`l'arbitre neuf est dû : ${dus.length} groupe(s) grave(s) ou majeur(s) au tableau (n° ${dus.join(", ")})${fichierAvis ? `, et l'avis attendu est absent (${fichierAvis})` : ""} ; la session lance l'arbitre sur la consigne de la confrontation (consigne-arbitre.md du dossier de travail), enregistre sa réponse telle quelle (avis-arbitre.md), puis clôt ; sinon --sans-arbitre "<motif>" dit pourquoi elle s'en passe, et le journal le garde${confrontation.arbitre === undefined ? ". Cette confrontation n'a pas de consigne de l'arbitre (demande ouverte avant lui) : la dérogation dite est la règle de transition" : ""}`);
+  const arb = { juges: 0, motifs: [], avant_avis: 0, issue_changee: 0, remedes: { dits: 0, sans_application: 0 }, graves_contre_avis: 0 };
+  const jugements = Object.fromEntries(CLES_JUGEMENT.map((k) => [k, 0]));
+  if (du && avis) for (const x of avis.values()) jugements[x.jugement]++;
   // Les sources d'un groupe de la confrontation, en membres du Trio, et la gravité que ses tiers ont déclarée (`gravites` par étiquette ; absente d'une confrontation d'avant
   // le lot 2a : inconnue).
   const sourcesDe = (g) => (Array.isArray(g.sources) ? g.sources : []).map((l) => confrontation.revelation[l]).filter(Boolean);
@@ -653,6 +797,33 @@ function arbitrer(arbitrage, confrontation) {
       if (a.retenu) gravesTiersDeclasses++; else gravesTiersEcartes++;
       if (a.remonte) gravesRemontes++;
     }
+    // TF-3314 (C15) : un groupe grave ou majeur, au tableau ou recompté, se retient sur preuve comme il s'écarte sur preuve ; la preuve reste dans le fichier d'arbitrage.
+    const gravitesVues = [...a.gravites_tableau, a.gravite];
+    if (a.retenu && gravitesVues.some((g) => GRAVITES_ARBITRE.includes(g)) && !preuveValide(a.preuve)) throw new Error(`groupe n° ${a.n} : un groupe grave ou majeur retenu exige une preuve d'au moins ${PREUVE_MIN} caractères, sans emplacement entre chevrons (<…>), comme un groupe écarté : le fichier et la ligne relus, ou la mesure rejouée`);
+    // TF-3314 (C15, C16) : l'avis de l'arbitre sur les groupes de la confrontation que ce groupe réunit. Retenir un « infondé » (sans « fondé » à côté) ou écarter un
+    // « fondé » contredit l'avis : le désaccord se motive, et un grave écarté contre l'avis remonte au porteur. « Fondé, remède non établi » retenu dit son remède.
+    const avisDe = avis ? [a.n, ...a.fusionnes].map((k) => avis.get(k)).filter(Boolean) : [];
+    if (avisDe.length) {
+      arb.juges++;
+      const fonde = avisDe.find((x) => x.jugement === "fonde" || x.jugement === "fonde_remede_non_etabli"), infonde = avisDe.find((x) => x.jugement === "infonde");
+      const contredit = a.retenu ? (fonde ? null : infonde || null) : fonde || null;
+      if (contredit) {
+        const libelle = LIBELLE_JUGEMENT[contredit.jugement], defaut = defautMotif(a.desaccord);
+        if (defaut) throw new Error(`groupe n° ${a.n} : la décision (${a.retenu ? "retenu" : "écarté"}) contredit l'avis de l'arbitre (« ${libelle} ») ; desaccord: "<motif>" est attendu, que le journal garde : ${defaut}`);
+        arb.motifs.push({ n: a.n, jugement: contredit.jugement, decision: a.retenu ? "retenu" : "ecarte", motif: motifNormal(a.desaccord) });
+        if (!a.retenu && gravitesVues.includes("grave")) {
+          if (a.remonte !== true) throw new Error(`groupe n° ${a.n} : grave et écarté contre l'avis de l'arbitre (« ${libelle} ») : il remonte au porteur, remonte: true est attendu`);
+          arb.graves_contre_avis++;
+        }
+      }
+      if (a.retenu && avisDe.some((x) => x.jugement === "fonde_remede_non_etabli")) {
+        if (a.applique === false && a.remede !== null) throw new Error(`groupe n° ${a.n} : remede et applique: false se contredisent : le remède appliqué, ou le constat retenu sans l'appliquer`);
+        if (a.applique === false) arb.remedes.sans_application++;
+        else if (!preuveValide(a.remede)) throw new Error(`groupe n° ${a.n} : l'arbitre le juge « ${LIBELLE_JUGEMENT.fonde_remede_non_etabli} » ; remede: "<le remède appliqué>" (${PREUVE_MIN} caractères au moins, sans chevrons) ou applique: false (retenu sans l'appliquer) est attendu`);
+        else arb.remedes.dits++;
+      }
+      if (a.avant_avis !== null) { arb.avant_avis++; if (a.avant_avis !== (a.retenu ? "retenu" : "ecarte")) arb.issue_changee++; }
+    }
     for (const s of sources) {
       const m = membres[s];
       m.vus++; if (a.retenu) m.retenus++; else m.ecartes++;
@@ -660,11 +831,14 @@ function arbitrer(arbitrage, confrontation) {
       if (a.annexe) { m.annexe++; if (a.retenu) m.annexe_retenus++; }
     }
     gravites.push({ n: a.n, declaree_tiers: declaree, recomptee: a.gravite, decision: a.retenu ? "retenu" : "ecarte" });
-    rendus.push({ n: a.n, retenu: a.retenu, gravite: a.gravite, declaree_tiers: declaree, annexe: a.annexe, sources, fusionnes: a.fusionnes });
+    rendus.push({ n: a.n, retenu: a.retenu, gravite: a.gravite, declaree_tiers: declaree, annexe: a.annexe, sources, fusionnes: a.fusionnes, ...(a.retenu && a.applique === false ? { applique: false } : {}) });
   }
   const ligne = { ts: new Date().toISOString(), geste, version_skill: versionSkill(), demande, objet, groupes: fondus.size, retenus, ecartes: fondus.size - retenus, graves_ecartes: gravesEcartes,
     vu_par: vuPar, retenus_par_gravite: retenusParGravite, annexe, par_membre: membres, tiers, tiers_seuls: tiersSeuls, livraison,
-    fusionnes: rejoints.size, gravites, graves_tiers_ecartes: gravesTiersEcartes, graves_tiers_declasses: gravesTiersDeclasses, graves_remontes: gravesRemontes, tiers_ecartes_prouves: tiersEcartesProuves };
+    fusionnes: rejoints.size, gravites, graves_tiers_ecartes: gravesTiersEcartes, graves_tiers_declasses: gravesTiersDeclasses, graves_remontes: gravesRemontes, tiers_ecartes_prouves: tiersEcartesProuves,
+    // TF-3314 (C14, C16) : l'arbitre neuf, dû ou non, son avis ou la dérogation dite (seul motif libre du journal avec ceux des désaccords), et ce que son avis a changé.
+    arbitre: { du, groupes_dus: dus.length, avis: !!(du && avis), sans_arbitre: du && !avis ? sansArbitre : null, jugements, juges: arb.juges, desaccords: arb.motifs.length, motifs_desaccord: arb.motifs,
+      avant_avis: arb.avant_avis, issue_changee: arb.issue_changee, remedes: arb.remedes, graves_contre_avis: arb.graves_contre_avis } };
   return { ligne, fondus: rendus };
 }
 
@@ -727,7 +901,9 @@ export function bilanArbitrage(lignes) {
  * - STR-4 : ecart_tiers = groupes vus par un tiers et écartés ÷ groupes vus par un tiers ; ecart_claude = groupes vus par Claude seul et écartés ÷ groupes vus par
  *   Claude seul ; ecarts_sans_preuve = groupes vus par un tiers, écartés sans preuve ÷ écartés, sur les lignes du lot 2a (0 par construction : la clôture refuse un
  *   écart sans preuve ; une ligne d'avant ne porte pas tiers_ecartes_prouves, `journaux.arbitrage_sans_preuves`) ; graves_remontes = graves déclarés par un tiers,
- *   écartés ou déclassés, remontés au porteur ÷ (graves_tiers_ecartes + graves_tiers_declasses), sur les lignes du lot 2a.
+ *   écartés ou déclassés, remontés au porteur ÷ (graves_tiers_ecartes + graves_tiers_declasses), sur les lignes du lot 2a. TF-3314, sur les lignes qui portent le bloc
+ *   arbitre : desaccords_arbitre = groupes jugés par l'arbitre neuf et décidés contre son avis ÷ groupes jugés ; arbitre_change_issue = groupes jugés dont la décision a
+ *   changé après l'avis ÷ groupes jugés qui disent la décision d'avant (avant_avis) ; sans_arbitre = demandes closes par dérogation dite ÷ demandes où l'arbitre était dû.
  * Une demande close une seconde fois ne compte qu'une fois : sa dernière ligne d'arbitrage l'emporte ; de même pour sa livraison. Les demandes du Trio sont celles de
  * relire, concevoir et image ; une transcription (Gemini seul) n'en est pas une. Non jugé : une demande close dont les gestes ne sont pas au journal (journal coupé),
  * une demande lancée par une version et close par une autre (--version les sépare), que le livrable ait pris les groupes que la livraison déclare.
@@ -835,16 +1011,27 @@ export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = nul
   const gravesRemontes = indicateur(avecGraves.reduce((s, l) => s + nombre(l.graves_remontes), 0), avecGraves.reduce((s, l) => s + nombre(l.graves_tiers_ecartes) + nombre(l.graves_tiers_declasses), 0),
     "journal d'arbitrage, lignes du lot 2a : graves déclarés par un tiers, écartés ou déclassés par Claude, et remontés au porteur (graves_remontes) / graves_tiers_ecartes + graves_tiers_declasses",
     "aucun grave d'un tiers écarté ni déclassé au journal d'arbitrage depuis le lot 2a");
+  // TF-3314 (C14, C16) : l'arbitre neuf, sur les lignes qui portent le bloc arbitre ; une ligne d'avant ne compte dans aucun dénominateur (journaux.arbitrage_avant_arbitre_neuf).
+  const avecArbitre = A.filter((l) => l.arbitre && typeof l.arbitre === "object" && typeof l.arbitre.du === "boolean");
+  const dues = avecArbitre.filter((l) => l.arbitre.du), avisLus = dues.filter((l) => l.arbitre.avis === true);
+  const sommeArbitre = (liste, k) => liste.reduce((s, l) => s + nombre(l.arbitre[k]), 0);
+  const desaccordsArbitre = indicateur(sommeArbitre(avisLus, "desaccords"), sommeArbitre(avisLus, "juges"),
+    "journal d'arbitrage, lignes de l'arbitre neuf : groupes jugés dont la décision de Claude contredit l'avis, chacun motivé (arbitre.desaccords) / groupes jugés par l'arbitre (arbitre.juges)", "aucun avis de l'arbitre neuf au journal d'arbitrage");
+  const arbitreChangeIssue = indicateur(sommeArbitre(avisLus, "issue_changee"), sommeArbitre(avisLus, "avant_avis"),
+    "journal d'arbitrage, lignes de l'arbitre neuf : groupes jugés dont la décision finale diffère de celle que Claude a écrite avant de lire l'avis (arbitre.issue_changee) / groupes jugés qui disent cette décision (arbitre.avant_avis)",
+    "aucun groupe jugé par l'arbitre neuf ne dit la décision d'avant l'avis (avant_avis)");
+  const sansArbitre = indicateur(dues.filter((l) => typeof l.arbitre.sans_arbitre === "string").length, dues.length,
+    "journal d'arbitrage, lignes de l'arbitre neuf : demandes closes sans avis, par dérogation dite (--sans-arbitre) / demandes closes où l'arbitre était dû (un groupe grave ou majeur au tableau)", "aucune demande close où l'arbitre neuf était dû");
   return {
     filtres: { objet, depuis, jusqua, version },
     journaux: { gestes: G.length, arbitrage: A.length, livraisons: livraisons.size, arbitrage_sans_comptes_des_tiers: A.length - avecTiers.length, arbitrage_sans_preuves: avecTiers.length - avecPreuves.length,
-      conceptions_non_jugees: conceptions.length - jugees.length, lignes_non_dit: nonDit },
+      conceptions_non_jugees: conceptions.length - jugees.length, lignes_non_dit: nonDit, arbitrage_avant_arbitre_neuf: A.length - avecArbitre.length },
     ...(nonDit.gestes + nonDit.arbitrage ? { avertissements: [`${nonDit.gestes + nonDit.arbitrage} ligne(s) de la période sans objet dit (non_dit : ${nonDit.gestes} au journal des gestes, ${nonDit.arbitrage} au journal d'arbitrage) : elles ne comptent sous aucun objet dit ; une demande se lance avec --objet porteur, challenge, banc ou recette`] } : {}),
     strategies: {
       "STR-1": { apport_livre: apportLivre, apport_propre: apportPropre },
       "STR-2": { conception_utilisable: conceptionUtilisable, variante_tiers_retenue: varianteTiersRetenue, image_aboutie: imageAboutie },
       "STR-3": { cloture, arbitrables, livraison, duree_mediane_s: dureeMediane },
-      "STR-4": { ecart_tiers: ecartTiers, ecart_claude: ecartClaude, ecarts_sans_preuve: ecartsSansPreuve, graves_remontes: gravesRemontes },
+      "STR-4": { ecart_tiers: ecartTiers, ecart_claude: ecartClaude, ecarts_sans_preuve: ecartsSansPreuve, graves_remontes: gravesRemontes, desaccords_arbitre: desaccordsArbitre, arbitre_change_issue: arbitreChangeIssue, sans_arbitre: sansArbitre },
     },
     non_mesure: { "STR-5": "évolution prouvée : chaque évolution du Trio a un effet mesuré et chaque challenge dit ses retraits ; elle se lit dans les revues (historique.md, revues du pilot), aucun journal ne la porte ; trio.mjs bilan --jusqua et --version en rejouent les indicateurs avant et après" },
   };
@@ -853,7 +1040,7 @@ export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = nul
 /** T6 : `--clore <arbitrage.json> --confrontation <f.json>` ou `--bilan`. */
 function principalArbitrage(args, refus) {
   const bilan = args.includes("--bilan");
-  const CONNUES = bilan ? ["--bilan"] : ["--clore", "--confrontation", "--demande", "--objet"];
+  const CONNUES = bilan ? ["--bilan"] : ["--clore", "--confrontation", "--demande", "--objet", "--avis", "--sans-arbitre", "--dossier", "--correspondance", "--annexe", "--commit"];
   for (let i = 0; i < args.length; i += bilan ? 1 : 2) {
     if (!CONNUES.includes(args[i])) refus(`option inconnue ${bilan ? "avec --bilan" : "avec --clore"} : ${args[i]} (attendues : ${CONNUES.join(", ")})`);
     if (!bilan && (args[i + 1] === undefined || args[i + 1].startsWith("--"))) refus(`${args[i]} attend une valeur`);
@@ -890,10 +1077,36 @@ function principalArbitrage(args, refus) {
     if (arbitrage && typeof arbitrage === "object" && arbitrage.objet !== undefined && arbitrage.objet !== null && arbitrage.objet !== x) refus(`--objet ${x} : le fichier d'arbitrage porte un autre objet : la clôture ne mêle pas deux objets`);
     if (arbitrage && typeof arbitrage === "object" && !Array.isArray(arbitrage)) arbitrage.objet = x;
   }
-  let r; try { r = arbitrer(arbitrage, confrontation); } catch (e) { return refus(e.message); }
   // Lot 2a (changement 3) : l'empreinte de la confrontation (SHA-256 de son fichier, 16 caractères) relie la ligne à la confrontation arbitrée ; avec la demande, elle rend
-  // la clôture idempotente. Les groupes retenus après fusion, avec leurs sources, sortent à côté de la ligne, jamais dans le journal.
-  const empreinte = createHash("sha256").update(readFileSync(args[args.indexOf("--confrontation") + 1])).digest("hex").slice(0, 16);
+  // la clôture idempotente. Les groupes retenus après fusion, avec leurs sources, sortent à côté de la ligne, jamais dans le journal. TF-3314 : relevée avant l'arbitrage,
+  // car l'avis de l'arbitre neuf la recopie de sa consigne.
+  const empreinte = empreinteConfrontation(args[args.indexOf("--confrontation") + 1]);
+  // TF-3314 (C13, C14) : l'avis de l'arbitre neuf, ou la dérogation dite, quand un groupe est grave ou majeur au tableau ; un avis absent vaut « pas d'avis ».
+  const val = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : null);
+  const dus = groupesDus(confrontation), notes = [];
+  const sansArbitre = val("--sans-arbitre"), fichierAvis = val("--avis") ? resolve(val("--avis")) : null;
+  if (!!val("--annexe") !== !!val("--commit")) refus("--annexe et --commit vont ensemble : le dépôt de l'annexe et le commit figé de la demande, où se vérifient les preuves de l'avis");
+  let avis = null;
+  if (!dus.length && (fichierAvis || sansArbitre !== null)) notes.push(`aucun groupe grave ni majeur : l'arbitre neuf n'est pas dû${sansArbitre !== null ? ", la dérogation est sans objet, ni écrite ni comptée" : ""}${fichierAvis ? ", l'avis n'est pas lu" : ""}`);
+  if (dus.length && sansArbitre !== null) { const d = defautMotif(sansArbitre); if (d) refus(`--sans-arbitre : ${d} ; il dit pourquoi la demande se clôt sans l'arbitre neuf, et le journal le garde`); }
+  if (dus.length && fichierAvis && existsSync(fichierAvis)) {
+    if (sansArbitre !== null) refus(`--sans-arbitre : l'avis de l'arbitre est présent (${fichierAvis}) : il se lit, une dérogation ne l'écarte pas ; retire l'un ou l'autre`);
+    if (!val("--dossier") || !existsSync(val("--dossier"))) refus("--avis exige --dossier <entrée de la demande> : chaque preuve de l'avis se vérifie à la source");
+    const lu = lireAvisArbitre(readFileSync(fichierAvis, "utf8"));
+    if (!lu.avis) refus(`avis (${fichierAvis}) : ${lu.motif}`);
+    try { avis = jugerAvis(lu.avis, confrontation, empreinte); } catch (e) { refus(e.message); }
+    // C13 : chaque citation de preuve passe le contrôle des extraits du lanceur (verifier-extraits), celui des constats, sur l'entrée de la demande ; aucun seuil : une seule
+    // citation introuvable ou non vérifiable fait refuser l'avis.
+    const liste = [...avis.values()], tmpAvis = mkdtempSync(join(tmpdir(), "confronter-avis-")), fichierPreuves = join(tmpAvis, "avis-preuves.json");
+    writeFileSync(fichierPreuves, JSON.stringify(liste.map((x) => x.preuve)));
+    const ctl = verifierExtraitsClaude(fichierPreuves, resolve(val("--dossier")), val("--correspondance") ? resolve(val("--correspondance")) : null, val("--annexe") ? { depot: resolve(val("--annexe")), commit: val("--commit") } : null);
+    rmSync(tmpAvis, { recursive: true, force: true });
+    if (!ctl.joue) refus(`avis : le contrôle de ses preuves n'a pas été joué (${ctl.motif}) : un avis aux preuves non vérifiées ne se lit pas`);
+    const deGroupe = (chemin) => { const m = /^\[(\d+)\]/.exec(String(chemin || "")); return m ? liste[Number(m[1])] : null; };
+    const fautes = [...(ctl.controle_extraits.introuvables || []).map((x) => [x, "introuvable"]), ...(ctl.controle_extraits.non_verifiables || []).map((x) => [x, "non vérifiable"])];
+    if (fautes.length) refus(`avis : ${fautes.length} preuve(s) ne se retrouve(nt) pas à la source : ${fautes.map(([x, quoi]) => { const g = deGroupe(x.chemin); return `groupe n° ${g ? g.n : "?"}, citation ${quoi}${g ? ` (${g.preuve.fichier}:${g.preuve.ligne})` : ""}${x.motif ? `, ${x.motif}` : ""}`; }).join(" ; ")}. Un avis ne se lit qu'aux preuves retrouvées : la session relance l'arbitre sur la même consigne`);
+  }
+  let r; try { r = arbitrer(arbitrage, confrontation, { avis, sansArbitre: dus.length && sansArbitre !== null ? motifNormal(sansArbitre) : null, fichierAvis }); } catch (e) { return refus(e.message); }
   const ligne = { ...r.ligne, empreinte_confrontation: empreinte };
   const groupesRetenus = r.fondus.filter((f) => f.retenu).map(({ retenu, ...f }) => f);
   const rendre = (verdict, corps, code) => { process.stdout.write(JSON.stringify({ verdict, mode: "clore", ...corps }, null, 1) + "\n"); process.exit(code); };
@@ -913,7 +1126,7 @@ function principalArbitrage(args, refus) {
     }
   }
   try { mkdirSync(dossierUtilisateur(), { recursive: true }); appendFileSync(journal, JSON.stringify(ligne) + "\n"); } catch (e) { echec(e); }
-  rendre("PASS", { ligne, journal, groupes_retenus: groupesRetenus }, 0);
+  rendre("PASS", { ligne, journal, groupes_retenus: groupesRetenus, ...(notes.length ? { motif: notes.join(" ; ") } : {}) }, 0);
 }
 
 function principal() {
@@ -921,7 +1134,7 @@ function principal() {
   const refus = (message) => { process.stdout.write(JSON.stringify({ verdict: "REFUS", message }, null, 1) + "\n"); process.exit(2); };
   if (args.includes("--clore") || args.includes("--bilan")) principalArbitrage(args, refus);   // T6 : le journal d'arbitrage
   const variantes = args.includes("--variantes");
-  const CONNUES = variantes ? ["--claude", "--codex", "--antigravity", "--sortie", "--revelation"] : ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md", "--details", "--etat", "--annexe", "--commit", "--exclure"];
+  const CONNUES = variantes ? ["--claude", "--codex", "--antigravity", "--sortie", "--revelation"] : ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md", "--details", "--etat", "--annexe", "--commit", "--exclure", "--consigne-arbitre"];
   for (let i = 0; i < args.length; i += 2) {
     if (args[i] === "--variantes") { i--; continue; }
     if (!CONNUES.includes(args[i])) refus(`option inconnue${variantes ? " avec --variantes" : ""} : ${args[i]} (attendues : ${variantes ? "--variantes, " : ""}${CONNUES.join(", ")})`);
@@ -1023,10 +1236,14 @@ function principal() {
     ...(depotLu ? { exclusions_depot_lues: { depot: depotLu.depot, motifs: depotLu.motifs.length } } : {}),
     tableau: opt("--md") ? resolve(opt("--md")) : null, details: opt("--details") ? resolve(opt("--details")) : null,
     ...(sceauClaude ? { sceau_claude: sceauClaude } : {}),
+    // TF-3314 (C12) : les groupes que l'arbitre neuf juge (graves et majeurs au tableau) et le chemin de sa consigne.
+    ...(opt("--consigne-arbitre") ? { arbitre: { du: groupes.some((g) => GRAVITES_ARBITRE.includes(g.gravite)), groupes: groupes.map((g, i) => (GRAVITES_ARBITRE.includes(g.gravite) ? i + 1 : null)).filter((x) => x !== null), consigne: resolve(opt("--consigne-arbitre")) } } : {}),
   };
   if (opt("--md")) writeFileSync(opt("--md"), tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation: sortie, sourcesEcartees, details: corps.details, annexe: annexe && { ...annexe, exclure, exclusions_depot: depotLu } }) + "\n");
   if (opt("--details")) writeFileSync(opt("--details"), detailMarkdown({ groupes, etiquette }) + "\n");
   writeFileSync(sortie, JSON.stringify({ ...corps, comptes_par_etiquette: comptesParEtiquette, revelation: Object.fromEntries(Object.entries(etiquette).map(([s, l]) => [l, s]).sort()) }, null, 1) + "\n");
+  // TF-3314 (C12) : la consigne s'écrit après la confrontation, dont elle porte l'empreinte, et ne lit aucun fichier d'arbitrage.
+  if (opt("--consigne-arbitre")) writeFileSync(opt("--consigne-arbitre"), consigneArbitreMarkdown({ groupes, etiquette, empreinte: empreinteConfrontation(sortie), dossier: resolve(opt("--dossier")), annexe, correspondance }) + "\n");
   process.stdout.write(JSON.stringify({ ...corps, revelation: { fichier: sortie, consigne: "la correspondance des étiquettes se lit après l'arbitrage, jamais avant" } }, null, 1) + "\n");
   process.exit(motifs.length ? 4 : 0);
 }

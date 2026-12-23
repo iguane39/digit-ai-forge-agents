@@ -76,10 +76,13 @@ Toute demande dit son objet : `--objet porteur` pour votre travail, `challenge`,
 1. Claude écrit et scelle sa réponse en JSON de constats, puis lance `trio.mjs relire … --reponse-claude <f>`, qui n'affiche aucun
    constat et enchaîne `confronter.mjs` : constats regroupés sous A, B, C tirées au hasard. `arbitrer` donne le tableau, le
    détail et le fichier d'arbitrage ; un échec se dit dans `arbitrer.motif`, `consigne` le rejoue.
-2. Claude arbitre chaque défaut grave et majeur, preuve relue à la source ; `rejoint: <n>` fond un même défaut vu sous 2 titres. Rien ne se
-   retient sur un extrait introuvable ; écarter exige une `preuve`, et un défaut grave écarté par Claude remonte au porteur (`remonte`).
-3. `trio.mjs clore --travail <dossier>` écrit et garde la ligne du journal d'arbitrage, puis rend la révélation ; sans retour arbitrable,
-   rien ne se confronte. Après la correction et l'oracle du domaine, `trio.mjs livrer` déclare les groupes appliqués (STR-1).
+2. Un groupe grave ou majeur appelle l'arbitre neuf : la session lance un agent `relecteur` sur `arbitrer.arbitre.phrase`, enregistre sa
+   réponse telle quelle dans `arbitre.avis`, puis Claude arbitre avec cet avis. Retenir comme écarter un grave ou un majeur exige une `preuve`
+   relue à la source, contredire l'avis un `desaccord` ; `rejoint: <n>` fond un même défaut vu sous 2 titres. Rien ne se retient sur un
+   extrait introuvable, et un défaut grave écarté par Claude remonte au porteur (`remonte`).
+3. `trio.mjs clore --travail <dossier>` contrôle l'avis à la source, écrit et garde la ligne du journal d'arbitrage, puis rend la révélation ;
+   sans avis, `--sans-arbitre "<motif>"` le dit. Sans retour arbitrable, rien ne se confronte. Après la correction et l'oracle du domaine,
+   `trio.mjs livrer` déclare les groupes appliqués (STR-1).
 
 En conception, `confronter.mjs --variantes` présente les variantes sous A, B, C (captures à 375 et 1280 px), notées sur une
 rubrique figée avant de les voir.
