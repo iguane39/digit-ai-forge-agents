@@ -54,7 +54,7 @@ Chacun travaille de son côté ; Claude confronte les apports à l'aveugle, puis
 |---|---|---|
 | un design, une maquette, une direction | sa variante | `concevoir`, une variante chacun, les 3 présentées sous A, B, C |
 | un document, un prompt, une analyse | l'écrit, puis dans le même tour la version corrigée des défauts retenus, sous un nouvel indice, jugée par l'oracle du domaine ; sous un mandat de lecture seule ou de constats seuls, les constats et les corrections proposées, sans écriture | `relire` à charge ; un défaut vu par un seul se recompte à la source |
-| une question, un choix, une étude | sa réponse, écrite avant de lire les autres | `relire` avec la question pour consigne, puis les accords et désaccords |
+| une question, un choix, une étude | sa réponse, écrite avant de lire les autres | `relire` avec la question pour consigne, puis les accords et désaccords ; sur des faits à sourcer, un dossier de sources et 2 angles (`--angles`) : [references/etude-sourcee.md](references/etude-sourcee.md) |
 | une image | aucune : Claude ne génère pas d'image | `image`, une chacun |
 | un enregistrement audio | le compte rendu tiré du transcript | `transcrire`, Gemini seul |
 | du code | le code et ses commits | `relire` du diff, en lecture seule ; pour du code, un skill ou une étude à vérifier, `--annexe <dépôt> --reponse-claude <f>` donne le commit figé à consulter (jamais pour une image, une transcription ou une note courte) |
