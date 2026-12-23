@@ -52,7 +52,7 @@ Chacun travaille de son côté ; Claude confronte les apports à l'aveugle, puis
 | une question, un choix, une étude | sa réponse, écrite avant de lire les autres | `relire` avec la question pour consigne, puis les accords et désaccords ; sur des faits à sourcer, un dossier de sources et 2 angles (`--angles`) : [references/etude-sourcee.md](references/etude-sourcee.md) |
 | une image | aucune : Claude ne génère pas d'image | `image`, une chacun |
 | un enregistrement audio | le compte rendu tiré du transcript | `transcrire`, Gemini seul |
-| du code | le code et ses commits | `relire` du diff, en lecture seule ; pour du code, un skill ou une étude à vérifier, `--annexe <dépôt> --reponse-claude <f>` donne le commit figé à consulter (jamais pour une image, une transcription ou une note courte) |
+| du code | le code et ses commits | `relire` du diff, en lecture seule ; `--annexe <dépôt> --reponse-claude <f>` donne un commit figé à consulter (code, skill, étude ; jamais une image, une transcription ou une note courte) |
 
 **La voie par défaut d'une demande au Trio est `trio.mjs`** : sonde, copie, agents en parallèle, une relance, reprise (`--reprendre`,
 `--relancer <agent>`), livrables ressortis. Le Trio compte pour 3 concepteurs ; la restitution dit qui fait quoi.
@@ -64,22 +64,24 @@ node {skilldir}/scripts/trio.mjs livrer --travail <dossier> --appliques <n,n> --
 node {skilldir}/scripts/trio.mjs concevoir --objet porteur --entree <dossier> --consigne <brief.md> --livrables maquette.html,DIRECTION.md --rubrique <rubrique.json> [--variantes <N>]
 ```
 
-`--objet` est obligatoire sur toute demande : `porteur` pour votre travail, `challenge`, `banc` ou `recette` sinon ; sans lui, la demande est refusée. Un seul tiers passe aussi par
-`trio.mjs` : `--agent codex|antigravity` (une seule sonde, une seule copie, la même confrontation et la même clôture) ; le bilan signale tout geste lancé hors de ce parcours.
+`--objet` est obligatoire : `porteur` pour votre travail, `challenge`, `banc` ou `recette` sinon. Un seul tiers passe aussi par `trio.mjs`
+(`--agent codex|antigravity`) : une sonde, une copie, la même confrontation et la même clôture ; le bilan signale tout geste hors de ce parcours.
 
 **Arbitrer à l'aveugle, en 3 temps (STR-3, STR-4).**
 
 1. Claude écrit et scelle sa réponse en JSON de constats, puis lance `trio.mjs relire … --reponse-claude <f>`, qui n'affiche aucun
    constat et enchaîne `confronter.mjs` : constats regroupés sous A, B, C tirées au hasard. `arbitrer` donne le tableau, le
    détail et le fichier d'arbitrage ; un échec se dit dans `arbitrer.motif`, `consigne` le rejoue.
-2. Claude arbitre chaque défaut grave et majeur, preuve relue à la source ; `rejoint: <n>` fond un même défaut vu sous 2 titres. Rien ne se
-   retient sur un extrait introuvable ; écarter exige une `preuve`, et un défaut grave écarté par Claude remonte au porteur (`remonte`).
-3. `trio.mjs clore --travail <dossier>` écrit et garde la ligne du journal d'arbitrage, puis rend la révélation ; sans retour arbitrable,
-   rien ne se confronte. Après la correction et l'oracle du domaine, `trio.mjs livrer` déclare les groupes appliqués (STR-1).
+2. Un groupe grave ou majeur appelle l'arbitre neuf : la session lance un agent `relecteur` sur `arbitrer.arbitre.phrase`, enregistre sa
+   réponse telle quelle dans `arbitre.avis`, puis Claude arbitre. Retenir comme écarter un grave ou un majeur exige une `preuve` relue à la
+   source, contredire l'avis un `desaccord` ; `rejoint: <n>` fond un même défaut vu sous 2 titres. Rien ne se retient sur un extrait
+   introuvable, et un défaut grave écarté par Claude remonte au porteur (`remonte`).
+3. `trio.mjs clore --travail <dossier>` contrôle l'avis à la source, écrit la ligne du journal d'arbitrage et rend la révélation ; sans avis,
+   `--sans-arbitre "<motif>"` le dit. Après la correction et l'oracle du domaine, `trio.mjs livrer` déclare les groupes appliqués (STR-1).
    Une relecture du porteur se clôt ou s'abandonne à motif fermé (`abandonner`) ; restée ouverte, elle bloque 7 jours les demandes neuves du porteur (STR-3).
 
-En conception, `confronter.mjs --variantes` présente les variantes sous A, B, C (captures à 375 et 1280 px). Elles sont notées sur la
-rubrique que `concevoir --rubrique` a scellée avant le premier agent ([gabarit](references/rubrique-conception.json)). `livrer --notes` classe sur ses critères ; une rubrique absente ou modifiée est refusée.
+En conception, `confronter.mjs --variantes` présente les variantes sous A, B, C (captures à 375 et 1280 px), notées sur la rubrique
+scellée par `concevoir --rubrique` avant le premier agent ([gabarit](references/rubrique-conception.json)) ; `livrer --notes` classe sur ses critères.
 
 ## Avant le premier fichier : compter les livrables
 
@@ -97,7 +99,7 @@ maquettes. Chaque facteur se cite de la demande, un facteur ambigu se lit au plu
 | `image` | génération native, PNG au nom demandé | regarde le fichier avant de l'employer |
 | `transcrire` | Gemini seul, `transcript.json` par locuteur | lit le `controle`, relit les attributions douteuses |
 
-Un agent seul se lance par `trio.mjs relire|concevoir|image --agent codex|antigravity` (sur un dossier hors de tout dépôt git) ; le lanceur `agent-tiers.mjs` appelé seul exige `--objet` et sort « hors parcours » du bilan. La consigne d'un relecteur nomme le lecteur et les
+Tout dossier envoyé est hors de tout dépôt git ; `agent-tiers.mjs` appelé seul exige `--objet` et sort « hors parcours » du bilan. La consigne d'un relecteur nomme le lecteur et les
 classes de défaut et exige une citation exacte avec fichier et ligne ; il ne voit ni l'analyse, ni les passes précédentes, ni l'auteur. Le brief de `concevoir` est le même pour les 3.
 
 ## Lire le verdict
@@ -128,5 +130,5 @@ Une réunion entière passe par `transcrire-reunion.mjs` (un seul tiers, sans co
 - Le lanceur n'emploie jamais de clé d'API ; seule exception, la transcription après un FAIL mesuré et l'accord du porteur sur la dépense
   (`FORGE_DEPENSE_GO`, D-298 (b), [references/transcription.md](references/transcription.md)).
 - Codex écrit dans son dossier (`workspace-write`), jamais dans `.git`, sans `%TEMP%`. Antigravity : les commandes pour `concevoir` seul, ni pour `image` ni pour
-  `transcrire` ; le confinement de l'écriture par `--sandbox` : non prouvé (2 essais du 15/12/2026, ni témoin hors du dossier ni tentative dite ; le banc est retiré).
+  `transcrire` ; le confinement de l'écriture par `--sandbox` : non prouvé (2 essais du 15/12/2026, `historique.md`).
 - Jamais `--dangerously-*`, `danger-full-access` ni contournement de permission ; les recettes le vérifient, sans appel réel.

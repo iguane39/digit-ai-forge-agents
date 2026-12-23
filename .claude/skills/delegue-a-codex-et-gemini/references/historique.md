@@ -678,3 +678,31 @@ Chaque changement sert STR-3 ; le champ retiré sert aussi STR-1.
 
 Retraits : la recopie du champ `livraison` dans la ligne de clôture, et son refus quand il était mal formé. Les recettes qui
 l'attendaient changent et le disent : `recette-confronter.mjs` (STR-1 et STR-4) et `recette-trio.mjs` (STR-3 et STR-1).
+
+## trio25 — l'arbitre neuf (TF-3314, levier L3 de l'étude 20261222c, STR-4)
+
+Le fait : à la relecture close du 20/12/2026, l'auteur a retenu 32 groupes de constats sur 33, et 8 sur 8 de ses propres constats.
+Il arbitrait seul les objections à son texte, et le contrat exigeait une preuve pour écarter, aucune pour retenir. À l'essai du 22/12/2026,
+un arbitre Claude neuf, sans le fil de la session, a jugé 10 constats disputés en 146 s et changé 3 décisions de l'auteur. Le
+porteur a décidé le 22/12/2026 que les lots 1 et 2 de l'étude se construisent ensemble (D-314 (b)) : ce levier est du lot 2.
+
+- **C12, la consigne.** `confronter.mjs --consigne-arbitre` écrit, après la confrontation, une consigne prête à donner à un agent de
+  lecture seule : groupes graves et majeurs sous leurs lettres, extraits, sources à relire, format exact de l'avis, empreinte de la
+  confrontation. `trio.mjs relire` l'écrit sous `--travail` et la nomme dans `arbitrer.arbitre`, avec l'agent `relecteur` et la phrase à lui donner.
+- **C13, l'avis contrôlé.** La clôture lit l'avis, sa forme, un jugement par groupe soumis dans un jeu fermé de 4, et vérifie chaque
+  citation de preuve par le contrôle des extraits du lanceur, sans seuil. Un avis malformé, d'une autre confrontation ou à la preuve
+  introuvable est refusé avec son motif.
+- **C14, l'arbitre dû.** Dès qu'un groupe est grave ou majeur au tableau, la clôture refuse sans avis, sauf `--sans-arbitre "<motif>"`,
+  écrit au journal et compté au bilan (`sans_arbitre`). Une demande sans grave ni majeur se clôt sans arbitre.
+- **C15, la preuve pour retenir.** Un groupe grave ou majeur, au tableau ou recompté, retenu sans `preuve` est refusé, comme un écarté.
+  Sous « fondé, remède non établi », Claude dit le remède appliqué (`remede`) ou retient sans appliquer (`applique: false`), que `livrer` refuse.
+- **C16, le désaccord compté.** Retenir un « infondé » ou écarter un « fondé » exige `desaccord`, écrit au journal ; un grave écarté contre
+  l'avis remonte (`remonte: true`). Le bilan rend sous STR-4 `desaccords_arbitre` et `arbitre_change_issue`, qui compare la décision
+  finale à celle que Claude a écrite avant de lire l'avis (`avant_avis`). `CASCADE.json` porte les 3 indicateurs, et TAC-4 fait de
+  l'arbitre neuf son moyen.
+
+Règle de transition : une demande ouverte avant ce changement se clôt par la dérogation dite, que le refus nomme ; elle se compte
+au bilan comme toute dérogation. Les cas de recette écrits avant suivent la même règle, une preuve sur chaque groupe retenu en plus.
+
+Non jugé : que l'avis enregistré soit la réponse de l'arbitre telle quelle, et que `avant_avis` ait été écrit avant de lire l'avis.
+Une annexe dont l'arbre de travail a changé depuis le commit figé peut faire refuser une citation que l'arbitre a lue juste.

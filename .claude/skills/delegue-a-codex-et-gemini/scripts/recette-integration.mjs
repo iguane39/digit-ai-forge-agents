@@ -540,6 +540,8 @@ check("ROUGE→VERT : la commande confronter.mjs que donne la consigne de relire
   ok(!/codex|antigravity|gemini/i.test(JSON.stringify({ c: j.constats, m: j.matrice, s: j.sources })), "la sortie standard de la confrontation nomme une source");
 });
 
+// TF-3314 (C14) : la dérogation dite, règle de transition des cas écrits avant l'arbitre neuf.
+const SANS_ARBITRE = ["--sans-arbitre", "cas de recette écrit avant l'arbitre neuf : la dérogation de transition"];
 /** Les jetons de la commande `node …` que donne le champ `consigne` de trio.mjs ; un emplacement entre chevrons se remplit par `valeurs[option précédente]`. */
 const commandeDeLaConsigne = (consigne, valeurs) => {
   const i = String(consigne).indexOf("node ");
@@ -582,6 +584,9 @@ check("T4 ROUGE→VERT : de bout en bout contre le vrai lanceur, les titres de t
   ok(c.status === 0 && j.verdict === "PASS", `confrontation : exit ${c.status} ${j.verdict} ${j.motif || j.message || ""} ${String(c.stderr || "").slice(-200)}`);
   const lectures = { "sortie standard": JSON.stringify(j.constats), tableau: readFileSync(commande[commande.indexOf("--md") + 1], "utf8"), détail: readFileSync(commande[commande.indexOf("--details") + 1], "utf8") };
   for (const [nom, texte] of Object.entries(lectures)) ok(!/codex|gemini|antigravity|\bgpt/i.test(texte), `${nom} nomme un modèle : ${(texte.match(/.{0,40}(codex|gemini|antigravity|gpt).{0,30}/i) || [""])[0]}`);
+  // TF-3314 (C12) : la consigne de l'arbitre neuf, que la même commande récrit, masque les noms comme le détail.
+  const consigneArbitre = commande[commande.indexOf("--consigne-arbitre") + 1];
+  ok(existsSync(consigneArbitre || "") && !/codex|gemini|antigravity|\bgpt/i.test(readFileSync(consigneArbitre, "utf8")), `la consigne de l'arbitre est absente ou nomme un modèle : ${consigneArbitre}`);
   // Le titre d'un groupe est celui du premier membre de la gravité retenue : le titre de Claude pour le constat commun, celui d'un tiers pour le constat qu'il est seul à voir.
   ok(j.constats.some((x) => /vu par \[masqué\]$/.test(x.titre)), `titres de la sortie standard : ${JSON.stringify(j.constats.map((x) => x.titre))}`);
   ok(/Titre : \[masqué\] et \[masqué\] laissent passer un délai trop court \(\[masqué\]\)/.test(lectures["détail"]), "le détail ne masque pas le titre d'un tiers en entier");
@@ -607,7 +612,8 @@ check("T6 ROUGE→VERT : trio.mjs relire, la commande de confrontation de la con
   const arbitrage = join(p.H, "arbitrage.json");
   // Lot 2a du challenge ISTO (changement 2) : le groupe écarté porte sa preuve.
   writeFileSync(arbitrage, JSON.stringify({ demande: p.etat().demande, groupes: groupes.map((g, n) => ({ n: g.n, decision: n === 0 ? "écarté" : "retenu", gravite: g.gravite, ...(n === 0 ? { preuve: "doc.md:3 relu : la règle y est précise" } : {}) })) }));
-  const k2 = spawnSync(process.execPath, [join(ICI, "confronter.mjs"), "--clore", arbitrage, "--confrontation", conf], { encoding: "utf8", env: p.env, timeout: 60000 });
+  // TF-3314 (C14) : l'arbitre neuf est dû (le groupe majeur) ; ce cas d'avant clôt par la règle de transition, la dérogation dite.
+  const k2 = spawnSync(process.execPath, [join(ICI, "confronter.mjs"), "--clore", arbitrage, "--confrontation", conf, ...SANS_ARBITRE], { encoding: "utf8", env: p.env, timeout: 60000 });
   let j = {}; try { j = JSON.parse(k2.stdout); } catch { /* jugé ci-dessous */ }
   ok(k2.status === 0 && j.verdict === "PASS" && j.ligne && j.ligne.groupes === groupes.length && j.ligne.demande === p.etat().demande, `clore : exit ${k2.status} ${k2.stdout.slice(0, 300)}`);
   const f = join(p.env.FORGE_UTILISATEUR_DIR, "agents-tiers-arbitrage.jsonl");
@@ -632,7 +638,8 @@ check("R5 ROUGE→VERT : trio.mjs relire donne `cloture` ; la commande de consig
   ok(conf.constats.length >= 2, `la confrontation que la clôture lit est celle de la commande de consigne : ${conf.constats.length} groupe(s)`);
   // Lot 2a du challenge ISTO (changement 2) : le groupe écarté porte sa preuve.
   writeFileSync(r.j.cloture.arbitrage, JSON.stringify({ groupes: conf.constats.map((g, n) => ({ n: g.n, decision: n === 0 ? "écarté" : "retenu", ...(n === 0 ? { preuve: "doc.md:3 relu : la règle y est précise" } : {}) })) }));
-  const k = commandeDeLaConsigne(r.j.cloture.commande, {});
+  // TF-3314 (C14) : la commande de secours porte l'avis attendu, absent ici ; ce cas d'avant clôt par la dérogation dite.
+  const k = [...commandeDeLaConsigne(r.j.cloture.commande, {}), ...SANS_ARBITRE];
   const x = spawnSync(process.execPath, k, { encoding: "utf8", env: p.env, timeout: 60000 });
   let j = {}; try { j = JSON.parse(x.stdout); } catch { /* jugé ci-dessous */ }
   const demande = p.etat().demande;
@@ -785,10 +792,24 @@ check("STR-3 ROUGE→VERT, mis à jour par les changements 4 et 5 du lot 2a : re
   ok(r.code === 0 && r.j.verdict === "PASS" && ["PASS", "PARTIEL"].includes(x.verdict) && [x.tableau, x.details, x.confrontation].every((f) => f && existsSync(f)), `relire : ${resume(r)} ${JSON.stringify(x)}`);
   const conf = JSON.parse(readFileSync(x.confrontation, "utf8"));
   writeFileSync(x.fichier_arbitrage, JSON.stringify({ groupes: conf.constats.map((g) => ({ n: g.n, decision: "retenu" })), livraison: { constats_appliques: conf.constats.length, oracle: "oracle-synthese", verdict: "PASS" } }));
+  // TF-3314 (C12 à C15) : l'arbitre neuf est dû (le groupe majeur vu par les 3) ; chaque groupe retenu porte sa preuve, et la clôture contrôle l'avis contre le vrai lanceur :
+  // une citation que le document ne porte pas est refusée, la citation de la ligne 3 passe.
+  const arbitre = x.arbitre || {};
+  ok(arbitre.du === true && existsSync(arbitre.consigne || "") && arbitre.agent === "relecteur" && !existsSync(arbitre.avis || ""), `arbitre : ${JSON.stringify(arbitre)}`);
+  const empreinte = (/`([0-9a-f]{16})`/.exec(readFileSync(arbitre.consigne, "utf8")) || [])[1];
+  const arb = JSON.parse(readFileSync(x.fichier_arbitrage, "utf8"));
+  writeFileSync(x.fichier_arbitrage, JSON.stringify({ ...arb, groupes: arb.groupes.map((g) => ({ ...g, preuve: "doc.md:3 relu : la règle y reste vague" })) }));
+  const avis = (extrait) => `Provenance : arbitre neuf (relecteur), aucune hypothèse non résolue.\n\n\`\`\`json\n${JSON.stringify({ confrontation: empreinte, groupes: arbitre.groupes.map((n) => ({ n, jugement: "fondé", preuve: { fichier: "doc.md", ligne: 3, extrait } })) }, null, 1)}\n\`\`\`\n`;
+  writeFileSync(arbitre.avis, avis("Cette phrase de l'arbitre ne se trouve nulle part dans le document relu."));
+  const fausse = spawnSync(process.execPath, commandeDeLaConsigne(x.commande_clore, {}), { encoding: "utf8", env: p.env, timeout: 120000 });
+  let jf = {}; try { jf = JSON.parse(fausse.stdout); } catch { /* jugé ci-dessous */ }
+  ok(fausse.status === 2 && /introuvable/.test(jf.message || "") && !jf.correspondance, `preuve inventée : exit ${fausse.status} ${String(fausse.stdout).slice(0, 300)}`);
+  writeFileSync(arbitre.avis, avis(LIGNES_DOC[2]));
   const c = spawnSync(process.execPath, commandeDeLaConsigne(x.commande_clore, {}), { encoding: "utf8", env: p.env, timeout: 120000 });
   let j = {}; try { j = JSON.parse(c.stdout); } catch { /* jugé ci-dessous */ }
   const demande = p.etat().demande;
   ok(c.status === 0 && j.verdict === "PASS" && j.ligne && j.ligne.demande === demande && j.ligne.objet === "recette" && j.correspondance && j.revelation && j.revelation.agents, `clore : exit ${c.status} ${String(c.stdout).slice(0, 300)}`);
+  ok(j.ligne.arbitre && j.ligne.arbitre.avis === true && j.ligne.arbitre.juges === arbitre.groupes.length && j.ligne.arbitre.desaccords === 0, `ligne de l'arbitre : ${JSON.stringify(j.ligne.arbitre)}`);
   const gestes = p.journal().filter((g) => g.geste === "relire");
   ok(gestes.length === 2 && gestes.every((g) => g.demande === demande && g.objet === "recette"), `journal des gestes : ${JSON.stringify(gestes.map((g) => [g.demande, g.objet]))}`);
   // Lot 2a du challenge ISTO (STR-1, changements 4 et 5) : l'apport livré se lit dans la ligne de livraison (trio.mjs livrer), qui applique un groupe vu par les seuls tiers.
@@ -851,7 +872,14 @@ check("Trio-25 C1, C2 et C3 ROUGE→VERT : trio.mjs relire --agent codex contre 
   ok(p.appels("codex").some((a) => a.type === "sonde") && p.gestes("codex").length === 1, `Codex : sonde ${p.appels("codex").some((a) => a.type === "sonde")}, gestes ${p.gestes("codex").length}`);
   ok(p.appels("antigravity").length === 0, `Antigravity a reçu ${p.appels("antigravity").length} appel(s) : ${JSON.stringify(p.appels("antigravity").map((a) => a.type))}`);
   const conf = JSON.parse(readFileSync(x.confrontation, "utf8"));
-  writeFileSync(x.fichier_arbitrage, JSON.stringify({ groupes: conf.constats.map((g) => ({ n: g.n, decision: "retenu" })) }));
+  // Fusion trio25 (adaptation 3, lots a et e) : un tiers seul passe aussi par l'arbitre neuf quand un groupe est grave ou majeur ; l'avis s'enregistre là où la commande
+  // de clôture le lit, chaque groupe retenu porte sa preuve, et la commande se joue telle quelle.
+  writeFileSync(x.fichier_arbitrage, JSON.stringify({ groupes: conf.constats.map((g) => ({ n: g.n, decision: "retenu", preuve: "doc.md:3 relu : la règle y reste vague" })) }));
+  const arbitreSeul = x.arbitre || {};
+  if (arbitreSeul.du) {
+    const empreinte = (/`([0-9a-f]{16})`/.exec(readFileSync(arbitreSeul.consigne, "utf8")) || [])[1];
+    writeFileSync(arbitreSeul.avis, `Provenance : arbitre neuf (relecteur), aucune hypothèse non résolue.\n\n\`\`\`json\n${JSON.stringify({ confrontation: empreinte, groupes: arbitreSeul.groupes.map((n) => ({ n, jugement: "fondé", preuve: { fichier: "doc.md", ligne: 3, extrait: LIGNES_DOC[2] } })) }, null, 1)}\n\`\`\`\n`);
+  }
   const c = spawnSync(process.execPath, commandeDeLaConsigne(x.commande_clore, {}), { encoding: "utf8", env: p.env, timeout: 120000 });
   let j = {}; try { j = JSON.parse(c.stdout); } catch { /* jugé ci-dessous */ }
   const demande = p.etat().demande;
