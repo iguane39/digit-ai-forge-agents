@@ -460,6 +460,28 @@ check("V25 : le journal des gestes porte la demande de trio-etat.json et le num�
   p.lancer(join(ICI, "confronter.mjs"), ["--claude", claude, "--dossier", E_RELIRE, "--sortie", join(p.H, "conf.json")]);
   ok(!p.journal().some((x) => x.geste === "verifier-extraits"), "le geste local verifier-extraits est journalisé");
 });
+// Lot trio25-d (L7, C11, STR-1) : --angles contre le vrai lanceur. Le journal des gestes porte l'angle de chaque tiers, d'après trio-etat.json ; la consigne de chaque tiers est jugée
+// par la porte des noms avec son angle (un nom de la table dans un angle arrête ce seul tiers, l'autre part), et la base scellée ne sert qu'au tiers dont l'à blanc a joué la consigne.
+check("Lot trio25-d (C11) ROUGE→VERT : trio.mjs relire --angles contre le vrai lanceur : chaque ligne du journal porte l'angle de son tiers (celui de trio-etat.json), la base scellée ne sert qu'à un des 2 tiers, et un angle qui porte un nom de la table n'arrive à aucun tiers", () => {
+  const angles = join(T, "angles-integ.md");
+  writeFileSync(angles, "## verifier\nVérifie chaque affirmation de la note contre ses sources.\n\n## contre-exemples\nCherche ce que la note ne couvre pas.\n");
+  const p = poste({ env: { AGENT_TIERS_JOURNAL: null, TRIO_ANGLES_GRAINE: "g1" } });
+  const r = p.trio("relire", [...RELIRE, "--angles", angles]);
+  ok(r.code === 0 && r.j.verdict === "PASS" && r.j.angles && r.j.angles.tiers === 2, `${r.code} ${resume(r)} ${JSON.stringify(r.j.angles)}`);
+  const e = p.etat(), l = p.journal().filter((x) => x.geste === "relire");
+  const ids = ["codex", "antigravity"].map((a) => e.angles.attribution[a].id);
+  ok(l.length === 2 && ids.slice().sort().join() === "contre-exemples,verifier" && ["codex", "antigravity"].every((a) => l.find((x) => x.agent === a).angle === e.angles.attribution[a].id), `journal : ${JSON.stringify(l.map((x) => [x.agent, x.angle]))} ; état ${JSON.stringify(e.angles.attribution)}`);
+  const bases = ["codex", "antigravity"].map((a) => String(p.sortie(a).base_scellee));
+  ok(bases.filter((b) => b === "utilisée").length === 1 && bases.filter((b) => /^écartée/.test(b)).length === 1, `base scellée par tiers : ${JSON.stringify(bases)}`);
+  const sans = poste({ env: { AGENT_TIERS_JOURNAL: null } }), rs = sans.trio("relire", RELIRE);
+  ok(rs.code === 0 && sans.journal().filter((x) => x.geste === "relire").every((x) => !("angle" in x)) && ["codex", "antigravity"].every((a) => sans.sortie(a).base_scellee === "utilisée"), `sans --angles : ${rs.code} ${resume(rs)}`);
+  const nommes = join(T, "angles-integ-nom.md");
+  writeFileSync(nommes, "## verifier\nVérifie chaque affirmation de la note contre ses sources.\n\n## contre-exemples\nCherche ce que Zorglub-Fictif ne couvre pas.\n");
+  const q = poste({ env: { TRIO_ANGLES_GRAINE: "g1" } }), rq = q.trio("relire", [...RELIRE, "--angles", nommes]);
+  const eq = q.etat().angles.attribution, fautif = ["codex", "antigravity"].find((a) => eq[a].id === "contre-exemples"), sain = fautif === "codex" ? "antigravity" : "codex";
+  ok(rq.code === 2 && rq.j.agents[fautif].verdict === "REFUS" && q.gestes(fautif).length === 0 && rq.j.agents[sain].verdict === "PASS" && q.gestes(sain).length === 1,
+    `nom dans un angle : exit ${rq.code} ${fautif} ${JSON.stringify(rq.j.agents[fautif])} ; ${sain} ${rq.j.agents[sain] && rq.j.agents[sain].verdict} gestes ${q.gestes(sain).length}`);
+});
 
 // ——— T1 (revue 20261217a) : en conception, la réponse JSON est un compte rendu, jamais le livrable ———
 // Lot 2a du challenge ISTO (STR-2, changement 12, TF-3275 décidé au registre du pilot le 18/12/2026, « A20 ») : la conception aux livrables complets mais au compte

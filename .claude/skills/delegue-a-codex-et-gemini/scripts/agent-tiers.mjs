@@ -2256,6 +2256,9 @@ function journaliser(sortie) {
       // TF-3256 : le seul nombre des constats de l'oracle des secrets que l'appelant a acceptés (jamais fichier, ligne, règle ni motif), sur la ligne d'un geste
       // lancé avec --secrets-acceptes seulement : sans l'option, la ligne garde ses clés.
       ...(sortie.controle_secrets && Array.isArray(sortie.controle_secrets.acceptes) ? { secrets_acceptes: sortie.controle_secrets.acceptes.length } : {}),
+      // Lot trio25-d (L7, C11, STR-1) : l'identifiant de l'angle que `trio.mjs relire --angles` a donné à ce tiers (AGENT_TIERS_ANGLE), sur sa seule ligne ; sans angle, ou pour toute
+      // valeur qui n'a pas la forme d'un identifiant (un chemin, un nom), la ligne garde ses clés.
+      ...(/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(process.env.AGENT_TIERS_ANGLE || "") ? { angle: process.env.AGENT_TIERS_ANGLE } : {}),
       // Lot 2a du challenge ISTO (STR-2, changements 8 et 11) : sur la seule ligne de concevoir, le compte attendu (null sans --livrables), le compte livré
       // (livrables présents, non vides et écrits pendant le geste) et le verdict des oracles de design (PASS, FAIL, NON_JOUE, SANS_OBJET), que `trio.mjs bilan` lit.
       ...(geste === "concevoir" ? { livrables_attendus: livrablesAttendus.length ? livrablesAttendus.length : null, livrables_livres: compteLivrables ? compteLivrables.livres : 0,
