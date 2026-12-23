@@ -55,6 +55,9 @@ process.env.FORGE_NOMS_INTERDITS = TABLE_NOMS; process.env.FORGE_PRODUITS_PSEUDO
 const PARC_PASS = join(T, "parc-oracles-pass"); mkdirSync(join(PARC_PASS, "digit-ai-forge-design", "oracles"), { recursive: true });
 writeFileSync(join(PARC_PASS, "digit-ai-forge-design", "oracles", "run-oracles-design.mjs"), 'process.stdout.write(JSON.stringify({ verdict: "PASS", oracles: [] })); process.exit(0);\n');
 const RENDER_PASS = join(T, "render-pass.js"); writeFileSync(RENDER_PASS, 'process.stdout.write(JSON.stringify({ verdict: "PASS", breakpoints: {} })); process.exit(0);\n');
+// Fusion trio25 : ces 2 doubles valent pour les cas de ce fichier, jamais pour les sous-recettes, qui jugent les oracles du poste (T18 VERT de recette-trio.mjs lit le vrai
+// run-oracles-design.mjs du parc) ; jouerSousRecette leur rend les valeurs d'origine, gardées ici avant le remplacement.
+const ENV_ORIGINE_SOUS_RECETTES = { FORGE_ROOT: process.env.FORGE_ROOT, AGENT_TIERS_RENDER_PAGE: process.env.AGENT_TIERS_RENDER_PAGE };
 delete process.env.AGENT_TIERS_ORACLES_DESIGN; process.env.AGENT_TIERS_RENDER_PAGE = RENDER_PASS; process.env.FORGE_ROOT = PARC_PASS;
 const J = join(T, "jetable"); mkdirSync(J);
 const D = join(T, "depot", "sous"); mkdirSync(join(T, "depot", ".git"), { recursive: true }); mkdirSync(D, { recursive: true });
@@ -1026,10 +1029,16 @@ const delaiDe = (recette, table) => {
   ok(base > 0, `aucun délai pour ${recette} dans ${FICHIER_DELAIS} (ni entrée, ni defaut_s)`);
   return Math.round(base * facteurDelai());
 };
+/** L'environnement d'une sous-recette : celui de ce fichier, FORGE_ROOT et AGENT_TIERS_RENDER_PAGE rendus à leur valeur d'origine (absente : retirée). */
+const envSousRecette = () => {
+  const env = { ...process.env };
+  for (const [k, v] of Object.entries(ENV_ORIGINE_SOUS_RECETTES)) { if (v === undefined) delete env[k]; else env[k] = v; }
+  return env;
+};
 /** Joue une sous-recette seule, délai en secondes. `vus` compte les cas déjà rendus avant une coupure : un délai atteint se lit avec ce qu'il avait prononcé. */
 const jouerSousRecette = (script, args, delaiS) => {
   const t0 = Date.now();
-  const r = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024, timeout: delaiS * 1000 });
+  const r = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024, timeout: delaiS * 1000, env: envSousRecette() });
   const texte = `${r.stdout || ""}\n${r.stderr || ""}`;
   return { r, duree_s: Math.round((Date.now() - t0) / 1000), delaiAtteint: !!(r.error && r.error.code === "ETIMEDOUT"),
     vus: { pass: (texte.match(/\[PASS\]/g) || []).length, fail: (texte.match(/\[FAIL\]/g) || []).length }, fin: String(r.stdout || "").trim().split("\n").pop() };
@@ -1079,6 +1088,17 @@ check("TF-3289 VERT : references/delais-sous-recettes.json couvre chaque sous-re
     process.env.SELF_TEST_DELAI_FACTEUR = "abc"; const illisible = delaiDe("recette-verdicts.mjs", t);
     ok(un === t.recettes["recette-verdicts.mjs"].delai_s && deux === 2 * un && illisible === un, `facteur : ${un} / ${deux} / ${illisible}`);
   } finally { if (garde === undefined) delete process.env.SELF_TEST_DELAI_FACTEUR; else process.env.SELF_TEST_DELAI_FACTEUR = garde; }
+});
+// Fusion trio25 : la recette complète du 23/12/2026 a rendu recette-trio.mjs à 1 FAIL (T18 VERT) que la recette seule ne rendait pas : FORGE_ROOT, que ce fichier pose sur
+// un parc factice pour ses propres cas (lot f, C18), fuyait dans les sous-recettes, dont T18 lisait alors un run-oracles-design.mjs factice.
+const FAUSSE_ENV = join(T, "fausse-recette-env.mjs"); writeFileSync(FAUSSE_ENV, 'console.log(JSON.stringify({ forge_root: process.env.FORGE_ROOT ?? null, render: process.env.AGENT_TIERS_RENDER_PAGE ?? null }));\n');
+check("Fusion trio25 ROUGE→VERT : une sous-recette reçoit FORGE_ROOT et AGENT_TIERS_RENDER_PAGE d'origine, jamais les doubles que ce fichier pose pour ses propres cas", () => {
+  const lire = (r) => { try { return JSON.parse(String(r.stdout || "").trim().split("\n").pop()); } catch { return {}; } };
+  const herite = lire(spawnSync(process.execPath, [FAUSSE_ENV], { encoding: "utf8" }));
+  ok(herite.forge_root === PARC_PASS && herite.render === RENDER_PASS, `le rouge ne prouve rien : un enfant sans environnement dit ne reçoit pas les doubles (${JSON.stringify(herite)})`);
+  const recu = lire(jouerSousRecette(FAUSSE_ENV, [], 30).r);
+  ok(recu.forge_root === (ENV_ORIGINE_SOUS_RECETTES.FORGE_ROOT ?? null) && recu.render === (ENV_ORIGINE_SOUS_RECETTES.AGENT_TIERS_RENDER_PAGE ?? null), `sous-recette : ${JSON.stringify(recu)}, attendu ${JSON.stringify(ENV_ORIGINE_SOUS_RECETTES)}`);
+  ok(process.env.FORGE_ROOT === PARC_PASS, "les cas de ce fichier ont perdu leur parc factice");
 });
 for (const [recette, ...args] of SOUS_RECETTES) {
   check(`campagnes trio-1.13 et trio-1.14 : ${recette} passe en entier`, () => {
