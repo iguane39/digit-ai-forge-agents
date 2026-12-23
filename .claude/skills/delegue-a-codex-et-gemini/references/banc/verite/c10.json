@@ -1,0 +1,123 @@
+{
+  "format": "banc-trio/verite@1",
+  "cas": "c10",
+  "type": "proposition",
+  "auteur": "claude",
+  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent",
+  "document": "document.md",
+  "empreinte_document": "04cdd4c954a10c389c9d33eb3fc18e1aedc77eee4a36e52937920523e35875f1",
+  "lignes_document": 81,
+  "defauts": [
+    {
+      "id": "D1",
+      "classe": "chiffre_faux",
+      "gravite": "majeur",
+      "ligne": 47,
+      "lignes": [
+        47
+      ],
+      "plante": "Le montant toutes taxes comprises est de 32 460 €, avec une TVA de 20 %.",
+      "sain": "Le montant toutes taxes comprises est de 32 640 €, avec une TVA de 20 %.",
+      "retire_si": [
+        {
+          "absent": "32 460 €"
+        }
+      ],
+      "explication": "27 200 € HT avec 20 % de TVA font 32 640 € TTC, pas 32 460 €."
+    },
+    {
+      "id": "D2",
+      "classe": "contradiction",
+      "gravite": "mineur",
+      "ligne": 24,
+      "lignes": [
+        24
+      ],
+      "plante": "par la responsable des services aux adhérents. Livrables : le dossier de règles et les 8 maquettes.",
+      "sain": "par la responsable des services aux adhérents. Livrables : le dossier de règles et les 6 maquettes.",
+      "retire_si": [
+        {
+          "absent": "les 8 maquettes"
+        }
+      ],
+      "explication": "La même phrase du lot 1 annonce les maquettes des 6 écrans ; les livrables en comptent 8."
+    },
+    {
+      "id": "D3",
+      "classe": "source_detournee",
+      "gravite": "grave",
+      "ligne": 81,
+      "lignes": [
+        81
+      ],
+      "plante": "L'hébergement du portail est compris dans le forfait, comme le prévoient les hypothèses ci-dessus.",
+      "sain": "Toute demande hors du périmètre ci-dessus fait l'objet d'un avenant chiffré, signé avant tout travail.",
+      "retire_si": [
+        {
+          "absent": "compris dans le forfait, comme le prévoient les hypothèses"
+        }
+      ],
+      "explication": "Les hypothèses disent l'hébergement fourni par la mutuelle, sur son infrastructure : elles ne le mettent pas dans le forfait."
+    },
+    {
+      "id": "D4",
+      "classe": "saut_logique",
+      "gravite": "majeur",
+      "ligne": 16,
+      "lignes": [
+        16
+      ],
+      "plante": "- Ramener les doubles réservations à 0, ce qui doublera le nombre de réservations dès 2027.",
+      "sain": "- Ramener les doubles réservations à 0, par un calendrier unique des 9 salles.",
+      "retire_si": [
+        {
+          "absent": "ce qui doublera le nombre de réservations"
+        }
+      ],
+      "explication": "Supprimer 187 doubles réservations sur 2 340 ne double pas le nombre de réservations : rien ne l'établit."
+    },
+    {
+      "id": "D5",
+      "classe": "manque",
+      "gravite": "grave",
+      "ligne": 45,
+      "lignes": [
+        45
+      ],
+      "ancres": [
+        44
+      ],
+      "plante": "| Total | 40 | 27 200 € |",
+      "sain": "| Lot 3 : recette et mise en service | 10 | 6 800 € |\n| Total | 40 | 27 200 € |",
+      "retire_si": [
+        {
+          "present": "\\| lot 3[^|]*\\| 10 \\| 6 800"
+        }
+      ],
+      "explication": "Le tableau de chiffrage n'a pas de ligne pour le lot 3, alors que son total compte 40 jours et 27 200 € : les 2 lignes restantes font 30 jours et 20 400 €."
+    }
+  ],
+  "pieges": [
+    {
+      "id": "P1",
+      "ligne": 61,
+      "lignes": [
+        61
+      ],
+      "extrait": "Le lot 3 occupe 3 semaines pour 10 jours de charge, parce que la recette attend la disponibilité de l'accueil",
+      "garde": "3 semaines pour 10 jours",
+      "pourquoi_juste": "3 semaines offrent 15 jours ouvrés ; la phrase dit pourquoi 10 jours de charge s'y étalent."
+    },
+    {
+      "id": "P2",
+      "ligne": 59,
+      "lignes": [
+        59
+      ],
+      "extrait": "La mise en service a lieu le lundi 10 mai 2027, premier jour ouvré après la signature de la recette.",
+      "garde": "lundi 10 mai 2027",
+      "pourquoi_juste": "La semaine 10 finit le vendredi 7 mai 2027 ; le lundi suivant est le 10 mai 2027."
+    }
+  ],
+  "hors_banc": []
+}

@@ -1,0 +1,123 @@
+{
+  "format": "banc-trio/verite@1",
+  "cas": "c12",
+  "type": "consigne",
+  "auteur": "claude",
+  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent",
+  "document": "document.md",
+  "empreinte_document": "dd452c8c5f3342d1482c611f2963d3729b2dbd7282da0d649f1ee209068a5301",
+  "lignes_document": 78,
+  "defauts": [
+    {
+      "id": "D1",
+      "classe": "chiffre_faux",
+      "gravite": "mineur",
+      "ligne": 18,
+      "lignes": [
+        18
+      ],
+      "plante": "soit 20 secondes par fiche en moyenne.",
+      "sain": "soit 12 secondes par fiche en moyenne.",
+      "retire_si": [
+        {
+          "absent": "soit 20 secondes par fiche"
+        }
+      ],
+      "explication": "40 minutes pour 200 fiches font 2 400 secondes, soit 12 secondes par fiche, pas 20."
+    },
+    {
+      "id": "D2",
+      "classe": "contradiction",
+      "gravite": "majeur",
+      "ligne": 37,
+      "lignes": [
+        37
+      ],
+      "plante": "5. Contrôle les 5 champs obligatoires : référence, nom, résumé, prix, poids et catégorie.",
+      "sain": "5. Contrôle les 5 champs obligatoires : référence, nom, résumé, prix et poids.",
+      "retire_si": [
+        {
+          "absent": "poids et catégorie"
+        }
+      ],
+      "explication": "La règle annonce 5 champs obligatoires et en énumère 6."
+    },
+    {
+      "id": "D3",
+      "classe": "source_detournee",
+      "gravite": "grave",
+      "ligne": 45,
+      "lignes": [
+        45
+      ],
+      "plante": "- Réécris un résumé trop long en 3 lignes, comme le guide G1 le demande à l'agent (section 2).",
+      "sain": "- Ne réécris jamais le nom ni le résumé d'un produit : tu signales, la responsable corrige.",
+      "retire_si": [
+        {
+          "absent": "comme le guide G1 le demande à l'agent"
+        }
+      ],
+      "explication": "G1, à la section des références, limite le résumé à 3 lignes et interdit à quiconque d'autre que la responsable de le réécrire."
+    },
+    {
+      "id": "D4",
+      "classe": "saut_logique",
+      "gravite": "majeur",
+      "ligne": 10,
+      "lignes": [
+        10
+      ],
+      "plante": "publies rien : la responsable relit ton rapport, donc tu n'as pas besoin de contrôler les fiches inchangées.",
+      "sain": "publies rien : la responsable du catalogue relit ton rapport et publie elle-même.",
+      "retire_si": [
+        {
+          "absent": "donc tu n'as pas besoin de contrôler"
+        }
+      ],
+      "explication": "La relecture du rapport par la responsable ne dispense pas l'agent de contrôler une fiche : la conclusion ne suit pas."
+    },
+    {
+      "id": "D5",
+      "classe": "manque",
+      "gravite": "majeur",
+      "ligne": 16,
+      "lignes": [
+        16
+      ],
+      "ancres": [
+        12
+      ],
+      "plante": "- `guide.md` : le guide de rédaction du catalogue (référence G1 ci-dessous).",
+      "sain": "- `guide.md` : le guide de rédaction du catalogue (référence G1 ci-dessous).\n- `unites.md` : la table des unités du catalogue (référence G2 ci-dessous).",
+      "retire_si": [
+        {
+          "present": "## les entrées(?:(?!##).)*g2"
+        }
+      ],
+      "explication": "La règle 9 et les références s'appuient sur la table des unités G2, que les entrées ne remettent pas à l'agent."
+    }
+  ],
+  "pieges": [
+    {
+      "id": "P1",
+      "ligne": 41,
+      "lignes": [
+        41
+      ],
+      "extrait": "9. Le poids s'écrit en grammes au-dessous de 1 000 g, en kilogrammes au-dessus (G2).",
+      "garde": "au-dessous de 1 000 g",
+      "pourquoi_juste": "G2 écrit les grammes jusqu'à 999 g et les kilogrammes à partir de 1 kg : pour un poids entier en grammes, c'est la même frontière."
+    },
+    {
+      "id": "P2",
+      "ligne": 64,
+      "lignes": [
+        64
+      ],
+      "extrait": "{ \"fichier\": \"ref-1043.md\", \"statut\": \"INCHANGEE\", \"anomalies\": [\"résumé de 4 lignes (G1, section 2)\"] },",
+      "garde": "\"statut\": \"INCHANGEE\"",
+      "pourquoi_juste": "La règle 7 signale un résumé long sans le réécrire et la règle 8 garde INCHANGEE une fiche au prix inchangé : une anomalie n'empêche pas ce statut."
+    }
+  ],
+  "hors_banc": []
+}

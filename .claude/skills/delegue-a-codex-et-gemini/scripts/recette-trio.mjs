@@ -1800,6 +1800,20 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const coupe = relire(nouveau("c4-journal-coupe"), ["--objet", "porteur"], { ...env, AGENT_TIERS_JOURNAL: "0" });
     ok(coupe.code === 0 && coupe.j.verdict === "PASS", `journal coupé : exit ${coupe.code} ${coupe.brut.slice(0, 200)}`);
   });
+  // Fusion trio25 (adaptation 8, lots b et c) : les tirages du banc (objet banc) ne se closent jamais ; ils ne doivent ni bloquer une demande du porteur, ni être bloqués.
+  check("Fusion trio25 (adaptation 8) ROUGE→VERT : un tirage du banc n'est ni bloqué ni bloquant : 2 relectures du banc au retour arbitrable, récentes et jamais closes, laissent partir une demande neuve du porteur, et le bilan du porteur ne les compte pas ouvertes ; un tirage du banc part pendant qu'une relecture du porteur est ouverte", () => {
+    const d = posteJetable("a8-banc"), env = { FORGE_UTILISATEUR_DIR: d };
+    ajouter(d, "agents-tiers-journal.jsonl", geste("b8a8b8c8d8e8", { objet: "banc", ilYa: 1 }), geste("b8a8b8c8d8e8", { objet: "banc", agent: "antigravity", ilYa: 1 }), geste("b9a9b9c9d9e9", { objet: "banc", ilYa: 0 }));
+    const porteur = relire(nouveau("a8-porteur"), ["--objet", "porteur"], env);
+    ok(porteur.code === 0 && porteur.j.verdict === "PASS" && !porteur.j.ouvertes, `le banc bloque une demande du porteur : exit ${porteur.code} ${porteur.brut.slice(0, 300)}`);
+    const b = lancer(TRIO, ["bilan", "--objet", "porteur"], env), S = ((b.j.strategies || {})["STR-3"] || {}).ni_close_ni_abandonnee || {};
+    ok(b.code === 0 && Array.isArray(S.ouvertes) && !S.ouvertes.some((x) => /^b[89]a/.test(x.demande)), `bilan du porteur : ${JSON.stringify(S)}`);
+    ajouter(d, "agents-tiers-journal.jsonl", geste("p8a8b8c8d8e8", { ilYa: 1 }));
+    const bloquee = relire(nouveau("a8-porteur-2"), ["--objet", "porteur"], env);
+    ok(bloquee.code === 2 && (bloquee.j.ouvertes || []).map((x) => x.demande).join() === "p8a8b8c8d8e8", `la relecture ouverte du porteur doit bloquer, seule : exit ${bloquee.code} ${bloquee.brut.slice(0, 300)}`);
+    const tirage = relire(nouveau("a8-tirage"), ["--objet", "banc"], env);
+    ok(tirage.code === 0 && tirage.j.verdict === "PASS", `un tirage du banc est bloqué : exit ${tirage.code} ${tirage.brut.slice(0, 300)}`);
+  });
   check("C4 (STR-3) ROUGE→VERT, le remède joué : la commande clore que rend le refus clôt la relecture ouverte et la demande suivante part ; la commande abandonner aussi ; un dossier de travail perdu rend abandonner --demande, qui débloque de même ; une reprise n'est pas une demande neuve", () => {
     const d = posteJetable("c4-remede"), env = { FORGE_UTILISATEUR_DIR: d };
     const premiere = nouveau("c4-remede-1");

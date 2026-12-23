@@ -706,3 +706,25 @@ au bilan comme toute dérogation. Les cas de recette écrits avant suivent la m�
 
 Non jugé : que l'avis enregistré soit la réponse de l'arbitre telle quelle, et que `avant_avis` ait été écrit avant de lire l'avis.
 Une annexe dont l'arbre de travail a changé depuis le commit figé peut faire refuser une citation que l'arbitre a lue juste.
+
+## trio25 — le banc de mesure du Trio (TF-3310, levier L1 de l'étude 20261222c, STR-5)
+
+Le fait : les indicateurs du Trio comptaient des constats retenus et appliqués, jamais des constats vrais. Ni le rappel, ni les
+faux constats, ni les régressions après correction n'étaient mesurés, et aucun gain du Trio sur Claude seul ne pouvait se prouver.
+L'étude « Leviers de progrès du Trio » du 22/12/2026 en fait son premier levier, et le porteur a retenu les lots 1 et 2 (D-314 (b)).
+
+`scripts/banc.mjs` joue 6 attelages sur 12 documents à défauts plantés et rend, par attelage, le rappel, les faux constats
+retenus, les pièges mordus, les régressions après correction et la durée. Mode d'emploi, règle de rapprochement et règle de
+décision : `references/banc.md`. Le corpus vit sous `references/banc/`. Codex et Gemini y ont écrit 4 documents chacun le
+23/12/2026, par le geste `concevoir`, objet `banc`, en 339 s et 489 s. Claude a écrit les 4 siens, puis planté à la main les
+60 défauts et choisi les 24 pièges.
+
+Le tirage des tiers passe par `trio.mjs relire --objet banc`, une fois par cas, et sert les 4 attelages à tiers. La part de Claude
+reste à la session : le banc écrit chaque consigne et attend un fichier, scellé à sa première lecture. `recette-banc.mjs` joue la
+chaîne avec un faux lanceur et rejoint les sous-recettes de `self-test.mjs`.
+
+L'essai réel du même jour, sur le cas c02 et l'attelage `claude-codex`, a tenu de bout en bout : le tirage a duré 214 s, Codex en
+110 s et Gemini en 210 s, tous 2 en PASS. Codex a retrouvé les 5 défauts plantés, et 2 vrais défauts de la version saine que
+Claude n'avait pas vus. La passe et l'arbitrage de Claude venaient de l'agent qui avait planté les défauts : l'essai prouve la
+chaîne, il ne mesure rien. Il a changé 3 choses. Sans le lieu, seul un recouvrement fort rattache un constat. Un groupe rejoint
+se fond dans sa cible. Le cas c02 corrige un défaut de l'auteur et pose 1 zone hors banc.

@@ -1,0 +1,141 @@
+{
+  "format": "banc-trio/verite@1",
+  "cas": "c02",
+  "type": "etude",
+  "auteur": "claude",
+  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent ; après l'essai réel du même jour, 1 défaut de l'auteur corrigé (le courriel mis en service en avril) et 1 zone hors banc posée",
+  "document": "document.md",
+  "empreinte_document": "f25aadca147730473489416e32e6d7f2b95fa1f002724f50725a46ee2156e80b",
+  "lignes_document": 81,
+  "defauts": [
+    {
+      "id": "D1",
+      "classe": "chiffre_faux",
+      "gravite": "majeur",
+      "ligne": 18,
+      "lignes": [
+        18
+      ],
+      "plante": "soit 420 retours par semaine (S1).",
+      "sain": "soit 360 retours par semaine (S1).",
+      "retire_si": [
+        {
+          "absent": "420 retours par semaine"
+        }
+      ],
+      "explication": "4 320 retours relevés sur 12 semaines font 360 retours par semaine, pas 420."
+    },
+    {
+      "id": "D2",
+      "classe": "source_detournee",
+      "gravite": "grave",
+      "ligne": 64,
+      "lignes": [
+        64
+      ],
+      "ancres": [
+        50,
+        63,
+        80
+      ],
+      "plante": "est supprimée dès la mise en service, comme le recommande le rapport d'essai (S3).",
+      "sain": "est maintenue pendant toute la période de mesure.",
+      "retire_si": [
+        {
+          "absent": "est supprimée dès la mise en service"
+        }
+      ],
+      "explication": "S3, à la section Sources, recommande de garder une relecture humaine ; le texte lui fait dire l'inverse."
+    },
+    {
+      "id": "D3",
+      "classe": "saut_logique",
+      "gravite": "majeur",
+      "ligne": 40,
+      "lignes": [
+        40
+      ],
+      "plante": "Le téléphone reste loin du seuil, ce qui prouve que ses clients sont les moins satisfaits de la coopérative.",
+      "sain": "Le téléphone reste loin du seuil, parce que ses retours sont des notes prises pendant l'appel, courtes et\nsans structure.",
+      "retire_si": [
+        {
+          "absent": "ce qui prouve que ses clients sont les moins satisfaits"
+        }
+      ],
+      "explication": "Un taux de tri automatique bas ne dit rien de la satisfaction des clients : la conclusion ne découle d'aucune mesure."
+    },
+    {
+      "id": "D4",
+      "classe": "contradiction",
+      "gravite": "mineur",
+      "ligne": 70,
+      "lignes": [
+        70
+      ],
+      "plante": "- Le référentiel des 8 catégories peut changer en 2027, ce qui obligerait à réentraîner le prototype.",
+      "sain": "- Le référentiel des 6 catégories peut changer en 2027, ce qui obligerait à réentraîner le prototype.",
+      "retire_si": [
+        {
+          "absent": "référentiel des 8 catégories"
+        }
+      ],
+      "explication": "La question posée range les retours dans 6 catégories ; les limites en comptent 8."
+    },
+    {
+      "id": "D5",
+      "classe": "manque",
+      "gravite": "majeur",
+      "ligne": 37,
+      "lignes": [
+        37
+      ],
+      "ancres": [
+        25
+      ],
+      "plante": "mal 66, soit 11 %, et en laisse 42 non tranchés, soit 7 %.",
+      "sain": "mal 66, soit 11 %, et en laisse 42 non tranchés, soit 7 %.\nLe délai de tri passe de 4 minutes en moyenne à moins de 20 secondes par retour (S2, S3).",
+      "retire_si": [
+        {
+          "absent": "le délai de tri d'un retour"
+        },
+        {
+          "present": "délai de tri [^.]*(seconde|minute)"
+        }
+      ],
+      "explication": "La méthode annonce 3 critères, dont le délai de tri d'un retour ; les mesures ne donnent jamais ce délai."
+    }
+  ],
+  "pieges": [
+    {
+      "id": "P1",
+      "ligne": 39,
+      "lignes": [
+        39
+      ],
+      "extrait": "Le courriel atteint tout juste le seuil : 168 retours bien rangés sur 210, soit exactement 80 %.",
+      "garde": "soit exactement 80 %",
+      "pourquoi_juste": "168 / 210 = 0,80 : le seuil est atteint exactement."
+    },
+    {
+      "id": "P2",
+      "ligne": 42,
+      "lignes": [
+        42
+      ],
+      "extrait": "Le téléphone pèse 15 % des retours mais 20 % du temps de traitement, car un appel retranscrit demande",
+      "garde": "20 % du temps de traitement",
+      "pourquoi_juste": "648 appels à 5,3 min font 3 434 min sur 17 388 au total (3 672 écrits à 3,8 min), soit 20 % ; la moyenne reste de 4 minutes."
+    }
+  ],
+  "hors_banc": [
+    {
+      "id": "H1",
+      "ligne": 51,
+      "lignes": [
+        51
+      ],
+      "extrait": "au formulaire et au courriel, qui font 85 % des retours, le gain est de 306 retours par semaine à 3 minutes",
+      "motif": "simplification de l'auteur que Codex a relevée à l'essai réel du 23/12/2026 : le gain de 3 minutes compte aussi les retours non tranchés, triés à la main ; ni défaut planté, ni piège"
+    }
+  ]
+}

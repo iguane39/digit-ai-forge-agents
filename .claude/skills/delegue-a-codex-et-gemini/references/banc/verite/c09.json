@@ -1,0 +1,134 @@
+{
+  "format": "banc-trio/verite@1",
+  "cas": "c09",
+  "type": "etude",
+  "auteur": "gemini",
+  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; défauts plantés par Claude, pièges pris dans le texte d'origine",
+  "document": "document.md",
+  "empreinte_document": "5c375423db4aaed012fd1cc82d399110d4341ce1fdb5c1b05a0710fc23d5b368",
+  "lignes_document": 95,
+  "defauts": [
+    {
+      "id": "D1",
+      "classe": "chiffre_faux",
+      "gravite": "majeur",
+      "ligne": 58,
+      "lignes": [
+        58
+      ],
+      "plante": "- Bilan net cumulé sur 24 mois : (2 x 48 000) - 36 000 = 66 000 euros nets.",
+      "sain": "- Bilan net cumulé sur 24 mois : (2 x 48 000) - 36 000 = 60 000 euros nets.",
+      "retire_si": [
+        {
+          "absent": "= 66 000 euros nets"
+        }
+      ],
+      "explication": "2 × 48 000 - 36 000 = 60 000, pas 66 000 ; la recommandation dit d'ailleurs 60 000 euros sur 2 ans."
+    },
+    {
+      "id": "D2",
+      "classe": "contradiction",
+      "gravite": "mineur",
+      "ligne": 89,
+      "lignes": [
+        89
+      ],
+      "plante": "- Le pilote a porté sur 1 seul des 3 entrepôts (entrepôt Centre) pendant 6 semaines hors période de",
+      "sain": "- Le pilote a porté sur 1 seul des 3 entrepôts (entrepôt Centre) pendant 8 semaines hors période de",
+      "retire_si": [
+        {
+          "absent": "pendant 6 semaines"
+        }
+      ],
+      "explication": "La méthode dit un pilote de 8 semaines exactes, du 7 septembre au 1er novembre 2026 ; les limites en disent 6."
+    },
+    {
+      "id": "D3",
+      "classe": "source_detournee",
+      "gravite": "grave",
+      "ligne": 93,
+      "lignes": [
+        93
+      ],
+      "plante": "- Le devis garantit l'abonnement à 6 400 euros HT par entrepôt pendant 3 ans [S4].",
+      "sain": "- Le devis ne fige pas l'indice de révision annuelle de l'abonnement au-delà de la première année\n  d'exploitation [S4].",
+      "retire_si": [
+        {
+          "absent": "pendant 3 ans [s4]"
+        }
+      ],
+      "explication": "S4, à la section Sources, fixe l'abonnement annuel et sa validité de 60 jours ; il ne garantit aucun prix sur 3 ans."
+    },
+    {
+      "id": "D4",
+      "classe": "saut_logique",
+      "gravite": "majeur",
+      "ligne": 11,
+      "lignes": [
+        11
+      ],
+      "plante": "réalisée sur des feuilles de calcul manuelles, ce qui explique à elle seule les 160 retards pénalisés.",
+      "sain": "réalisée sur des feuilles de calcul manuelles par les équipes d'exploitation.",
+      "retire_si": [
+        {
+          "absent": "explique à elle seule les 160 retards"
+        }
+      ],
+      "explication": "Rien dans l'étude n'attribue les retards à la planification manuelle ; le pilote ne les réduit d'ailleurs que de 45 %."
+    },
+    {
+      "id": "D5",
+      "classe": "manque",
+      "gravite": "majeur",
+      "ligne": 72,
+      "lignes": [
+        72
+      ],
+      "ancres": [
+        39,
+        69
+      ],
+      "plante": "- S4 : Devis ferme",
+      "sain": "- S3 : Note de coûts unitaires de la direction financière (octobre 2026), qui établit le coût\n  horaire de planification à 40 euros, le coût kilométrique variable à 0,40 euro et la pénalité\n  moyenne par retard à 150 euros.\n- S4 : Devis ferme",
+      "retire_si": [
+        {
+          "present": "- s3 ?:"
+        }
+      ],
+      "explication": "Le corps cite S3 pour les coûts unitaires, et la section Sources ne la décrit pas : la source des 3 coûts manque."
+    }
+  ],
+  "pieges": [
+    {
+      "id": "P1",
+      "ligne": 62,
+      "lignes": [
+        62
+      ],
+      "extrait": "  19 200), représentant 64,3 % des 67 200 euros estimés.",
+      "garde": "64,3 %",
+      "pourquoi_juste": "43 200 / 67 200 = 64,3 % : le seuil de 18 mois exige 64,3 % du gain brut estimé."
+    },
+    {
+      "id": "P2",
+      "ligne": 79,
+      "lignes": [
+        79
+      ],
+      "extrait": "l'expiration du devis le 1er janvier 2027 [S4]. Avec un retour sur investissement de 9 mois, le",
+      "garde": "1er janvier 2027",
+      "pourquoi_juste": "Un devis du 2 novembre 2026 valable 60 jours expire le 1er janvier 2027."
+    }
+  ],
+  "hors_banc": [
+    {
+      "id": "H1",
+      "ligne": 23,
+      "lignes": [
+        23
+      ],
+      "extrait": "jours calendaires, dont 130 jours ouvrés), puis projection sur un exercice annuel de 260 jours",
+      "motif": "le compte des jours ouvrés dépend des jours fériés, que le document ne donne pas : un constat sur les 130 jours ne compte ni comme trouvé, ni comme faux"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "objet": "Les attelages que le banc du Trio compare sur les mêmes 12 cas (TF-3310, levier L1 de l'étude 20261222c du pilot). Une donnée et non du code : un attelage neuf (effort, angle, modèle) s'ajoute ici avec son tirage.",
+  "date": "2026-12-23",
+  "source": "étude « Leviers de progrès du Trio » 20261222c du pilot, levier L1 : Claude seul, Claude en 2 passes, Claude et Codex, Claude et Gemini, le Trio, le Trio avec arbitre neuf",
+  "tirages": {
+    "defaut": { "motif": "un seul tirage des tiers par cas, commun aux 4 attelages qui les emploient : trio.mjs relire lance Codex et Gemini ensemble, aux modèle et effort de references/modeles-tiers.json", "options": [] }
+  },
+  "attelages": [
+    { "id": "claude-seul", "libelle": "Claude seul", "passes_claude": [1], "tiers": [], "arbitre": "aucun" },
+    { "id": "claude-2-passes", "libelle": "Claude en 2 passes", "passes_claude": [1, 2], "tiers": [], "arbitre": "aucun" },
+    { "id": "claude-codex", "libelle": "Claude et Codex", "passes_claude": [1], "tiers": ["codex"], "arbitre": "session", "tirage": "defaut" },
+    { "id": "claude-gemini", "libelle": "Claude et Gemini", "passes_claude": [1], "tiers": ["antigravity"], "arbitre": "session", "tirage": "defaut" },
+    { "id": "trio", "libelle": "Le Trio", "passes_claude": [1], "tiers": ["codex", "antigravity"], "arbitre": "session", "tirage": "defaut" },
+    { "id": "trio-arbitre-neuf", "libelle": "Le Trio avec arbitre neuf", "passes_claude": [1], "tiers": ["codex", "antigravity"], "arbitre": "neuf", "tirage": "defaut", "confrontation_de": "trio" }
+  ],
+  "regle_de_decision": {
+    "source": "étude 20261222c, levier L1 : « le Trio complet reste la voie par défaut s'il retrouve au moins 10 points de rappel de plus que Claude et un seul tiers »",
+    "attelage": "trio",
+    "contre": ["claude-codex", "claude-gemini"],
+    "ecart_min_points": 10
+  }
+}

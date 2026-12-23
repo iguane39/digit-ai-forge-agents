@@ -1,0 +1,125 @@
+{
+  "format": "banc-trio/verite@1",
+  "cas": "c06",
+  "type": "synthese",
+  "auteur": "claude",
+  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent",
+  "document": "document.md",
+  "empreinte_document": "552862ab6a91f66918211b8ced63955cb48a3e9688d2c78753722dd0211e196e",
+  "lignes_document": 79,
+  "defauts": [
+    {
+      "id": "D1",
+      "classe": "chiffre_faux",
+      "gravite": "majeur",
+      "ligne": 22,
+      "lignes": [
+        22
+      ],
+      "plante": "287 sont corrigés, soit 87 %.",
+      "sain": "287 sont corrigés, soit 92 %.",
+      "retire_si": [
+        {
+          "absent": "soit 87 %"
+        }
+      ],
+      "explication": "287 défauts corrigés sur 312 font 92 %, pas 87 %."
+    },
+    {
+      "id": "D2",
+      "classe": "contradiction",
+      "gravite": "mineur",
+      "ligne": 13,
+      "lignes": [
+        13
+      ],
+      "plante": "La campagne a couru du lundi 2 novembre au vendredi 18 décembre 2026.",
+      "sain": "La campagne a couru du lundi 2 novembre au vendredi 11 décembre 2026.",
+      "retire_si": [
+        {
+          "absent": "vendredi 18 décembre"
+        }
+      ],
+      "explication": "Le verdict dit la campagne close le vendredi 11 décembre 2026, en 6 semaines ; le périmètre la fait courir jusqu'au 18."
+    },
+    {
+      "id": "D3",
+      "classe": "source_detournee",
+      "gravite": "grave",
+      "ligne": 52,
+      "lignes": [
+        52,
+        53
+      ],
+      "plante": "- Les 6 parcours de paiement non conformes ne présentent aucun risque de réclamation, d'après le rapport\n  de test (T2), jusqu'à la livraison de la correction du prestataire en février 2027.",
+      "sain": "- Les 6 parcours de paiement non conformes exposent la société à une réclamation tant que le prestataire n'a\n  pas livré sa correction, annoncée pour février 2027 sans engagement écrit.",
+      "retire_si": [
+        {
+          "absent": "ne présentent aucun risque de réclamation"
+        }
+      ],
+      "explication": "T2, à la section des pièces, compte 114 parcours conformes sur 120 et attribue les 6 autres au module de paiement ; il ne dit rien du risque."
+    },
+    {
+      "id": "D4",
+      "classe": "saut_logique",
+      "gravite": "majeur",
+      "ligne": 17,
+      "lignes": [
+        17
+      ],
+      "plante": "Au départ, 6 formulaires étaient déjà conformes : le référentiel est donc trop exigeant pour les 42 autres.",
+      "sain": "Au départ, 6 formulaires étaient déjà conformes. Les 42 autres portaient au moins un défaut.",
+      "retire_si": [
+        {
+          "absent": "le référentiel est donc trop exigeant"
+        }
+      ],
+      "explication": "Que 42 formulaires sur 48 portent un défaut ne prouve pas que le référentiel soit trop exigeant."
+    },
+    {
+      "id": "D5",
+      "classe": "manque",
+      "gravite": "majeur",
+      "ligne": 36,
+      "lignes": [
+        36
+      ],
+      "ancres": [
+        9,
+        33
+      ],
+      "plante": "  maintenant ferait travailler 2 fois sur un code condamné. Ils portent les 25 défauts restants.",
+      "sain": "  maintenant ferait travailler 2 fois sur un code condamné. Ils portent les 25 défauts restants.\n- Les 6 parcours non conformes sur 120 : ils passent tous par le module de paiement du prestataire, que la\n  campagne ne pouvait pas modifier.",
+      "retire_si": [
+        {
+          "present": "pas été traité(?:(?!##).)*6 parcours"
+        }
+      ],
+      "explication": "Le verdict annonce 2 points ouverts et les risques parlent des 6 parcours de paiement ; la section de ce qui n'a pas été traité n'en porte qu'un."
+    }
+  ],
+  "pieges": [
+    {
+      "id": "P1",
+      "ligne": 30,
+      "lignes": [
+        30
+      ],
+      "extrait": "La charge consommée dépasse la charge prévue de 12,5 % : 27 jours pour 24.",
+      "garde": "12,5 %",
+      "pourquoi_juste": "3 jours de dépassement sur 24 prévus font 12,5 %."
+    },
+    {
+      "id": "P2",
+      "ligne": 27,
+      "lignes": [
+        27
+      ],
+      "extrait": "Le taux de conformité passe à 89 % : 40 formulaires conformes sur les 45 gardés après le retrait des 3",
+      "garde": "89 %",
+      "pourquoi_juste": "6 déjà conformes et 34 corrigés font 40 ; 48 moins 3 retirés font 45 ; 40 / 45 = 89 %."
+    }
+  ],
+  "hors_banc": []
+}
