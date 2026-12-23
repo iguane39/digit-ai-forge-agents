@@ -1132,7 +1132,9 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
       `exit ${r.code} ${r.j.verdict} ${JSON.stringify(r.j.arbitrer)}`);
     ok(/n'a pas abouti/.test(r.j.consigne || "") && (r.j.consigne || "").includes(`node "${CONFRONTER}"`) && (r.j.consigne || "").includes("--sortie"), `consigne : ${r.j.consigne}`);
   });
-  check("STR-3 et STR-1 ROUGE→VERT : trio.mjs clore --travail clôt sans commande recopiée : la ligne du journal d'arbitrage porte la demande et l'objet de trio-etat.json, la livraison et les comptes des tiers ; la sortie rend la correspondance des étiquettes et la révélation ; refus sans travail, sans confrontation, sur une livraison invalide", () => {
+  // trio25 (C7, TF-3311 du pilot) met à jour ce cas : le champ livraison du fichier d'arbitrage est retiré, la livraison ne se déclare que par trio.mjs livrer. Un fichier ancien
+  // qui le porte, même mal formé (verdict BOF, refusé avant trio25), se clôt : la ligne ne le recopie pas et la sortie le signale.
+  check("STR-3 et STR-1 ROUGE→VERT, mis à jour par C7 de trio25 : trio.mjs clore --travail clôt sans commande recopiée : la ligne du journal d'arbitrage porte la demande et l'objet de trio-etat.json et les comptes des tiers, jamais le champ livraison d'un fichier d'arbitrage ancien, que la sortie signale ; la sortie rend la correspondance des étiquettes et la révélation ; refus sans travail ou sans confrontation", () => {
     const c = nouveau("str3-clore");
     const r = relire(c, ["--reponse-claude", REP_CLAUDE]);
     const conf = JSON.parse(readFileSync(r.j.arbitrer.confrontation, "utf8"));
@@ -1140,14 +1142,12 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const arbitrage = (livraison) => ({ groupes: conf.constats.map((g, i) => ({ n: g.n, decision: i === 0 ? "écarté" : "retenu", ...(i === 0 ? { preuve: "doc.md:3 relu : la ligne trois ne porte pas ce défaut", remonte: true } : {}) })), livraison });
     writeFileSync(r.j.arbitrer.fichier_arbitrage, JSON.stringify(arbitrage({ constats_appliques: 2, oracle: "oracle-synthese", verdict: "BOF" })));
     const avant = lignesArbitrage().length;
-    const faux = lancer(TRIO, ["clore", "--travail", c.travail]);
-    ok(faux.code === 2 && faux.j.verdict === "REFUS" && /livraison\.verdict/.test(faux.j.message || "") && lignesArbitrage().length === avant, `livraison invalide : exit ${faux.code} ${faux.j.message}`);
-    writeFileSync(r.j.arbitrer.fichier_arbitrage, JSON.stringify(arbitrage({ constats_appliques: 2, oracle: "oracle-synthese", verdict: "PASS" })));
     const k = lancer(TRIO, ["clore", "--travail", c.travail]);
     const etat = JSON.parse(readFileSync(join(c.travail, "trio-etat.json"), "utf8")), l = k.j.ligne || {};
     ok(k.code === 0 && k.j.verdict === "PASS" && k.j.geste === "clore" && l.demande === etat.demande && l.objet === "recette" && k.j.objet === "recette", `clore : exit ${k.code} ${k.j.message || ""} ${JSON.stringify(l).slice(0, 300)}`);
+    ok(!("livraison" in l) && lignesArbitrage().length === avant + 1 && !("livraison" in lignesArbitrage().pop()) && /livraison/.test(k.j.avertissement || "") && /trio\.mjs livrer/.test(k.j.avertissement || ""), `champ livraison : ligne ${JSON.stringify(l.livraison)}, avertissement ${k.j.avertissement}`);
     // 4 groupes : le défaut commun (grave, vu par les 2 tiers, écarté), le constat propre de Claude et celui de chaque tiers (majeurs, retenus).
-    ok(JSON.stringify(l.livraison) === JSON.stringify({ constats_appliques: 2, oracle: "oracle-synthese", verdict: "PASS" }) && conf.constats.length === 4
+    ok(conf.constats.length === 4
       && JSON.stringify(l.tiers) === JSON.stringify({ groupes: 3, retenus: 2, ecartes: 1, graves: 1, graves_ecartes: 1 }) && JSON.stringify(l.tiers_seuls) === JSON.stringify({ groupes: 3, retenus: 2 }), `ligne : ${JSON.stringify(l)}`);
     ok(lignesArbitrage().length === avant + 1 && lignesArbitrage().pop().demande === etat.demande, "le journal d'arbitrage n'a pas reçu une ligne de cette demande");
     ok(Object.keys(k.j.correspondance || {}).sort().join("") === "ABC" && Object.values(k.j.correspondance).sort().join() === "antigravity,claude,codex" && k.j.revelation && k.j.revelation.agents.codex.modele === "faux",
@@ -1644,6 +1644,194 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     ok(r.j.angles && r.j.angles.tiers === 1 && r.j.angles.tirage === "direct" && !/verifier|MARQUEUR/.test(JSON.stringify(r.j)), `la sortie dit l'angle avant l'arbitrage : ${JSON.stringify(r.j.angles)}`);
     const deux = nouveau("angles-agent-deux"), rd = relire(deux, ["--angles", ANGLES, "--agent", "codex"]);
     ok(rd.code === 2 && /1 angle\(s\) attendu/.test(rd.j.message || "") && !appels(deux.journal).length && !existsSync(join(deux.travail, "trio-etat.json")), `2 angles avec --agent : exit ${rd.code} ${rd.j.message}`);
+  });
+}
+
+// ——— trio25 (levier L2 de l'étude 20261222c du pilot, TF-3311, STR-3) : toute demande du porteur finit close ou abandonnée avec un motif ———
+// Chaque cas a joué son rouge sur le code d'avant (a0909d6), où ni la commande abandonner, ni le refus des relectures ouvertes, ni les délais, ni les indicateurs neufs n'existent.
+// Le faux lanceur n'écrit pas le journal des gestes : chaque cas y pose les lignes d'agent d'une demande, à la forme du vrai lanceur, dans un poste jetable.
+{
+  const J = 86400000, maintenant = Date.now();
+  const iso = (ms) => new Date(ms).toISOString();
+  const posteJetable = (nom) => { const d = join(T, `poste-${nom}`); mkdirSync(d, { recursive: true }); return d; };
+  const lignes = (d, f) => { const p = join(d, f); return existsSync(p) ? readFileSync(p, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []; };
+  const ajouter = (d, f, ...ls) => writeFileSync(join(d, f), (existsSync(join(d, f)) ? readFileSync(join(d, f), "utf8") : "") + ls.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  // Une ligne d'agent du journal des gestes (T14, V25, objet), lancée il y a `ilYa` jours ; une ligne de clôture et une d'abandon du journal d'arbitrage.
+  const geste = (demande, { objet = "porteur", geste: g = "relire", agent = "codex", verdict = "PASS", ilYa = 1, duree = 120 } = {}) => ({ ts: iso(maintenant - ilYa * J), geste: g, agent, modele: "faux", effort: null, duree_s: duree,
+    verdict, statut: "ok", extraits: null, fichiers_ecrits: 0, version_skill: "1.24.0", delai_s: 400, taille_entree_ko: 1, nb_fichiers: 1, essai: 1, demande, objet });
+  const cloture = (demande, { objet = "porteur", ilYa = 1, plus = {} } = {}) => ({ ts: iso(maintenant - ilYa * J), geste: "relire", version_skill: "1.24.0", demande, objet, groupes: 1, retenus: 1, ecartes: 0, graves_ecartes: 0,
+    vu_par: { 1: 1, 2: 0, 3: 0 }, retenus_par_gravite: {}, annexe: { groupes: 0, retenus: 0 }, par_membre: { claude: { vus: 1, retenus: 1, ecartes: 0, seuls: 1, seuls_retenus: 1, annexe: 0, annexe_retenus: 0 } },
+    tiers: { groupes: 0, retenus: 0, ecartes: 0, graves: 0, graves_ecartes: 0 }, tiers_seuls: { groupes: 0, retenus: 0 }, ...plus });
+  const abandon = (demande, motif, { objet = "porteur", ilYa = 1, note = null } = {}) => ({ ts: iso(maintenant - ilYa * J), type: "abandon", geste: "relire", version_skill: "1.24.0", demande, objet, motif, note });
+  const REP = join(T, "reponse-trio25.json");
+  writeFileSync(REP, JSON.stringify({ propositions: [{ titre: "Le document ne dit pas son lecteur", gravite: "majeur", fichier: "doc.md", ligne: 1, extrait: "# Document" }] }));
+  const jetonsDe = (commande) => { const i = commande.indexOf("node "); return [...commande.slice(i + 5).matchAll(/"([^"]*)"|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1] : m[2])); };
+  // Le remède d'un refus se joue tel que trio.mjs le rend (TF-1013), l'emplacement du motif remplacé par un motif fermé.
+  const jouer = (commande, env, motif = "demande_doublon") => { const t = jetonsDe(commande.replace(/<[^<>]*\|[^<>]*>/, motif)); return lancer(t[0], t.slice(1), env); };
+  const arbitrerTout = (r) => { const conf = JSON.parse(readFileSync(r.j.arbitrer.confrontation, "utf8")); writeFileSync(r.j.arbitrer.fichier_arbitrage, JSON.stringify({ groupes: conf.constats.map((g) => ({ n: g.n, decision: "retenu" })) })); };
+
+  check("C4 (STR-3) ROUGE→VERT : une demande neuve du porteur est refusée (code 2) tant qu'une relecture du porteur au retour arbitrable, lancée depuis moins de 7 jours, n'est ni close ni abandonnée ; le refus nomme chaque relecture ouverte (demande, date, geste, dossier de travail) avec ses 2 commandes, et rien ne part chez un tiers ; challenge, banc et recette passent, Claude seul et le journal coupé aussi", () => {
+    const d = posteJetable("c4-refus"), env = { FORGE_UTILISATEUR_DIR: d };
+    // p1 bloque. p2 sans retour arbitrable, p3 de 8 jours, p4 close, p5 abandonnée, c1 d'un challenge, k1 une conception : aucun ne bloque.
+    ajouter(d, "agents-tiers-journal.jsonl", geste("p1a1b1c1d1e1", { ilYa: 2 }), geste("p1a1b1c1d1e1", { agent: "antigravity", verdict: "FAIL", ilYa: 2 }),
+      geste("p2a2b2c2d2e2", { verdict: "REFUS" }), geste("p2a2b2c2d2e2", { agent: "antigravity", verdict: "REFUS" }), geste("p3a3b3c3d3e3", { ilYa: 8 }),
+      geste("p4a4b4c4d4e4"), geste("p5a5b5c5d5e5"), geste("c1a1b1c1d1e1", { objet: "challenge" }), geste("k1a1b1c1d1e1", { geste: "concevoir" }));
+    ajouter(d, "agents-tiers-arbitrage.jsonl", cloture("p4a4b4c4d4e4"), abandon("p5a5b5c5d5e5", "retours_inexploitables"));
+    // Le dossier de travail de p1 se lit au fichier des demandes, que trio.mjs écrit au lancement d'une demande du porteur.
+    const dossierP1 = join(T, "c4-travail-p1"); mkdirSync(dossierP1, { recursive: true });
+    writeFileSync(join(dossierP1, "trio-etat.json"), JSON.stringify({ version: 2, demande: "p1a1b1c1d1e1", objet: "porteur", signature: { geste: "relire" }, taches: {} }));
+    ajouter(d, "agents-tiers-demandes.jsonl", { ts: iso(maintenant - 2 * J), demande: "p1a1b1c1d1e1", geste: "relire", objet: "porteur", travail: dossierP1 });
+    const c = nouveau("c4-refus");
+    const r = relire(c, ["--objet", "porteur"], env);
+    const o = r.j.ouvertes || [];
+    ok(r.code === 2 && r.j.verdict === "REFUS" && o.length === 1 && o[0].demande === "p1a1b1c1d1e1" && o[0].geste === "relire" && o[0].travail === dossierP1 && o[0].lancee_le === iso(maintenant - 2 * J - 120000),
+      `refus : exit ${r.code} ${r.brut.slice(0, 400)}`);
+    ok(/p1a1b1c1d1e1/.test(r.j.message || "") && /7 jours/.test(r.j.message || "") && !/p2a2|p3a3|p4a4|p5a5|c1a1|k1a1/.test(r.brut), `message : ${r.j.message}`);
+    ok(o[0].commandes && o[0].commandes.clore === `node "${TRIO}" clore --travail "${dossierP1}"` && o[0].commandes.abandonner.startsWith(`node "${TRIO}" abandonner --travail "${dossierP1}" --motif <`), `commandes : ${JSON.stringify(o[0].commandes)}`);
+    ok(!appels(c.journal).length && !existsSync(c.travail), `rien ne doit partir ni se créer : ${JSON.stringify(appels(c.journal))}`);
+    for (const x of ["challenge", "banc", "recette"]) { const k = relire(nouveau(`c4-${x}`), ["--objet", x], env); ok(k.code === 0 && k.j.verdict === "PASS", `objet ${x} : exit ${k.code} ${k.brut.slice(0, 200)}`); }
+    const seul = relire(nouveau("c4-claude-seul"), ["--objet", "porteur"], { ...env, FAUX_DISPONIBLES: "" });
+    ok(seul.code === 0 && seul.j.verdict === "CLAUDE_SEUL", `Claude seul (C-3) : exit ${seul.code} ${seul.brut.slice(0, 200)}`);
+    const coupe = relire(nouveau("c4-journal-coupe"), ["--objet", "porteur"], { ...env, AGENT_TIERS_JOURNAL: "0" });
+    ok(coupe.code === 0 && coupe.j.verdict === "PASS", `journal coupé : exit ${coupe.code} ${coupe.brut.slice(0, 200)}`);
+  });
+  check("C4 (STR-3) ROUGE→VERT, le remède joué : la commande clore que rend le refus clôt la relecture ouverte et la demande suivante part ; la commande abandonner aussi ; un dossier de travail perdu rend abandonner --demande, qui débloque de même ; une reprise n'est pas une demande neuve", () => {
+    const d = posteJetable("c4-remede"), env = { FORGE_UTILISATEUR_DIR: d };
+    const premiere = nouveau("c4-remede-1");
+    const r1 = relire(premiere, ["--objet", "porteur", "--reponse-claude", REP], env);
+    ok(r1.code === 0 && r1.j.verdict === "PASS" && r1.j.arbitrer && r1.j.arbitrer.tableau, `1re relecture : exit ${r1.code} ${r1.brut.slice(0, 300)}`);
+    const dem1 = etatTrio(premiere).demande;
+    ok(lignes(d, "agents-tiers-demandes.jsonl").some((l) => l.demande === dem1 && l.travail === premiere.travail && l.objet === "porteur" && l.geste === "relire"), `fichier des demandes : ${JSON.stringify(lignes(d, "agents-tiers-demandes.jsonl"))}`);
+    ajouter(d, "agents-tiers-journal.jsonl", geste(dem1, { ilYa: 0 }), geste(dem1, { agent: "antigravity", ilYa: 0 }));
+    const r2 = relire(nouveau("c4-remede-2"), ["--objet", "porteur"], env);
+    const o2 = (r2.j.ouvertes || [])[0] || {};
+    ok(r2.code === 2 && o2.demande === dem1 && o2.travail === premiere.travail, `refus : exit ${r2.code} ${r2.brut.slice(0, 300)}`);
+    ok(relire(premiere, ["--objet", "porteur", "--reponse-claude", REP, "--reprendre"], env).code === 0, "la reprise de la relecture ouverte est refusée comme une demande neuve");
+    arbitrerTout(r1);
+    const k = jouer(o2.commandes.clore, env);
+    ok(k.code === 0 && k.j.verdict === "PASS" && k.j.ligne.demande === dem1, `clore du refus : exit ${k.code} ${k.brut.slice(0, 300)}`);
+    const deuxieme = nouveau("c4-remede-3");
+    ok(relire(deuxieme, ["--objet", "porteur"], env).code === 0, "après clore, la demande suivante est encore refusée");
+    const dem2 = etatTrio(deuxieme).demande;
+    ajouter(d, "agents-tiers-journal.jsonl", geste(dem2, { ilYa: 0 }));
+    const r4 = relire(nouveau("c4-remede-4"), ["--objet", "porteur"], env);
+    const o4 = (r4.j.ouvertes || [])[0] || {};
+    ok(r4.code === 2 && o4.demande === dem2, `refus : exit ${r4.code} ${r4.brut.slice(0, 300)}`);
+    const a = jouer(o4.commandes.abandonner, env);
+    ok(a.code === 0 && a.j.verdict === "PASS" && a.j.ligne.type === "abandon" && a.j.ligne.motif === "demande_doublon" && a.j.ligne.demande === dem2, `abandonner du refus : exit ${a.code} ${a.brut.slice(0, 300)}`);
+    const troisieme = nouveau("c4-remede-5");
+    ok(relire(troisieme, ["--objet", "porteur"], env).code === 0, "après abandonner, la demande suivante est encore refusée");
+    const dem3 = etatTrio(troisieme).demande;
+    ajouter(d, "agents-tiers-journal.jsonl", geste(dem3, { ilYa: 0 }));
+    rmSync(troisieme.travail, { recursive: true, force: true });
+    const r6 = relire(nouveau("c4-remede-6"), ["--objet", "porteur"], env);
+    const o6 = (r6.j.ouvertes || [])[0] || {};
+    ok(r6.code === 2 && o6.demande === dem3 && o6.travail === null && (o6.commandes || {}).abandonner.startsWith(`node "${TRIO}" abandonner --demande ${dem3} --motif <`) && /<dossier/.test(o6.commandes.clore || ""), `dossier perdu : ${r6.brut.slice(0, 400)}`);
+    ok(jouer(o6.commandes.abandonner, env, "livrable_abandonne").code === 0 && relire(nouveau("c4-remede-7"), ["--objet", "porteur"], env).code === 0, "abandonner --demande ne débloque pas la demande suivante");
+  });
+  check("C5 (STR-3) ROUGE→VERT : trio.mjs abandonner écrit une ligne type abandon (demande, objet, motif fermé, note) au journal d'arbitrage, sans chemin, et garde l'abandon dans trio-etat.json ; le même abandon rejoué ne double pas la ligne ; refusé (code 2, rien d'écrit) sans motif fermé, autre sans note, une note courte ou qui porte un chemin, --travail et --demande ensemble ou aucun, une demande inconnue, une conception, une demande close, ou déjà abandonnée d'un autre motif", () => {
+    const d = posteJetable("c5"), env = { FORGE_UTILISATEUR_DIR: d };
+    const ab = (args, plus = {}) => lancer(TRIO, ["abandonner", ...args], { ...env, ...plus });
+    const journal = () => lignes(d, "agents-tiers-arbitrage.jsonl");
+    const c = nouveau("c5-relire");
+    ok(relire(c, ["--objet", "porteur"], env).code === 0, "relecture de départ en échec");
+    const dem = etatTrio(c).demande;
+    const refus = {
+      "sans motif": [["--travail", c.travail], /--motif/], "motif inconnu": [["--travail", c.travail, "--motif", "lassitude"], /--motif/],
+      "autre sans note": [["--travail", c.travail, "--motif", "autre"], /--note/], "note trop courte": [["--travail", c.travail, "--motif", "autre", "--note", "bof"], /--note/],
+      "note avec un chemin": [["--travail", c.travail, "--motif", "autre", "--note", "voir C:\\Users\\x\\notes.md pour le détail"], /chemin/],
+      "--travail et --demande": [["--travail", c.travail, "--demande", dem, "--motif", "demande_doublon"], /l'un ou l'autre/],
+      "ni l'un ni l'autre": [["--motif", "demande_doublon"], /--travail/], "demande inconnue": [["--demande", "ffffffffffff", "--motif", "demande_doublon"], /journal des gestes/],
+      "option inconnue": [["--travail", c.travail, "--motif", "demande_doublon", "--json", "x"], /option inconnue/] };
+    for (const [nom, [args, cause]] of Object.entries(refus)) { const x = ab(args); ok(x.code === 2 && x.j.verdict === "REFUS" && cause.test(x.j.message || ""), `${nom} : exit ${x.code} ${x.brut.slice(0, 250)}`); }
+    ok(!journal().length && !etatTrio(c).abandon, "un refus a écrit au journal ou dans l'état");
+    const NOTE = "le porteur a changé de livrable en cours de route";
+    const bon = ab(["--travail", c.travail, "--motif", "autre", "--note", NOTE]);
+    const l = bon.j.ligne || {};
+    ok(bon.code === 0 && bon.j.verdict === "PASS" && bon.j.geste === "abandonner" && l.type === "abandon" && l.geste === "relire" && l.demande === dem && l.objet === "porteur" && l.motif === "autre" && l.note === NOTE && journal().length === 1,
+      `abandon : exit ${bon.code} ${bon.brut.slice(0, 300)}`);
+    const e = etatTrio(c).abandon || {};
+    ok(e.motif === "autre" && e.note === NOTE && e.ligne_ts === l.ts && e.journal === "écrit" && !/[A-Za-z]:[\\/]/.test(readFileSync(join(d, "agents-tiers-arbitrage.jsonl"), "utf8")), `état : ${JSON.stringify(etatTrio(c).abandon)}`);
+    const encore = ab(["--travail", c.travail, "--motif", "autre", "--note", NOTE]);
+    ok(encore.code === 0 && encore.j.deja_abandonnee === true && encore.j.ligne.ts === l.ts && journal().length === 1, `rejoué : exit ${encore.code} ${encore.brut.slice(0, 200)}`);
+    const autre = ab(["--travail", c.travail, "--motif", "demande_doublon"]);
+    ok(autre.code === 2 && /déjà abandonnée/.test(autre.j.message || "") && journal().length === 1, `autre motif : exit ${autre.code} ${autre.brut.slice(0, 200)}`);
+    // Une demande close ne s'abandonne ni par son dossier ni par son identifiant ; une conception ne s'abandonne pas, elle se livre.
+    const k = nouveau("c5-close");
+    const rk = relire(k, ["--reponse-claude", REP], env);
+    arbitrerTout(rk);
+    ok(lancer(TRIO, ["clore", "--travail", k.travail], env).code === 0, "clôture de départ en échec");
+    const demK = etatTrio(k).demande;
+    ajouter(d, "agents-tiers-journal.jsonl", geste(demK, { objet: "recette", ilYa: 0 }));
+    const n0 = journal().length;
+    const closeT = ab(["--travail", k.travail, "--motif", "delai_depasse"]), closeD = ab(["--demande", demK, "--motif", "delai_depasse"]);
+    ok(closeT.code === 2 && /close/.test(closeT.j.message || "") && closeD.code === 2 && /close/.test(closeD.j.message || "") && journal().length === n0, `demande close : ${closeT.brut.slice(0, 200)} ; ${closeD.brut.slice(0, 200)}`);
+    const g = nouveau("c5-concevoir");
+    ok(lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--travail", g.travail], env).code === 0, "conception de départ en échec");
+    const cg = ab(["--travail", g.travail, "--motif", "livrable_abandonne"]);
+    ok(cg.code === 2 && /relecture/.test(cg.j.message || "") && journal().length === n0, `conception : exit ${cg.code} ${cg.brut.slice(0, 200)}`);
+    // --demande, quand le dossier est perdu : l'objet se lit au journal des gestes, et aucun état n'est écrit.
+    ajouter(d, "agents-tiers-journal.jsonl", geste("d5a5b5c5d5e5", { objet: "challenge", ilYa: 0 }));
+    const parId = ab(["--demande", "d5a5b5c5d5e5", "--motif", "retours_inexploitables"]);
+    ok(parId.code === 0 && parId.j.ligne.objet === "challenge" && parId.j.ligne.demande === "d5a5b5c5d5e5" && parId.j.ligne.note === null && !("travail" in parId.j) && journal().length === n0 + 1, `--demande : exit ${parId.code} ${parId.brut.slice(0, 300)}`);
+  });
+  check("C5 (STR-3) ROUGE→VERT : un journal d'arbitrage inaccessible rend FAIL (code 1) sans rien écrire, ni au journal ni dans l'état ; journal coupé (AGENT_TIERS_JOURNAL=0), PASS, journal nul, et l'état seul garde l'abandon", () => {
+    const d = posteJetable("c5-journal"), env = { FORGE_UTILISATEUR_DIR: d };
+    const c = nouveau("c5-journal");
+    ok(relire(c, [], env).code === 0, "relecture de départ en échec");
+    const fichier = join(T, "c5-pas-un-dossier"); writeFileSync(fichier, "x");
+    const ko = lancer(TRIO, ["abandonner", "--travail", c.travail, "--motif", "delai_depasse"], { FORGE_UTILISATEUR_DIR: fichier });
+    ok(ko.code === 1 && ko.j.verdict === "FAIL" && /inaccessible/.test(ko.j.message || "") && !etatTrio(c).abandon, `inaccessible : exit ${ko.code} ${ko.brut.slice(0, 300)}`);
+    const coupe = lancer(TRIO, ["abandonner", "--travail", c.travail, "--motif", "delai_depasse"], { ...env, AGENT_TIERS_JOURNAL: "0" });
+    ok(coupe.code === 0 && coupe.j.journal === null && (etatTrio(c).abandon || {}).journal === "coupé" && !lignes(d, "agents-tiers-arbitrage.jsonl").length, `coupé : exit ${coupe.code} ${coupe.brut.slice(0, 300)}`);
+  });
+  check("C6 (STR-3) ROUGE→VERT : le bilan compte les abandons par motif, à part des clôtures : cloture ne compte pas un abandon, abandon dit la part des relectures abandonnées, ni_close_ni_abandonnee celles de 7 jours ou plus sans l'un ni l'autre, et liste les ouvertes ; une clôture après un abandon l'emporte ; les 4 sorts font le compte des relectures au retour arbitrable ; confronter.mjs --bilan compte les abandons à part des lignes ignorées", () => {
+    const d = posteJetable("c6");
+    ajouter(d, "agents-tiers-journal.jsonl", ...["b1", "b2", "b3", "b4", "b5", "b6"].map((x) => geste(`${x}a1b1c1d1e1`, { ilYa: x === "b5" ? 9 : 2 })), geste("b7a1b1c1d1e1", { verdict: "REFUS" }), geste("b8a1b1c1d1e1", { objet: "recette" }));
+    ajouter(d, "agents-tiers-arbitrage.jsonl", cloture("b1a1b1c1d1e1"), abandon("b2a1b1c1d1e1", "demande_doublon"), abandon("b3a1b1c1d1e1", "autre", { note: "le livrable a changé de main" }),
+      abandon("b6a1b1c1d1e1", "delai_depasse", { ilYa: 2 }), cloture("b6a1b1c1d1e1"), abandon("b8a1b1c1d1e1", "demande_doublon", { objet: "recette" }));
+    const b = lancer(TRIO, ["bilan", "--objet", "porteur"], { FORGE_UTILISATEUR_DIR: d });
+    const S = (b.j.strategies || {})["STR-3"] || {};
+    const v = (i) => (S[i] ? [S[i].numerateur, S[i].denominateur, S[i].valeur].join("/") : "absent");
+    ok(b.code === 0 && v("cloture") === "2/6/0.33" && v("abandon") === "2/6/0.33" && v("ni_close_ni_abandonnee") === "1/6/0.17", `cloture ${v("cloture")}, abandon ${v("abandon")}, ni_close_ni_abandonnee ${v("ni_close_ni_abandonnee")}`);
+    ok(JSON.stringify((S.abandon || {}).par_motif) === JSON.stringify({ demande_doublon: 1, autre: 1 }), `par motif : ${JSON.stringify(S.abandon)}`);
+    const ouvertes = (S.ni_close_ni_abandonnee || {}).ouvertes || [];
+    ok(ouvertes.length === 1 && ouvertes[0].demande === "b4a1b1c1d1e1" && S.ni_close_ni_abandonnee.jours === 7, `ouvertes : ${JSON.stringify(S.ni_close_ni_abandonnee)}`);
+    ok(S.cloture.numerateur + S.abandon.numerateur + S.ni_close_ni_abandonnee.numerateur + ouvertes.length === S.cloture.denominateur, "les 4 sorts ne font pas le compte des relectures au retour arbitrable");
+    const r = lancer(TRIO, ["bilan", "--objet", "recette"], { FORGE_UTILISATEUR_DIR: d }), R = ((r.j.strategies || {})["STR-3"] || {}).abandon || {};
+    ok(r.code === 0 && R.numerateur === 1 && R.denominateur === 1 && JSON.stringify(R.par_motif) === JSON.stringify({ demande_doublon: 1 }), `recette : ${JSON.stringify(R)}`);
+    const brut = lancer(CONFRONTER, ["--bilan"], { FORGE_UTILISATEUR_DIR: d });
+    ok(brut.code === 0 && brut.j.abandons === 4 && brut.j.ignorees === 0 && brut.j.lignes === 2, `confronter --bilan : ${brut.brut.slice(0, 300)}`);
+  });
+  check("C8 (STR-3) ROUGE→VERT : clore écrit au journal la durée de l'arbitrage (du retour des tiers à la clôture) et le délai de clôture (du lancement à la clôture), livrer le délai de correction (de la clôture à la livraison) ; la commande de secours de cloture passe les 2 heures ; le bilan en rend les médianes sous STR-3, sur les seules lignes qui les portent", () => {
+    const d = posteJetable("c8"), env = { FORGE_UTILISATEUR_DIR: d };
+    const c = nouveau("c8");
+    const r = relire(c, ["--reponse-claude", REP], env);
+    ok(r.code === 0 && r.j.arbitrer && r.j.arbitrer.tableau, `relire : exit ${r.code} ${r.brut.slice(0, 200)}`);
+    const t = jetonsDe((r.j.cloture || {}).commande || ""), e0 = etatTrio(c);
+    const retour = Object.values(e0.taches).map((x) => x.fin).sort().pop();
+    ok(t.includes("--lance-le") && t[t.indexOf("--lance-le") + 1] === e0.debut && t.includes("--retour-le") && t[t.indexOf("--retour-le") + 1] === retour, `commande de secours : ${t.join(" ")}`);
+    // Le lancement 1 heure plus tôt, le retour des tiers 30 minutes plus tôt, la clôture 10 minutes avant la livraison : chaque délai se vérifie à la minute.
+    const e = etatTrio(c); e.debut = iso(Date.now() - 3600000); for (const x of Object.values(e.taches)) x.fin = iso(Date.now() - 1800000);
+    writeFileSync(join(c.travail, "trio-etat.json"), JSON.stringify(e, null, 1));
+    arbitrerTout(r);
+    const k = lancer(TRIO, ["clore", "--travail", c.travail], env), l = k.j.ligne || {};
+    const proche = (x, cible) => Number.isInteger(x) && Math.abs(x - cible) <= 60;
+    ok(k.code === 0 && proche(l.delai_cloture_s, 3600) && proche(l.duree_arbitrage_s, 1800), `clore : exit ${k.code} delai_cloture_s ${l.delai_cloture_s}, duree_arbitrage_s ${l.duree_arbitrage_s}`);
+    const ecrite = lignes(d, "agents-tiers-arbitrage.jsonl").pop() || {};
+    ok(ecrite.delai_cloture_s === l.delai_cloture_s && ecrite.duree_arbitrage_s === l.duree_arbitrage_s, `journal : ${JSON.stringify(ecrite).slice(0, 300)}`);
+    const e2 = etatTrio(c); e2.cloture.ligne_ts = iso(Date.now() - 600000); writeFileSync(join(c.travail, "trio-etat.json"), JSON.stringify(e2, null, 1));
+    const lv = lancer(TRIO, ["livrer", "--travail", c.travail, "--oracle", "oracle-synthese", "--verdict", "PASS"], env);
+    ok(lv.code === 0 && proche((lv.j.ligne || {}).delai_correction_s, 600) && (lignes(d, "agents-tiers-arbitrage.jsonl").pop() || {}).delai_correction_s === lv.j.ligne.delai_correction_s, `livrer : exit ${lv.code} ${lv.brut.slice(0, 300)}`);
+    // Les médianes : une clôture d'avant trio25 (m4) ne porte aucun délai et ne compte pas ; une durée nulle (m3) non plus.
+    const b0 = posteJetable("c8-bilan");
+    const livre = (demande, delai) => ({ ts: iso(maintenant - J), type: "livraison", geste: "relire", version_skill: "1.24.0", demande, objet: "porteur", oracle: "oracle-synthese", verdict: "PASS", appliques: 1, appliques_tiers: 1, appliques_seuls_tiers: 0, delai_correction_s: delai });
+    ajouter(b0, "agents-tiers-arbitrage.jsonl", cloture("m1a1b1c1d1e1", { plus: { delai_cloture_s: 100, duree_arbitrage_s: 50 } }), cloture("m2a1b1c1d1e1", { plus: { delai_cloture_s: 900, duree_arbitrage_s: 70 } }),
+      cloture("m3a1b1c1d1e1", { plus: { delai_cloture_s: 300, duree_arbitrage_s: null } }), cloture("m4a1b1c1d1e1"), livre("m1a1b1c1d1e1", 30), livre("m2a1b1c1d1e1", 150));
+    const b = lancer(TRIO, ["bilan", "--objet", "porteur"], { FORGE_UTILISATEUR_DIR: b0 }), S = (b.j.strategies || {})["STR-3"] || {};
+    const m = (i) => (S[i] ? `${S[i].denominateur}/${S[i].valeur}` : "absent");
+    ok(b.code === 0 && m("delai_cloture_median_s") === "3/300" && m("duree_arbitrage_mediane_s") === "2/60" && m("delai_correction_median_s") === "2/90",
+      `médianes : delai_cloture_median_s ${m("delai_cloture_median_s")}, duree_arbitrage_mediane_s ${m("duree_arbitrage_mediane_s")}, delai_correction_median_s ${m("delai_correction_median_s")}`);
   });
 }
 

@@ -76,6 +76,7 @@ node {skilldir}/scripts/trio.mjs concevoir --objet porteur --entree <dossier> --
    retient sur un extrait introuvable ; écarter exige une `preuve`, et un défaut grave écarté par Claude remonte au porteur (`remonte`).
 3. `trio.mjs clore --travail <dossier>` écrit et garde la ligne du journal d'arbitrage, puis rend la révélation ; sans retour arbitrable,
    rien ne se confronte. Après la correction et l'oracle du domaine, `trio.mjs livrer` déclare les groupes appliqués (STR-1).
+   Une relecture du porteur se clôt ou s'abandonne à motif fermé (`abandonner`) ; restée ouverte, elle bloque 7 jours les demandes neuves du porteur (STR-3).
 
 En conception, `confronter.mjs --variantes` présente les variantes sous A, B, C (captures à 375 et 1280 px). Elles sont notées sur la
 rubrique que `concevoir --rubrique` a scellée avant le premier agent ([gabarit](references/rubrique-conception.json)). `livrer --notes` classe sur ses critères ; une rubrique absente ou modifiée est refusée.

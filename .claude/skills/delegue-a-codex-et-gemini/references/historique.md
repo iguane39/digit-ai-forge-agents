@@ -654,3 +654,27 @@ de design n'avaient pas été joués. Le but pour le porteur : un classement des
 - **Recettes.** Les recettes qui jouent le vrai lanceur (`recette-verdicts.mjs`, `recette-lancement.mjs`, `recette-integration.mjs`, `self-test.mjs`) coupaient les oracles de design pour les
   cas qui jugent autre chose ; elles les jouent désormais contre des doubles qui rendent PASS. Les assertions de verdict ne changent pas, sauf celles qui attendaient PASS d'une page non jugée :
   `recette-verdicts.mjs` (T18, V5), `recette-integration.mjs` (changements 8 et 10).
+
+## trio25 — toute demande du porteur finit close ou abandonnée (levier L2 de l'étude 20261222c, TF-3311 du pilot)
+
+Le 22/12/2026, les 2 journaux du poste comptaient 7 relectures du porteur au retour arbitrable, dont 1 seule close. Ce que les 6 autres
+ont apporté à leur livrable n'est tracé nulle part, alors que la cible de STR-3 dit « toute demande du porteur lancée est close ».
+Chaque changement sert STR-3 ; le champ retiré sert aussi STR-1.
+
+- **C4, le refus.** Une demande neuve d'objet `porteur` est refusée tant qu'une relecture du porteur au retour arbitrable, lancée
+  depuis moins de 7 jours, n'est ni close ni abandonnée. Le refus nomme chaque relecture ouverte, sa date, son geste et son dossier de
+  travail, avec les 2 commandes qui la ferment. Les autres objets ne bloquent rien et ne sont pas bloqués. Au-delà de 7 jours, la
+  relecture ne bloque plus, et le bilan la compte « ni close ni abandonnée ». Le dossier se lit au fichier des demandes du porteur, le
+  seul fichier du poste qui garde un chemin.
+- **C5, l'abandon.** `trio.mjs abandonner` écrit une ligne `type: "abandon"` au journal d'arbitrage, à motif fermé :
+  `livrable_abandonne`, `demande_doublon`, `retours_inexploitables`, `delai_depasse`, ou `autre` avec une note. Il est refusé sur une
+  demande close.
+- **C6, le bilan.** `abandon` compte les abandons par motif, à part des clôtures, et `cloture` n'en compte aucun.
+  `ni_close_ni_abandonnee` compte les relectures laissées au-delà de 7 jours et liste les ouvertes.
+- **C7, un seul geste de livraison.** Le champ `livraison` du fichier d'arbitrage est retiré : la livraison ne se déclare que par
+  `trio.mjs livrer`. Un fichier ancien qui le porte reste lisible, et la clôture le signale.
+- **C8, les délais.** La ligne de clôture porte `duree_arbitrage_s` et `delai_cloture_s`, la ligne de livraison `delai_correction_s`.
+  Le bilan en rend les médianes sous STR-3 ; une ligne d'avant trio25 n'en porte pas et ne compte pas.
+
+Retraits : la recopie du champ `livraison` dans la ligne de clôture, et son refus quand il était mal formé. Les recettes qui
+l'attendaient changent et le disent : `recette-confronter.mjs` (STR-1 et STR-4) et `recette-trio.mjs` (STR-3 et STR-1).

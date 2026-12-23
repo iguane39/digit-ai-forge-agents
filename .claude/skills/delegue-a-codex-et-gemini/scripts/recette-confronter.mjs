@@ -632,26 +632,30 @@ check("R5 ROUGE→VERT : --clore --demande <id> inscrit la demande dans la ligne
   ok(journal6().length === apres + 1, `le journal compte ${journal6().length - apres} ligne(s) de plus que prévu après les 3 cas (1 attendue : le cas sans --demande)`);
   ok(lancer(CONFRONTER, ["--bilan", "--demande", "x"], ENV6).code === 2, "--bilan avec --demande accepté");
 });
-// Lot 1 du challenge ISTO (1.20.0) : la ligne d'arbitrage porte l'objet de la demande (STR-1, STR-3), la livraison déclarée (STR-1), et compte à part les groupes qu'un tiers a vus
-// (STR-4) et ceux que les seuls tiers ont vus (STR-1). Sur l'arbitrage du premier cas T6 : G1 grave vu par les 3 et retenu, G2 de Claude seul écarté, G3 de Codex seul retenu.
-check("STR-1 et STR-4 ROUGE→VERT : --clore --objet inscrit l'objet ; la livraison se recopie ; tiers compte les groupes vus par un tiers au moins, tiers_seuls ceux sans Claude ; un objet inconnu ou contraire, une livraison mal formée refusent en code 2 sans rien écrire", () => {
+// Lot 1 du challenge ISTO (1.20.0) : la ligne d'arbitrage porte l'objet de la demande (STR-1, STR-3), et compte à part les groupes qu'un tiers a vus (STR-4) et ceux que les seuls
+// tiers ont vus (STR-1). Sur l'arbitrage du premier cas T6 : G1 grave vu par les 3 et retenu, G2 de Claude seul écarté, G3 de Codex seul retenu.
+// trio25 (C7, TF-3311 du pilot) met à jour ce cas : le champ livraison du fichier d'arbitrage est retiré, la livraison ne se déclare que par trio.mjs livrer. Un fichier ancien qui le
+// porte, bien ou mal formé (refusé avant trio25), reste lisible : la clôture passe, la ligne ne le recopie pas, et la sortie le signale.
+check("STR-1 et STR-4 ROUGE→VERT, mis à jour par C7 de trio25 : --clore --objet inscrit l'objet ; tiers compte les groupes vus par un tiers au moins, tiers_seuls ceux sans Claude ; un objet inconnu ou contraire refuse en code 2 sans rien écrire ; un champ livraison, bien ou mal formé, ne se recopie plus : la clôture passe et le signale", () => {
   const num = (g) => conf6.j.constats.find((c) => c.gravite === g).n;
   const arbitrage = (plus = {}) => ({ groupes: [{ n: num("grave"), decision: "retenu", gravite: "grave" }, { n: num("majeur"), decision: "écarté", gravite: "grave", preuve: "seul.md:5 relu : la ligne ne porte pas le défaut" }, { n: num("mineur"), decision: "retenu", gravite: "majeur", annexe: true }], ...plus });
   const clore = (a, plus = []) => lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-${++n}.json`, a), "--confrontation", CONF6, ...plus], ENV6);
   const avant = journal6().length;
   const r = clore(arbitrage({ livraison: { constats_appliques: 1, oracle: "oracle-synthese", verdict: "PASS" } }), ["--objet", "porteur"]);
   const l = r.j.ligne || {};
-  ok(r.code === 0 && l.objet === "porteur" && JSON.stringify(l.livraison) === JSON.stringify({ constats_appliques: 1, oracle: "oracle-synthese", verdict: "PASS" }) && journal6().length === avant + 1, `clore : exit ${r.code} ${r.brut.slice(0, 300)}`);
+  ok(r.code === 0 && l.objet === "porteur" && !("livraison" in l) && journal6().length === avant + 1 && !("livraison" in journal6().pop()), `clore : exit ${r.code} ${r.brut.slice(0, 300)}`);
+  ok(/livraison/.test(r.j.avertissement || "") && /trio\.mjs livrer/.test(r.j.avertissement || ""), `avertissement : ${r.j.avertissement}`);
   ok(JSON.stringify(l.tiers) === JSON.stringify({ groupes: 2, retenus: 2, ecartes: 0, graves: 1, graves_ecartes: 0 }) && JSON.stringify(l.tiers_seuls) === JSON.stringify({ groupes: 1, retenus: 1 }), `comptes des tiers : ${JSON.stringify([l.tiers, l.tiers_seuls])}`);
   const sans = clore(arbitrage());
-  ok(sans.code === 0 && sans.j.ligne.objet === null && sans.j.ligne.livraison === null, `sans objet ni livraison : ${JSON.stringify([sans.j.ligne && sans.j.ligne.objet, sans.j.ligne && sans.j.ligne.livraison])}`);
+  ok(sans.code === 0 && sans.j.ligne.objet === null && !("livraison" in sans.j.ligne) && !("avertissement" in sans.j), `sans objet ni livraison : ${JSON.stringify([sans.j.ligne && sans.j.ligne.objet, sans.j.ligne && sans.j.ligne.livraison, sans.j.avertissement])}`);
   const apres = journal6().length;
-  const refus = { "objet inconnu": [arbitrage(), ["--objet", "autre"]], "objet contraire": [arbitrage({ objet: "banc" }), ["--objet", "porteur"]],
-    "constats_appliques négatif": [arbitrage({ livraison: { constats_appliques: -1, oracle: "x", verdict: "PASS" } }), []],
-    "oracle en chemin": [arbitrage({ livraison: { constats_appliques: 1, oracle: "C:\\oracles\\x.mjs", verdict: "PASS" } }), []],
-    "verdict inconnu": [arbitrage({ livraison: { constats_appliques: 1, oracle: "x", verdict: "VERT" } }), []] };
-  for (const [nom, [a, plus]] of Object.entries(refus)) { const x = clore(a, plus); ok(x.code === 2 && x.j.verdict === "REFUS" && /objet|livraison/.test(x.j.message || ""), `${nom} : exit ${x.code} ${x.brut.slice(0, 200)}`); }
+  const refus = { "objet inconnu": [arbitrage(), ["--objet", "autre"]], "objet contraire": [arbitrage({ objet: "banc" }), ["--objet", "porteur"]] };
+  for (const [nom, [a, plus]] of Object.entries(refus)) { const x = clore(a, plus); ok(x.code === 2 && x.j.verdict === "REFUS" && /objet/.test(x.j.message || ""), `${nom} : exit ${x.code} ${x.brut.slice(0, 200)}`); }
   ok(journal6().length === apres, `le journal a grandi malgré les refus : ${apres} → ${journal6().length}`);
+  const malFormees = { "constats_appliques négatif": { constats_appliques: -1, oracle: "x", verdict: "PASS" }, "oracle en chemin": { constats_appliques: 1, oracle: "C:\\oracles\\x.mjs", verdict: "PASS" },
+    "verdict inconnu": { constats_appliques: 1, oracle: "x", verdict: "VERT" } };
+  for (const [nom, livraison] of Object.entries(malFormees)) { const x = clore(arbitrage({ livraison })); ok(x.code === 0 && x.j.verdict === "PASS" && !("livraison" in x.j.ligne) && /livraison/.test(x.j.avertissement || ""), `${nom} : exit ${x.code} ${x.brut.slice(0, 200)}`); }
+  ok(journal6().length === apres + 3 && !/oracles\\\\x|VERT/.test(readFileSync(join(ENV6.FORGE_UTILISATEUR_DIR, "agents-tiers-arbitrage.jsonl"), "utf8")), `le journal recopie un champ livraison : ${journal6().length - apres} ligne(s) de plus`);
 });
 check("T6 : AGENT_TIERS_JOURNAL=0 coupe le journal d'arbitrage comme celui des gestes — la clôture passe, la ligne est rendue, rien n'est écrit ; sans journal, le bilan est vide et le dit", () => {
   const avant = journal6().length;
@@ -763,6 +767,24 @@ check("Changement 6 (STR-1, STR-3) ROUGE→VERT : --clore --objet non_dit (l'obj
   const b = lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-2a-${++n}.json`, { ...tout, objet: "non_dit" }), "--confrontation", CONF6], ENV2A);
   ok(b.code === 0 && b.j.ligne.objet === "non_dit", `objet non_dit dans l'arbitrage : exit ${b.code} ${b.brut.slice(0, 200)}`);
   ok(lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-2a-${++n}.json`, tout), "--confrontation", CONF6, "--objet", "autre"], ENV2A).code === 2, "un objet inconnu accepté");
+});
+// trio25 (levier L2 de l'étude 20261222c du pilot, TF-3311, STR-3) : les délais de la clôture s'écrivent au journal d'arbitrage.
+check("C8 (STR-3) ROUGE→VERT : --clore --lance-le et --retour-le (heures de trio-etat.json que trio.mjs clore passe) écrivent delai_cloture_s et duree_arbitrage_s dans la ligne ; sans elles, null ; une heure mal formée refuse en code 2 sans rien écrire", () => {
+  const tout = (demande) => ({ demande, groupes: conf6.j.constats.map((c) => ({ n: c.n, decision: "retenu" })) });
+  const avant = journal2a().length;
+  const a = lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-c8-${++n}.json`, tout("c8a8b8c8d8e8")), "--confrontation", CONF6,
+    "--lance-le", new Date(Date.now() - 7200000).toISOString(), "--retour-le", new Date(Date.now() - 600000).toISOString()], ENV2A);
+  const l = a.j.ligne || {};
+  ok(a.code === 0 && Math.abs(l.delai_cloture_s - 7200) <= 60 && Math.abs(l.duree_arbitrage_s - 600) <= 60 && journal2a().length === avant + 1 && journal2a().pop().delai_cloture_s === l.delai_cloture_s,
+    `avec les heures : exit ${a.code} ${a.brut.slice(0, 300)}`);
+  const sans = lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-c8-${++n}.json`, tout("c9a9b9c9d9e9")), "--confrontation", CONF6], ENV2A);
+  ok(sans.code === 0 && sans.j.ligne.delai_cloture_s === null && sans.j.ligne.duree_arbitrage_s === null, `sans les heures : ${sans.brut.slice(0, 200)}`);
+  const n1 = journal2a().length;
+  for (const [opt, x] of [["--lance-le", "hier"], ["--retour-le", "2026-13-45T99:00:00Z"]]) {
+    const faux = lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-c8-${++n}.json`, tout("c7a7b7c7d7e7")), "--confrontation", CONF6, opt, x], ENV2A);
+    ok(faux.code === 2 && faux.j.verdict === "REFUS" && (faux.j.message || "").includes(opt) && /ISO/.test(faux.j.message || ""), `${opt} ${x} : exit ${faux.code} ${faux.brut.slice(0, 200)}`);
+  }
+  ok(journal2a().length === n1, `le journal a grandi malgré les refus : ${n1} → ${journal2a().length}`);
 });
 
 // Trio25 (STR-2, TF-3315, C18) : l'indicateur conception_utilisable ne compte pas comme utilisable une conception dont les oracles de design n'ont pas été joués (NON_JOUE) ni une

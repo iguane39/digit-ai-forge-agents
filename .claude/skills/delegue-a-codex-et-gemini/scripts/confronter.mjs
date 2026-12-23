@@ -38,8 +38,10 @@
  *   node confronter.mjs --clore <arbitrage.json> --confrontation <f.json> [--demande <id>] [--objet <objet>]   (T6) une ligne par demande au journal d'arbitrage, après l'arbitrage ;
  *     R5 : --demande <identifiant de trio-etat.json>, donné par le champ `cloture` de trio.mjs, inscrit la demande dans la ligne ; un arbitrage qui en porte une autre est refusé (code 2) ;
  *     lot 1 du challenge ISTO (1.20.0) : --objet (porteur, challenge, banc, recette), que `trio.mjs clore` lit dans trio-etat.json, l'inscrit de même ;
+ *     trio25 (C8, STR-3) : [--lance-le <ISO>] [--retour-le <ISO>], le lancement et le retour des tiers de trio-etat.json : la ligne porte delai_cloture_s et duree_arbitrage_s ;
  *   node confronter.mjs --bilan   (T6) ce journal agrégé par geste puis par membre ; lot 2a : une ligne de livraison (`type: "livraison"`, écrite par trio.mjs livrer) se compte
- *     à part (`livraisons`), jamais parmi les lignes ignorées. Format du fichier d'arbitrage : voir plus bas, `ligneArbitrage`.
+ *     à part (`livraisons`), jamais parmi les lignes ignorées ; trio25 : une ligne d'abandon (`type: "abandon"`, trio.mjs abandonner) de même (`abandons`).
+ *     Format du fichier d'arbitrage : voir plus bas, `ligneArbitrage`.
  *   TRIO_LANCEUR_JS (recettes seulement) : un faux lanceur à la place d'agent-tiers.mjs ; AGENT_TIERS_RENDER_PAGE : un faux rendu.
  * T4 (revue 20261217a) : rien de ce que Claude lit avant l'arbitrage ne nomme un modèle : le titre et le lieu de chaque constat passent par `masquer` dans le tableau et
  *   la sortie standard comme dans le détail anonyme (Codex, GPT, Gemini, Antigravity, Claude et les identifiants de references/modeles-tiers.json, en entier) ; `masquerTiers`
@@ -525,10 +527,10 @@ function principalVariantes(opt, refus) {
  * gravite?, annexe? }] } : `n` le numéro du groupe du tableau, `decision` « retenu » ou « écarté », `gravite` la gravité recomptée à la source
  * (grave, majeur, mineur ; absente, celle du tableau), `annexe` vrai quand le constat porte sur un fichier de l'annexe. Chaque groupe du
  * tableau y figure une fois : un arbitrage partiel fausserait le bilan par membre, il est refusé.
- * Lot 1 du challenge ISTO (1.20.0) : `livraison?` { constats_appliques (entier), oracle (nom court), verdict (PASS, PARTIEL, FAIL, NON_JOUE) } dit ce que le
- * livrable remis a pris des constats retenus et ce que son oracle en a jugé (STR-1) ; `objet?` (OBJETS), posé par `--clore --objet`, dit pour qui la demande
- * a été faite. La ligne recopie l'un et l'autre (null quand absents), et compte à part les groupes qu'un tiers au moins a vus (`tiers`, STR-4) et ceux que
- * les seuls tiers ont vus (`tiers_seuls`, STR-1).
+ * Lot 1 du challenge ISTO (1.20.0) : `objet?` (OBJETS), posé par `--clore --objet`, dit pour qui la demande a été faite ; la ligne le recopie (null quand absent), et
+ * compte à part les groupes qu'un tiers au moins a vus (`tiers`, STR-4) et ceux que les seuls tiers ont vus (`tiers_seuls`, STR-1). trio25 (C7) retire le champ
+ * `livraison?` du lot 1 : la livraison ne se déclare que par `trio.mjs livrer` ; un fichier ancien qui le porte reste lisible, le champ n'est ni jugé ni recopié, et la
+ * sortie de --clore le signale (`avertissement`).
  * Lot 2a du challenge ISTO (STR-4, STR-3) :
  * - `rejoint: <n>` (changement 1) : le même défaut sous 2 titres ; le groupe fondu (celui que l'autre rejoint) garde sa décision, sa gravité et sa preuve, et hérite des
  *   sources et de l'annexe de l'autre ; un membre ne compte qu'une fois par groupe fondu. Le groupe qui rejoint ne porte ni gravite, ni preuve, ni remonte, et une
@@ -554,6 +556,13 @@ export const OBJETS = ["porteur", "challenge", "banc", "recette"];
 export const OBJET_NON_DIT = "non_dit";
 export const OBJETS_JOURNAL = [...OBJETS, OBJET_NON_DIT];
 export const VERDICTS_LIVRAISON = ["PASS", "PARTIEL", "FAIL", "NON_JOUE"];
+// trio25 (levier L2 de l'étude 20261222c du pilot, TF-3311, STR-3) : une relecture finit close ou abandonnée avec un motif. Les motifs fermés d'un abandon (`trio.mjs abandonner`),
+// `autre` exigeant une note ; une relecture du porteur ouverte bloque une demande neuve du porteur pendant JOURS_OUVERTE jours après son lancement, puis le bilan la compte « ni
+// close ni abandonnée ». Le fichier des demandes du porteur (demande → dossier de travail), que trio.mjs écrit, est le seul fichier du poste qui garde un chemin : seul le refus
+// des relectures ouvertes le lit, pour nommer leur dossier ; ni le bilan ni les 2 journaux ne le portent.
+export const MOTIFS_ABANDON = ["livrable_abandonne", "demande_doublon", "retours_inexploitables", "delai_depasse", "autre"];
+export const JOURS_OUVERTE = 7;
+export const fichierDemandes = () => join(dossierUtilisateur(), "agents-tiers-demandes.jsonl");
 const versionSkill = () => {
   try {
     const t = readFileSync(join(dirname(dirname(ICI)), "SKILL.md"), "utf8");
@@ -587,15 +596,9 @@ function arbitrer(arbitrage, confrontation) {
   if (arbitrage.demande !== undefined && arbitrage.demande !== null && demande === null) throw new Error("demande : un identifiant de 1 à 64 caractères (lettres, chiffres, _ et -) est attendu, jamais un chemin ni un nom");
   const objet = arbitrage.objet === undefined || arbitrage.objet === null ? null : arbitrage.objet;
   if (objet !== null && !OBJETS_JOURNAL.includes(objet)) throw new Error(`objet : ${OBJETS_JOURNAL.join(", ")} est attendu`);
-  let livraison = null;
-  if (arbitrage.livraison !== undefined && arbitrage.livraison !== null) {
-    const l = arbitrage.livraison;
-    if (typeof l !== "object" || Array.isArray(l)) throw new Error("livraison attend { constats_appliques, oracle, verdict }");
-    if (!Number.isInteger(l.constats_appliques) || l.constats_appliques < 0) throw new Error("livraison.constats_appliques : un entier positif ou nul est attendu");
-    if (typeof l.oracle !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(l.oracle)) throw new Error("livraison.oracle : un nom court est attendu (lettres, chiffres, point, _ et -, 64 au plus), jamais un chemin");
-    if (!VERDICTS_LIVRAISON.includes(l.verdict)) throw new Error(`livraison.verdict : ${VERDICTS_LIVRAISON.join(", ")} est attendu`);
-    livraison = { constats_appliques: l.constats_appliques, oracle: l.oracle, verdict: l.verdict };
-  }
+  // trio25 (C7, STR-1) : le champ `livraison` du fichier d'arbitrage est retiré, la livraison ne se déclare que par `trio.mjs livrer`. Un fichier ancien qui le porte, bien ou mal
+  // formé, reste lisible : le champ n'est ni jugé ni recopié, et --clore le signale.
+  const livraisonIgnoree = arbitrage.livraison !== undefined && arbitrage.livraison !== null;
   if (!confrontation || !Array.isArray(confrontation.constats) || !confrontation.revelation || typeof confrontation.revelation !== "object")
     throw new Error("--confrontation : le fichier --sortie d'une confrontation (champs constats et revelation) est attendu");
   const parN = new Map(confrontation.constats.map((c) => [c.n, c]));
@@ -675,9 +678,9 @@ function arbitrer(arbitrage, confrontation) {
     rendus.push({ n: a.n, retenu: a.retenu, gravite: a.gravite, declaree_tiers: declaree, annexe: a.annexe, sources, fusionnes: a.fusionnes });
   }
   const ligne = { ts: new Date().toISOString(), geste, version_skill: versionSkill(), demande, objet, groupes: fondus.size, retenus, ecartes: fondus.size - retenus, graves_ecartes: gravesEcartes,
-    vu_par: vuPar, retenus_par_gravite: retenusParGravite, annexe, par_membre: membres, tiers, tiers_seuls: tiersSeuls, livraison,
+    vu_par: vuPar, retenus_par_gravite: retenusParGravite, annexe, par_membre: membres, tiers, tiers_seuls: tiersSeuls,
     fusionnes: rejoints.size, gravites, graves_tiers_ecartes: gravesTiersEcartes, graves_tiers_declasses: gravesTiersDeclasses, graves_remontes: gravesRemontes, tiers_ecartes_prouves: tiersEcartesProuves };
-  return { ligne, fondus: rendus };
+  return { ligne, fondus: rendus, livraisonIgnoree };
 }
 
 /**
@@ -757,6 +760,10 @@ export function noterVariantes(rubrique, notes, lettres) {
   const rangs = Object.fromEntries(lettres.map((l) => [l, 1 + lettres.filter((x) => scores[x] > scores[l]).length]));
   return { scores, classement, rangs };
 }
+/** trio25 (C5, STR-3) : la ligne d'abandon du journal d'arbitrage, que `trio.mjs abandonner` écrit : un motif de MOTIFS_ABANDON et sa note (null sans elle), jamais un chemin. */
+export function ligneAbandon({ geste, demande, objet = null, motif, note = null }) {
+  return { ts: new Date().toISOString(), type: "abandon", geste, version_skill: versionSkill(), demande, objet, motif, note };
+}
 /** Lot 2a : une ligne ajoutée au journal d'arbitrage ; rend { journal } (chemin écrit, ou null quand AGENT_TIERS_JOURNAL=0 le coupe, avec `motif`), ou { echec, motif }. */
 export function ajouterAuJournalArbitrage(ligne) {
   if (process.env.AGENT_TIERS_JOURNAL === "0") return { journal: null, motif: "journal coupé par AGENT_TIERS_JOURNAL=0 : rien n'est écrit" };
@@ -768,10 +775,11 @@ export function ajouterAuJournalArbitrage(ligne) {
 /** Le bilan d'un journal d'arbitrage, par geste puis par membre ; une ligne illisible se compte, elle ne s'agrège pas. */
 export function bilanArbitrage(lignes) {
   const parGeste = {};
-  let ignorees = 0, livraisons = 0;
+  let ignorees = 0, livraisons = 0, abandons = 0;
   for (const l of lignes) {
-    // Lot 2a (changement 4) : une ligne de livraison n'est pas une clôture ; elle se compte à part, jamais parmi les lignes ignorées.
+    // Lot 2a (changement 4) : une ligne de livraison n'est pas une clôture ; elle se compte à part, jamais parmi les lignes ignorées. trio25 (C5) : une ligne d'abandon de même.
     if (l && typeof l === "object" && l.type === "livraison") { livraisons++; continue; }
+    if (l && typeof l === "object" && l.type === "abandon") { abandons++; continue; }
     if (!l || typeof l !== "object" || !GESTES_JOURNAL.includes(l.geste) || !l.par_membre || typeof l.par_membre !== "object") { ignorees++; continue; }
     const b = parGeste[l.geste] || (parGeste[l.geste] = { demandes: 0, groupes: 0, retenus: 0, ecartes: 0, graves_ecartes: 0, retenus_par_gravite: compteGraviteVide(), annexe: { groupes: 0, retenus: 0 }, par_membre: {} });
     const nombre = (x) => (Number.isFinite(x) ? x : 0);
@@ -785,7 +793,7 @@ export function bilanArbitrage(lignes) {
     }
   }
   for (const b of Object.values(parGeste)) for (const m of Object.values(b.par_membre)) m.part_retenue = m.vus ? Math.round((100 * m.retenus) / m.vus) / 100 : null;
-  return { lignes: lignes.length - ignorees - livraisons, ignorees, livraisons, par_geste: parGeste };
+  return { lignes: lignes.length - ignorees - livraisons - abandons, ignorees, livraisons, abandons, par_geste: parGeste };
 }
 
 /**
@@ -806,6 +814,11 @@ export function bilanArbitrage(lignes) {
  * - STR-3 : cloture = demandes relire closes ÷ demandes relire où un agent a rendu PASS ou PARTIEL (son dernier essai) ; arbitrables = ces demandes ÷ demandes relire
  *   lancées ; livraison = demandes relire closes livrées ÷ demandes relire closes ; duree_mediane_s par geste, sur les seules demandes abouties (un agent en PASS ou
  *   PARTIEL à son dernier essai, avec un fichier écrit en concevoir et en image) : par demande, la plus longue somme des duree_s d'un agent, puis la médiane.
+ *   trio25 (levier L2 de l'étude 20261222c du pilot, TF-3311) : abandon = demandes relire au retour arbitrable abandonnées (trio.mjs abandonner) et jamais closes ÷ ces demandes,
+ *   par motif (`par_motif`) ; ni_close_ni_abandonnee = celles sans clôture ni abandon, lancées depuis JOURS_OUVERTE jours ou plus, ÷ ces demandes, avec `ouvertes` (les plus
+ *   récentes, qui bloquent une demande neuve du porteur) ; clôtures, abandons, ni closes ni abandonnées et ouvertes font le compte des demandes au retour arbitrable (option
+ *   `maintenant`, la date de référence, Date.now() par défaut). duree_arbitrage_mediane_s, delai_cloture_median_s et delai_correction_median_s : les médianes des délais que clore
+ *   et livrer écrivent au journal d'arbitrage, sur les seules lignes qui les portent.
  * - STR-4 : ecart_tiers = groupes vus par un tiers et écartés ÷ groupes vus par un tiers ; ecart_claude = groupes vus par Claude seul et écartés ÷ groupes vus par
  *   Claude seul ; ecarts_sans_preuve = groupes vus par un tiers, écartés sans preuve ÷ écartés, sur les lignes du lot 2a (0 par construction : la clôture refuse un
  *   écart sans preuve ; une ligne d'avant ne porte pas tiers_ecartes_prouves, `journaux.arbitrage_sans_preuves`) ; graves_remontes = graves déclarés par un tiers,
@@ -814,7 +827,7 @@ export function bilanArbitrage(lignes) {
  * relire, concevoir et image ; une transcription (Gemini seul) n'en est pas une. Non jugé : une demande close dont les gestes ne sont pas au journal (journal coupé),
  * une demande lancée par une version et close par une autre (--version les sépare), que le livrable ait pris les groupes que la livraison déclare.
  */
-export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = null, jusqua = null, version = null } = {}) {
+export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = null, jusqua = null, version = null, maintenant = Date.now() } = {}) {
   const borne = depuis ? Date.parse(`${depuis}T00:00:00`) : null;
   // Lot 2a (changement 5) : --jusqua garde le jour donné entier (jusqu'au minuit suivant, à l'heure du poste) ; --version, les lignes de cette version seule.
   const fin = jusqua ? (() => { const d = new Date(`${jusqua}T00:00:00`); d.setDate(d.getDate() + 1); return d.getTime(); })() : null;
@@ -920,6 +933,43 @@ export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = nul
   const gravesRemontes = indicateur(avecGraves.reduce((s, l) => s + nombre(l.graves_remontes), 0), avecGraves.reduce((s, l) => s + nombre(l.graves_tiers_ecartes) + nombre(l.graves_tiers_declasses), 0),
     "journal d'arbitrage, lignes du lot 2a : graves déclarés par un tiers, écartés ou déclassés par Claude, et remontés au porteur (graves_remontes) / graves_tiers_ecartes + graves_tiers_declasses",
     "aucun grave d'un tiers écarté ni déclassé au journal d'arbitrage depuis le lot 2a");
+  // trio25 (levier L2 de l'étude 20261222c du pilot, TF-3311, STR-3 ; C4, C6) : le sort de chaque relecture au retour arbitrable. Close (une ligne de clôture), sinon abandonnée
+  // avec un motif (une ligne d'abandon), sinon ouverte tant que son lancement date de moins de JOURS_OUVERTE jours (elle bloque une demande neuve du porteur : relecturesOuvertes),
+  // puis « ni close ni abandonnée ». Clôture et abandon se reconnaissent à leur demande, quel que soit l'objet de leur ligne ; le lancement d'une demande est le plus tôt de ses
+  // gestes (ts moins duree_s) ; la référence est `maintenant`, ou la fin de --jusqua quand elle est passée.
+  const reference = fin === null ? maintenant : Math.min(maintenant, fin);
+  const parId = (type) => {
+    const m = new Map();
+    for (const l of arbitrages) if (dansLaPeriode(l) && GESTES_JOURNAL.includes(l.geste) && typeof l.demande === "string" && l.demande
+      && (type === null ? l.type === undefined && l.par_membre && typeof l.par_membre === "object" : l.type === type)) m.set(l.demande, l);
+    return m;
+  };
+  const closes = parId(null), abandons = parId("abandon"), lancement = new Map();
+  for (const l of G) {
+    if (l.geste !== "relire" || typeof l.demande !== "string" || !l.demande) continue;
+    const t = Date.parse(l.ts) - 1000 * nombre(l.duree_s);
+    if (Number.isFinite(t) && (!lancement.has(l.demande) || t < lancement.get(l.demande))) lancement.set(l.demande, t);
+  }
+  const sorts = arbitrablesR.map((demande) => {
+    const t = lancement.has(demande) ? lancement.get(demande) : null;
+    const sort = closes.has(demande) ? "close" : abandons.has(demande) ? "abandonnee" : t !== null && reference - t < JOURS_OUVERTE * 86400000 ? "ouverte" : "ni_close_ni_abandonnee";
+    return { demande, sort, lancee_le: t === null ? null : new Date(t).toISOString(), motif: sort === "abandonnee" ? abandons.get(demande).motif : null };
+  });
+  const nSort = (s) => sorts.filter((x) => x.sort === s).length, parMotif = {};
+  for (const x of sorts) if (x.sort === "abandonnee") parMotif[x.motif] = (parMotif[x.motif] || 0) + 1;
+  const abandon = { ...indicateur(nSort("abandonnee"), arbitrablesR.length, "journaux des gestes et d'arbitrage : demandes relire au retour arbitrable abandonnées avec un motif (trio.mjs abandonner) et jamais closes / demandes relire au retour arbitrable ; par_motif les compte par motif", sansRelire), par_motif: parMotif };
+  const niCloseNiAbandonnee = { ...indicateur(nSort("ni_close_ni_abandonnee"), arbitrablesR.length, `journaux des gestes et d'arbitrage : demandes relire au retour arbitrable sans clôture ni abandon, lancées depuis ${JOURS_OUVERTE} jours ou plus / demandes relire au retour arbitrable ; ouvertes liste celles de moins de ${JOURS_OUVERTE} jours, qui bloquent une demande neuve du porteur`, sansRelire),
+    jours: JOURS_OUVERTE, ouvertes: sorts.filter((x) => x.sort === "ouverte").map(({ demande, lancee_le }) => ({ demande, lancee_le })) };
+  // trio25 (C8) : les médianes des délais que clore et livrer écrivent au journal d'arbitrage, sur les seules lignes qui les portent (une ligne d'avant trio25 n'en porte pas).
+  const mediane = (xs) => { const s = [...xs].sort((x, y) => x - y); return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
+  const delai = (lignes, cle, source) => {
+    const xs = lignes.map((l) => l[cle]).filter((x) => Number.isFinite(x));
+    return { numerateur: null, denominateur: xs.length, valeur: xs.length ? mediane(xs) : null, source, ...(xs.length ? {} : { motif: `aucune ligne relire du journal d'arbitrage ne porte ${cle} (écrit depuis trio25 ; une ligne d'avant n'en porte pas)` }) };
+  };
+  const closesRelire = A.filter((l) => l.geste === "relire"), livreesRelire = [...livraisons.values()].filter((l) => l.geste === "relire");
+  const dureeArbitrage = delai(closesRelire, "duree_arbitrage_s", "journal d'arbitrage : médiane de duree_arbitrage_s, du retour des tiers à la clôture (trio.mjs clore), sur la dernière clôture de chaque demande relire, en secondes");
+  const delaiCloture = delai(closesRelire, "delai_cloture_s", "journal d'arbitrage : médiane de delai_cloture_s, du lancement de la demande à sa clôture (trio.mjs clore), sur la dernière clôture de chaque demande relire, en secondes");
+  const delaiCorrection = delai(livreesRelire, "delai_correction_s", "journal d'arbitrage : médiane de delai_correction_s, de la clôture à la livraison (trio.mjs livrer), sur la dernière livraison de chaque demande relire, en secondes");
   return {
     filtres: { objet, depuis, jusqua, version },
     journaux: { gestes: G.length, arbitrage: A.length, livraisons: livraisons.size, arbitrage_sans_comptes_des_tiers: A.length - avecTiers.length, arbitrage_sans_preuves: avecTiers.length - avecPreuves.length,
@@ -931,17 +981,28 @@ export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = nul
     strategies: {
       "STR-1": { apport_livre: apportLivre, apport_propre: apportPropre },
       "STR-2": { conception_utilisable: conceptionUtilisable, variante_tiers_retenue: varianteTiersRetenue, image_aboutie: imageAboutie },
-      "STR-3": { cloture, arbitrables, livraison, duree_mediane_s: dureeMediane },
+      "STR-3": { cloture, arbitrables, livraison, duree_mediane_s: dureeMediane, abandon, ni_close_ni_abandonnee: niCloseNiAbandonnee, duree_arbitrage_mediane_s: dureeArbitrage,
+        delai_cloture_median_s: delaiCloture, delai_correction_median_s: delaiCorrection },
       "STR-4": { ecart_tiers: ecartTiers, ecart_claude: ecartClaude, ecarts_sans_preuve: ecartsSansPreuve, graves_remontes: gravesRemontes },
     },
     non_mesure: { "STR-5": "évolution prouvée : chaque évolution du Trio a un effet mesuré et chaque challenge dit ses retraits ; elle se lit dans les revues (historique.md, revues du pilot), aucun journal ne la porte ; trio.mjs bilan --jusqua et --version en rejouent les indicateurs avant et après" },
   };
 }
 
+/**
+ * trio25 (C4, STR-3 ; levier L2 de l'étude 20261222c du pilot, TF-3311) : les relectures de l'objet donné (porteur par défaut) au retour arbitrable, ni closes ni abandonnées,
+ * lancées depuis moins de JOURS_OUVERTE jours, chacune { demande, lancee_le } : celles qui bloquent une demande neuve du porteur. Les définitions sont celles du bilan
+ * (bilanStrategies, indicateur ni_close_ni_abandonnee) : le refus et l'indicateur cloture de STR-3 ne divergent pas.
+ */
+export function relecturesOuvertes(gestes, arbitrages, { objet = "porteur", maintenant = Date.now() } = {}) {
+  return bilanStrategies(gestes, arbitrages, { objet, maintenant }).strategies["STR-3"].ni_close_ni_abandonnee.ouvertes;
+}
+
 /** T6 : `--clore <arbitrage.json> --confrontation <f.json>` ou `--bilan`. */
 function principalArbitrage(args, refus) {
   const bilan = args.includes("--bilan");
-  const CONNUES = bilan ? ["--bilan"] : ["--clore", "--confrontation", "--demande", "--objet"];
+  // trio25 (C8, STR-3) : --lance-le et --retour-le, les heures de trio-etat.json que `trio.mjs clore` passe.
+  const CONNUES = bilan ? ["--bilan"] : ["--clore", "--confrontation", "--demande", "--objet", "--lance-le", "--retour-le"];
   for (let i = 0; i < args.length; i += bilan ? 1 : 2) {
     if (!CONNUES.includes(args[i])) refus(`option inconnue ${bilan ? "avec --bilan" : "avec --clore"} : ${args[i]} (attendues : ${CONNUES.join(", ")})`);
     if (!bilan && (args[i + 1] === undefined || args[i + 1].startsWith("--"))) refus(`${args[i]} attend une valeur`);
@@ -978,13 +1039,25 @@ function principalArbitrage(args, refus) {
     if (arbitrage && typeof arbitrage === "object" && arbitrage.objet !== undefined && arbitrage.objet !== null && arbitrage.objet !== x) refus(`--objet ${x} : le fichier d'arbitrage porte un autre objet : la clôture ne mêle pas deux objets`);
     if (arbitrage && typeof arbitrage === "object" && !Array.isArray(arbitrage)) arbitrage.objet = x;
   }
+  // trio25 (C8, STR-3) : le lancement de la demande et le retour des tiers (heures ISO 8601 de trio-etat.json) ; la ligne en tire le délai de clôture (`delai_cloture_s`) et la
+  // durée de l'arbitrage (`duree_arbitrage_s`), en secondes jusqu'à son heure ; sans elles, ou avant elles, null. Une heure mal formée refuse (code 2), rien d'écrit.
+  const heure = (nom) => {
+    if (!args.includes(nom)) return null;
+    const x = args[args.indexOf(nom) + 1];
+    if (!/^\d{4}-\d{2}-\d{2}T/.test(x) || !Number.isFinite(Date.parse(x))) refus(`${nom} : une heure ISO 8601 est attendue (celle de trio-etat.json, que trio.mjs clore passe), pas « ${String(x).slice(0, 40)} »`);
+    return x;
+  };
+  const lanceLe = heure("--lance-le"), retourLe = heure("--retour-le");
   let r; try { r = arbitrer(arbitrage, confrontation); } catch (e) { return refus(e.message); }
   // Lot 2a (changement 3) : l'empreinte de la confrontation (SHA-256 de son fichier, 16 caractères) relie la ligne à la confrontation arbitrée ; avec la demande, elle rend
   // la clôture idempotente. Les groupes retenus après fusion, avec leurs sources, sortent à côté de la ligne, jamais dans le journal.
   const empreinte = createHash("sha256").update(readFileSync(args[args.indexOf("--confrontation") + 1])).digest("hex").slice(0, 16);
-  const ligne = { ...r.ligne, empreinte_confrontation: empreinte };
+  const secondes = (depuis) => { if (depuis === null) return null; const s = Math.round((Date.parse(r.ligne.ts) - Date.parse(depuis)) / 1000); return s >= 0 ? s : null; };
+  const ligne = { ...r.ligne, empreinte_confrontation: empreinte, delai_cloture_s: secondes(lanceLe), duree_arbitrage_s: secondes(retourLe) };
   const groupesRetenus = r.fondus.filter((f) => f.retenu).map(({ retenu, ...f }) => f);
-  const rendre = (verdict, corps, code) => { process.stdout.write(JSON.stringify({ verdict, mode: "clore", ...corps }, null, 1) + "\n"); process.exit(code); };
+  // trio25 (C7) : le champ livraison d'un fichier d'arbitrage ancien, ignoré, se signale sur toute sortie de la clôture.
+  const avertissement = r.livraisonIgnoree ? { avertissement: "le champ livraison du fichier d'arbitrage n'est plus lu (trio25) : ni jugé ni recopié dans la ligne ; la livraison se déclare par trio.mjs livrer, après la correction du livrable et le jugement de son oracle" } : {};
+  const rendre = (verdict, corps, code) => { process.stdout.write(JSON.stringify({ verdict, mode: "clore", ...corps, ...avertissement }, null, 1) + "\n"); process.exit(code); };
   if (process.env.AGENT_TIERS_JOURNAL === "0") rendre("PASS", { ligne, journal: null, motif: "journal coupé par AGENT_TIERS_JOURNAL=0 : rien n'est écrit", groupes_retenus: groupesRetenus }, 0);
   const echec = (e) => rendre("FAIL", { journal: null, message: `journal d'arbitrage inaccessible (${journal}, ${e && (e.code || e.message) || "erreur"}) : rien n'est écrit et la clôture n'est pas faite ; la même commande se rejoue telle quelle une fois le journal accessible` }, 1);
   // La même clôture rejouée (même demande, même confrontation) rend la ligne déjà écrite et n'en ajoute pas ; un arbitrage relu qui en diffère ne la remplace pas.

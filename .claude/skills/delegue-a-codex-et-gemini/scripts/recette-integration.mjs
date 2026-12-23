@@ -801,6 +801,22 @@ check("STR-3 ROUGE→VERT, mis à jour par les changements 4 et 5 du lot 2a : re
   ok(b.code === 0 && S["STR-3"] && S["STR-3"].cloture.numerateur === 1 && S["STR-3"].cloture.denominateur === 1 && S["STR-3"].arbitrables.valeur === 1 && S["STR-3"].livraison.valeur === 1
     && S["STR-1"].apport_livre.numerateur === 1 && S["STR-3"].duree_mediane_s.denominateur.relire === 1, `bilan : ${JSON.stringify(S).slice(0, 400)}`);
 });
+// trio25 (levier L2 de l'étude 20261222c du pilot, TF-3311, STR-3) : le refus des relectures du porteur ouvertes lit le journal des gestes que le vrai lanceur écrit.
+check("C4 (STR-3) ROUGE→VERT, contre le vrai lanceur : une relecture du porteur au retour arbitrable, que le lanceur inscrit au journal des gestes, bloque la demande neuve du porteur, dont rien ne part ; le refus nomme son dossier de travail ; abandonner la débloque", () => {
+  const p = poste({ env: { AGENT_TIERS_JOURNAL: null } });
+  const premiere = p.lancer(TRIO, ["relire", ...RELIRE, "--travail", p.travail, "--objet", "porteur"]);
+  ok(premiere.code === 0 && premiere.j.verdict === "PASS", `1re relecture : ${resume(premiere)}`);
+  const demande = p.etat().demande, n0 = p.gestes("codex").length + p.gestes("antigravity").length;
+  ok(p.journal().filter((g) => g.geste === "relire" && g.demande === demande && g.objet === "porteur" && g.verdict === "PASS").length === 2, `journal des gestes : ${JSON.stringify(p.journal().map((g) => [g.demande, g.objet, g.verdict]))}`);
+  const seconde = p.lancer(TRIO, ["relire", ...RELIRE, "--travail", join(p.H, "travail-2"), "--objet", "porteur"]);
+  const o = (seconde.j.ouvertes || [])[0] || {};
+  ok(seconde.code === 2 && seconde.j.verdict === "REFUS" && o.demande === demande && o.travail === p.travail && !existsSync(join(p.H, "travail-2")) && p.gestes("codex").length + p.gestes("antigravity").length === n0,
+    `refus : exit ${seconde.code} ${seconde.sortie.slice(0, 300)}`);
+  const a = p.lancer(TRIO, ["abandonner", "--travail", p.travail, "--motif", "demande_doublon"]);
+  ok(a.code === 0 && a.j.ligne && a.j.ligne.type === "abandon" && a.j.ligne.demande === demande, `abandonner : exit ${a.code} ${a.sortie.slice(0, 300)}`);
+  const troisieme = p.lancer(TRIO, ["relire", ...RELIRE, "--travail", join(p.H, "travail-3"), "--objet", "porteur"]);
+  ok(troisieme.code === 0 && troisieme.j.verdict === "PASS", `après abandonner : ${resume(troisieme)}`);
+});
 
 // ——— Lot 2a du challenge ISTO (boucles 2 et 3 du 18/12/2026) : la conception jugée et au compte (STR-2), rien d'invérifié chez un tiers (contrainte C-2) ———
 if (avecPython) {
