@@ -2,7 +2,7 @@
 name: intentions
 description: Rend la revue des intentions d'un produit de la Factory, relue par le Trio (Claude, Codex et Gemini) au commit figé - rôles réels et rôles à créer, intention principale et secondaires de chacun, note sur 10 par rôle, défauts prouvés par fichier et ligne, sujets à implémenter IU-nn - en un JSON source, un Markdown et une page HTML de sélection dont les coches composent le prompt de construction d'une nouvelle session. Use when / déclencher dès qu'un message commence par « Intentions », demande la « revue des intentions » ou tape « /intentions ». Ne pas déclencher pour critiquer un design (→ critique-le-design), auditer et corriger une application en production (→ audite-et-corrige-l-appli), challenger la pertinence d'une solution (→ contre-expertise), écrire des exigences (→ redige-les-exigences) ni analyser les échanges du poste (→ oeil-critique).
 metadata:
-  version: "1.1.1"
+  version: "1.1.2"
 ---
 
 # intentions — ce que chaque rôle veut faire, et ce que l'application lui répond
@@ -37,7 +37,8 @@ Le détail de chaque pas, avec ses règles, vit dans [references/procedure.md](r
 2. Figer le commit, copier le dossier de lecture depuis lui, pseudonymiser (tables du poste et noms du produit).
 3. Claude écrit sa relecture d'abord, au schéma [references/schema-relecture.json](references/schema-relecture.json).
 4. Codex et Gemini, ceux que `agent-tiers.mjs etat` donne disponibles (`etat --verifier` quand leur dernier succès
-   est périmé), relisent par le geste `relire` sous une même demande (`--demande`), après le contrôle d'envoi (noms et
+   est périmé), relisent par le geste `relire` sous une même demande (`--demande`) et un même objet (`envoyer --objet porteur`,
+   ou `challenge`, `banc`, `recette` ; Trio-25), après le contrôle d'envoi (noms et
    formules de nommage et secrets du lanceur, noms du produit, empreinte, ligne au journal) : [references/consigne-relecteurs.md](references/consigne-relecteurs.md).
 5. Valider chaque sortie, fusionner, recompter à la source, retenir la médiane par rôle
    ([references/echelle.md](references/echelle.md)), numéroter les IU à la suite des revues antérieures.

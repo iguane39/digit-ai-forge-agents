@@ -440,17 +440,18 @@ cas.push(
   ['TF-3155 vert — couches.md porte la règle (fonction, candidats nommés, invérifiable jamais faux, question au porteur) au chapitre 4', regle3155(couches) && /TF-3155/.test(couches.split('### Chapitre 4')[1] || '')],
   ['TF-3155 rouge — la section retirée de couches.md est vue', !regle3155(couches.replace(/#### Une prémisse qui désigne un concept par un nom commun[\s\S]*?(?=\n#### Prémisse d'ACCÈS)/, ''))],
 );
-// T18 (revue 20261217a du Trio, 17/12/2026) : le relecteur tiers ne passe plus par le lanceur nu. Codex et Gemini lancés ensemble passent par
-// `trio.mjs relire`; un seul tiers passe par `etat --verifier`, puis par `relire` lancé avec AGENT_TIERS_DEMANDE (la demande que le journal
-// des gestes du lanceur recopie). boucle.md porte la règle en entier, SKILL.md le renvoi ; le retrait de l'un des trois éléments se voit.
-const tiersParLanceur = (t) => /trio\.mjs relire/.test(t) && /etat --verifier/.test(t) && /AGENT_TIERS_DEMANDE/.test(t);
-const avantT18 = (t) => t.replace(/etat --verifier/g, 'etat').replace(/AGENT_TIERS_DEMANDE/g, 'AGENT_TIERS_X').replace(/trio\.mjs relire/g, 'agent-tiers.mjs relire');
+// T18 (revue 20261217a du Trio, 17/12/2026) : le relecteur tiers ne passe plus par le lanceur nu. Trio-25 (C1, C2) : Codex et Gemini lancés ensemble passent par
+// `trio.mjs relire --objet <objet>` ; un seul tiers par `trio.mjs relire --agent codex|antigravity --objet <objet>`, qui joue lui-même la sonde, la copie, le journal
+// et la clôture : plus de `relire` lancé avec AGENT_TIERS_DEMANDE. boucle.md porte la règle en entier, SKILL.md le renvoi ; le retrait de l'un des éléments se voit.
+const tiersParLanceur = (t) => /trio\.mjs relire --objet/.test(t) && /trio\.mjs relire --agent codex\|antigravity --objet/.test(t);
+const avantTrio25 = (t) => t.replace(/trio\.mjs relire --agent codex\|antigravity --objet <objet>/g, 'agent-tiers.mjs relire').replace(/ --objet <objet>/g, '').replace(/trio\.mjs relire/g, 'agent-tiers.mjs relire');
 cas.push(
-  ['T18 vert — boucle.md prescrit trio.mjs relire (les 2 tiers), etat --verifier et AGENT_TIERS_DEMANDE (un seul tiers)', tiersParLanceur(boucle)],
-  ['T18 vert — SKILL.md renvoie le relecteur tiers à etat --verifier et à trio.mjs', /etat --verifier/.test(skill) && /trio\.mjs/.test(skill)],
-  ['T18 rouge — boucle.md d avant (lanceur nu : agent-tiers.mjs relire --json, etat sans sonde, sans demande) est refusé', !tiersParLanceur(avantT18(boucle))],
-  ['T18 rouge — sans AGENT_TIERS_DEMANDE, la règle est refusée', !tiersParLanceur(boucle.replace(/AGENT_TIERS_DEMANDE/g, 'AGENT_TIERS_X'))],
-  ['T18 rouge — sans etat --verifier, la règle est refusée', !tiersParLanceur(boucle.replace(/etat --verifier/g, 'etat'))],
+  ['Trio-25 vert — boucle.md prescrit trio.mjs relire --objet (les 2 tiers) et trio.mjs relire --agent --objet (un seul tiers)', tiersParLanceur(boucle)],
+  ['Trio-25 vert — SKILL.md renvoie le relecteur tiers à trio.mjs relire --objet et à trio.mjs relire --agent', /trio\.mjs relire --objet/.test(skill) && /trio\.mjs relire --agent/.test(skill)],
+  ['Trio-25 vert — boucle.md ne prescrit plus le lanceur nu lancé avec AGENT_TIERS_DEMANDE', !/AGENT_TIERS_DEMANDE=/.test(boucle) && !/agent-tiers\.mjs relire/.test(boucle)],
+  ['Trio-25 rouge — boucle.md d avant (lanceur nu : agent-tiers.mjs relire --json, sans objet) est refusé', !tiersParLanceur(avantTrio25(boucle))],
+  ['Trio-25 rouge — sans --objet, la règle est refusée', !tiersParLanceur(boucle.replace(/--objet/g, '--sujet'))],
+  ['Trio-25 rouge — sans --agent (un seul tiers), la règle est refusée', !tiersParLanceur(boucle.replace(/--agent codex\|antigravity/g, 'etat --verifier'))],
 );
 for (const [libelle, tenu] of cas) console.log(`${tenu ? 'ok  ' : 'FAIL'} ${libelle}`);
 const echecs = cas.filter(([, tenu]) => !tenu).length;
