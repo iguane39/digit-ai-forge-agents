@@ -30,7 +30,9 @@
  *   --correspondance : la table « nom d'emprunt => chemin lisible » du lanceur, relayée à verifier-extraits (V14).
  *   --details : le détail anonyme de chaque groupe, sous chaque étiquette : titre, lieu, extrait, preuve, proposition (V9).
  *   --sortie absent : le JSON complet s'écrit dans le dossier temporaire du poste, et la sortie standard en donne le chemin.
- *   node confronter.mjs --variantes --claude <dossier> --codex <dossier> --antigravity <dossier> --sortie <dossier> [--revelation <f.json>]   (V10)
+ *   node confronter.mjs --variantes --claude <dossier> --codex <dossier> --antigravity <dossier> --sortie <dossier> --etat <trio-etat.json> [--revelation <f.json>]   (V10)
+ *     Trio25 (C17) : --etat porte la rubrique scellée au lancement de la conception ; absente, modifiée ou invalide, elle est refusée (code 2) avant toute copie, et la sortie
+ *     donne `rubrique` {verifiee, scelle_le, empreinte, echelle, criteres} : les notes se donnent sur ces critères. Une demande d'image n'en porte pas.
  *     tire les lettres A, B, C, copie chaque dossier de livrables de conception sous <sortie>/A, B, C sans fichier ni texte qui nomme un modèle,
  *     y joint les captures à 375 et 1280 px (render_page.py du skill frère, quand il est présent), écrit la révélation dans un fichier à part.
  *   node confronter.mjs --clore <arbitrage.json> --confrontation <f.json> [--demande <id>] [--objet <objet>]   (T6) une ligne par demande au journal d'arbitrage, après l'arbitrage ;
@@ -482,6 +484,16 @@ function principalVariantes(opt, refus) {
   if (!opt("--sortie")) refus("--sortie attendu : le dossier où se posent A, B et C");
   const sortie = resolve(opt("--sortie"));
   if (existsSync(sortie) && readdirSync(sortie).length) refus(`--sortie : le dossier existe et n'est pas vide (${sortie}) : une variante d'un tirage précédent s'y mêlerait`);
+  // Trio25 (STR-2, TF-3315, C17) : la rubrique de notation, scellée au lancement de la conception, se vérifie avant de montrer la moindre variante ; l'état du Trio d'une
+  // demande d'image n'en porte pas (la rubrique ne concerne que concevoir).
+  if (!opt("--etat")) refus("--etat attendu avec --variantes : le trio-etat.json de la demande, qui garde la rubrique scellée au lancement (la commande de `consigne` de trio.mjs le porte) ; sans lui, rien ne prouve que la rubrique a été figée avant de voir les variantes");
+  let etatVariantes = null; try { etatVariantes = JSON.parse(readFileSync(resolve(opt("--etat")), "utf8")); } catch { refus(`--etat : fichier absent ou JSON illisible (${resolve(opt("--etat"))})`); }
+  let rubriqueVue = null;
+  if (!(etatVariantes && etatVariantes.signature && etatVariantes.signature.geste === "image")) {
+    const v = verifierSceauRubrique(etatVariantes && etatVariantes.rubrique);
+    if (v.message) refus(v.message);
+    rubriqueVue = { verifiee: true, ...v.sceau, echelle: v.rubrique.echelle, criteres: v.rubrique.criteres };
+  }
   const revelation = resolve(opt("--revelation") || `${sortie}.revelation.json`);
   if (revelation === sortie || revelation.toLowerCase().startsWith(sortie.toLowerCase() + sep)) refus("--revelation : le fichier de révélation se pose hors du dossier des variantes");
   const etiquette = tirerEtiquettes(sources);
@@ -497,7 +509,7 @@ function principalVariantes(opt, refus) {
   const lettres = Object.values(etiquette).sort();
   const avertissements = binaires.length ? [`${binaires.length} fichier(s) non texte portent encore un nom de modèle dans leurs octets (métadonnées d'image ou de police) : copiés tels quels, à vérifier avant de montrer les variantes`] : [];
   writeFileSync(revelation, JSON.stringify({ revelation: Object.fromEntries(Object.entries(etiquette).map(([s, l]) => [l, s]).sort()), dossiers_source: Object.fromEntries(Object.entries(etiquette).map(([s, l]) => [l, dossiers[s]]).sort()) }, null, 1) + "\n");
-  process.stdout.write(JSON.stringify({ verdict: "PASS", mode: "variantes", dossier: sortie, variantes: lettres, captures, binaires_a_verifier: binaires.sort(), avertissements,
+  process.stdout.write(JSON.stringify({ verdict: "PASS", mode: "variantes", dossier: sortie, variantes: lettres, ...(rubriqueVue ? { rubrique: rubriqueVue } : {}), captures, binaires_a_verifier: binaires.sort(), avertissements,
     revelation: { fichier: revelation, consigne: "la correspondance des lettres se lit après l'arbitrage, jamais avant" } }, null, 1) + "\n");
   process.exit(0);
 }
@@ -673,9 +685,77 @@ function arbitrer(arbitrage, confrontation) {
  * de l'oracle du domaine. Des comptes et des noms courts, jamais un chemin ni un contenu : en relecture, les groupes appliqués (`appliques`), ceux qu'un tiers au moins a vus
  * (`appliques_tiers`) et ceux que la réponse scellée de Claude n'a pas (`appliques_seuls_tiers`) ; en conception et en image, la source de la variante retenue.
  */
-export function ligneLivraison({ geste, demande, objet = null, oracle, verdict, appliques, appliques_tiers: tiers, appliques_seuls_tiers: seulsTiers, variante_retenue: variante }) {
+export function ligneLivraison({ geste, demande, objet = null, oracle, verdict, appliques, appliques_tiers: tiers, appliques_seuls_tiers: seulsTiers, variante_retenue: variante, classement = null }) {
   return { ts: new Date().toISOString(), type: "livraison", geste, version_skill: versionSkill(), demande, objet, oracle, verdict,
-    ...(variante !== undefined ? { variante_retenue: variante } : { appliques, appliques_tiers: tiers, appliques_seuls_tiers: seulsTiers }) };
+    ...(variante !== undefined ? { variante_retenue: variante } : { appliques, appliques_tiers: tiers, appliques_seuls_tiers: seulsTiers }),
+    // Trio25 (STR-2, TF-3315, C17) : en conception, le classement mesuré sur la rubrique scellée (empreinte courte, rang et note de la variante retenue, nombre de variantes notées).
+    ...(classement ? { rubrique_empreinte: classement.rubrique_empreinte, variantes_notees: classement.variantes_notees, rang_variante_retenue: classement.rang_variante_retenue, note_variante_retenue: classement.note_variante_retenue } : {}) };
+}
+
+/**
+ * Trio25 (STR-2, TF-3315, C17) : la rubrique de notation d'une conception, scellée avant le lancement du premier agent. Fichier JSON
+ * { echelle: { min, max }, criteres: [{ id, libelle, poids }] } (gabarit : references/rubrique-conception.json). `lireRubrique(chemin)` rend { rubrique } ou { message }.
+ * Non jugé : que les critères soient pertinents pour le brief, et que les notes aient été données après le scellement (la date du sceau et celle des notes ne se comparent pas).
+ */
+export function lireRubrique(chemin) {
+  let texte;
+  try { texte = readFileSync(chemin, "utf8"); } catch { return { message: `rubrique absente ou illisible (${chemin}) : un fichier JSON de critères, d'échelle et de poids est attendu (gabarit : references/rubrique-conception.json)` }; }
+  let r; try { r = JSON.parse(texte.replace(/^\uFEFF/, "")); } catch { return { message: `rubrique illisible (${chemin}) : le fichier n'est pas du JSON (gabarit : references/rubrique-conception.json)` }; }
+  if (!r || typeof r !== "object" || Array.isArray(r)) return { message: `rubrique invalide (${chemin}) : un objet { echelle, criteres } est attendu` };
+  const e = r.echelle;
+  if (!e || !Number.isInteger(e.min) || !Number.isInteger(e.max) || e.min >= e.max || e.max - e.min > 100) return { message: `rubrique invalide (${chemin}) : echelle { min, max } attendue, deux entiers, min < max (par exemple 1 et 5)` };
+  const c = r.criteres;
+  if (!Array.isArray(c) || c.length < 2 || c.length > 12) return { message: `rubrique invalide (${chemin}) : criteres attend de 2 à 12 critères { id, libelle, poids }` };
+  const ids = new Set();
+  for (const x of c) {
+    if (!x || typeof x !== "object") return { message: `rubrique invalide (${chemin}) : un critère n'est pas un objet { id, libelle, poids }` };
+    if (typeof x.id !== "string" || !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(x.id)) return { message: `rubrique invalide (${chemin}) : l'id d'un critère s'écrit en minuscules, chiffres, _ et - (32 caractères au plus)` };
+    if (ids.has(x.id)) return { message: `rubrique invalide (${chemin}) : le critère « ${x.id} » est donné deux fois` };
+    ids.add(x.id);
+    if (typeof x.libelle !== "string" || x.libelle.trim().length < 3 || x.libelle.length > 200 || /<[^>]*>/.test(x.libelle)) return { message: `rubrique invalide (${chemin}) : le critère « ${x.id} » porte un libellé absent, trop long ou resté entre chevrons` };
+    if (typeof x.poids !== "number" || !Number.isFinite(x.poids) || x.poids <= 0 || x.poids > 100) return { message: `rubrique invalide (${chemin}) : le critère « ${x.id} » porte un poids qui n'est pas un nombre de 0 (exclu) à 100` };
+  }
+  return { rubrique: { echelle: { min: e.min, max: e.max }, criteres: c.map((x) => ({ id: x.id, libelle: x.libelle, poids: x.poids })) } };
+}
+/**
+ * Trio25 (C17) : le sceau d'une rubrique, du même modèle que celui de la réponse de Claude (`reponse_claude` : { chemin, empreinte SHA-256 du contenu, scelle_le } dans
+ * trio-etat.json). Rend { rubrique, sceau } quand le fichier scellé est présent, inchangé et valide, sinon { message } qui dit pourquoi (absent, modifié, invalide).
+ */
+export function verifierSceauRubrique(sceau) {
+  if (!sceau || typeof sceau.chemin !== "string" || typeof sceau.empreinte !== "string") return { message: "l'état du Trio ne garde aucune rubrique scellée : la conception a été lancée sans --rubrique (trio.mjs concevoir l'exige depuis le lot trio25), son classement ne vaut pas mesure ; relancer la conception avec --rubrique <fichier>" };
+  if (!existsSync(sceau.chemin)) return { message: `la rubrique scellée est absente (${sceau.chemin}) : scellée le ${sceau.scelle_le} avant le lancement des agents, elle se retrouve telle quelle ou la conception se relance avec une rubrique neuve` };
+  const relevee = createHash("sha256").update(readFileSync(sceau.chemin)).digest("hex");
+  if (relevee !== sceau.empreinte) return { message: `la rubrique (${sceau.chemin}) a changé depuis son scellement du ${sceau.scelle_le} : empreinte gardée ${sceau.empreinte.slice(0, 12)}…, relevée ${relevee.slice(0, 12)}…. Une rubrique écrite ou corrigée après le lancement des agents n'est pas figée avant de voir les variantes : Claude reprend la rubrique scellée, ou relance la conception avec une rubrique neuve` };
+  const l = lireRubrique(sceau.chemin);
+  if (l.message) return { message: l.message };
+  return { rubrique: l.rubrique, sceau: { scelle_le: sceau.scelle_le, empreinte: sceau.empreinte.slice(0, 12) } };
+}
+/**
+ * Trio25 (C17) : les notes d'une conception, { lettre: { critère: note } }, sur les critères de la rubrique scellée et eux seuls. Rend { message } (critère hors rubrique ou
+ * manquant, variante sans note ou inconnue, note hors échelle) ou { scores: { lettre: note pondérée }, classement: [lettres du meilleur au moins bon], rangs: { lettre: rang } }
+ * (rang d'un ex æquo : le meilleur). La note pondérée est la somme des notes × poids ÷ somme des poids, arrondie au centième.
+ */
+export function noterVariantes(rubrique, notes, lettres) {
+  if (!notes || typeof notes !== "object" || Array.isArray(notes)) return { message: "notes : un objet { lettre: { critère: note } } est attendu, une entrée par variante présentée" };
+  const ids = rubrique.criteres.map((c) => c.id), { min, max } = rubrique.echelle;
+  const inconnues = Object.keys(notes).filter((k) => !lettres.includes(k));
+  if (inconnues.length) return { message: `notes : variante(s) inconnue(s) ${inconnues.join(", ")} ; les variantes présentées sont ${lettres.join(", ")}` };
+  const scores = {};
+  for (const l of lettres) {
+    const n = notes[l];
+    if (!n || typeof n !== "object" || Array.isArray(n)) return { message: `notes : la variante ${l} n'a pas de note ; chaque variante présentée est notée sur les critères de la rubrique scellée (${ids.join(", ")})` };
+    const hors = Object.keys(n).filter((k) => !ids.includes(k));
+    if (hors.length) return { message: `notes : la variante ${l} est notée sur ${hors.map((k) => `« ${k} »`).join(", ")}, hors de la rubrique scellée : les notes se donnent sur ses critères (${ids.join(", ")}), pas sur d'autres` };
+    const manquants = ids.filter((k) => !(k in n));
+    if (manquants.length) return { message: `notes : la variante ${l} n'est pas notée sur ${manquants.map((k) => `« ${k} »`).join(", ")}, critère(s) de la rubrique scellée : toutes les variantes se notent sur tous les critères` };
+    const faux = ids.filter((k) => typeof n[k] !== "number" || !Number.isFinite(n[k]) || n[k] < min || n[k] > max);
+    if (faux.length) return { message: `notes : la variante ${l} porte une note hors de l'échelle de la rubrique (${min} à ${max}) ou qui n'est pas un nombre, sur ${faux.map((k) => `« ${k} »`).join(", ")}` };
+    const poids = rubrique.criteres.reduce((s, c) => s + c.poids, 0);
+    scores[l] = Math.round((100 * rubrique.criteres.reduce((s, c) => s + n[c.id] * c.poids, 0)) / poids) / 100;
+  }
+  const classement = [...lettres].sort((a, b) => scores[b] - scores[a] || a.localeCompare(b));
+  const rangs = Object.fromEntries(lettres.map((l) => [l, 1 + lettres.filter((x) => scores[x] > scores[l]).length]));
+  return { scores, classement, rangs };
 }
 /** Lot 2a : une ligne ajoutée au journal d'arbitrage ; rend { journal } (chemin écrit, ou null quand AGENT_TIERS_JOURNAL=0 le coupe, avec `motif`), ou { echec, motif }. */
 export function ajouterAuJournalArbitrage(ligne) {
@@ -921,7 +1001,7 @@ function principal() {
   const refus = (message) => { process.stdout.write(JSON.stringify({ verdict: "REFUS", message }, null, 1) + "\n"); process.exit(2); };
   if (args.includes("--clore") || args.includes("--bilan")) principalArbitrage(args, refus);   // T6 : le journal d'arbitrage
   const variantes = args.includes("--variantes");
-  const CONNUES = variantes ? ["--claude", "--codex", "--antigravity", "--sortie", "--revelation"] : ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md", "--details", "--etat", "--annexe", "--commit", "--exclure"];
+  const CONNUES = variantes ? ["--claude", "--codex", "--antigravity", "--sortie", "--revelation", "--etat"] : ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md", "--details", "--etat", "--annexe", "--commit", "--exclure"];
   for (let i = 0; i < args.length; i += 2) {
     if (args[i] === "--variantes") { i--; continue; }
     if (!CONNUES.includes(args[i])) refus(`option inconnue${variantes ? " avec --variantes" : ""} : ${args[i]} (attendues : ${variantes ? "--variantes, " : ""}${CONNUES.join(", ")})`);

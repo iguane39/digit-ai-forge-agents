@@ -139,6 +139,8 @@
  *   · changement 8 : les oracles de design jugent toute page qui ressort, quel que soit le chemin de retour (PASS, PARTIEL d'un livrable manquant, inchangé ou
  *     suspect, d'un compte court, du délai atteint, d'une erreur de protocole) ; une page n'est PASS que si chaque oracle applicable rend PASS (un oracle sauté
  *     ou absent : NON_JOUE). La sortie porte `oracles_design_verdict` (PASS, FAIL, NON_JOUE, SANS_OBJET sans page HTML), que le journal recopie sous `oracles_design`.
+ *     Trio25 (STR-2, TF-3315, C18) : une page NON_JOUE (oracle introuvable, sauté, coupé par AGENT_TIERS_ORACLES_DESIGN=0) rend PARTIEL avec son motif, jamais PASS ;
+ *     le délai d'un oracle (borne par page) rendait déjà une page FAIL d'exécution, donc PARTIEL.
  *   · changement 10 : le délai par défaut de concevoir passe de 600 à 900 s, en essai ; le journal garde le délai accordé (`delai_s`).
  *   · changement 11 (incident RT-68) : --variantes <N> (concevoir, avec --livrables) demande N variantes de chaque livrable nommé, <nom>-1.<ext> … <nom>-N.<ext> ;
  *     le contrôle des livrables, les oracles et le compte portent sur ces noms. La ligne de concevoir du journal porte `livrables_attendus` (null sans --livrables),
@@ -2369,7 +2371,8 @@ function jugerPagesConcevoir(livrables) {
   const pages = (livrables || []).filter((x) => /\.html?$/i.test(x));
   const rendre = (verdict, o = null, motifs = []) => { verdictOraclesDesign = verdict; corps.oracles_design_verdict = verdict; return { verdict, o, motifs }; };
   if (!pages.length) return rendre("SANS_OBJET");
-  if (process.env.AGENT_TIERS_ORACLES_DESIGN === "0" || typeof jouerOraclesDesign !== "function") return rendre("NON_JOUE");
+  if (process.env.AGENT_TIERS_ORACLES_DESIGN === "0" || typeof jouerOraclesDesign !== "function")
+    return rendre("NON_JOUE", null, [`les oracles de design n'ont pas été joués sur ${pages.join(", ")} (${process.env.AGENT_TIERS_ORACLES_DESIGN === "0" ? "coupés par AGENT_TIERS_ORACLES_DESIGN=0" : "fonction de jeu absente"}) : une page non jugée n'est jamais rendue PASS`]);
   let o;
   // V5 (revue 20261215b) : un plantage de jouerOraclesDesign elle-même n'est pas un « non joué » : aucune page n'est jugée, PARTIEL.
   try { o = jouerOraclesDesign(dossier, pages); } catch (e) { o = { joue: false, plante: true, motif: `les oracles de design ont planté (${String(e && e.message || e).slice(0, 160)})`, resultats: [] }; }
@@ -2383,6 +2386,13 @@ function jugerPagesConcevoir(livrables) {
   if (design.length) motifs.push(`les oracles de design rendent FAIL sur ${design.map((x) => x.page).join(", ")}${design.some((x) => x.bloquants !== undefined && x.bloquants !== null) ? ` (bloquants : ${design.map((x) => `${x.page} ${Array.isArray(x.bloquants) ? x.bloquants.length : x.bloquants}`).join(", ")})` : ""}`);
   if (plantees.length) motifs.push(`un oracle de design a planté sur ${plantees.map((x) => `${x.page} (${Object.entries(x.oracles || {}).filter(([, v]) => v && v.plante).map(([k, v]) => `${nomOracleDesign(k)} : ${v.motif}`).join(" ; ") || "cause non dite"})`).join(", ")} : la page n'est pas jugée, elle n'est pas rendue comme sans défaut`);
   const toutesPass = !!(o && o.joue) && pages.every((p) => resultats.some((x) => x && x.page === p && x.verdict === "PASS"));
+  // Trio25 (STR-2, TF-3315, C18) : une page que les oracles de design n'ont pas jugée en entier (absents, sautés, coupés) ne rend plus PASS : le motif dit lequel
+  // et pourquoi, le verdict est PARTIEL. Un plantage (o.plante) ou un FAIL ont déjà leur motif ci-dessus.
+  if (!toutesPass && !refus.length && !(o && o.plante)) {
+    const sautees = resultats.filter((x) => x && x.verdict === "NON_JOUE").map((x) => `${x.page} (${Object.entries(x.oracles || {}).filter(([, v]) => v && v.verdict === "SKIP").map(([k, v]) => `${nomOracleDesign(k)} sauté : ${v.motif || "motif non dit"}`).join(" ; ") || "oracle non joué"})`);
+    motifs.push(o && o.joue && sautees.length ? `les oracles de design n'ont pas jugé ${sautees.join(", ")} : une page non jugée n'est jamais rendue PASS`
+      : `les oracles de design n'ont pas été joués sur ${pages.join(", ")} (${(o && o.motif) || "motif non dit"}) : une page non jugée n'est jamais rendue PASS`);
+  }
   return rendre(refus.length ? "FAIL" : toutesPass ? "PASS" : "NON_JOUE", o, motifs);
 }
 

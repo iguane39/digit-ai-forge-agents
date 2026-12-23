@@ -594,3 +594,23 @@ Claude seul grâce à Codex et Gemini, sur ses abonnements, sans dépense ni nom
 temps qui n'efface pas le gain » (réponse « 305a », registre des décisions du pilot). `references/CASCADE.json` passe en
 1.3.0 : sa validation porte la date, le décideur et la trace, et sa règle de référence devient ISTO 3.0.0 du pilot
 (D-308 (b)), où la cascade d'un produit vit en annexe. `SKILL.md` retire « à valider ». Aucun comportement ne change.
+
+## trio25 — un classement des variantes qui vaut mesure (TF-3315, levier L6, changements C17 et C18 ; stratégie STR-2)
+
+Le fait : le 18/12/2026, en conception, Claude reconnaissait sa propre variante, et la rubrique de notation a été fixée après avoir vu les captures,
+contre la règle du skill (« notées sur une rubrique figée avant de les voir »). Le contrat du lanceur rendait en plus PASS une page dont les oracles
+de design n'avaient pas été joués. Le but pour le porteur : un classement des variantes qui vaut mesure.
+
+- **C17, la rubrique scellée.** `trio.mjs concevoir` exige `--rubrique <f.json>` (critères, échelle, poids ; gabarit `references/rubrique-conception.json`) et refuse sans
+  elle, avec ce qu'il faut fournir. L'empreinte SHA-256 de la rubrique s'écrit dans `trio-etat.json` (`rubrique {chemin, empreinte, scelle_le}`) avant le lancement du premier
+  agent : c'est le mécanisme de `reponse_claude`, réemployé, et non un second. `confronter.mjs --variantes` exige `--etat` et vérifie le sceau avant toute copie ; `trio.mjs livrer`
+  le vérifie aussi, lit `--notes` (une note par variante et par critère de la rubrique scellée, aucun autre critère, dans l'échelle) et écrit au journal d'arbitrage
+  `rubrique_empreinte`, `variantes_notees`, `rang_variante_retenue` et `note_variante_retenue`. Une rubrique absente, modifiée ou invalide est refusée avec son motif ; une reprise
+  refuse une rubrique modifiée. Fonctions : `lireRubrique`, `verifierSceauRubrique`, `noterVariantes` (`confronter.mjs`), `livrer` et le sceau (`trio.mjs`). Non jugé : la pertinence
+  des critères, et que les notes soient données après le scellement.
+- **C18, aucun PASS sans oracle de design joué.** `jugerPagesConcevoir` (`agent-tiers.mjs`) rend PARTIEL, avec un motif lisible, une page que les oracles n'ont pas jugée en entier :
+  oracle introuvable, rendu en SKIP, appel coupé par `AGENT_TIERS_ORACLES_DESIGN=0` (avant : PASS, que `controle` disait). Le délai de la borne par page rendait déjà une page FAIL
+  d'exécution, donc PARTIEL. L'indicateur `conception_utilisable` ne comptait déjà que les conceptions aux oracles en PASS ; une recette le garde.
+- **Recettes.** Les recettes qui jouent le vrai lanceur (`recette-verdicts.mjs`, `recette-lancement.mjs`, `recette-integration.mjs`, `self-test.mjs`) coupaient les oracles de design pour les
+  cas qui jugent autre chose ; elles les jouent désormais contre des doubles qui rendent PASS. Les assertions de verdict ne changent pas, sauf celles qui attendaient PASS d'une page non jugée :
+  `recette-verdicts.mjs` (T18, V5), `recette-integration.mjs` (changements 8 et 10).

@@ -49,8 +49,13 @@ const TABLE_NOMS = join(T, "table-noms-fictive.json"); writeFileSync(TABLE_NOMS,
 const TABLE_PRODUITS = join(T, "table-produits-fictive.json"); writeFileSync(TABLE_PRODUITS, JSON.stringify({ produits: { "Produit-Fictif-Quark": "Produit-00" } }));
 process.env.FORGE_NOMS_INTERDITS = TABLE_NOMS; process.env.FORGE_PRODUITS_PSEUDO = TABLE_PRODUITS;
 // T18 (campagne trio-1.13) : quand le lanceur porte jouerOraclesDesign (lot v2), le geste concevoir joue les oracles de design du pilote sur chaque page
-// HTML livrée. Les cas de cette recette jugent le lanceur, pas ces oracles : la variable coupe l'appel, pour tous les cas (recette-verdicts.mjs le teste).
-process.env.AGENT_TIERS_ORACLES_DESIGN = "0";
+// HTML livrée. Les cas de cette recette jugent le lanceur, pas ces oracles (recette-verdicts.mjs les teste).
+// Trio25 (STR-2, TF-3315, C18) : une page que les oracles n'ont pas jugée en entier, coupure comprise, rend PARTIEL ; ces cas jouent donc des doubles qui rendent PASS (un render_page.py
+// et un run-oracles-design.mjs factices) au lieu de couper l'appel.
+const PARC_PASS = join(T, "parc-oracles-pass"); mkdirSync(join(PARC_PASS, "digit-ai-forge-design", "oracles"), { recursive: true });
+writeFileSync(join(PARC_PASS, "digit-ai-forge-design", "oracles", "run-oracles-design.mjs"), 'process.stdout.write(JSON.stringify({ verdict: "PASS", oracles: [] })); process.exit(0);\n');
+const RENDER_PASS = join(T, "render-pass.js"); writeFileSync(RENDER_PASS, 'process.stdout.write(JSON.stringify({ verdict: "PASS", breakpoints: {} })); process.exit(0);\n');
+delete process.env.AGENT_TIERS_ORACLES_DESIGN; process.env.AGENT_TIERS_RENDER_PAGE = RENDER_PASS; process.env.FORGE_ROOT = PARC_PASS;
 const J = join(T, "jetable"); mkdirSync(J);
 const D = join(T, "depot", "sous"); mkdirSync(join(T, "depot", ".git"), { recursive: true }); mkdirSync(D, { recursive: true });
 const C = join(T, "consigne.md"); writeFileSync(C, "Relis le fichier et rends un JSON.");

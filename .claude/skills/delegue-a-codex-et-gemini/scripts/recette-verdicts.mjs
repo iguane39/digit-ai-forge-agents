@@ -42,8 +42,13 @@ const T = mkdtempSync(join(tmpdir(), "recette-verdicts-"));
 const TABLE_NOMS = join(T, "table-noms-fictive.json"); writeFileSync(TABLE_NOMS, JSON.stringify({ noms: ["Zorglub-Fictif"], identifiants: [] }));
 const TABLE_PRODUITS = join(T, "table-produits-fictive.json"); writeFileSync(TABLE_PRODUITS, JSON.stringify({ produits: { "Produit-Fictif-Quark": "Produit-00" } }));
 process.env.FORGE_NOMS_INTERDITS = TABLE_NOMS; process.env.FORGE_PRODUITS_PSEUDO = TABLE_PRODUITS;
-// Les oracles de design (T18) ne se jouent pas dans cette recette, sauf les cas qui les testent avec un double.
-process.env.AGENT_TIERS_ORACLES_DESIGN = "0";
+// Les oracles de design (T18) ne se jouent pas pour de vrai dans cette recette, sauf les cas qui les testent avec un double.
+// Trio25 (STR-2, TF-3315, C18) : une page que les oracles n'ont pas jugée en entier, coupure comprise, rend PARTIEL ; les cas qui jugent autre chose (livrables, banc, délais)
+// les jouent donc contre des doubles qui rendent PASS (un render_page.py et un run-oracles-design.mjs factices), au lieu de les couper.
+const PARC_PASS = join(T, "parc-oracles-pass"); mkdirSync(join(PARC_PASS, "digit-ai-forge-design", "oracles"), { recursive: true });
+writeFileSync(join(PARC_PASS, "digit-ai-forge-design", "oracles", "run-oracles-design.mjs"), 'process.stdout.write(JSON.stringify({ verdict: "PASS", oracles: [] })); process.exit(0);\n');
+const RENDER_PASS = join(T, "render-pass.js"); writeFileSync(RENDER_PASS, 'process.stdout.write(JSON.stringify({ verdict: "PASS", breakpoints: {} })); process.exit(0);\n');
+delete process.env.AGENT_TIERS_ORACLES_DESIGN; process.env.AGENT_TIERS_RENDER_PAGE = RENDER_PASS; process.env.FORGE_ROOT = PARC_PASS;
 const C = join(T, "consigne.md"); writeFileSync(C, "Relis le fichier et rends un JSON.");
 
 // ---- Un poste factice par cas ; les agents sont des scripts node ----
@@ -715,13 +720,15 @@ check("T18 ROUGE : un oracle de design en FAIL rend PARTIEL (code 4) avec oracle
   ok(r.j.verdict === "PARTIEL" && r.code === 4 && r.j.oracles_design.resultats[0].bloquants === 3 && /maquette\.html/.test(r.j.motif || ""), `${r.j.verdict} ${r.j.motif}`);
   ok(r.appels.length === 1 && r.appels[0].pages.join() === "maquette.html", JSON.stringify(r.appels));
 });
-check("T18 VERT : oracles non joués (joue faux) → PASS qui le dit dans controle ; oracles joués sans FAIL → PASS ; AGENT_TIERS_ORACLES_DESIGN=0 coupe l'appel", () => {
+// Trio25 (STR-2, TF-3315, C18) met à jour ce cas : des oracles non joués (absents) ou coupés laissaient PASS qui le disait dans controle ; ils rendent PARTIEL (code 4) avec leur motif.
+check("T18 VERT, mis à jour par C18 : oracles non joués (joue faux) → PARTIEL qui le dit dans le motif et dans controle ; oracles joués sans FAIL → PASS ; AGENT_TIERS_ORACLES_DESIGN=0 coupe l'appel et rend PARTIEL", () => {
   const a = avecOracles("non-joue", { joue: false, motif: "render_page.py absent", resultats: [] });
-  ok(a.j.verdict === "PASS" && a.code === 0 && /non joués : render_page\.py absent/.test(a.j.controle.oracles_design) && a.appels.length === 1, `${a.j.verdict} ${JSON.stringify(a.j.controle)}`);
+  ok(a.j.verdict === "PARTIEL" && a.code === 4 && a.j.oracles_design_verdict === "NON_JOUE" && /n'ont pas été joués sur maquette\.html \(render_page\.py absent\)/.test(a.j.motif || "") && /jamais rendue PASS/.test(a.j.motif || "")
+    && /non joués : render_page\.py absent/.test(a.j.controle.oracles_design) && a.appels.length === 1, `${a.j.verdict} ${a.j.motif} ${JSON.stringify(a.j.controle)}`);
   const b = avecOracles("joue", { joue: true, resultats: [{ page: "maquette.html", verdict: "PASS", bloquants: 0 }] });
   ok(b.j.verdict === "PASS" && /joués sur 1 page\(s\) : aucun FAIL/.test(b.j.controle.oracles_design) && b.j.oracles_design.joue === true, `${b.j.verdict} ${JSON.stringify(b.j.controle)}`);
   const c = avecOracles("coupe", { joue: true, resultats: [{ page: "maquette.html", verdict: "FAIL", bloquants: 9 }] }, { env: { AGENT_TIERS_ORACLES_DESIGN: "0" } });
-  ok(c.j.verdict === "PASS" && c.appels.length === 0 && c.j.controle.oracles_design === undefined, `coupé : ${c.j.verdict}, appels ${c.appels.length}`);
+  ok(c.j.verdict === "PARTIEL" && c.code === 4 && /coupés par AGENT_TIERS_ORACLES_DESIGN=0/.test(c.j.motif || "") && c.j.oracles_design_verdict === "NON_JOUE" && c.appels.length === 0 && c.j.controle.oracles_design === undefined, `coupé : ${c.j.verdict} ${c.j.motif}, appels ${c.appels.length}`);
 });
 // V5 (campagne trio-1.14) met à jour la dernière partie de ce cas : un plantage des oracles laissait PASS (« non joués ») ; il rend désormais PARTIEL,
 // aucune page n'étant jugée. Le lot 2a du challenge ISTO (STR-2, changement 8) met à jour la première : la page d'un livrable déjà suspect ressort, les oracles
@@ -994,13 +1001,13 @@ check("V5 ROUGE : un render_page.py qui sort en 1 sans JSON (plantage) rend la p
   ok(p && p.verdict === "FAIL" && p.oracles.render_page.plante === true, JSON.stringify(r.j.oracles_design));
   ok(/planté/.test((r.j.controle || {}).oracles_design || "") && !/aucun FAIL/.test((r.j.controle || {}).oracles_design || ""), JSON.stringify(r.j.controle));
 });
-check("V5 ROUGE→VERT : sortie illisible en code 0 et verdict au code incohérent (PASS en 3) → planté, PARTIEL ; verdict SKIP → sauté, PASS qui le dit ; un FAIL en code 1 reste un FAIL de design", () => {
+check("V5 ROUGE→VERT : sortie illisible en code 0 et verdict au code incohérent (PASS en 3) → planté, PARTIEL ; verdict SKIP → sauté, PARTIEL (C18, avant PASS) qui le dit ; un FAIL en code 1 reste un FAIL de design", () => {
   const illisible = avecVraisOracles("illisible-0", fauxOracle("illisible-0", 'process.stdout.write("pas du json"); process.exit(0);'));
   ok(illisible.j.verdict === "PARTIEL" && /planté/.test(illisible.j.motif || ""), `illisible : ${illisible.j.verdict} ${illisible.j.motif}`);
   const incoherent = avecVraisOracles("incoherent", fauxOracle("incoherent", 'process.stdout.write(JSON.stringify({ verdict: "PASS", breakpoints: {} })); process.exit(3);'));
   ok(incoherent.j.verdict === "PARTIEL" && /incohérent/.test(incoherent.j.motif || ""), `incohérent : ${incoherent.j.verdict} ${incoherent.j.motif}`);
   const saute = avecVraisOracles("saute", fauxOracle("saute", 'process.stdout.write(JSON.stringify({ verdict: "SKIP" })); process.exit(1);'));
-  ok(saute.j.verdict === "PASS" && /sauté/.test(saute.j.controle.oracles_design || "") && /render_page\.py/.test(saute.j.controle.oracles_design || ""), `sauté : ${saute.j.verdict} ${JSON.stringify(saute.j.controle)}`);
+  ok(saute.j.verdict === "PARTIEL" && /n'ont pas jugé/.test(saute.j.motif || "") && /sauté/.test(saute.j.controle.oracles_design || "") && /render_page\.py/.test(saute.j.controle.oracles_design || ""), `sauté : ${saute.j.verdict} ${JSON.stringify(saute.j.controle)}`);
   const design = avecVraisOracles("design", fauxOracle("design", 'process.stdout.write(JSON.stringify({ verdict: "FAIL", breakpoints: { "1280": { blocking: 2 } } })); process.exit(1);'));
   ok(design.j.verdict === "PARTIEL" && /rendent FAIL/.test(design.j.motif || "") && !/planté/.test(design.j.motif || "") && design.j.oracles_design.resultats[0].bloquants === 2, `design : ${design.j.verdict} ${design.j.motif}`);
 });
@@ -1039,6 +1046,21 @@ check("V20 ROUGE : le résumé de concevoir nomme l'oracle sauté (run-oracles-d
   const r = avecOracles("v20-resume", { joue: true, motif: "1 page(s) jugée(s)", resultats: [{ page: "maquette.html", verdict: "PASS", bloquants: 0, oracles: { render_page: { verdict: "PASS", bloquants: 0 }, run_oracles_design: { verdict: "SKIP", bloquants: null, motif: "absent (C:/parc/digit-ai-forge-design/oracles/run-oracles-design.mjs)" } } }] });
   const s = (r.j.controle || {}).oracles_design || "";
   ok(r.j.verdict === "PASS" && /aucun FAIL/.test(s) && /sauté/.test(s) && /run-oracles-design\.mjs/.test(s) && /render_page\.py/.test(s), `${r.j.verdict} ${s}`);
+});
+
+// Trio25 (C18) : les 3 causes d'un oracle de design qui n'a pas jugé la page (introuvable, rendu en SKIP, délai) rendent PARTIEL avec un motif qui nomme l'oracle et la cause, jamais PASS.
+check("C18 ROUGE→VERT : une page qu'un oracle n'a pas jugée (introuvable, SKIP, délai de la borne par page) rend concevoir PARTIEL avec le motif lisible ; un oracle qui rend PASS des 2 côtés garde PASS", () => {
+  const skip = avecOracles("c18-skip", { joue: true, resultats: [{ page: "maquette.html", verdict: "NON_JOUE", bloquants: 0, oracles: { render_page: { verdict: "PASS", bloquants: 0 }, run_oracles_design: { verdict: "SKIP", bloquants: null, motif: "oracle indisponible ou indéterminé (code 2)" } } }] });
+  ok(skip.j.verdict === "PARTIEL" && skip.code === 4 && skip.j.oracles_design_verdict === "NON_JOUE" && /n'ont pas jugé maquette\.html \(run-oracles-design\.mjs sauté : oracle indisponible ou indéterminé \(code 2\)\)/.test(skip.j.motif || ""), `SKIP : ${skip.j.verdict} ${skip.j.motif}`);
+  const absent = avecVraisOracles("c18-absent", join(T, "render-absent.py"));
+  ok(absent.j.verdict === "PARTIEL" && absent.code === 4 && /n'ont pas été joués sur maquette\.html/.test(absent.j.motif || "") && /render_page\.py absent/.test(absent.j.motif || "") && /run-oracles-design\.mjs absent/.test(absent.j.motif || "") && absent.j.oracles_design_verdict === "NON_JOUE", `introuvables : ${absent.j.verdict} ${absent.j.motif}`);
+  const unSeul = geste("codex", "concevoir", { ecrits: { "maquette.html": PAGE_OK }, args: ["--livrables", "maquette.html"], env: { ...SANS_BANC, AGENT_TIERS_ORACLES_DESIGN: "1", AGENT_TIERS_RENDER_PAGE: join(T, "render-absent.py"), FORGE_ROOT: PARC_PASS, AGENT_TIERS_ORACLES_BORNE_S: "30" } });
+  ok(unSeul.j.verdict === "PARTIEL" && unSeul.code === 4 && /n'ont pas jugé maquette\.html \(render_page\.py sauté : absent/.test(unSeul.j.motif || ""), `un oracle introuvable : ${unSeul.j.verdict} ${unSeul.j.motif}`);
+  const lent = fauxOracle("c18-lent", 'setTimeout(() => { process.stdout.write(JSON.stringify({ verdict: "PASS", breakpoints: {} })); }, 6000);');
+  const delai = geste("codex", "concevoir", { ecrits: { "maquette.html": PAGE_OK }, args: ["--livrables", "maquette.html"], env: { ...SANS_BANC, AGENT_TIERS_ORACLES_DESIGN: "1", AGENT_TIERS_RENDER_PAGE: lent, FORGE_ROOT: PARC_VIDE, AGENT_TIERS_ORACLES_BORNE_S: "1" } });
+  ok(delai.j.verdict === "PARTIEL" && delai.code === 4 && /borne de 1 s dépassée/.test(delai.j.motif || "") && /la page n'est pas jugée/.test(delai.j.motif || ""), `délai : ${delai.j.verdict} ${delai.j.motif}`);
+  const bon = avecOracles("c18-pass", { joue: true, resultats: [{ page: "maquette.html", verdict: "PASS", bloquants: 0, oracles: { render_page: { verdict: "PASS", bloquants: 0 }, run_oracles_design: { verdict: "PASS", bloquants: 0 } } }] });
+  ok(bon.j.verdict === "PASS" && bon.code === 0 && bon.j.oracles_design_verdict === "PASS" && !/n'ont pas/.test(bon.j.motif || ""), `PASS : ${bon.j.verdict} ${bon.j.motif}`);
 });
 
 console.log(`verdicts : ${pass} PASS, ${fail} FAIL`);

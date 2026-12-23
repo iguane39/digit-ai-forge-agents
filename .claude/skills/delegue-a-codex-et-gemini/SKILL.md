@@ -66,7 +66,7 @@ Chacun travaille de son côté ; Claude confronte les apports à l'aveugle, puis
 node {skilldir}/scripts/trio.mjs relire --entree <dossier> --consigne <f.md> --json --travail <hors dépôt> --reponse-claude <f.json>
 node {skilldir}/scripts/trio.mjs clore --travail <dossier>
 node {skilldir}/scripts/trio.mjs livrer --travail <dossier> --appliques <n,n> --oracle <nom> --verdict PASS
-node {skilldir}/scripts/trio.mjs concevoir --entree <dossier> --consigne <brief.md> --livrables maquette.html,DIRECTION.md [--variantes <N>]
+node {skilldir}/scripts/trio.mjs concevoir --entree <dossier> --consigne <brief.md> --livrables maquette.html,DIRECTION.md --rubrique <rubrique.json> [--variantes <N>]
 ```
 
 Toute demande dit son objet : `--objet porteur` pour votre travail, `challenge`, `banc` ou `recette` sinon ; sans lui, `non_dit`, que le bilan compte à part.
@@ -81,8 +81,8 @@ Toute demande dit son objet : `--objet porteur` pour votre travail, `challenge`,
 3. `trio.mjs clore --travail <dossier>` écrit et garde la ligne du journal d'arbitrage, puis rend la révélation ; sans retour arbitrable,
    rien ne se confronte. Après la correction et l'oracle du domaine, `trio.mjs livrer` déclare les groupes appliqués (STR-1).
 
-En conception, `confronter.mjs --variantes` présente les variantes sous A, B, C (captures à 375 et 1280 px), notées sur une
-rubrique figée avant de les voir.
+En conception, `confronter.mjs --variantes` présente les variantes sous A, B, C (captures à 375 et 1280 px). Elles sont notées sur la
+rubrique que `concevoir --rubrique` a scellée avant le premier agent ([gabarit](references/rubrique-conception.json)). `livrer --notes` classe sur ses critères ; une rubrique absente ou modifiée est refusée.
 
 ## Avant le premier fichier : compter les livrables
 
@@ -96,7 +96,7 @@ maquettes. Chaque facteur se cite de la demande, un facteur ambigu se lit au plu
 | Geste | Bac à sable | Usage par Claude |
 |---|---|---|
 | `relire` | lecture seule : Codex `-s read-only`, Antigravity `--mode plan` | recompte chaque grave à la source ; un tiers ne remplace pas l'oracle |
-| `concevoir` | chacun écrit dans son dossier ; le lanceur joint [les règles jugées](references/regles-jugees-concevoir.md) et joue lui-même `render_page.py` et `run-oracles-design.mjs` | juge chaque page par `critique-le-design` ou `studio-de-direction` ; `oracles_design` en FAIL rend PARTIEL |
+| `concevoir` | chacun écrit dans son dossier ; le lanceur joint [les règles jugées](references/regles-jugees-concevoir.md) et joue lui-même `render_page.py` et `run-oracles-design.mjs` | juge chaque page par `critique-le-design` ou `studio-de-direction` ; `oracles_design` en FAIL ou non joué rend PARTIEL |
 | `image` | génération native, PNG au nom demandé | regarde le fichier avant de l'employer |
 | `transcrire` | Gemini seul, `transcript.json` par locuteur | lit le `controle`, relit les attributions douteuses |
 
@@ -116,7 +116,7 @@ classes de défaut et exige une citation exacte avec fichier et ligne ; il ne vo
 | `PARTIEL` | plus de 20 % d'extraits introuvables ou non vérifiables, ou 3 introuvables | recompte chaque constat à la source, écarte ceux d'un extrait faux |
 | `FAIL` | un fichier d'entrée modifié pendant la relecture | jette la relecture, relance sur une copie neuve |
 | `FAIL` | JSON ou enveloppe illisible, permission refusée | relance une fois tel quel, sans contournement, sinon fait seul |
-| `PARTIEL` | `concevoir` : délai, gabarit non rempli, erreur au chargement, oracle de design en FAIL | juge chaque livrable nommé avant usage |
+| `PARTIEL` | `concevoir` : délai, gabarit non rempli, erreur au chargement, oracle de design en FAIL, ou non joué (absent, sauté, coupé : jamais PASS) | juge chaque livrable nommé avant usage |
 | `FAIL` | livrable déclaré manquant (PARTIEL si d'autres servent), image absente ou non PNG | refait une fois, ou fait sans |
 | `PARTIEL` | `transcrire` : horodatages, couverture, tours invalides | juge le transcript, recale les repères sur l'audio |
 

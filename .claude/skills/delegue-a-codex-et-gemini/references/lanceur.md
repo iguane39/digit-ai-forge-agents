@@ -50,9 +50,14 @@ options communes : --sortie <f> · --delai <s> · --modele <id> · --effort <niv
   réponse de Claude. Avec `--annexe-depot <dépôt> --annexe-commit <sha>` (ensemble), un extrait cité sur `projet/<chemin>` se vérifie au commit figé par `git show` (chemin exact seulement ; fichier exclu ou absent : non vérifiable).
 - **Oracles de design et banc de chargement (`concevoir`).** Le lanceur joue lui-même `render_page.py` et `run-oracles-design.mjs` (trouvé sans `FORGE_ROOT`, par la racine
   déduite du skill) sur chaque page qui ressort, PARTIEL et délai atteint compris (STR-2). Une page n'est PASS que si chaque oracle applicable rend PASS,
-  sinon `NON_JOUE` ; la sortie porte `oracles_design_verdict` (PASS, FAIL, NON_JOUE, SANS_OBJET), le journal `oracles_design`, `livrables_attendus` et `livrables_livres`. Un oracle qui plante ou rend une sortie illisible donne une page FAIL et un `concevoir` PARTIEL. Un code 2 dit « non jugé » : sans
+  sinon `NON_JOUE` ; la sortie porte `oracles_design_verdict` (PASS, FAIL, NON_JOUE, SANS_OBJET), le journal `oracles_design`, `livrables_attendus` et `livrables_livres`.
+  Un oracle qui plante ou rend une sortie illisible donne une page FAIL et un `concevoir` PARTIEL. Un code 2 dit « non jugé » : sans
   verdict ou en SKIP il est sauté, avec PASS ou FAIL il est planté, comme à la borne par page épuisée. `controle.oracles_design` résume joués, sautés, plantés. `charger-page.py` ouvre la
   page dans un navigateur isolé, contexte hors ligne (`offline=True`) : un code 1 sans erreur, ou un JSON sans liste `erreurs`, rend « non vérifié : navigateur de banc incohérent ».
+- **Une page non jugée n'est jamais PASS (STR-2, trio25, TF-3315, C18).** Une page `NON_JOUE` rend `concevoir` PARTIEL. Les causes : oracle introuvable (`render_page.py` ou
+  `run-oracles-design.mjs` absent), rendu en SKIP (code 2 sans verdict, ou verdict SKIP), appel coupé par `AGENT_TIERS_ORACLES_DESIGN=0`. Le `motif` nomme la page, l'oracle et la cause :
+  « les oracles de design n'ont pas jugé maquette.html (run-oracles-design.mjs sauté : absent …) : une page non jugée n'est jamais rendue PASS ». Le délai d'un oracle (borne par page)
+  donne une page FAIL d'exécution, déjà PARTIEL. `SANS_OBJET` (aucune page HTML) ne change pas. `conception_utilisable` ne compte pas ces conceptions : il exige `oracles_design` en PASS.
 - **Image.** Le PNG se lit bloc par bloc jusqu'à `IEND`, 64 Mo au plus ; un fichier tronqué est refusé, CRC et décompression ne sont pas jugés. L'outil d'image d'Antigravity écrit un
   JPEG sous `~/.gemini/antigravity-cli/brain/<conversation>/` : le lanceur prend le dernier chemin d'image que la réponse cite (entre guillemets, URI `file://`, nu avec espaces, ou
   absolu), écrit pendant le geste (1 000 ms de tolérance d'horloge), le convertit en PNG par Pillow (`python -P`), le range dans `fichiers_ecrits` et rend `recuperation` {source,
@@ -128,7 +133,7 @@ Le dossier jetable reste la règle ; l'annexe s'y ajoute, à consulter et non à
 | `FAIL` (1) | `relire` | JSON illisible (le JSON brut se lit avant tout bloc de code) ; chez Antigravity, permission refusée (aucun contournement) ou enveloppe JSON illisible : erreur de protocole, distincte d'un échec du modèle | `reponse`, `outil_refuse`, `motif` |
 | `PARTIEL`/`FAIL` | `concevoir --json` | réponse finale en prose, tous les livrables écrits : PARTIEL (TF-3275, 1.23.0) ; réponse non JSON mais livrables écrits, ou JSON valide mais vide (`{"livrables":[],"notes":""}`) : le compte rendu n'est jamais le livrable, les fichiers et les oracles de design jugent ; sans fichier écrit, FAIL | `json_illisible`, `json_vide`, `avertissement` |
 | `FAIL` ou `PARTIEL` | `concevoir` | livrable déclaré manquant ou resté identique à l'entrée : FAIL, PARTIEL si d'autres sont exploitables | `livrables_manquants`, `livrables_inchanges` |
-| `PARTIEL` (4) | `concevoir` | gabarit non rempli, erreur JavaScript au chargement, banc en panne ; page en FAIL à `render_page.py` ou `run-oracles-design.mjs`, ou oracle planté (oracles absents : PASS, `controle` le dit) | `livrables_suspects`, `emplacements_non_remplis`, `erreurs_chargement`, `oracles_design` {joue, motif, resultats} |
+| `PARTIEL` (4) | `concevoir` | gabarit non rempli, erreur JavaScript au chargement, banc en panne ; page en FAIL à `render_page.py` ou `run-oracles-design.mjs`, ou oracle planté ; page non jugée en entier (oracle introuvable, rendu en SKIP, coupé par `AGENT_TIERS_ORACLES_DESIGN=0`) : jamais PASS, `motif` et `controle` le disent (trio25, C18) ; le délai de la borne par page rend une page FAIL d'exécution, donc PARTIEL aussi | `livrables_suspects`, `emplacements_non_remplis`, `erreurs_chargement`, `oracles_design` {joue, motif, resultats} |
 | `FAIL` (1) | `image` | fichier absent, vide, sans signature PNG ou tronqué avant `IEND` ; un PNG valide donne ses dimensions | `motif` |
 | `PARTIEL` (4) | `transcrire` | horodatages en recul ou illisibles, couverture hors de 85 à 105 % de `--duree`, tours invalides ; aucun tour valide : FAIL | `controle` |
 
@@ -173,6 +178,16 @@ node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]
 - **Livraison (STR-1).** `trio.mjs livrer --travail <d> [--appliques n,…] [--variante A|B|C] --oracle <nom> --verdict PASS|PARTIEL|FAIL|NON_JOUE`, après `clore`
   (en conception et en image, après la présentation sous A, B, C), écrit une ligne `type: "livraison"` : groupes appliqués, `appliques_tiers`,
   `appliques_seuls_tiers`, `variante_retenue`. Un groupe non retenu est refusé. `confronter.mjs --bilan` compte ces lignes à part.
+- **Rubrique scellée (STR-2, trio25, C17).** `trio.mjs concevoir` exige `--rubrique <f.json>` : critères, échelle et poids de la notation des variantes, écrits avant de voir la moindre
+  variante (gabarit : `references/rubrique-conception.json` : `echelle {min, max}`, 2 à 12 `criteres {id, libelle, poids}`). Son empreinte SHA-256 s'écrit dans `trio-etat.json`
+  (`rubrique {chemin, empreinte, scelle_le}`, la forme de `reponse_claude`) avant le lancement du premier agent, et la sortie la redonne. Une reprise refuse une rubrique modifiée.
+  `confronter.mjs --variantes --etat <trio-etat.json>` (la commande de `consigne` le porte) et `trio.mjs livrer` vérifient le sceau : rubrique absente, modifiée depuis le lancement ou invalide, refus
+  (code 2) avec le motif, rien d'écrit. Sans `--rubrique`, `concevoir` est refusé avec ce qu'il faut fournir. Une demande d'image n'a pas de rubrique.
+  Une conception lancée avant le lot trio25 n'en porte pas : son `livrer` est refusé. Non jugé : la pertinence des critères, et que les notes soient données après le scellement.
+- **Notes et classement (STR-2, trio25, C17).** En conception, `livrer --variante <A|B|C> --notes <f.json>` lit `{ "A": { "<critère>": note, … }, "B": …, "C": … }` : chaque variante
+  présentée est notée sur tous les critères de la rubrique scellée et sur eux seuls, dans l'échelle. La note d'une variante est la somme des notes × poids ÷ somme des poids, au centième.
+  La ligne de livraison porte `rubrique_empreinte` (12 caractères), `variantes_notees`, `rang_variante_retenue` (ex æquo : le meilleur rang) et `note_variante_retenue` ;
+  la sortie, `classement` {scores, classement, rangs}.
 - **Compte et ressortie (STR-2).** `--variantes <N>` (concevoir, 1 à 20, exige `--livrables`) demande `<nom>-1.<ext>` … `<nom>-N.<ext>` à chaque agent ;
   `--livrables-claude <dossier>` compte ceux de Claude. Le résumé porte `compte {attendu, livre}` par agent et pour la demande ; un compte court rend PARTIEL.
   Avec `--livrables`, seuls les fichiers nommés ressortent ; les autres se listent dans `fichiers_non_ressortis`.
@@ -218,7 +233,7 @@ node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]
 ```
 node confronter.mjs --claude <c.json> [--codex <x.json>] [--antigravity <g.json>] --dossier <d> [--correspondance <table>]
      [--etat <trio-etat.json>] [--annexe <dépôt git> --commit <sha> [--exclure <motif>]…] [--sortie <f>] [--md <f>] [--details <f.md>]
-node confronter.mjs --variantes --claude <dossier> --codex <dossier> --antigravity <dossier> --sortie <dossier> [--revelation <f>]
+node confronter.mjs --variantes --claude <dossier> --codex <dossier> --antigravity <dossier> --sortie <dossier> --etat <trio-etat.json> [--revelation <f>]
 node confronter.mjs --clore <arbitrage.json> --confrontation <f.json> [--demande <id>] [--objet <objet>]
 node confronter.mjs --bilan
 ```
@@ -262,7 +277,8 @@ node confronter.mjs --bilan
   ligne illisible se compte dans `ignorees`. Les recettes écrivent dans un `FORGE_UTILISATEUR_DIR` jetable.
 - **`--variantes`.** Tire A, B, C au hasard pour les dossiers de livrables de conception, les copie sous `<sortie>/A`, `B`, `C` sans `.git`, `node_modules` ni `.env*`, noms de modèle masqués
   (tout nom, composé ou non), joint les captures à 375 et 1 280 px quand `render_page.py` est présent (sinon le dit), signale les binaires qui portent un nom de modèle
-  (`binaires_a_verifier`) et écrit la révélation dans un fichier à part.
+  (`binaires_a_verifier`) et écrit la révélation dans un fichier à part. Trio25 (C17) : `--etat` est exigé ; la rubrique scellée qu'il garde se vérifie avant toute copie et la sortie
+  la donne (`rubrique` {verifiee, scelle_le, empreinte, echelle, criteres}), sauf pour une demande d'image.
 
 ## verifier-regles-jugees.mjs (TAC-2)
 
