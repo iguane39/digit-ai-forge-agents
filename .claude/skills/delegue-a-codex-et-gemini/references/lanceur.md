@@ -147,7 +147,8 @@ Le dossier jetable reste la règle ; l'annexe s'y ajoute, à consulter et non à
   deux écritures simultanées de clés différentes peuvent se perdre.
 - **Journal des gestes.** Chaque geste d'agent (ni `etat`, ni `verifier-extraits`, ni `--a-blanc`) ajoute une ligne à `agents-tiers-journal.jsonl`, sous `FORGE_UTILISATEUR_DIR` ou
   `~/.digit-ai` : {ts, geste, agent, modele, effort, duree_s, verdict, statut, extraits ou null, fichiers_ecrits (un nombre), version_skill, delai_s, taille_entree_ko, nb_fichiers, essai,
-  demande, objet, parcours, session}, plus les champs d'annexe et `secrets_acceptes` quand l'option est donnée. Aucun chemin, contenu ni nom. Trio-25 (C3, STR-3) : `parcours` dit la
+  demande, objet, parcours, session}, plus les champs d'annexe, `secrets_acceptes` quand l'option est donnée et `angle` (l'identifiant de l'angle du tiers) quand `trio.mjs relire --angles`
+  en a donné un. Aucun chemin, contenu ni nom. Trio-25 (C3, STR-3) : `parcours` dit la
   demande qui a lancé le geste, `trio.mjs <demande>` (posé par `trio.mjs`) ou `transcrire-reunion.mjs`, lus de `AGENT_TIERS_PARCOURS` ; un appel direct du lanceur, ou toute autre valeur, écrit
   `hors parcours`. `session` est l'identifiant de session Claude Code lu de `CLAUDE_CODE_SESSION_ID` (64 caractères `[A-Za-z0-9_-]` au plus), `null` sans variable ; ni l'un ni l'autre ne porte un chemin. `AGENT_TIERS_JOURNAL=0` le coupe ; une écriture qui échoue ne change
   pas le verdict. Il mesure durées et verdicts par membre ; la part des constats retenus se lit au journal d'arbitrage.
@@ -158,6 +159,7 @@ Le dossier jetable reste la règle ; l'annexe s'y ajoute, à consulter et non à
 node trio.mjs relire|concevoir|image --objet porteur|challenge|banc|recette --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b]
      [--pseudonymes <table>] [--correspondance <table>] [--delai <s>] [--modele <id>] [--effort <niveau>]
      [--reponse-claude <fichier>] [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]…] [--secrets-acceptes <f.json>]
+     [--angles <fichier>]   (relire seulement)
      [--travail <dossier hors dépôt>] [--garder] [--reprendre | --relancer codex|antigravity] [--agent codex|antigravity] [--sortie <f>]
 node trio.mjs clore --travail <dossier> [--arbitrage <f>] [--sortie <f>]
 node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]
@@ -174,6 +176,17 @@ node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]
 - **Parcours et session (Trio-25 C3, STR-3).** `trio.mjs` pose `AGENT_TIERS_PARCOURS=trio.mjs <demande>` à chaque lancement du lanceur, relances comprises ; `transcrire-reunion.mjs` pose
   `transcrire-reunion.mjs`. Le journal des gestes les recopie (`parcours`) avec la session Claude Code (`session`). `trio.mjs bilan` compte les gestes `hors parcours` de la période
   (`journaux.gestes_hors_parcours`, quel que soit `--objet`) et avertit ; une ligne d'avant Trio-25, sans `parcours`, n'y entre pas.
+- **Angles (`relire --angles <fichier>`, STR-1, levier L7).** Le fichier donne un angle par tiers de la demande : 2 angles pour 2 tiers ; avec `--agent`, 1 seul, attribué sans tirage
+  au tiers demandé (`tirage: "direct"`). Chaque angle se range sous un titre
+  `## <identifiant>` (lettres, chiffres, _ et -, 32 au plus), suivi si on veut de ` — <titre>` (un espace, un tiret ou deux-points, le titre), puis son texte. Refusé en code 2, avant tout lancement :
+  fichier absent ou vide, texte avant le premier titre, identifiant invalide ou répété, angle sans texte, nombre d'angles différent du nombre de tiers ; `concevoir` et `image` refusent l'option.
+  Au premier lancement, `trio.mjs` tire au hasard (`crypto.randomInt`) quel tiers reçoit quel angle, écrit `<travail>/consignes/<agent>.md` (la consigne de la demande, puis « Angle de ta relecture »
+  et le texte de l'angle) et la passe à ce seul tiers ; la consigne d'origine reste intacte. L'attribution {numero, id} par tiers, avec l'empreinte du fichier et le mode de tirage (`graine` ou
+  `hasard`), est gardée dans `trio-etat.json` (`angles`), dans `revelation-trio.json` (champ `angle` de chaque agent, à lire après l'arbitrage, que `trio.mjs clore` rend) et, par `AGENT_TIERS_ANGLE`,
+  dans la ligne du journal des gestes (`angle`). La sortie dit qu'un tirage a eu lieu (`angles`), jamais lequel : l'angle désignerait l'auteur des constats avant l'arbitrage.
+- **Angles : reprise et contrôles.** Le fichier d'angles fait partie de la demande : une reprise refuse un autre fichier ou un contenu modifié, et `--reprendre` comme `--relancer` gardent l'attribution tirée, l'agent relancé
+  gardant son angle. Sans `--angles`, rien ne change : même consigne pour les 2 tiers, aucune clé neuve. Chaque tiers a sa consigne : la base scellée, dont l'empreinte porte la consigne, ne vaut
+  que pour le tiers dont l'à blanc a joué la sienne ; l'autre rejoue seul la porte des noms (`base_scellee` : « écartée »). Non jugé : l'équité du hasard, et qu'un tiers suive son angle.
 - **Confrontation enchaînée (STR-3).** Seulement si un tiers a rendu PASS ou PARTIEL. Avec `--reponse-claude`, `relire` joue lui-même la confrontation à la fin du lancement : `confrontation.json`, `arbitrage-tableau.md`
   et `arbitrage-details.md` sous `--travail`, et `arbitrer` {verdict, tableau, details, fichier_arbitrage, confrontation, commande_clore, consigne}, sans texte de constat ni
   correspondance. Une confrontation qui n'aboutit pas laisse le verdict des agents tel quel : `arbitrer` porte {verdict, motif}, `consigne` garde la commande à rejouer.
@@ -294,8 +307,9 @@ nommés. Une exclusion vaut pour le couple oracle et règle, jamais pour l'ident
 - `AGENT_TIERS_ORACLES_BORNE_S` (120 s par page), `AGENT_TIERS_SONDE_S` (60 s), `AGENT_TIERS_MARGE_S` (30 s au-delà du délai) et `AGENT_TIERS_BANC_S` (60 s par page chargée,
   TF-3283 ; une valeur illisible ou nulle garde 60 s) bornent oracles, sonde, marge et banc. `SELF_TEST_DELAI_FACTEUR` multiplie les délais des sous-recettes
   (`2` les double, une valeur illisible garde 1, TF-3289). `AGENT_TIERS_DEMANDE`,
-  `AGENT_TIERS_ESSAI` et `AGENT_TIERS_PARCOURS` portent la demande, l'essai et le parcours du journal ; `trio.mjs` et `transcrire-reunion.mjs` les posent (l'objet passe par `--objet`).
-  `CLAUDE_CODE_SESSION_ID` donne la session du journal. `RECETTE_SEULEMENT`, `RECETTE_CHAINE_FILTRE` et `RECETTE_CHAINE_SCRIPTS`
+  `AGENT_TIERS_ESSAI` et `AGENT_TIERS_PARCOURS` portent la demande, l'essai et le parcours du journal ; `trio.mjs` et `transcrire-reunion.mjs` les posent (l'objet passe par `--objet`),
+  `trio.mjs` posant aussi `AGENT_TIERS_ANGLE` (l'angle du tiers, avec `--angles`). `CLAUDE_CODE_SESSION_ID` donne la session du journal.
+  `TRIO_ANGLES_GRAINE` fixe le tirage des angles (recettes seulement). `RECETTE_SEULEMENT`, `RECETTE_CHAINE_FILTRE` et `RECETTE_CHAINE_SCRIPTS`
   ne jouent que les cas dont le nom satisfait le motif, ou rejouent la chaîne contre une version antérieure. `FORGE_DEPENSE_GO` et `FORGE_POSTE_GO` sont lues par la garde de commande du pilote,
   jamais par le lanceur (`transcription.md`).
 

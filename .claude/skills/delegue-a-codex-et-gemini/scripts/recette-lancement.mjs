@@ -751,6 +751,15 @@ if (process.env.RECETTE_COUPE && /agent-tiers\\.mjs$/.test(process.argv[1] || ""
     ok(JSON.stringify(l.map((x) => x.session)) === JSON.stringify([null, "0a1b2c3d-4e5f-6789-abcd-ef0123456789", null, null]), `sessions : ${JSON.stringify(l.map((x) => x.session))}`);
     ok(!JSON.stringify(l).includes("un-chemin") && !JSON.stringify(l).includes("une-session"), "un chemin est entré au journal");
   });
+  check("Lot trio25-d (L7, C11, STR-1) ROUGE→VERT, mis à jour à la fusion trio25 (19 clés depuis le parcours et la session du lot a) : la ligne du journal porte `angle` quand AGENT_TIERS_ANGLE est un identifiant d'angle (que trio.mjs relire --angles pose) ; sans la variable, ou avec un chemin ou un nom, la ligne garde ses 19 clés", () => {
+    const p = poste();
+    relire(p, dossier("angle-verifier", { "note.md": "x\n" }), [], { env: { AGENT_TIERS_ANGLE: "contre-exemples" } });
+    relire(p, dossier("angle-sans", { "note.md": "x\n" }));
+    relire(p, dossier("angle-chemin", { "note.md": "x\n" }), [], { env: { AGENT_TIERS_ANGLE: join(T, "un-chemin") } });
+    const l = journal(p);
+    ok(l.length === 3 && l[0].angle === "contre-exemples" && Object.keys(l[0]).join() === [...CLES, "angle"].join(), `avec angle : ${JSON.stringify(l[0])}`);
+    ok(!("angle" in l[1]) && Object.keys(l[1]).join() === CLES.join() && !("angle" in l[2]) && !JSON.stringify(l).includes("un-chemin"), `sans angle, ou valeur invalide : ${JSON.stringify(l.slice(1))}`);
+  });
   check("Trio-25 C1 ROUGE→VERT : chaque objet dit (porteur, challenge, banc, recette) passe, par --objet seul, jusqu'à la ligne du journal des gestes ; AGENT_TIERS_OBJET n'y change rien", () => {
     const p = poste();
     for (const objet of ["porteur", "challenge", "banc", "recette"]) {

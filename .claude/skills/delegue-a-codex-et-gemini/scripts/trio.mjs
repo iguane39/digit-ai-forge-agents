@@ -90,6 +90,8 @@
  *        [--variantes <N>] [--livrables-claude <dossier>]   (concevoir seulement, lot 2a ; --variantes exige --livrables)
  *        [--pseudonymes <table>] [--correspondance <table>] [--delai <s>] [--modele <id>] [--effort <niveau>]
  *        [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]… --reponse-claude <fichier>]   (relire seulement)
+ *        [--angles <fichier>]   (relire seulement, lot trio25-d, L7 et STR-1 : un angle par tiers, « ## <identifiant> » puis son texte ; le tirage attribue un angle à chaque tiers, ajouté à sa consigne
+ *        sous <travail>/consignes/<agent>.md ; attribution gardée dans trio-etat.json, revelation-trio.json et le journal des gestes ; TRIO_ANGLES_GRAINE fixe le tirage, recettes seulement ; references/lanceur.md)
  *        [--secrets-acceptes <f.json>]   (TF-3256 : les constats de l'oracle des secrets acceptés par appel, relayés aux 2 lanceurs ; voir references/lanceur.md)
  *        [--travail <dossier hors dépôt>] [--garder] [--reprendre] [--relancer codex|antigravity] [--sortie <f>]
  *   --travail absent : un dossier neuf sous le dossier temporaire du poste ; --reprendre et --relancer l'exigent. Donné pour un premier
@@ -124,7 +126,7 @@
  * Non jugé : une entrée modifiée entre deux essais d'une même exécution (la relance recopie l'entrée telle qu'elle est alors).
  */
 import { spawn, spawnSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, readdirSync, statSync, copyFileSync, renameSync, openSync, readSync, closeSync } from "node:fs";
 import { join, resolve, dirname, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -138,7 +140,7 @@ const SANS_RETOUR = ["ABSENT", "NON_VERIFIE", "NON_DEMANDE"];
 const NOMS = { codex: "Codex", antigravity: "Gemini (par Antigravity)" };
 const GESTES = ["relire", "concevoir", "image"];
 const A_VALEUR = ["--entree", "--consigne", "--prompt", "--nom", "--livrables", "--pseudonymes", "--correspondance", "--travail", "--sortie", "--delai", "--modele", "--effort", "--relancer",
-  "--annexe", "--commit", "--exclure", "--reponse-claude", "--secrets-acceptes", "--objet", "--variantes", "--livrables-claude", "--agent"];
+  "--annexe", "--commit", "--exclure", "--reponse-claude", "--secrets-acceptes", "--objet", "--variantes", "--livrables-claude", "--agent", "--angles"];
 // TF-3253 : --exclure se répète, un motif par occurrence, tous relayés au lanceur.
 const REPETABLES = ["--exclure"];
 const DRAPEAUX = ["--json", "--garder", "--reprendre"];
@@ -149,12 +151,56 @@ const FRAICHEUR_SUCCES_MS = 24 * 3600 * 1000;
 const CONFRONTER = join(dirname(fileURLToPath(import.meta.url)), "confronter.mjs");
 const TRIO_JS = fileURLToPath(import.meta.url);
 const PERMISES = {
-  relire: ["--consigne", "--json", "--pseudonymes", "--correspondance", "--annexe", "--commit", "--exclure", "--reponse-claude", "--secrets-acceptes"],
+  relire: ["--consigne", "--json", "--pseudonymes", "--correspondance", "--annexe", "--commit", "--exclure", "--reponse-claude", "--secrets-acceptes", "--angles"],
   // Lot 2a du challenge ISTO (STR-2, changement 11) : --variantes <N> (N variantes de chaque livrable, relayé au lanceur) et --livrables-claude <dossier> (le compte de Claude).
   concevoir: ["--consigne", "--json", "--livrables", "--pseudonymes", "--secrets-acceptes", "--variantes", "--livrables-claude"],
   image: ["--prompt", "--nom", "--secrets-acceptes"],
 };
 const REQUISES = { relire: ["--consigne"], concevoir: ["--consigne"], image: ["--prompt", "--nom"] };
+
+/**
+ * Lot trio25-d (L7, changement C11, STR-1) : le fichier d'angles de `relire --angles`. Un angle par section « ## <identifiant> [— titre] » (identifiant : lettres, chiffres, _ et -,
+ * 32 au plus ; le titre, facultatif, suit un tiret ou deux-points) ; le texte de la section est l'angle. Rend { angles: [{ id, texte }] } ou { message } : fichier vide, texte avant le premier
+ * titre, identifiant invalide ou répété, angle sans texte, nombre d'angles différent du nombre de tiers de la demande. Non jugé : un « ## » écrit dans le texte d'un angle ouvre un angle.
+ */
+function lireAngles(fichier, attendus) {
+  const texte = readFileSync(fichier, "utf8").replace(/^\uFEFF/, "");
+  if (!texte.trim()) return { message: "fichier d'angles vide : un angle par tiers est attendu, chacun sous un titre « ## <identifiant> »" };
+  const avant = [], angles = [];
+  for (const l of texte.split(/\r?\n/)) {
+    if (/^##(\s|$)/.test(l)) {
+      const m = /^##\s+([A-Za-z0-9][A-Za-z0-9_-]{0,31})(?:\s+[—–:-]\s*.*)?\s*$/.exec(l);
+      if (!m) return { message: `identifiant d'angle invalide dans « ${l.trim().slice(0, 60)} » : « ## <identifiant> » ou « ## <identifiant> — <titre> », l'identifiant de lettres, chiffres, _ et - (32 au plus)` };
+      angles.push({ id: m[1], lignes: [] });
+    } else (angles.length ? angles[angles.length - 1].lignes : avant).push(l);
+  }
+  if (avant.join("").trim()) return { message: "du texte précède le premier titre « ## <identifiant> » : chaque angle se range sous son titre, rien avant le premier" };
+  const vus = new Set();
+  for (const a of angles) {
+    if (vus.has(a.id.toLowerCase())) return { message: `identifiant d'angle répété : ${a.id}` };
+    vus.add(a.id.toLowerCase());
+    a.texte = a.lignes.join("\n").trim();
+    if (!a.texte) return { message: `l'angle ${a.id} est sans texte` };
+  }
+  if (angles.length !== attendus) return { message: `${attendus} angle(s) attendu(s), un par tiers de la demande : ${angles.length} trouvé(s)` };
+  return { angles: angles.map(({ id, texte: t }) => ({ id, texte: t })) };
+}
+/** Un générateur à graine (recettes seulement, TRIO_ANGLES_GRAINE) : FNV-1a de la graine, puis mulberry32 ; rend un flottant dans [0, 1). */
+function aleaDeGraine(graine) {
+  let h = 2166136261;
+  for (const c of graine) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); }
+  let a = h >>> 0;
+  return () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+/** Le tirage des angles, fait une fois, au premier lancement : un mélange de Fisher-Yates des angles, le k-ième tiers de la demande recevant le k-ième. Sans graine, crypto.randomInt.
+ *  Fusion trio25 (adaptation 1) : avec --agent, 1 tiers et 1 angle : l'attribution est directe, sans tirage (`tirage: "direct"`). */
+function tirerAngles(demande, tiers, empreinteFichier) {
+  const graine = process.env.TRIO_ANGLES_GRAINE || "", alea = graine ? aleaDeGraine(graine) : null;
+  const ordre = demande.liste.map((_, i) => i);
+  for (let i = ordre.length - 1; i > 0; i--) { const j = alea ? Math.floor(alea() * (i + 1)) : randomInt(i + 1); [ordre[i], ordre[j]] = [ordre[j], ordre[i]]; }
+  return { fichier: demande.fichier, empreinte: empreinteFichier, tirage: tiers.length === 1 ? "direct" : alea ? "graine" : "hasard",
+    attribution: Object.fromEntries(tiers.map((t, k) => [t, { numero: ordre[k] + 1, id: demande.liste[ordre[k]].id }])) };
+}
 
 const [geste, ...reste] = process.argv.slice(2);
 let sortieDemandee = null;
@@ -325,7 +371,18 @@ const livrablesDemandes = (liste, variantes = 0) => {
   return noms.flatMap((f) => { const m = /^(.*?)(\.[^./\\]+)?$/.exec(f); return Array.from({ length: variantes }, (_, k) => `${m[1]}-${k + 1}${m[2] || ""}`); });
 };
 const livrablesAttendus = livrablesDemandes(o["--livrables"], Number(o["--variantes"] || 0));
-for (const k of ["--consigne", "--pseudonymes", "--correspondance", "--reponse-claude", "--secrets-acceptes"]) if (o[k] && !existsSync(o[k])) refus(`${k} : fichier absent (${o[k]})`);
+for (const k of ["--consigne", "--pseudonymes", "--correspondance", "--reponse-claude", "--secrets-acceptes", "--angles"]) if (o[k] && !existsSync(o[k])) refus(`${k} : fichier absent (${o[k]})`);
+// Lot trio25-d (L7, C11, STR-1) : --angles <fichier> donne un angle par tiers de la demande : 2 sans --agent ; 1 avec --agent (fusion trio25, adaptation 1 : les tiers demandés
+// sont CIBLES, le seul tiers de --agent quand il est donné). Le compte et la forme se jugent ici, avant tout lancement ; le tirage, lui, se fait au premier lancement (tirerAngles)
+// et se garde dans l'état.
+const tiersDemandes = CIBLES;
+let anglesDemande = null;
+if (o["--angles"]) {
+  if (!statSync(o["--angles"]).isFile()) refus(`--angles : un fichier est attendu (${o["--angles"]})`);
+  const lu = lireAngles(o["--angles"], tiersDemandes.length);
+  if (lu.message) refus(`--angles : ${lu.message}`);
+  anglesDemande = { fichier: resolve(o["--angles"]), liste: lu.angles };
+}
 // T2 (revue 20261217a) : --reponse-claude s'admet avec toute relecture arbitrée ; --annexe l'exige toujours, --commit et --exclure ne vont qu'avec --annexe.
 if (!o["--annexe"] && (o["--commit"] || o["--exclure"])) refus("--commit et --exclure ne vont qu'avec --annexe <dépôt git> (relire)");
 if (o["--reponse-claude"] && !statSync(o["--reponse-claude"]).isFile()) refus(`--reponse-claude : un fichier est attendu (${o["--reponse-claude"]})`);
@@ -419,8 +476,10 @@ const signature = { geste, entree, consigne: o["--consigne"] ? resolve(o["--cons
   // Trio-25 (C2) : le tiers seul fait partie de la demande ; sans --agent, la signature reste celle d'avant.
   ...(o["--agent"] ? { agent: o["--agent"] } : {}),
   // Lot 2a (changement 11) : le nombre de variantes fait partie de la demande ; sans --variantes, la signature reste celle d'avant. --livrables-claude n'en fait pas partie.
-  ...(o["--variantes"] !== undefined ? { variantes: Number(o["--variantes"]) } : {}) };
-const empreintes = { entree: entree ? empreinteEntree(entree) : null, consigne: signature.consigne ? empreinte(signature.consigne) : null };
+  ...(o["--variantes"] !== undefined ? { variantes: Number(o["--variantes"]) } : {}),
+  // Lot trio25-d (C11) : le fichier d'angles fait partie de la demande ; sans --angles, la signature reste celle d'avant.
+  ...(anglesDemande ? { angles: anglesDemande.fichier } : {}) };
+const empreintes = { entree: entree ? empreinteEntree(entree) : null, consigne: signature.consigne ? empreinte(signature.consigne) : null, ...(anglesDemande ? { angles: empreinte(anglesDemande.fichier) } : {}) };
 // T2 : le sceau de la réponse de Claude, relevé ici, écrit dans l'état avant le lancement du premier agent ; confronter.mjs --etat le contrôle.
 const sceauClaude = reponseClaude ? { chemin: reponseClaude, empreinte: empreinte(reponseClaude), scelle_le: new Date().toISOString() } : null;
 let etat = null;
@@ -434,6 +493,8 @@ if (travail && existsSync(join(travail, "trio-etat.json"))) {
   // V8 : la reprise compare des contenus, pas des chemins : une entrée ou une consigne réécrite au même chemin est une autre demande.
   if (!etat.empreintes || etat.empreintes.entree !== empreintes.entree) refus(`l'entrée a été modifiée depuis le premier lancement (${entree}, d'après l'empreinte de son contenu) : la reprise ne mêle pas deux entrées, un --travail neuf est attendu`);
   if (etat.empreintes.consigne !== empreintes.consigne) refus(`la consigne a été modifiée au même chemin depuis le premier lancement (${signature.consigne}, d'après son empreinte) : la reprise ne mêle pas deux consignes, un --travail neuf est attendu`);
+  // Lot trio25-d (C11) : le fichier d'angles se compare par son contenu, comme la consigne ; l'attribution tirée au premier lancement reste dans l'état (jamais retirée à la reprise).
+  if (anglesDemande && (!etat.empreintes || etat.empreintes.angles !== empreintes.angles)) refus(`le fichier d'angles a été modifié au même chemin depuis le premier lancement (${anglesDemande.fichier}, d'après l'empreinte de son contenu) : la reprise ne mêle pas deux fichiers d'angles, un --travail neuf est attendu`);
   // T2 : la réponse de Claude se compare par son contenu à celle que le premier lancement a scellée.
   if (sceauClaude) {
     if (!etat.reponse_claude || typeof etat.reponse_claude.empreinte !== "string") refus("l'état de --travail ne garde aucune empreinte de la réponse de Claude (premier lancement antérieur à son scellement) : la reprise exige un --travail neuf");
@@ -500,8 +561,23 @@ mkdirSync(join(travail, "sorties"), { recursive: true });
 process.stderr.write(`trio : dossier de travail ${travail}\n`);
 // V25 : l'identifiant de la demande se tire une fois et se garde : une reprise le conserve, le journal du lanceur le recopie.
 // Lot 1 du challenge ISTO : l'objet de la demande se garde avec elle ; `trio.mjs clore` le lit pour la ligne du journal d'arbitrage.
-if (!etat) etat = { version: 2, signature, empreintes, demande: randomBytes(6).toString("hex"), objet, debut: new Date().toISOString(), taches: {}, ...(annexe ? { annexe_commit: annexe.commit } : {}), ...(sceauClaude ? { reponse_claude: sceauClaude } : {}) };
+if (!etat) etat = { version: 2, signature, empreintes, demande: randomBytes(6).toString("hex"), objet, debut: new Date().toISOString(), taches: {}, ...(annexe ? { annexe_commit: annexe.commit } : {}), ...(sceauClaude ? { reponse_claude: sceauClaude } : {}),
+  // Lot trio25-d (C11) : l'attribution des angles se tire une fois, ici, et se garde : une reprise ou une relance la reprend de l'état, jamais d'un nouveau tirage.
+  ...(anglesDemande ? { angles: tirerAngles(anglesDemande, tiersDemandes, empreintes.angles) } : {}) };
 const objetDemande = OBJETS_JOURNAL.includes(etat.objet) ? etat.objet : objet;
+// Lot trio25-d (C11) : la consigne de chaque tiers = celle de la demande, puis son angle ; un fichier par tiers sous <travail>/consignes/, écrit à chaque lancement d'après l'état
+// (l'empreinte du fichier d'angles et celle de la consigne sont contrôlées plus haut : une reprise réécrit les mêmes textes). La consigne d'origine n'est pas touchée.
+const consigneParAgent = {};
+if (etat.angles && anglesDemande) {
+  mkdirSync(join(travail, "consignes"), { recursive: true });
+  const consigneBase = readFileSync(resolve(o["--consigne"]), "utf8").trimEnd();
+  for (const a of AGENTS) {
+    const x = etat.angles.attribution[a], angle = x && anglesDemande.liste[x.numero - 1];
+    if (!angle || angle.id !== x.id) continue;
+    consigneParAgent[a] = join(travail, "consignes", `${a}.md`);
+    writeFileSync(consigneParAgent[a], `${consigneBase}\n\n## Angle de ta relecture\n\n${angle.texte}\n\nCet angle oriente ta relecture : porte-y ton effort d'abord. Le format de réponse demandé plus haut ne change pas.\n`);
+  }
+}
 for (const a of aLancer) {
   const p = etat.taches[a] || {};
   // T8 : --relancer remet le compteur de relances de l'agent nommé à 0 : relancé à la main, il garde sa relance automatique.
@@ -558,6 +634,8 @@ if (o["--modele"]) passage.push("--modele", o["--modele"]);
 if (o["--effort"]) passage.push("--effort", o["--effort"]);
 // Trio-25 (C1) : l'objet de la demande passe au lanceur en argument (--objet y est obligatoire) ; l'objet gardé dans l'état prime, pour qu'une reprise ne le change pas.
 passage.push("--objet", objetDemande);
+/** Lot trio25-d (C11) : les arguments d'un agent = `passage`, avec sa consigne à angle à la place de celle de la demande (la liste change quand --base-scellee s'y ajoute : calculée à l'appel). */
+const passageDe = (agent) => { const i = passage.indexOf("--consigne"); return consigneParAgent[agent] && i >= 0 ? [...passage.slice(0, i + 1), consigneParAgent[agent], ...passage.slice(i + 2)] : passage; };
 
 /** Lance le lanceur pour un essai ; `delaiRelance` (V7) remplace --delai. V25 (interface 5) : la demande et l'essai passent par l'environnement ; Trio-25 (C3) :
  *  le parcours aussi (« trio.mjs <demande> »), que le journal du lanceur recopie : un geste sans lui est « hors parcours ». */
@@ -566,8 +644,10 @@ function lancerAgent(agent, dossierAgent, essai, delaiRelance) {
   return new Promise((rendre) => {
     let fini = false;
     const finir = (s) => { if (!fini) { fini = true; rendre(s); } };
-    const p = spawn(process.execPath, [LANCEUR, geste, "--agent", agent, "--dossier", dossierAgent, ...passage, ...(delai ? ["--delai", delai] : [])],
-      { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, AGENT_TIERS_DEMANDE: etat.demande, AGENT_TIERS_ESSAI: String(essai), AGENT_TIERS_PARCOURS: `trio.mjs ${etat.demande}` } });
+    // Lot trio25-d (C11) : l'angle du tiers (son identifiant) passe par AGENT_TIERS_ANGLE, que le journal des gestes du lanceur recopie ; sans --angles, la variable n'est pas posée.
+    const angleDe = etat.angles && etat.angles.attribution[agent] && consigneParAgent[agent] ? { AGENT_TIERS_ANGLE: etat.angles.attribution[agent].id } : {};
+    const p = spawn(process.execPath, [LANCEUR, geste, "--agent", agent, "--dossier", dossierAgent, ...passageDe(agent), ...(delai ? ["--delai", delai] : [])],
+      { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, AGENT_TIERS_DEMANDE: etat.demande, AGENT_TIERS_ESSAI: String(essai), AGENT_TIERS_PARCOURS: `trio.mjs ${etat.demande}`, ...angleDe } });
     etat.taches[agent].pid = p.pid; ecrireEtat();
     let out = "", err = "";
     p.stdout.on("data", (d) => { out += d; });
@@ -695,7 +775,7 @@ if (aLancer.length >= 2) {
   process.stderr.write("trio : contrôles avant envoi joués une fois, sur une base scellée\n");
   // Fusion du second lot : `image` se lance sans entrée (T23) ; la base des contrôles est alors un dossier vide, comme la copie de chaque agent.
   if (entree) { copier(entree, baseControles); retirerEnv(baseControles); } else mkdirSync(baseControles, { recursive: true });
-  const rb = spawnSync(process.execPath, [LANCEUR, geste, "--agent", aLancer[0], "--dossier", baseControles, ...passage, "--a-blanc"], { encoding: "utf8", timeout: 900000, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  const rb = spawnSync(process.execPath, [LANCEUR, geste, "--agent", aLancer[0], "--dossier", baseControles, ...passageDe(aLancer[0]), "--a-blanc"], { encoding: "utf8", timeout: 900000, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   rmSync(baseControles, { recursive: true, force: true });
   let jb = null; try { jb = JSON.parse(rb.stdout); } catch { /* jugé ci-dessous : rien ne se scelle */ }
   if (jb && jb.verdict === "NON_VERIFIE") porteNonVerifiee = jb;
@@ -782,6 +862,8 @@ const constatsParAgent = {};
 const comptesDeRevelation = () => Object.fromEntries(AGENTS.filter((a) => !SANS_RETOUR.includes(resultats[a].verdict)).map((a) => {
   const s = resultats[a], ce = s.controle_extraits;
   return [a, { modele: s.modele ?? null, ...(a in constatsParAgent ? { constats: constatsParAgent[a] } : {}),
+    // Lot trio25-d (C11) : l'angle de chaque tiers ({ numero, id }) se lit ici, après l'arbitrage, comme son modèle et ses comptes.
+    ...(etat.angles && etat.angles.attribution[a] ? { angle: etat.angles.attribution[a] } : {}),
     controle_extraits: ce ? { total: ce.total ?? null, verifies: ce.verifies ?? null, introuvables: (ce.introuvables || []).length, non_verifiables: (ce.non_verifiables || []).length } : null }];
 }));
 let croisement = null;
@@ -863,6 +945,8 @@ if (geste === "relire" && sceauClaude && arbitrables.length) {
 const posee = rendus.map((a) => resultats[a] && resultats[a].annexe).find((x) => x && typeof x === "object");
 const annexeSortie = annexe ? { ...annexe, ...(posee ? { fichiers: posee.fichiers, ko: posee.ko, exclus: posee.exclus, renommes: posee.renommes, ...(posee.motifs ? { motifs: posee.motifs } : {}) } : {}) } : null;
 fin(verdict, { travail, objet: objetDemande, ...(o["--agent"] ? { agent_demande: o["--agent"] } : {}), ...(etat.reponse_claude ? { reponse_claude: etat.reponse_claude } : {}), ...(annexeSortie ? { annexe: annexeSortie } : {}), agents: Object.fromEntries(AGENTS.map((a) => [a, resume(a)])), croisement, annonce, ...(remede ? { remede } : {}), ...(cloture ? { cloture } : {}), ...(baseScellee ? { base_scellee: baseScellee } : {}),
+  // Lot trio25-d (C11) : la sortie dit qu'un tirage a eu lieu, jamais lequel : l'angle de chaque tiers désignerait l'auteur des constats avant l'arbitrage (revelation-trio.json, champ angle).
+  ...(etat.angles ? { angles: { fichier: etat.angles.fichier, tiers: Object.keys(etat.angles.attribution).length, tirage: etat.angles.tirage, consigne: "l'angle de chaque tiers se lit après l'arbitrage, dans la révélation (champ angle de chaque agent), jamais avant" } } : {}),
   // Lot 2a (STR-2, changement 11) : le compte de la demande, et le motif d'un PARTIEL qu'il cause seul.
   ...(compteDemande ? { compte: compteDemande } : {}), ...(compteCourt && verdictAgents === "PASS" ? { motif: `compte court : ${compteDemande.livre} livrable(s) sur ${compteDemande.attendu} attendu(s)${comptes.claude && comptes.claude.livre < comptes.claude.attendu ? `, dont ${comptes.claude.livre} sur ${comptes.claude.attendu} chez Claude` : ""} ; la conception n'est pas rendue comme complète` } : {}),
   ...(revelationTrio ? { revelation: { fichier: revelationTrio, consigne: "le modèle et les comptes d'extraits de chaque agent se lisent après l'arbitrage, jamais avant" } } : {}),

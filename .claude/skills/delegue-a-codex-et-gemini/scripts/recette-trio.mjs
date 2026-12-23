@@ -87,7 +87,7 @@ if (a.includes("--a-blanc")) {
   if (process.env.FAUX_A_BLANC === "non-verifie") rendre({ verdict: "NON_VERIFIE", geste, agent, motif: "table des noms interdits absente de ce poste (recette)", message: "porte des noms non vérifiée : rien n'est envoyé, Claude fait le geste seul (recette)", controle_noms: { verdict: "NON_VERIFIE", motif: "table des noms interdits absente de ce poste (recette)" } }, 0);
   rendre({ verdict: "A_BLANC", geste, agent, empreinte_base, controle_noms: { verdict: "PASS", fichiers: contenu.length }, controle_secrets: { verdict: "PASS", fichiers: contenu.length + 1 } }, 0);
 }
-const recus = { demande: process.env.AGENT_TIERS_DEMANDE ?? null, essai_env: process.env.AGENT_TIERS_ESSAI ?? null, objet: opt("--objet"), objet_env: process.env.AGENT_TIERS_OBJET ?? null, parcours: process.env.AGENT_TIERS_PARCOURS ?? null };
+const recus = { demande: process.env.AGENT_TIERS_DEMANDE ?? null, essai_env: process.env.AGENT_TIERS_ESSAI ?? null, objet: opt("--objet"), objet_env: process.env.AGENT_TIERS_OBJET ?? null, parcours: process.env.AGENT_TIERS_PARCOURS ?? null, angle: process.env.AGENT_TIERS_ANGLE ?? null };
 const base = { geste, agent, modele: "faux", dossier, fichiers_ecrits: [] };
 const constats = (propre) => ({ propositions: [{ titre: "Le défaut commun aux deux relecteurs", gravite: "grave", fichier: "doc.md", ligne: 3, extrait: "ligne trois du document" }, { titre: propre, gravite: "majeur", fichier: "doc.md", ligne: agent === "codex" ? 40 : 90, extrait: "autre ligne" }] });
 if (mode === "tue-parent") {
@@ -181,7 +181,7 @@ const nouveau = (nom) => { n++; return { travail: join(T, `travail-${n}-${nom}`)
 // Les variables que trio.mjs pose lui-même (V25) ne s'héritent pas de la session qui joue la recette : leur présence chez le faux lanceur le prouve.
 // Lot 1 du challenge ISTO : AGENT_TIERS_OBJET de même ; et les journaux (clore, bilan) vivent dans un dossier utilisateur jetable, jamais dans celui du porteur.
 const ENV_BASE = { ...process.env, FORGE_UTILISATEUR_DIR: join(T, "poste-utilisateur") };
-for (const k of ["AGENT_TIERS_DEMANDE", "AGENT_TIERS_ESSAI", "AGENT_TIERS_OBJET", "AGENT_TIERS_PARCOURS", "AGENT_TIERS_JOURNAL", "CLAUDE_CODE_SESSION_ID"]) delete ENV_BASE[k];
+for (const k of ["AGENT_TIERS_DEMANDE", "AGENT_TIERS_ESSAI", "AGENT_TIERS_OBJET", "AGENT_TIERS_PARCOURS", "AGENT_TIERS_JOURNAL", "CLAUDE_CODE_SESSION_ID", "AGENT_TIERS_ANGLE", "TRIO_ANGLES_GRAINE"]) delete ENV_BASE[k];
 // Lot 1 du challenge ISTO (STR-1, STR-3) : les recettes posent --objet recette ; `lancer` l'ajoute à tout geste de trio.mjs qui n'en donne pas (Trio-25, C1 : --objet est obligatoire ;
 // les cas du refus appellent trio.mjs sans passer par lui).
 const avecObjet = (script, args) => (script === TRIO && ["relire", "concevoir", "image"].includes(args[0]) && !args.includes("--objet") ? [...args, "--objet", "recette"] : args);
@@ -1475,6 +1475,110 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
   });
 }
 
+// Lot trio25-d (L7, changement C11, STR-1) : relire --angles <fichier> donne un angle par tiers ; le tirage se fixe par TRIO_ANGLES_GRAINE (recettes seulement).
+{
+  const ANGLES = join(T, "angles.md");
+  writeFileSync(ANGLES, "## verifier — Vérifier les affirmations décisives\nMARQUEUR-VERIF : vérifie une à une les affirmations qui portent la conclusion, contre le dossier.\n\n"
+    + "## contre-exemples — Chercher les contre-exemples\nMARQUEUR-CONTRE : cherche ce qui contredit la conclusion et ce que le dossier ne couvre pas.\n");
+  const consigneRecue = (c, a) => { const x = appels(c.journal).filter((l) => l.agent === a).pop(); return readFileSync(x.argv[x.argv.indexOf("--consigne") + 1], "utf8"); };
+  const etatDe = (c) => JSON.parse(readFileSync(join(c.travail, "trio-etat.json"), "utf8"));
+  const angleRecu = (c, a) => (c ? appels(c.journal).filter((l) => l.agent === a).pop().angle : null);
+  const marqueur = (texte) => (texte.includes("MARQUEUR-VERIF") ? "verifier" : texte.includes("MARQUEUR-CONTRE") ? "contre-exemples" : null);
+  const attribution = (c) => Object.fromEntries(["codex", "antigravity"].map((a) => [a, marqueur(consigneRecue(c, a))]));
+  check("C11 ROUGE→VERT : relire --angles donne un angle à chaque tiers, tiré selon TRIO_ANGLES_GRAINE ; la consigne de chacun est la consigne de la demande suivie de son seul angle ; l'attribution est dans trio-etat.json, dans revelation-trio.json et dans l'environnement du lanceur (AGENT_TIERS_ANGLE), jamais dans la sortie avant l'arbitrage ; sans --angles, rien ne change", () => {
+    const c1 = nouveau("angles-g1"), c2 = nouveau("angles-g3");
+    const r1 = relire(c1, ["--angles", ANGLES], { TRIO_ANGLES_GRAINE: "g1" }), r2 = relire(c2, ["--angles", ANGLES], { TRIO_ANGLES_GRAINE: "g3" });
+    ok(r1.code === 0 && r1.j.verdict === "PASS" && r2.code === 0, `exit ${r1.code}/${r2.code} ${r1.j.message || ""} ${r2.j.message || ""}`);
+    const [a1, a2] = [attribution(c1), attribution(c2)];
+    ok(new Set(Object.values(a1)).size === 2 && new Set(Object.values(a2)).size === 2, `un angle chacun, 2 angles distincts : ${JSON.stringify([a1, a2])}`);
+    ok(JSON.stringify(a1) !== JSON.stringify(a2), `2 graines, 2 attributions différentes attendues (changer de graine) : ${JSON.stringify([a1, a2])}`);
+    const base = readFileSync(C, "utf8");
+    for (const a of ["codex", "antigravity"]) {
+      const t = consigneRecue(c1, a);
+      ok(t.startsWith(base.trimEnd()) && /Angle de ta relecture/.test(t) && (t.match(/MARQUEUR-/g) || []).length === 1, `consigne de ${a} : ${t.slice(0, 200)}`);
+      ok(angleRecu(c1, a) === a1[a], `AGENT_TIERS_ANGLE de ${a} : ${angleRecu(c1, a)}, attendu ${a1[a]}`);
+    }
+    const e = etatDe(c1);
+    ok(e.angles && e.angles.tirage === "graine" && e.angles.attribution.codex.id === a1.codex && e.angles.attribution.antigravity.id === a1.antigravity
+      && e.angles.attribution.codex.numero === (a1.codex === "verifier" ? 1 : 2) && e.signature.angles === ANGLES && typeof e.empreintes.angles === "string", JSON.stringify(e.angles));
+    const rev = JSON.parse(readFileSync(join(c1.travail, "revelation-trio.json"), "utf8"));
+    ok(rev.agents.codex.angle.id === a1.codex && rev.agents.antigravity.angle.id === a1.antigravity, `revelation-trio.json : ${JSON.stringify(rev.agents)}`);
+    ok(!/verifier|contre-exemples|MARQUEUR/.test(JSON.stringify(r1.j)) && r1.j.angles && r1.j.angles.tiers === 2, `la sortie dit l'attribution avant l'arbitrage : ${JSON.stringify(r1.j.angles)}`);
+    // Sans --angles : même consigne pour les 2 tiers, aucune clé neuve.
+    const s = nouveau("sans-angles"), rs = relire(s);
+    const lus = appels(s.journal).filter((l) => l.agent).map((l) => l.argv[l.argv.indexOf("--consigne") + 1]);
+    ok(rs.code === 0 && lus.length === 2 && lus.every((p) => p === C) && appels(s.journal).filter((l) => l.agent).every((l) => l.angle === null), `sans --angles : ${JSON.stringify(lus)}`);
+    const es = etatDe(s);
+    ok(!("angles" in es) && !("angles" in es.signature) && !("angles" in es.empreintes) && !("angles" in rs.j) && !("angle" in JSON.parse(readFileSync(join(s.travail, "revelation-trio.json"), "utf8")).agents.codex), "clé neuve sans --angles");
+  });
+  check("C11 ROUGE→VERT : un fichier d'angles vide, au mauvais compte (1 ou 3 pour 2 tiers), sans titre, au texte avant le premier titre, aux identifiants répétés ou invalides, à un angle sans texte, absent, ou donné à concevoir est refusé (code 2) avant tout lancement", () => {
+    const un = "## verifier\ntexte un\n", deux = `${un}\n## contre-exemples\ntexte deux\n`;
+    const cas = {
+      vide: ["", /vide|aucun angle/i], "espaces seuls": ["  \n\n", /vide|aucun angle/i], "un seul angle": [un, /2 angle/], "trois angles": [`${deux}\n## troisieme\ntexte trois\n`, /2 angle/],
+      "sans titre": ["du texte sans titre\nencore du texte\n", /titre|avant le premier/i], "texte avant le premier titre": [`préambule\n${deux}`, /avant le premier/i],
+      "identifiant répété": [`${un}\n## verifier\nautre texte\n`, /répété|deux fois|déjà/i], "identifiant invalide": [`${un}\n## Contre exemples !\ntexte\n`, /identifiant/i],
+      "angle sans texte": [`${un}\n## contre-exemples\n\n`, /sans texte|vide/i],
+    };
+    for (const [nom, [contenu, motif]] of Object.entries(cas)) {
+      const f = join(T, `angles-refus-${nom.replace(/\W+/g, "-")}.md`); writeFileSync(f, contenu);
+      const c = nouveau("angles-refus"), r = relire(c, ["--angles", f]);
+      ok(r.code === 2 && r.j.verdict === "REFUS" && motif.test(r.j.message || "") && !appels(c.journal).length && !existsSync(join(c.travail, "trio-etat.json")), `${nom} : exit ${r.code} ${r.j.message}`);
+    }
+    const absent = relire(nouveau("angles-absent"), ["--angles", join(T, "angles-absent.md")]);
+    ok(absent.code === 2 && /--angles/.test(absent.j.message || ""), `absent : ${absent.code} ${absent.j.message}`);
+    const concevoir = lancer(TRIO, ["concevoir", "--entree", E, "--consigne", C, "--angles", ANGLES, "--travail", nouveau("angles-concevoir").travail]);
+    ok(concevoir.code === 2 && /--angles/.test(concevoir.j.message || ""), `concevoir : ${concevoir.code} ${concevoir.j.message}`);
+  });
+  check("C11 ROUGE→VERT : --reprendre et --relancer gardent l'attribution déjà tirée (même avec une autre graine) et rendent à l'agent relancé son angle ; une reprise refuse un fichier d'angles modifié ou retiré, et --angles ajouté à une demande qui n'en avait pas", () => {
+    const c = nouveau("angles-reprise"), r0 = relire(c, ["--angles", ANGLES], { TRIO_ANGLES_GRAINE: "g1" });
+    ok(r0.code === 0, `premier lancement : ${r0.code} ${r0.j.message}`);
+    const avant = attribution(c), etat0 = etatDe(c).angles;
+    const r1 = relire(c, ["--angles", ANGLES, "--relancer", "codex"], { TRIO_ANGLES_GRAINE: "g3" });
+    ok(r1.code === 0, `--relancer : ${r1.code} ${r1.j.message}`);
+    ok(JSON.stringify(etatDe(c).angles) === JSON.stringify(etat0) && JSON.stringify(attribution(c)) === JSON.stringify(avant) && angleRecu(c, "codex") === avant.codex && appels(c.journal).filter((l) => l.agent === "codex").length === 2 && appels(c.journal).filter((l) => l.agent === "antigravity").length === 1,
+      `--relancer : attribution ${JSON.stringify(attribution(c))}, avant ${JSON.stringify(avant)}`);
+    const r2 = relire(c, ["--angles", ANGLES, "--reprendre"]);
+    ok(r2.code === 0 && JSON.stringify(etatDe(c).angles) === JSON.stringify(etat0) && appels(c.journal).filter((l) => l.agent).length === 3, `--reprendre : ${r2.code} ${r2.j.message}`);
+    const modifie = join(T, "angles-modifie.md"); writeFileSync(modifie, readFileSync(ANGLES, "utf8").replace("MARQUEUR-CONTRE", "MARQUEUR-CONTRE et autre chose"));
+    const m = relire(c, ["--angles", modifie, "--reprendre"]);
+    ok(m.code === 2 && /autre demande|angles/i.test(m.j.message || "") && appels(c.journal).filter((l) => l.agent).length === 3, `autre fichier : ${m.code} ${m.j.message}`);
+    const sans = relire(c, ["--reprendre"]);
+    ok(sans.code === 2 && /autre demande|même commande/.test(sans.j.message || ""), `sans --angles : ${sans.code} ${sans.j.message}`);
+    const k = nouveau("angles-meme-chemin"), copie = join(T, "angles-meme-chemin.md"); writeFileSync(copie, readFileSync(ANGLES, "utf8"));
+    ok(relire(k, ["--angles", copie], { TRIO_ANGLES_GRAINE: "g1" }).code === 0, "lancement");
+    writeFileSync(copie, readFileSync(ANGLES, "utf8").replace("MARQUEUR-VERIF", "MARQUEUR-VERIF modifié"));
+    const mc = relire(k, ["--angles", copie, "--reprendre"]);
+    ok(mc.code === 2 && /angles/i.test(mc.j.message || "") && /empreinte|modifi/i.test(mc.j.message || ""), `même chemin modifié : ${mc.code} ${mc.j.message}`);
+    const sansDepart = nouveau("angles-ajoute"); ok(relire(sansDepart).code === 0, "sans angles");
+    const ajoute = relire(sansDepart, ["--angles", ANGLES, "--reprendre"]);
+    ok(ajoute.code === 2 && !("angles" in etatDe(sansDepart)), `angles ajouté : ${ajoute.code} ${ajoute.j.message}`);
+  });
+  check("C11 VERT : sans graine, le tirage est un hasard valide (chaque angle à un tiers, tirage « hasard ») ; un seul tiers prêt reçoit son angle et l'autre angle reste sans tiers ; sans aucun tiers, CLAUDE_SEUL sans état ni tirage", () => {
+    const c = nouveau("angles-hasard"), r = relire(c, ["--angles", ANGLES]);
+    const a = attribution(c);
+    ok(r.code === 0 && etatDe(c).angles.tirage === "hasard" && new Set(Object.values(a)).size === 2, `hasard : ${r.code} ${JSON.stringify(a)}`);
+    const seul = nouveau("angles-un-tiers"), rs = relire(seul, ["--angles", ANGLES], { FAUX_DISPONIBLES: "codex", TRIO_ANGLES_GRAINE: "g1" });
+    const e = etatDe(seul).angles;
+    ok(rs.code === 4 || rs.code === 0, `un tiers : exit ${rs.code} ${rs.j.message}`);
+    ok(marqueur(consigneRecue(seul, "codex")) === e.attribution.codex.id && !appels(seul.journal).some((l) => l.agent === "antigravity") && e.attribution.antigravity.id !== e.attribution.codex.id, `un tiers : ${JSON.stringify(e)}`);
+    const aucun = nouveau("angles-claude-seul"), ra = relire(aucun, ["--angles", ANGLES], { FAUX_DISPONIBLES: "" });
+    ok(ra.code === 0 && ra.j.verdict === "CLAUDE_SEUL" && !existsSync(join(aucun.travail, "trio-etat.json")), `claude seul : ${ra.code} ${ra.j.verdict}`);
+  });
+  // Fusion trio25 (adaptation 1, lots a et d) : avec --agent, le seul tiers demandé reçoit l'unique angle du fichier, sans tirage.
+  check("Fusion trio25 (adaptation 1) ROUGE→VERT : relire --agent codex --angles donne l'unique angle au seul tiers demandé, sans tirage (« direct ») ; l'autre tiers est NON_DEMANDE, ni lancé ni pourvu d'un angle ; un fichier de 2 angles est refusé avec --agent (1 attendu) avant tout lancement", () => {
+    const UN = join(T, "angles-un.md");
+    writeFileSync(UN, "## verifier — Vérifier les affirmations décisives\nMARQUEUR-VERIF : vérifie une à une les affirmations qui portent la conclusion, contre le dossier.\n");
+    const c = nouveau("angles-agent"), r = relire(c, ["--angles", UN, "--agent", "codex"]);
+    ok(r.code === 0 && r.j.verdict === "PASS" && r.j.agent_demande === "codex" && r.j.agents.antigravity.verdict === "NON_DEMANDE", `--angles avec --agent : exit ${r.code} ${r.brut.slice(0, 300)}`);
+    const e = etatDe(c).angles;
+    ok(e && e.tirage === "direct" && Object.keys(e.attribution).join() === "codex" && e.attribution.codex.id === "verifier" && e.attribution.codex.numero === 1, `attribution : ${JSON.stringify(e)}`);
+    ok(marqueur(consigneRecue(c, "codex")) === "verifier" && angleRecu(c, "codex") === "verifier" && !appels(c.journal).some((l) => l.agent === "antigravity"), `consigne et angle du seul tiers : ${JSON.stringify(appels(c.journal).map((l) => [l.agent, l.angle]))}`);
+    ok(r.j.angles && r.j.angles.tiers === 1 && r.j.angles.tirage === "direct" && !/verifier|MARQUEUR/.test(JSON.stringify(r.j)), `la sortie dit l'angle avant l'arbitrage : ${JSON.stringify(r.j.angles)}`);
+    const deux = nouveau("angles-agent-deux"), rd = relire(deux, ["--angles", ANGLES, "--agent", "codex"]);
+    ok(rd.code === 2 && /1 angle\(s\) attendu/.test(rd.j.message || "") && !appels(deux.journal).length && !existsSync(join(deux.travail, "trio-etat.json")), `2 angles avec --agent : exit ${rd.code} ${rd.j.message}`);
+  });
+}
+
 rmSync(T, { recursive: true, force: true });
-console.log(`trio-d : ${pass} PASS, ${fail} FAIL`);
+console.log(`trio-d :${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

@@ -37,24 +37,19 @@ Une évolution du skill nomme la stratégie qu'elle sert (STR-1 à STR-5) ; un c
 
 ## Avant tout geste : seulement les agents configurés
 
-Consigne du porteur du 23/11/2026 : ne faire travailler les autres LLMs que s'ils sont configurés sur le poste ; sinon, aucune erreur remontée, Claude travaille seul
-(texte exact : `historique.md`). Commande : `node {skilldir}/scripts/agent-tiers.mjs etat [--verifier]`.
-
-- **`PRET`** : seuls les agents de `disponibles` reçoivent un geste ; un geste vers un agent absent rend `ABSENT`, et Claude fait sa part sans le signaler.
-- **`CLAUDE_SEUL`** : Claude fait tout seul. Ce n'est pas une erreur : rien ne se signale comme défaut, risque ou reste.
-- **`annonce`** non nulle : la recopier une fois, telle quelle. **`--verifier`** : sonde réelle, motif dit si l'agent est indisponible.
-- **« procédure Codex et Gemini »** : rendre [references/installer-codex-et-gemini.md](references/installer-codex-et-gemini.md).
+Consigne du porteur du 23/11/2026 (texte exact : `historique.md`) : un agent non configuré ne travaille pas, sans erreur. `node {skilldir}/scripts/agent-tiers.mjs etat [--verifier]` :
+`PRET`, seuls les agents de `disponibles` reçoivent un geste ; `CLAUDE_SEUL` ou `ABSENT`, Claude fait sa part, rien ne se signale comme défaut ; `annonce` non nulle se
+recopie une fois ; `--verifier` sonde pour de vrai. « procédure Codex et Gemini » : [references/installer-codex-et-gemini.md](references/installer-codex-et-gemini.md).
 
 ## Le Trio : Claude, Gemini et Codex sur une même demande
 
-Consigne du porteur du 05/12/2026 : parler du Trio, c'est utiliser Claude, Gemini et Codex pour travailler ensemble sur ses demandes (texte exact : `historique.md`).
 Chacun travaille de son côté ; Claude confronte les apports à l'aveugle, puis juge le résultat par l'oracle du domaine.
 
 | La demande porte sur | Part de Claude | Part de Codex et de Gemini |
 |---|---|---|
 | un design, une maquette, une direction | sa variante | `concevoir`, une variante chacun, les 3 présentées sous A, B, C |
 | un document, un prompt, une analyse | l'écrit, puis dans le même tour la version corrigée des défauts retenus, sous un nouvel indice, jugée par l'oracle du domaine ; sous un mandat de lecture seule ou de constats seuls, les constats et les corrections proposées, sans écriture | `relire` à charge ; un défaut vu par un seul se recompte à la source |
-| une question, un choix, une étude | sa réponse, écrite avant de lire les autres | `relire` avec la question pour consigne, puis les accords et désaccords |
+| une question, un choix, une étude | sa réponse, écrite avant de lire les autres | `relire` avec la question pour consigne, puis les accords et désaccords ; sur des faits à sourcer, un dossier de sources et 2 angles (`--angles`) : [references/etude-sourcee.md](references/etude-sourcee.md) |
 | une image | aucune : Claude ne génère pas d'image | `image`, une chacun |
 | un enregistrement audio | le compte rendu tiré du transcript | `transcrire`, Gemini seul |
 | du code | le code et ses commits | `relire` du diff, en lecture seule ; pour du code, un skill ou une étude à vérifier, `--annexe <dépôt> --reponse-claude <f>` donne le commit figé à consulter (jamais pour une image, une transcription ou une note courte) |
@@ -123,8 +118,8 @@ classes de défaut et exige une citation exacte avec fichier et ligne ; il ne vo
 
 ## Transcrire une réunion : hors du Trio
 
-Une réunion entière passe par `transcrire-reunion.mjs`, jamais par une copie chez le produit : un seul tiers, sans confrontation. Le contexte est obligatoire et passe la
-porte des noms. Chaîne, options, reprise, mesure de fidélité et dépense : [references/transcription.md](references/transcription.md).
+Une réunion entière passe par `transcrire-reunion.mjs` (un seul tiers, sans confrontation ; contexte obligatoire, jugé par la porte des noms) :
+[references/transcription.md](references/transcription.md).
 
 ## Hors du champ et sécurité
 

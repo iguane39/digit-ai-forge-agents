@@ -616,3 +616,21 @@ pas d'objet dit, et que 3 conceptions de Codex et 3 relectures de Gemini, lancé
   passent par `trio.mjs relire --agent` pour un seul tiers, `intentions` (qui lance le lanceur par `envoi.mjs`) reçoit `--objet` à `envoyer`.
 - **Recettes.** Les recettes qui lançaient un geste sans objet posent `recette`. Cas neufs, rouges sur la version de départ : `recette-lancement.mjs` (refus de l'objet, parcours et
   session), `recette-trio.mjs` (refus, parcours posé, bilan hors parcours, tiers seul, tiers seul absent), `recette-chaine-audio.mjs` (objet de la chaîne).
+
+## trio25 — un dossier de sources et un angle par tiers (levier L7, changements C9 et C11, STR-1)
+
+Le fait : en relecture, Codex et Gemini n'ont ni commande ni accès au web. Sur une question ou une étude, ils répondent de mémoire, sans dossier de
+sources ni rôle propre. La voie essayée le 22/12/2026 (étude 20261222c du pilot, levier L7, sujet TF-3313) : Claude monte un dossier de sources daté, un tiers
+vérifie les affirmations décisives, l'autre cherche les contre-exemples. L'ouverture du web aux tiers reste écartée, parce qu'une requête écrite par un tiers
+est une sortie que la porte des noms ne voit pas.
+
+- C9 : `references/etude-sourcee.md`, court. Quand l'employer, le dossier que Claude monte (un fichier par source, date de consultation, adresse ou chemin, extrait
+  mot pour mot, « de mémoire, à vérifier » pour ce qui n'a pas été rouvert), les 2 angles types, l'usage des retours. Le dossier passe la porte des noms comme tout dossier envoyé.
+  `SKILL.md` y renvoie d'une ligne, dans la ligne « une question, un choix, une étude » du tableau du Trio.
+- C11 : `trio.mjs relire --angles <fichier>`, un angle par tiers (2 pour 2 tiers ; avec `--agent`, 1 seul). Le parcours tire au hasard quel tiers reçoit quel angle, ajoute l'angle à la
+  consigne de ce tiers (`<travail>/consignes/<agent>.md`) et écrit l'attribution dans `trio-etat.json`, dans `revelation-trio.json` et, par `AGENT_TIERS_ANGLE`, dans le journal des gestes
+  (`angle`, sur la seule ligne d'un tiers qui en a reçu un). Sans `--angles`, rien ne change. Une reprise garde l'attribution tirée ; un fichier d'angles vide, au mauvais compte ou mal formé
+  est refusé en code 2. Le tirage se fixe dans les recettes par `TRIO_ANGLES_GRAINE`.
+- Aucun indicateur du bilan ne change : `CASCADE.json` reste tel quel. L'option sert aussi, plus tard, l'essai « un angle par relecteur » du banc (levier L8, non décidé) : l'attribution est lisible
+  au journal des gestes, par demande, sans que ce lot décide de cet essai.
+- Non jugé : l'équité du hasard, qu'un tiers suive l'angle reçu, et qu'une source citée soit exacte (Claude relit les sources qu'il cite).
