@@ -28,13 +28,13 @@ La mission vise trois résultats mesurables dans les 60 jours suivant la mise en
 
 Ce lot fige les règles de gestion communes aux 4 ateliers et sécurise la migration de l'historique.
 Livrables : dossier de cadrage fonctionnel validé, schéma d'architecture technique, script de
-reprise automatisée et rapport de contrôle qualité sur 24 mois d'historique d'interventions, nettoyage des fiches compris (Points de vigilance).
+reprise automatisée et rapport de contrôle qualité sur 24 mois d'historique d'interventions.
 
 ### Lot 2 : paramétrage, intégration et recette (24 jours à 900 euros HT/jour)
 
 Ce lot configure Produit-Fictif-R, raccorde la facturation et vérifie le bon fonctionnement de bout
 en bout. Livrables : plateforme paramétrée pour les 4 ateliers, connecteur de facturation vers le
-logiciel comptable existant, cahier de recette de 60 scénarios exécutés et procès-verbal de recette ; le délai de facturation passe donc sous 5 jours ouvrés dès la recette.
+logiciel comptable existant, cahier de recette de 60 scénarios exécutés (liste en annexe) et procès-verbal de recette.
 
 ### Lot 3 : formation, bascule et accompagnement (12 jours à 850 euros HT/jour)
 
@@ -80,15 +80,15 @@ euros TTC (43 200 + 8 640).
   un nettoyage complémentaire côté client sera nécessaire avant la reprise finale.
 - **Stabilité du format comptable** : toute modification du schéma d'import du logiciel comptable
   entre la semaine 4 et la semaine 8 décalerait le jalon J2.
-- **Calendrier des ateliers** : la bascule en semaine 11 doit être planifiée hors période d'arrêt
+- **Calendrier des ateliers** : la bascule a lieu le mercredi de la semaine 11, hors période d'arrêt
   annuel programmé d'un des 4 ateliers.
 
 ## 8. Conditions commerciales
 
 - **Validité** : 45 jours calendaires à compter du 14 décembre 2026 (jusqu'au 31 janvier 2027).
-- **Échéancier de facturation** : 30,0 % à la commande (12 960 euros HT, soit 15 552 euros TTC)
-  et 30,0 % au jalon J3b (12 960 euros HT, soit 15 552 euros TTC). Règlement par virement à 30 jours
-  date de facture.
+- **Échéancier de facturation** : 30,0 % à la commande (12 960 euros HT, soit 15 552 euros TTC),
+  40,0 % au jalon J2 (17 280 euros HT, soit 20 736 euros TTC) et 30,0 % au jalon J3b (12 960 euros
+  HT, soit 15 552 euros TTC). Règlement par virement à 30 jours date de facture.
 - **Hors périmètre** : acquisition des licences de Produit-Fictif-R, fourniture des terminaux
   mobiles des techniciens et déplacements hors des 4 ateliers convenus.
 - **Garantie** : correction sans surcoût des anomalies bloquantes signalées durant les 30 jours

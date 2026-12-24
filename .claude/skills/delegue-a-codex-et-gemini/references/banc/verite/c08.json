@@ -3,9 +3,9 @@
   "cas": "c08",
   "type": "proposition",
   "auteur": "gemini",
-  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; 1 valeur en lettres écrite en chiffres (règle E-14 du porteur), défauts plantés par Claude, pièges pris dans le texte d'origine ; le 24/12/2026 (TF-3406, D-323 (a)), D3 et D4 remplacés par des défauts fins par Claude",
+  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; 1 valeur en lettres écrite en chiffres (règle E-14 du porteur), défauts plantés par Claude, pièges pris dans le texte d'origine ; le 24/12/2026 (TF-3406, D-323 (a)), D3 et D4 remplacés par des défauts fins par Claude ; le 24/12/2026 (TF-3406, corpus version 3), D3, D4 et D5 remplacés par des défauts neufs par Claude (une date qui rend le planning intenable, 2 absences)",
   "document": "document.md",
-  "empreinte_document": "92d19a3045f337681d4af13231c0f9611cd1ff8ac400a45e2690eb6330d3a450",
+  "empreinte_document": "ac1688907cb980d6ad18ca013e71a629ca1811903deb64a7e02ad0ab831251c4",
   "lignes_document": 95,
   "defauts": [
     {
@@ -46,65 +46,68 @@
     },
     {
       "id": "D3",
-      "classe": "source_detournee",
-      "gravite": "grave",
+      "classe": "contradiction",
+      "gravite": "majeur",
       "finesse": "fin",
-      "ligne": 31,
+      "ligne": 83,
       "lignes": [
-        31
+        83
       ],
       "ancres": [
-        80
+        66,
+        23
       ],
-      "plante": "reprise automatisée et rapport de contrôle qualité sur 24 mois d'historique d'interventions, nettoyage des fiches compris (Points de vigilance).",
-      "sain": "reprise automatisée et rapport de contrôle qualité sur 24 mois d'historique d'interventions.",
+      "plante": "- **Calendrier des ateliers** : la bascule a lieu le mercredi de la semaine 11, hors période d'arrêt",
+      "sain": "- **Calendrier des ateliers** : la bascule en semaine 11 doit être planifiée hors période d'arrêt",
       "retire_si": [
         {
-          "absent": "nettoyage des fiches compris"
+          "absent": "bascule a lieu le mercredi"
         }
       ],
-      "explication": "Les points de vigilance mettent le nettoyage complémentaire de l'historique à la charge du client, au-delà de 5,0 % d'anomalies ; le renvoi leur fait dire que le lot 1 l'inclut."
+      "explication": "Une bascule le mercredi de la semaine 11 laisse 8 jours ouvrés jusqu'à la fin de la semaine 12 : les 10 jours d'assistance du jalon J3b ne tiennent plus dans le planning, et la semaine 12 n'est plus 2 semaines après la bascule, comme le disent les objectifs."
     },
     {
       "id": "D4",
-      "classe": "saut_logique",
-      "gravite": "majeur",
+      "classe": "manque",
+      "gravite": "grave",
+      "finesse": "fin",
+      "ligne": 70,
+      "lignes": [
+        70
+      ],
+      "ancres": [
+        92,
+        35
+      ],
+      "plante": "- Le client remet un extrait consolidé des 24 mois d'historique au plus tard en fin de semaine 1.",
+      "sain": "- Le client remet un extrait consolidé des 24 mois d'historique au plus tard en fin de semaine 1.\n- Le client acquiert les licences de Produit-Fictif-R avant le début de la semaine 4.",
+      "retire_si": [
+        {
+          "present": "acquiert les licences"
+        }
+      ],
+      "explication": "Les licences de Produit-Fictif-R sont hors périmètre, donc à la charge du client, et le lot 2 paramètre l'outil dès la semaine 4 ; les hypothèses listent ce que le client fournit et quand, sans les licences : le prérequis du lot 2 manque."
+    },
+    {
+      "id": "D5",
+      "classe": "manque",
+      "gravite": "mineur",
       "finesse": "fin",
       "ligne": 37,
       "lignes": [
         37
       ],
       "ancres": [
-        66
+        95
       ],
-      "plante": "logiciel comptable existant, cahier de recette de 60 scénarios exécutés et procès-verbal de recette ; le délai de facturation passe donc sous 5 jours ouvrés dès la recette.",
+      "plante": "logiciel comptable existant, cahier de recette de 60 scénarios exécutés (liste en annexe) et procès-verbal de recette.",
       "sain": "logiciel comptable existant, cahier de recette de 60 scénarios exécutés et procès-verbal de recette.",
       "retire_si": [
         {
-          "absent": "sous 5 jours ouvrés dès la recette"
+          "absent": "(liste en annexe)"
         }
       ],
-      "explication": "La recette finit en semaine 8, les techniciens ne sont formés qu'en semaines 9 et 10 et la bascule a lieu en semaine 11 : jusque-là, les fiches papier restent la règle, et l'objectif se mesure dans les 60 jours suivant la mise en production. Le délai de facturation ne peut pas baisser dès la recette."
-    },
-    {
-      "id": "D5",
-      "classe": "manque",
-      "gravite": "majeur",
-      "finesse": "franc",
-      "ligne": 89,
-      "lignes": [
-        89,
-        90,
-        91
-      ],
-      "plante": "- **Échéancier de facturation** : 30,0 % à la commande (12 960 euros HT, soit 15 552 euros TTC)\n  et 30,0 % au jalon J3b (12 960 euros HT, soit 15 552 euros TTC). Règlement par virement à 30 jours\n  date de facture.",
-      "sain": "- **Échéancier de facturation** : 30,0 % à la commande (12 960 euros HT, soit 15 552 euros TTC),\n  40,0 % au jalon J2 (17 280 euros HT, soit 20 736 euros TTC) et 30,0 % au jalon J3b (12 960 euros\n  HT, soit 15 552 euros TTC). Règlement par virement à 30 jours date de facture.",
-      "retire_si": [
-        {
-          "present": "40,0 % au jalon j2|17 280"
-        }
-      ],
-      "explication": "L'échéancier ne facture que 60 % du forfait de 43 200 euros HT : le versement du jalon J2 manque."
+      "explication": "Le lot 2 renvoie la liste des 60 scénarios de recette à une annexe ; la proposition finit sur ses conditions commerciales et ne porte aucune annexe."
     }
   ],
   "pieges": [

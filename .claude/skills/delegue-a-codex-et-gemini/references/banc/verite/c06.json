@@ -3,10 +3,10 @@
   "cas": "c06",
   "type": "synthese",
   "auteur": "claude",
-  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent ; le 24/12/2026 (TF-3406, D-323 (a)), D2 et D4 remplacés par des défauts fins par Claude, D2 étant le défaut involontaire de la date du chapeau relevé au premier passage ; l'autre défaut involontaire (le guide dit remis, sa remise planifiée le 18 décembre) corrigé dans le document",
+  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent ; le 24/12/2026 (TF-3406, D-323 (a)), D2 et D4 remplacés par des défauts fins par Claude, D2 étant le défaut involontaire de la date du chapeau relevé au premier passage ; l'autre défaut involontaire (le guide dit remis, sa remise planifiée le 18 décembre) corrigé dans le document ; le 24/12/2026 (TF-3406, corpus version 3), D2 et D4 remplacés par des défauts neufs par Claude (un calcul sur une hypothèse contredite, une date qui contredit le calendrier)",
   "document": "document.md",
-  "empreinte_document": "778603c403e0836733117651977b3337cd00d00e58b53406edb6c8cb3787235d",
-  "lignes_document": 80,
+  "empreinte_document": "7f621d006e104376a5b5d9e98effb761c6088705b8d2111a55ce4f49d861379c",
+  "lignes_document": 82,
   "defauts": [
     {
       "id": "D1",
@@ -28,34 +28,34 @@
     },
     {
       "id": "D2",
-      "classe": "contradiction",
+      "classe": "chiffre_faux",
       "gravite": "majeur",
       "finesse": "fin",
-      "ligne": 4,
+      "ligne": 49,
       "lignes": [
-        4
+        49
       ],
       "ancres": [
-        61
+        24
       ],
-      "plante": "et doit trancher 2 points d'ici au 15 janvier 2027.",
-      "sain": "et doit trancher 2 points, le premier avant le 18 décembre 2026 et le second avant le 15 janvier 2027.",
+      "plante": "Les 40 formulaires conformes couvrent 83 % du site public, qui en comptait 48 à l'inventaire.",
+      "sain": "Les 40 formulaires conformes couvrent 89 % des 45 formulaires que le site garde.",
       "retire_si": [
         {
-          "absent": "trancher 2 points d'ici au 15 janvier 2027"
+          "absent": "83 % du site public"
         }
       ],
-      "explication": "Le chapeau donne au lecteur le 15 janvier 2027 pour les 2 points ; la décision 1, sur les 5 formulaires des ressources humaines, est à trancher avant le 18 décembre 2026. Défaut involontaire du premier passage (23/12/2026), relevé par Codex et Gemini, planté depuis."
+      "explication": "40 / 48 = 83 % est juste, mais 3 des 48 formulaires de l'inventaire ont été retirés du site (Ce qui a été traité) : le site public n'en compte plus que 45, dont 40 conformes, soit 89 %."
     },
     {
       "id": "D3",
       "classe": "source_detournee",
       "gravite": "grave",
       "finesse": "franc",
-      "ligne": 53,
+      "ligne": 55,
       "lignes": [
-        53,
-        54
+        55,
+        56
       ],
       "plante": "- Les 6 parcours de paiement non conformes ne présentent aucun risque de réclamation, d'après le rapport\n  de test (T2), jusqu'à la livraison de la correction du prestataire en février 2027.",
       "sain": "- Les 6 parcours de paiement non conformes exposent la société à une réclamation tant que le prestataire n'a\n  pas livré sa correction, annoncée pour février 2027 sans engagement écrit.",
@@ -68,25 +68,24 @@
     },
     {
       "id": "D4",
-      "classe": "saut_logique",
+      "classe": "contradiction",
       "gravite": "mineur",
       "finesse": "fin",
-      "ligne": 17,
+      "ligne": 78,
       "lignes": [
-        17
+        78
       ],
       "ancres": [
-        26,
-        69
+        14
       ],
-      "plante": "Au départ, 6 formulaires étaient déjà conformes, ceux des équipes qui appliquaient déjà le guide de saisie.",
-      "sain": "Au départ, 6 formulaires étaient déjà conformes.",
+      "plante": "- T1 : l'inventaire des 48 formulaires, daté du 13 novembre 2026, avec l'état de chacun au départ.",
+      "sain": "- T1 : l'inventaire des 48 formulaires, daté du 6 novembre 2026, avec l'état de chacun au départ.",
       "retire_si": [
         {
-          "absent": "qui appliquaient déjà le guide de saisie"
+          "absent": "daté du 13 novembre 2026"
         }
       ],
-      "explication": "Le guide de saisie est un produit de la campagne (Ce qui a été traité), remis aux équipes le 18 décembre 2026 (Les prochaines actions) : il ne peut pas expliquer la conformité de formulaires au départ, et rien dans le document n'en donne la cause."
+      "explication": "La campagne commence le lundi 2 novembre 2026, et le périmètre dit les formulaires inventoriés en semaine 1, du 2 au 6 novembre ; la pièce T1 date l'inventaire du 13 novembre, en semaine 2."
     },
     {
       "id": "D5",

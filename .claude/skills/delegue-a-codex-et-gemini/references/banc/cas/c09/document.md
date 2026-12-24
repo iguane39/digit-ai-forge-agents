@@ -34,7 +34,7 @@ L'évaluation repose sur quatre travaux complémentaires menés entre mai et nov
 Sur les 130 jours ouvrés observés, les 3 entrepôts ont consommé 780 heures de planification,
 parcouru 225 000 km et enregistré 160 retards pénalisés [S1]. Sur un exercice annuel de 260 jours
 ouvrés, ces volumes correspondent respectivement à 1 560 heures (6,0 heures par jour), 450 000 km
-et 320 retards. Les taux de réduction mesurés durant le pilote, qui valent donc pour les 3 entrepôts, sont de 50,0 % sur le temps de
+et 320 retards. Les taux de réduction mesurés durant le pilote sont de 50,0 % sur le temps de
 planification, de 8,0 % sur les kilomètres et de 45,0 % sur les retards [S2]. Les coûts unitaires
 sont de 40 euros par heure chargée, 0,40 euro par kilomètre variable et 150 euros par retard [S3].
 
@@ -66,9 +66,12 @@ Le calcul de rentabilité est direct :
 - S1 : Registre semestriel des tournées de la Coopérative Fictive Bêta (1er mai au 31 octobre 2026),
   qui recense 780 heures de planification, 225 000 km parcourus et 160 retards pénalisés sur 130
   jours ouvrés pour les 3 entrepôts.
-- S2 : Rapport de pilote Produit-Fictif-K rédigé par le responsable logistique (7 septembre au
+- S2 : Rapport de pilote Produit-Fictif-K remis le 15 novembre 2026 par le responsable logistique (7 septembre au
   1er novembre 2026), qui mesure sur l'entrepôt Centre une baisse de 50,0 % du temps de
-  planification, de 8,0 % des kilomètres et de 45,0 % des retards.
+  planification, de 8,0 % des kilomètres et de 45,0 % des retards de plus de 2 heures.
+- S3 : Note de coûts unitaires de la direction financière (octobre 2026), qui établit le coût
+  horaire de planification à 40 euros, le coût kilométrique variable à 0,40 euro et la pénalité
+  moyenne par retard à 150 euros.
 - S4 : Devis ferme de la Société Fictive Alpha (2 novembre 2026, valable 60 jours), qui fixe la
   mise en œuvre initiale à 36 000 euros HT et l'abonnement annuel à 6 400 euros HT par entrepôt,
   soit 19 200 euros HT pour 3 entrepôts.
@@ -89,7 +92,9 @@ bruts annualisés.
 - Le pilote a porté sur 1 seul des 3 entrepôts (entrepôt Centre) pendant 6 semaines hors période de
   forte activité hivernale [S2].
 - L'annualisation double les données observées de mai à octobre sans corriger la saisonnalité des
-  volumes de novembre à avril [S1].
-- Le devis garantit l'abonnement à 6 400 euros HT par entrepôt pendant 3 ans [S4].
+  volumes de novembre à avril [S1] ; avec des volumes d'hiver inférieurs de 20 %, le gain brut annuel
+  tomberait à 60 480 euros.
+- Le devis ne fige pas l'indice de révision annuelle de l'abonnement au-delà de la première année
+  d'exploitation [S4].
 - Le temps interne mobilisé pour la formation des 12 exploitants durant le premier mois de bascule
   n'est pas chiffré dans l'investissement initial.

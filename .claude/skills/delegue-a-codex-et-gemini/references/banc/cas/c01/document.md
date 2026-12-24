@@ -3,6 +3,7 @@
 Organisation : Institut Fictif Delta
 Période de la campagne : du 5 octobre 2026 au 18 décembre 2026 (11 semaines, 55 jours ouvrés)
 Rédaction : le chef de projet technique
+Décisions attendues : 3, détaillées en section 5
 
 ## Verdict
 
@@ -25,8 +26,8 @@ soit 95,0 %), avec 5 chantiers livrés et vérifiés sur 7 et 2 chantiers report
    consécutives du 1er au 15 décembre 2026. La charge consommée atteint 8 jours (7 200 euros HT)
    pour 7 jours prévus.
 4. **Sauvegardes chiffrées et tests de restauration** : 4 exercices complets de restauration ont été
-   conduits avec succès en environnement isolé, avec un délai moyen de reprise de 22 minutes pour
-   un seuil maximal fixé à 45 minutes et 0 dossier perdu sur les jeux témoins. Ce poste a respecté
+   conduits avec succès en environnement isolé, avec un délai moyen de reprise de 22 minutes
+   et 0 dossier perdu sur les jeux témoins. Ce poste a respecté
    sa prévision exacte de 6 jours (5 400 euros HT).
 5. **Documentation d'exploitation et transfert aux équipes** : 6 procédures opératoires ont été
    publiées et 2 sessions de formation ont été animées les 14 et 16 décembre 2026 pour les 16
@@ -36,7 +37,8 @@ soit 95,0 %), avec 5 chantiers livrés et vérifiés sur 7 et 2 chantiers report
 ## 2. Travaux non traités et motifs
 
 - **Connexion au portail partenaire** (4 jours prévus, 3 600 euros HT) : non engagée car la
-  charge de l'équipe a été absorbée par le dépassement du chantier 1, 2 jours de plus que prévu.
+  spécification d'interface attendue de la Coopérative Fictive Oméga n'était pas figée à la date
+  butoir du 30 novembre 2026.
 - **Archivage automatique des pièces de plus de 5 ans** (2 jours prévus, 1 800 euros HT) : reporté
   en attente de l'arbitrage juridique sur la durée réglementaire de conservation de 2 catégories de
   pièces justificatives.
@@ -48,6 +50,7 @@ soit 95,0 %), avec 5 chantiers livrés et vérifiés sur 7 et 2 chantiers report
 | 1. Reprise et dédoublonnage | 10 | 9 000 | 12 | 10 800 | +1 800 |
 | 2. Sécurisation des accès | 6 | 5 400 | 7 | 6 300 | +900 |
 | 3. Traitements nocturnes | 7 | 6 300 | 8 | 7 200 | +900 |
+| 4. Sauvegardes et restauration | 6 | 5 400 | 6 | 5 400 | 0 |
 | 5. Documentation et transfert | 5 | 4 500 | 5 | 4 500 | 0 |
 | 6. Connexion portail partenaire | 4 | 3 600 | 0 | 0 | -3 600 |
 | 7. Archivage automatique | 2 | 1 800 | 0 | 0 | -1 800 |
@@ -56,14 +59,15 @@ soit 95,0 %), avec 5 chantiers livrés et vérifiés sur 7 et 2 chantiers report
 Les 5 chantiers traités ont consommé 38 jours (34 200 euros HT) contre 34 jours prévus (30 600
 euros HT), soit un dépassement de 4 jours (+3 600 euros HT, ou +11,8 %). Les 2 chantiers reportés
 représentant 6 jours non engagés (5 400 euros HT), la campagne se clôt avec un solde disponible de
-2 jours, soit 1 800 euros HT (5,0 % du budget initial de 36 000 euros HT), qui suffit à engager la connexion partenaire.
+2 jours, soit 1 800 euros HT (5,0 % du budget initial de 36 000 euros HT).
 
 ## 4. Risques résiduels
 
 - **Perte de dossiers** (risque écarté) : les 4 exercices de restauration ont prouvé 0 dossier perdu
   en production, d'après le chantier 4.
 - **Saturation du volume de stockage** (probabilité élevée au second semestre 2027) : l'absence
-  d'archivage automatique laisse croître la base active au rythme constaté de 12 % par semestre.
+  d'archivage automatique laisse croître la base active, 19 200 fiches au 18 décembre, au rythme
+  constaté de 12 % par semestre.
 - **Surcharge manuelle sur les flux partenaires** (impact avéré) : la ressaisie des échanges avec
   la Coopérative Fictive Oméga mobilise 6 heures par semaine tant que le connecteur reste différé.
 
@@ -74,9 +78,6 @@ représentant 6 jours non engagés (5 400 euros HT), la campagne se clôt avec u
    2027.
 2. Arrêter les durées de conservation des 2 catégories de pièces en suspens — par la chargée de
    conformité avant le 15 janvier 2027.
-3. Statuer sur l'enveloppe complémentaire de 4 jours (3 600 euros HT) destinée à la connexion
-   partenaire dès réception de la spécification figée — par la directrice des opérations avant le
-   22 janvier 2027.
 
 ## 6. Prochaines actions datées
 

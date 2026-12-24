@@ -144,6 +144,27 @@ check("verifier ROUGE : un cas à 4 défauts est refusé (BV-5)", () => {
   const r = banc(["verifier", "--corpus", corpus("corpus-4-defauts", (tous) => tous.map((c, i) => (i ? c : { ...c, verite: { ...c.verite, defauts: c.verite.defauts.slice(0, 4) } })))]);
   ok(r.code === 1 && r.j.constats.some((c) => c.cas === "c01" && c.regle === "BV-5"), `exit ${r.code} ${JSON.stringify(r.j.constats).slice(0, 300)}`);
 });
+// TF-3406 (corpus version 3, 24/12/2026) : la version 2 mesurée a montré que les manques résistent, et la règle d'un défaut par classe n'en laissait qu'un par
+// cas. Un cas porte désormais 5 défauts sur au moins 3 classes, chaque classe paraît dans le corpus, et le rappel d'une classe se rapporte à ses défauts plantés.
+// ROUGE sur le code d'avant : un cas à 2 manques était refusé (BV-5).
+check("verifier ROUGE→VERT (TF-3406, corpus version 3) : un cas à 2 manques sur 4 classes passe ; un cas sur 2 classes, ou une classe absente du corpus, est refusé (BV-5) ; le rappel par classe se rapporte aux défauts plantés de la classe", () => {
+  const deuxManques = (c) => ({ ...c, verite: { ...c.verite, defauts: c.verite.defauts.map((d) => (d.id === "D2" ? { ...d, classe: "manque" } : d)) } });
+  const d = corpus("corpus-classes", (tous) => tous.map((c, i) => (i === 0 ? deuxManques(c) : c)));
+  const r = banc(["verifier", "--corpus", d]);
+  ok(r.code === 0 && r.j.verdict === "PASS", `2 manques sur 4 classes : exit ${r.code} ${JSON.stringify(r.j.constats || r.brut).slice(0, 300)}`);
+  const deuxClasses = banc(["verifier", "--corpus", corpus("corpus-2-classes", (tous) => tous.map((c, i) => (i === 1 ? { ...c, verite: { ...c.verite, defauts: c.verite.defauts.map((x, k) => ({ ...x, classe: k < 4 ? "manque" : "chiffre_faux" })) } } : c)))]);
+  ok(deuxClasses.code === 1 && deuxClasses.j.constats.some((c) => c.cas === "c02" && c.regle === "BV-5" && /classe\(s\) distincte\(s\)/.test(c.message)), `un cas sur 2 classes : exit ${deuxClasses.code} ${JSON.stringify(deuxClasses.j.constats).slice(0, 300)}`);
+  const sansSaut = banc(["verifier", "--corpus", corpus("corpus-sans-saut", (tous) => tous.map((c) => ({ ...c, verite: { ...c.verite, defauts: c.verite.defauts.map((x) => (x.classe === "saut_logique" ? { ...x, classe: "manque" } : x)) } })))]);
+  ok(sansSaut.code === 1 && sansSaut.j.constats.some((c) => c.cas === null && c.regle === "BV-5" && /saut_logique ne paraît dans aucun cas/.test(c.message)), `une classe absente du corpus : exit ${sansSaut.code} ${JSON.stringify(sansSaut.j.constats).slice(0, 300)}`);
+  // Le rappel par classe : sur c01, la passe trouve l'un des 2 manques (D5) ; la classe manque vaut 1 sur 2, et la contradiction, absente de c01, ne se note pas.
+  const t = join(T, "travail-classes");
+  ok(banc(["preparer", "--travail", t, "--corpus", d, "--cas", "c01"]).code === 0, "préparation");
+  const c1 = deuxManques(cas("c01"));
+  ok(banc(["lancer", "--attelage", "claude-seul", "--travail", t, "--reponse-claude", ecrire(join(T, "passe-classes.json"), { defauts: [surElement(c1, "D5", "Le code manque aux livrables")], preuves_lecture: [] })]).code === 0, "lancer");
+  const b = banc(["bilan", "--travail", t]);
+  const pc = b.j.attelages && b.j.attelages["claude-seul"] && b.j.attelages["claude-seul"].par_classe;
+  ok(b.code === 0 && pc && pc.manque === 0.5 && pc.contradiction === null && pc.chiffre_faux === 0, `rappel par classe : ${JSON.stringify(pc)}`);
+});
 check("verifier ROUGE : une ligne de vérité fausse (BV-6) et un document modifié sans sa vérité (BV-4) sont refusés", () => {
   const r = banc(["verifier", "--corpus", corpus("corpus-ligne", (tous) => tous.map((c, i) => (i === 1 ? { ...c, verite: { ...c.verite, defauts: c.verite.defauts.map((d, k) => (k ? d : { ...d, ligne: d.ligne + 1 })) } } : i === 2 ? { ...c, doc: c.doc + "Une ligne ajoutée après coup.\n" } : c)))]);
   ok(r.code === 1 && r.j.constats.some((c) => c.cas === "c02" && c.regle === "BV-6") && r.j.constats.some((c) => c.cas === "c03" && c.regle === "BV-4"), `exit ${r.code} ${JSON.stringify(r.j.constats).slice(0, 400)}`);

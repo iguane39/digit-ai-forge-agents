@@ -5,6 +5,8 @@
 | Prestataire | Société Fictive Delta |
 | Client | Association Fictive Epsilon |
 
+Offre émise le 7 septembre 2026 et valable jusqu’au 2 octobre 2026 inclus.
+
 ## Contexte
 
 L’association prête du matériel pédagogique à ses équipes. Les mouvements sont consignés
@@ -18,7 +20,7 @@ Le registre partagé doit permettre d’enregistrer un prêt, de dater son éch�
 confirmer sa restitution. L’équipe doit pouvoir identifier les prêts échus et exporter
 la situation du jour dans un fichier tabulaire.
 
-La recette couvre 12 scénarios préparés avec la coordinatrice. Elle comprend 4 scénarios
+La recette couvre 12 scénarios que le prestataire rédige avec la coordinatrice au lot 1. Elle comprend 4 scénarios
 de prêt, 4 de restitution et 4 de suivi, dont l’export. La mise en service intervient
 après réussite des 12 scénarios et signature du relevé de recette par le client.
 
@@ -32,7 +34,7 @@ après réussite des 12 scénarios et signature du relevé de recette par le cli
 
 - Configurer les 3 salles, les droits des 12 comptes et le suivi des dates de restitution.
 - Importer au plus 300 articles depuis le fichier validé au lot 1.
-- Livrer le registre paramétré dans l’espace de travail du client et le bilan de l’import, dont la signature déclenche la facture de 40 % (Conditions commerciales).
+- Livrer le registre paramétré dans l’espace de travail du client et le bilan de l’import.
 
 ## Lot 3 — Recette et prise en main
 
@@ -71,12 +73,12 @@ Le lot 2 porte la moitié de la charge, 6 jours sur 12, répartis sur les semain
 ## Hypothèses et points de vigilance
 
 - La coordinatrice remet les 3 exports au démarrage et tranche les doublons avant le 9 octobre.
-  Un arbitrage tardif ne décale pas la mise en service, puisque l’import n’a lieu qu’en semaine 3.
-- Le client fournit un espace de travail et les habilitations avant le 12 octobre.
+  Un arbitrage tardif peut reporter l’import prévu en semaine 3.
+- Le client fournit un espace de travail et les habilitations avant le 14 octobre.
   Les coûts liés à l’espace, aux comptes et à leur exploitation restent à sa charge.
 - Les deux équipes réservées pour la formation disposent chacune d’un créneau de 90 min
   en semaine 4. La coordinatrice prévoit une relève pour couvrir les prêts pendant les séances.
-- La reprise porte sur l’inventaire des articles et les prêts encore ouverts à la date d’import.
+- La reprise porte sur l’inventaire des articles et, au lot 2, les prêts encore ouverts à la date d’import.
   Les historiques clos restent consultables dans les registres de salle.
 
 ## Conditions commerciales

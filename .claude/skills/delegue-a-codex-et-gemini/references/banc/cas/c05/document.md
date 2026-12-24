@@ -14,7 +14,7 @@ L’étude porte sur les bordereaux de réception du quai principal.
 
 Du 2 au 13 novembre 2026, l’équipe a chronométré le rapprochement des mêmes 80 bordereaux
 avec la feuille habituelle et avec un prototype de formulaire (S1).
-Le temps inclut la saisie et le contrôle, sans la correction des écarts repérés pendant l’essai.
+Le temps inclut la saisie, le contrôle et la correction des écarts repérés pendant l’essai.
 Il exclut les pauses, les échanges avec le quai et la création du dossier.
 
 Sur 40 bordereaux, la feuille a été utilisée en premier. Sur les 40 autres, le formulaire
@@ -32,7 +32,7 @@ corrigé si sa quantité a dû être rectifiée après le premier enregistrement
 | Bordereaux avec correction | 12 | 4 | S2 |
 | Part avec correction | 15 % | 5 % | S2 |
 
-Le gain moyen est de 3 min par bordereau, soit (640 − 400) / 80, et l’alternance de l’ordre le rend tout entier au formulaire.
+Le gain moyen est de 3 min par bordereau, soit (640 − 400) / 80.
 Le temps cumulé baisse ainsi de 37,5 %, alors que chaque bordereau ne gagne que 3 minutes sur 8.
 Les parts avec correction se calculent sur 80 bordereaux par méthode (12 / 80 et 4 / 80).
 Elles diffèrent de 10 points de pourcentage. Les temps de correction figurent déjà dans les
@@ -61,7 +61,7 @@ libérée tombe à 15 h. La valeur nette mensuelle est alors de 15 × 28 € −
 ## Recommandation
 
 Prolonger l’essai pendant 4 semaines au quai principal avant d’engager les 2 100 €.
-Utiliser le prêt du prototype prévu dans le chiffrage S4. Chronométrer au moins 80 bordereaux
+Utiliser le prêt gratuit du prototype prévu dans le chiffrage S4. Chronométrer au moins 80 bordereaux
 par la même méthode, en incluant les jours où l’équipe change d’horaire.
 
 Mettre le formulaire en service si le second essai confirme au moins 3 min de gain par
@@ -73,14 +73,14 @@ Le seuil de 600 bordereaux par mois est la moyenne des 3 mois du registre (S3), 
 ## Limites
 
 L’essai couvre un quai sur 2 semaines. Il ne capture ni la période de pointe annuelle
-ni les interruptions liées à une panne du poste de saisie.
+ni les interruptions liées à une panne du poste de saisie, dont la recommandation fixe le traitement.
 Le second passage peut bénéficier du souvenir du bordereau, même en alternant l’ordre.
 Les 3 mois d’activité ne décrivent pas la saisonnalité sur une année entière.
-Le coût récurrent est garanti pour 3 ans par la fiche S4, sans révision possible.
+Le coût récurrent est une estimation interne, à confirmer avant l’engagement.
 
 ## Sources
 
 1. S1 — Le journal de chronométrage associe les 80 bordereaux à 640 min sur feuille et 400 min sur formulaire.
 2. S2 — Le relevé du 13 novembre 2026 compte 12 bordereaux à corriger sur feuille et 4 sur formulaire.
-3. S3 — Le registre compte 580 bordereaux en août, 610 en septembre et 610 en octobre 2026.
+3. S3 — Le registre compte, pour les 2 quais de l’atelier, 580 bordereaux en août, 610 en septembre et 610 en octobre 2026.
 4. S4 — La fiche du 16 novembre 2026 indique 28 €/h, 2 100 € au démarrage, 140 €/mois et un prêt de 4 semaines.

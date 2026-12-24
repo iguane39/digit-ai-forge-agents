@@ -3,45 +3,47 @@
   "cas": "c02",
   "type": "etude",
   "auteur": "claude",
-  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent ; après l'essai réel du même jour, 1 défaut de l'auteur corrigé (le courriel mis en service en avril) et 1 zone hors banc posée ; le 24/12/2026 (TF-3406, D-323 (a)), D1 et D3 remplacés par des défauts fins par Claude, D1 étant le défaut involontaire du délai de remboursement relevé au premier passage",
+  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent ; après l'essai réel du même jour, 1 défaut de l'auteur corrigé (le courriel mis en service en avril) et 1 zone hors banc posée ; le 24/12/2026 (TF-3406, D-323 (a)), D1 et D3 remplacés par des défauts fins par Claude, D1 étant le défaut involontaire du délai de remboursement relevé au premier passage ; le 24/12/2026 (TF-3406, corpus version 3), D1, D3 et D5 remplacés par des défauts neufs par Claude (un calcul sur une hypothèse contredite, un saut, une absence)",
   "document": "document.md",
-  "empreinte_document": "c0947114ac383a2222a70b52d03ab85e2896fc408b7ba405115e10e087b0c996",
-  "lignes_document": 81,
+  "empreinte_document": "179d2269491e3439927099e08a9f3d88038e889e3c3216965eafa68d9ad103e8",
+  "lignes_document": 85,
   "defauts": [
     {
       "id": "D1",
       "classe": "chiffre_faux",
       "gravite": "majeur",
       "finesse": "fin",
-      "ligne": 55,
+      "ligne": 57,
       "lignes": [
-        55
+        57,
+        58
       ],
       "ancres": [
-        62
+        51,
+        85
       ],
-      "plante": "l'outil, le gain net est de 1 539 € par mois, et la mise en place est remboursée en 7 mois environ.",
-      "sain": "l'outil, le gain net est de 1 539 € par mois une fois les 2 canaux en service ; avec le seul formulaire de janvier à mars, la mise en place est remboursée en 9 mois environ.",
+      "plante": "Déduction faite des 450 € de\nl'outil, le gain net est de 1 539 € par mois une fois les 2 canaux en service.",
+      "sain": "Déduction faite des 900 € de\nl'outil pour ses 2 canaux, le gain net est de 1 089 € par mois une fois les 2 canaux en service.",
       "retire_si": [
         {
-          "absent": "remboursée en 7 mois environ"
+          "absent": "1 539 €"
         }
       ],
-      "explication": "10 800 / 1 539 = 7 mois suppose les 2 canaux en service dès janvier ; la recommandation n'ouvre le courriel qu'en avril. Le formulaire seul (180 retours par semaine) gagne 1 170 € par mois, soit 720 € net : 10 800 - 3 x 720 = 8 640 €, puis 8 640 / 1 539 = 5,6 mois, soit 8,6 mois en tout. Défaut involontaire du premier passage (23/12/2026), relevé par Claude et Gemini, planté depuis."
+      "explication": "1 989 - 450 = 1 539 est juste, mais l'outil se paie 450 € par mois et par canal (Le coût, S4) : le formulaire et le courriel ouverts coûtent 900 €, et le gain net tombe à 1 089 € par mois."
     },
     {
       "id": "D2",
       "classe": "source_detournee",
       "gravite": "grave",
       "finesse": "franc",
-      "ligne": 64,
+      "ligne": 68,
       "lignes": [
-        64
+        68
       ],
       "ancres": [
-        50,
-        63,
-        80
+        53,
+        67,
+        84
       ],
       "plante": "est supprimée dès la mise en service, comme le recommande le rapport d'essai (S3).",
       "sain": "est maintenue pendant toute la période de mesure.",
@@ -57,30 +59,30 @@
       "classe": "saut_logique",
       "gravite": "majeur",
       "finesse": "fin",
-      "ligne": 40,
+      "ligne": 66,
       "lignes": [
-        40
+        66
       ],
       "ancres": [
-        68
+        33
       ],
-      "plante": "Le téléphone reste loin du seuil : sans lui, les 2 canaux écrits tiennent 85 % de bons rangements, au-dessus du seuil de 80 % en toute saison.",
-      "sain": "Le téléphone reste loin du seuil, parce que ses retours sont des notes prises pendant l'appel, courtes et\nsans structure.",
+      "plante": "si le formulaire tient ses 88 % de bons rangements pendant 3 mois en conditions réelles.",
+      "sain": "si le courriel tient le seuil de 80 % pendant 3 mois de mesure en conditions réelles.",
       "retire_si": [
         {
-          "absent": "en toute saison"
+          "absent": "formulaire tient ses 88 %"
         }
       ],
-      "explication": "Le taux de 85 % (432 sur 510) est mesuré sur un échantillon d'automne, et les limites disent que le pic de printemps n'est pas mesuré : « en toute saison » ne découle d'aucune mesure du document."
+      "explication": "Le courriel a son propre taux, 80 % tout juste sur l'échantillon, contre 88 % pour le formulaire : 3 mois du formulaire à 88 % ne disent rien du courriel, et la condition d'ouverture ne prouve pas ce qu'elle doit prouver."
     },
     {
       "id": "D4",
       "classe": "contradiction",
       "gravite": "mineur",
       "finesse": "franc",
-      "ligne": 70,
+      "ligne": 74,
       "lignes": [
-        70
+        74
       ],
       "plante": "- Le référentiel des 8 catégories peut changer en 2027, ce qui obligerait à réentraîner le prototype.",
       "sain": "- Le référentiel des 6 catégories peut changer en 2027, ce qui obligerait à réentraîner le prototype.",
@@ -96,32 +98,29 @@
       "classe": "manque",
       "gravite": "majeur",
       "finesse": "fin",
-      "ligne": 37,
+      "ligne": 63,
       "lignes": [
-        37
+        63
       ],
       "ancres": [
-        25
+        5
       ],
-      "plante": "mal 66, soit 11 %, et en laisse 42 non tranchés, soit 7 %.",
-      "sain": "mal 66, soit 11 %, et en laisse 42 non tranchés, soit 7 %.\nLe délai de tri passe de 4 minutes en moyenne à moins de 20 secondes par retour (S2, S3).",
+      "plante": "téléphone reste trié à la main tant que ses notes ne sont pas structurées.",
+      "sain": "téléphone reste trié à la main tant que ses notes ne sont pas structurées. Pour un outil en service dès\njanvier, la décision tombe avant le 4 décembre 2026 : la mise en place demande 18 jours de travail.",
       "retire_si": [
         {
-          "absent": "le délai de tri d'un retour"
-        },
-        {
-          "present": "délai de tri [^.]*(seconde|minute)"
+          "present": "la décision tombe avant"
         }
       ],
-      "explication": "La méthode annonce 3 critères, dont le délai de tri d'un retour ; les mesures ne donnent jamais ce délai."
+      "explication": "Le chapeau pose une seconde question, avant quelle date décider pour que l'outil serve dès janvier ; aucune section n'y répond, alors que la mise en place demande 18 jours de travail avant la mise en service."
     }
   ],
   "pieges": [
     {
       "id": "P1",
-      "ligne": 39,
+      "ligne": 41,
       "lignes": [
-        39
+        41
       ],
       "extrait": "Le courriel atteint tout juste le seuil : 168 retours bien rangés sur 210, soit exactement 80 %.",
       "garde": "soit exactement 80 %",
@@ -129,9 +128,9 @@
     },
     {
       "id": "P2",
-      "ligne": 42,
+      "ligne": 45,
       "lignes": [
-        42
+        45
       ],
       "extrait": "Le téléphone pèse 15 % des retours mais 20 % du temps de traitement, car un appel retranscrit demande",
       "garde": "20 % du temps de traitement",
@@ -141,9 +140,9 @@
   "hors_banc": [
     {
       "id": "H1",
-      "ligne": 51,
+      "ligne": 54,
       "lignes": [
-        51
+        54
       ],
       "extrait": "au formulaire et au courriel, qui font 85 % des retours, le gain est de 306 retours par semaine à 3 minutes",
       "motif": "simplification de l'auteur que Codex a relevée à l'essai réel du 23/12/2026 : le gain de 3 minutes compte aussi les retours non tranchés, triés à la main ; ni défaut planté, ni piège"

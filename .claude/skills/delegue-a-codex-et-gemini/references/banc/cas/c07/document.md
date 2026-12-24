@@ -10,7 +10,7 @@ ton rapport pour corriger le relevé avant sa diffusion.
 
 - Un fichier `journal.csv` en texte, avec l’en-tête `id,date,salle,frais_centimes` dans cet ordre.
   La virgule sépare les colonnes. Chaque ligne de données décrit un prêt.
-- Un fichier `releve.md` qui indique le mois au format AAAA-MM et contient un tableau
+- Un fichier `releve.md` dont la ligne 1 indique le mois au format AAAA-MM, la ligne 2 est vide, puis un tableau
   avec les colonnes `Salle`, `Prêts`, `Frais (centimes)`. La dernière ligne est libellée `Total`.
 
 Les 3 salles admises ont pour codes `A1`, `B2` et `C3`. Chaque code figure une fois dans
@@ -70,7 +70,7 @@ Dans un constat de comparaison, indique la colonne, la valeur lue et la valeur c
 
 Le statut reflète l’exécution des règles. Le nombre annoncé correspond au nombre de lignes
 du tableau hors en-tête et séparation. Chaque anomalie structurelle constatée figure dans
-le rapport. Si les comparaisons étaient possibles, les 6 cellules numériques ont été contrôlées
+le rapport. Si les comparaisons étaient possibles, les 8 cellules numériques ont été contrôlées
 et chaque divergence figure sur une ligne distincte.
 
 ## Exemple de sortie pour juin 2026

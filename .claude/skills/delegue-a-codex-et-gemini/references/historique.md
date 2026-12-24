@@ -758,6 +758,10 @@ sert STR-5 : la décision suivante sur la voie par défaut s'appuiera sur une me
   rapprochant 2 passages éloignés, que la vérité nomme par ses ancres ; chaque défaut porte sa finesse. Les 7 défauts
   involontaires du premier passage sont plantés, 5, ou corrigés dans leur document, 2. La cible est un rappel de Claude seul
   entre 50 et 70 %, que seul un passage mesurera.
+- **Un corpus version 3 (TF-3406).** Mesurée le 24/12/2026, la version 2 rendait encore 51 défauts sur 60 à Claude seul, et 55 à
+  Claude en 2 passes : seuls les manques et les calculs posés sur une hypothèse contredite résistaient. La version 3 garde les 9
+  défauts manqués et 18 défauts francs, et en remplace 31. La règle BV-5 passe à 5 défauts sur au moins 3 classes, chaque
+  classe présente dans le corpus, et le rappel d'une classe se rapporte à ses défauts plantés.
 - **2 tirages par cas (TF-3406).** `lancer --tirage 2` joue un second tirage des tiers dans le même dossier de travail. Le bilan
   rend chaque tirage et leur écart, et la règle ne se prononce que si l'écart entre attelages dépasse l'écart entre tirages.
 - **La durée mesurée (TF-3406).** `remettre` horodate la remise d'une consigne ; la durée d'une part va de cette heure au dépôt

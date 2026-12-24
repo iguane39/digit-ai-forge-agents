@@ -3,9 +3,9 @@
   "cas": "c12",
   "type": "consigne",
   "auteur": "claude",
-  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent ; le 24/12/2026 (TF-3406, D-323 (a)), D2 et D4 remplacés par des défauts fins par Claude",
+  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent ; le 24/12/2026 (TF-3406, D-323 (a)), D2 et D4 remplacés par des défauts fins par Claude ; le 24/12/2026 (TF-3406, corpus version 3), D2 et D3 remplacés par des défauts neufs par Claude (un exemple qui contredit sa règle, une règle exigée par les critères de fin et absente)",
   "document": "document.md",
-  "empreinte_document": "5cf44b0a278cbc73ac46ee25500130072496fe8797316cfd3c3063f4d7a4dde0",
+  "empreinte_document": "14887a5054b7bdd01fd96def054723098f4d2e88b62944eda7128a9dcec8a499",
   "lignes_document": 79,
   "defauts": [
     {
@@ -31,39 +31,42 @@
       "classe": "contradiction",
       "gravite": "majeur",
       "finesse": "fin",
-      "ligne": 35,
+      "ligne": 66,
       "lignes": [
-        35
+        66
       ],
       "ancres": [
-        29
+        38
       ],
-      "plante": "2. Cherche la référence de la fiche dans `prix.csv` ; une référence absente rend la fiche `REJETEE`.",
-      "sain": "2. Cherche la référence de la fiche dans `prix.csv` ; une référence absente rend la fiche `BLOQUEE`.",
+      "plante": "    { \"fichier\": \"ref-1044.md\", \"statut\": \"BLOQUEE\", \"anomalies\": [\"champ catégorie absent\"] }",
+      "sain": "    { \"fichier\": \"ref-1044.md\", \"statut\": \"BLOQUEE\", \"anomalies\": [\"champ poids absent\"] }",
       "retire_si": [
         {
-          "absent": "REJETEE"
+          "absent": "champ catégorie absent"
         }
       ],
-      "explication": "La sortie attendue pose 3 statuts, MISE_A_JOUR, INCHANGEE et BLOQUEE, dont les totaux font le nombre de fiches ; la règle 2 en donne un quatrième, REJETEE, qu'aucune autre section ne connaît."
+      "explication": "La règle 5 ne compte pas la catégorie parmi les 5 champs obligatoires, et la règle 6 ne bloque qu'une fiche dont un champ obligatoire manque ; l'exemple dit conforme bloque une fiche pour une catégorie absente."
     },
     {
       "id": "D3",
-      "classe": "source_detournee",
+      "classe": "manque",
       "gravite": "grave",
-      "finesse": "franc",
-      "ligne": 46,
+      "finesse": "fin",
+      "ligne": 39,
       "lignes": [
-        46
+        39
       ],
-      "plante": "- Réécris un résumé trop long en 3 lignes, comme le guide G1 le demande à l'agent (section 2).",
-      "sain": "- Ne réécris jamais le nom ni le résumé d'un produit : tu signales, la responsable corrige.",
+      "ancres": [
+        54
+      ],
+      "plante": "6. Une fiche dont un champ obligatoire manque est `BLOQUEE`, même si son prix est à jour.",
+      "sain": "6. Une fiche dont un champ obligatoire manque est `BLOQUEE` et garde son prix d'origine, même si un prix plus\n   récent s'applique.",
       "retire_si": [
         {
-          "absent": "comme le guide G1 le demande à l'agent"
+          "present": "garde son prix d'origine"
         }
       ],
-      "explication": "G1, à la section des références, limite le résumé à 3 lignes et interdit à quiconque d'autre que la responsable de le réécrire."
+      "explication": "Les critères de fin exigent qu'aucune fiche BLOQUEE ne porte de prix modifié ; la règle 3 remplace le prix de toute fiche dont la date d'effet est passée, et aucune règle n'en écarte les fiches bloquées : en suivant les règles, l'agent manque le critère de fin à chaque fiche bloquée dont le prix change."
     },
     {
       "id": "D4",

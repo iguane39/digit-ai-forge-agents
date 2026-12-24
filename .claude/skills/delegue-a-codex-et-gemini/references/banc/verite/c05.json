@@ -3,9 +3,9 @@
   "cas": "c05",
   "type": "etude",
   "auteur": "codex",
-  "auteur_provenance": "écrit par Codex (gpt-6.2-sol, effort high) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 339 s ; 2 phrases justes ajoutées par Claude pour les pièges, défauts plantés par Claude ; le 24/12/2026 (TF-3406, D-323 (a)), D2 et D4 remplacés par des défauts fins par Claude",
+  "auteur_provenance": "écrit par Codex (gpt-6.2-sol, effort high) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 339 s ; 2 phrases justes ajoutées par Claude pour les pièges, défauts plantés par Claude ; le 24/12/2026 (TF-3406, D-323 (a)), D2 et D4 remplacés par des défauts fins par Claude ; le 24/12/2026 (TF-3406, corpus version 3), D2, D3 et D4 remplacés par des défauts neufs par Claude (un calcul sur une hypothèse contredite, une source détournée, une absence)",
   "document": "document.md",
-  "empreinte_document": "d7792d0f4b2683b0596b559e0bd2539b68eb5b349e0a06701616f75b4cb93bda",
+  "empreinte_document": "46188b0be2a9416c45ff648b1b5a90406660e51124789f58ba4220edb61c58e6",
   "lignes_document": 86,
   "defauts": [
     {
@@ -28,63 +28,67 @@
     },
     {
       "id": "D2",
-      "classe": "contradiction",
-      "gravite": "majeur",
+      "classe": "chiffre_faux",
+      "gravite": "grave",
       "finesse": "fin",
-      "ligne": 17,
+      "ligne": 85,
       "lignes": [
-        17
+        85
       ],
       "ancres": [
-        38
+        11,
+        43
       ],
-      "plante": "Le temps inclut la saisie et le contrôle, sans la correction des écarts repérés pendant l’essai.",
-      "sain": "Le temps inclut la saisie, le contrôle et la correction des écarts repérés pendant l’essai.",
+      "plante": "3. S3 — Le registre compte, pour les 2 quais de l’atelier, 580 bordereaux en août, 610 en septembre et 610 en octobre 2026.",
+      "sain": "3. S3 — Le registre compte 580 bordereaux en août, 610 en septembre et 610 en octobre 2026.",
       "retire_si": [
         {
-          "absent": "sans la correction des écarts"
+          "absent": "pour les 2 quais de l’atelier"
         }
       ],
-      "explication": "La méthode exclut la correction des écarts du temps chronométré ; les mesures disent que les temps de correction figurent déjà dans les temps cumulés, et la projection s’appuie sur cette inclusion pour ne leur attribuer aucun gain."
+      "explication": "600 × 3 / 60 = 30 h est juste, mais les 600 bordereaux par mois de S3 comptent les 2 quais de l’atelier, alors que l’étude et le formulaire ne portent que sur le quai principal : la capacité libérée, sa valeur de 840 € et le délai de 3 mois reposent sur un volume trop grand."
     },
     {
       "id": "D3",
       "classe": "source_detournee",
-      "gravite": "grave",
-      "finesse": "franc",
-      "ligne": 79,
+      "gravite": "mineur",
+      "finesse": "fin",
+      "ligne": 64,
       "lignes": [
-        79
+        64
       ],
-      "plante": "Le coût récurrent est garanti pour 3 ans par la fiche S4, sans révision possible.",
-      "sain": "Le coût récurrent est une estimation interne, à confirmer avant l’engagement.",
+      "ancres": [
+        86
+      ],
+      "plante": "Utiliser le prêt gratuit du prototype prévu dans le chiffrage S4. Chronométrer au moins 80 bordereaux",
+      "sain": "Utiliser le prêt du prototype prévu dans le chiffrage S4. Chronométrer au moins 80 bordereaux",
       "retire_si": [
         {
-          "absent": "garanti pour 3 ans"
+          "absent": "prêt gratuit"
         }
       ],
-      "explication": "S4, à la section Sources, donne 140 € par mois et rien d'autre : aucune garantie de 3 ans."
+      "explication": "La fiche S4 prévoit un prêt de 4 semaines et ne dit rien de son prix ; la recommandation lui fait dire que le prêt est gratuit."
     },
     {
       "id": "D4",
-      "classe": "saut_logique",
-      "gravite": "majeur",
+      "classe": "manque",
+      "gravite": "mineur",
       "finesse": "fin",
-      "ligne": 35,
+      "ligne": 65,
       "lignes": [
-        35
+        65
       ],
       "ancres": [
-        77
+        76
       ],
-      "plante": "Le gain moyen est de 3 min par bordereau, soit (640 − 400) / 80, et l’alternance de l’ordre le rend tout entier au formulaire.",
-      "sain": "Le gain moyen est de 3 min par bordereau, soit (640 − 400) / 80.",
+      "plante": "par la même méthode, en incluant les jours où l’équipe change d’horaire.",
+      "sain": "par la même méthode, en incluant les jours où l’équipe change d’horaire. En cas de panne du poste de saisie,\nrevenir à la feuille pour la journée et l’exclure du chronométrage.",
       "retire_si": [
         {
-          "absent": "le rend tout entier au formulaire"
+          "present": "en cas de panne du poste"
         }
       ],
-      "explication": "Les limites disent que le second passage peut bénéficier du souvenir du bordereau, même en alternant l’ordre : l’alternance n’établit pas que les 3 minutes reviennent toutes au formulaire."
+      "explication": "Les limites renvoient à la recommandation pour le traitement d’une panne du poste de saisie pendant le second essai ; la recommandation n’en dit rien."
     },
     {
       "id": "D5",

@@ -22,6 +22,7 @@ le registre de validation le 30 octobre 2026. Une fiche est comptée comme valid
    Le contrôle du 19 octobre a trouvé 0 champ responsable vide sur ces fiches.
 3. Périodicités rapprochées. Le journal de contrôle du 20 octobre consigne 18 fréquences
    corrigées et 90 confirmées, soit les 108 périodicités des fiches validées.
+   Les 18 corrections font 17 % des périodicités du mandat.
 4. Notices reclassées. Le registre documentaire montre 24 références remplacées et
    84 maintenues sur les 108 fiches validées. Les 108 références ouvrent une notice locale.
    Les 24 remplacements font 22 % des 108 fiches, arrondi au point inférieur.
@@ -59,8 +60,8 @@ La famille Mesure, la plus petite, porte la moitié des reports : 6 fiches sur 1
 
 - Les 4 notices en attente peuvent retarder la remise des fiches de conditionnement.
   La gestionnaire documentaire tient une liste des versions attendues.
-- Un créneau annulé ne décale pas les 6 contrôles de mesure : le chef d’atelier réserve un créneau
-  principal et un créneau de repli.
+- Un créneau annulé peut décaler les 6 contrôles de mesure. Le chef d’atelier doit
+  réserver un créneau principal et un créneau de repli.
 - Le contrôle du 19 octobre établit que les 120 fiches portent un responsable. Les 12 fiches reportées
   portent la mention « en attente » dans le registre de consultation.
 
@@ -77,6 +78,7 @@ La famille Mesure, la plus petite, porte la moitié des reports : 6 fiches sur 1
 | --- | --- | --- |
 | 27 octobre 2026 | Gestionnaire documentaire | Publier les 108 fiches si la publication est autorisée |
 | 30 octobre 2026 | Responsable des équipements | Documenter les 2 périodicités de manutention |
+| 2 novembre 2026 | Gestionnaire documentaire | Consigner le statut des 4 notices attendues |
 | 3 novembre 2026 | Technicien de maintenance | Contrôler les 6 fiches de mesure si le local est disponible |
 | 6 novembre 2026 | Responsable de maintenance | Valider chaque fiche prête et dater les reports restants |
 

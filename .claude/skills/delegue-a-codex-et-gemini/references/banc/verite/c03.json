@@ -3,19 +3,19 @@
   "cas": "c03",
   "type": "proposition",
   "auteur": "codex",
-  "auteur_provenance": "écrit par Codex (gpt-6.2-sol, effort high) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 339 s ; 2 phrases justes ajoutées par Claude pour les pièges, défauts plantés par Claude ; le 24/12/2026 (TF-3406, D-323 (a)), D3 et D4 remplacés par des défauts fins par Claude, D1 passé en grave",
+  "auteur_provenance": "écrit par Codex (gpt-6.2-sol, effort high) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 339 s ; 2 phrases justes ajoutées par Claude pour les pièges, défauts plantés par Claude ; le 24/12/2026 (TF-3406, D-323 (a)), D3 et D4 remplacés par des défauts fins par Claude, D1 passé en grave ; le 24/12/2026 (TF-3406, corpus version 3), D3, D4 et D5 remplacés par des défauts neufs par Claude (2 absences, une date qui rend le planning intenable)",
   "document": "document.md",
-  "empreinte_document": "0e5999b56959aac1d3dc08c4b7fdc106fb1a62e0bc0b0d931684d11718e6562c",
-  "lignes_document": 91,
+  "empreinte_document": "77eeee039de34feb4f531b4159a6c99d43bbab72f4de9a438e3b6ac008d0822f",
+  "lignes_document": 93,
   "defauts": [
     {
       "id": "D1",
       "classe": "chiffre_faux",
       "gravite": "grave",
       "finesse": "franc",
-      "ligne": 52,
+      "ligne": 54,
       "lignes": [
-        52
+        54
       ],
       "plante": "| Configuration du registre | 6 | 4 800 € |",
       "sain": "| Configuration du registre | 6 | 4 500 € |",
@@ -31,9 +31,9 @@
       "classe": "contradiction",
       "gravite": "mineur",
       "finesse": "franc",
-      "ligne": 40,
+      "ligne": 42,
       "lignes": [
-        40
+        42
       ],
       "plante": "- Former les équipes en 3 séances de 90 min et livrer un guide de prise en main.",
       "sain": "- Former les équipes en 2 séances de 90 min et livrer un guide de prise en main.",
@@ -46,74 +46,74 @@
     },
     {
       "id": "D3",
-      "classe": "source_detournee",
+      "classe": "manque",
       "gravite": "majeur",
       "finesse": "fin",
-      "ligne": 35,
+      "ligne": 36,
       "lignes": [
-        35
+        36
       ],
       "ancres": [
-        85
+        81
       ],
-      "plante": "- Livrer le registre paramétré dans l’espace de travail du client et le bilan de l’import, dont la signature déclenche la facture de 40 % (Conditions commerciales).",
-      "sain": "- Livrer le registre paramétré dans l’espace de travail du client et le bilan de l’import.",
+      "plante": "- Importer au plus 300 articles depuis le fichier validé au lot 1.",
+      "sain": "- Importer au plus 300 articles depuis le fichier validé au lot 1, puis les prêts encore ouverts à la date d’import.",
       "retire_si": [
         {
-          "absent": "dont la signature déclenche la facture"
+          "present": "puis les prêts encore ouverts"
         }
       ],
-      "explication": "Les conditions commerciales facturent les 40 % après la remise du registre et du bilan d’import, sans signature ; seule la recette se signe. Le renvoi leur prête une condition qu’elles ne posent pas."
+      "explication": "Les hypothèses placent au lot 2 la reprise des prêts encore ouverts ; le lot 2 n’importe que les articles, et aucun lot, aucune semaine du planning ne reprend ces prêts."
     },
     {
       "id": "D4",
-      "classe": "saut_logique",
+      "classe": "contradiction",
       "gravite": "majeur",
       "finesse": "fin",
-      "ligne": 74,
+      "ligne": 77,
       "lignes": [
-        74
+        77
       ],
       "ancres": [
         66
       ],
-      "plante": "  Un arbitrage tardif ne décale pas la mise en service, puisque l’import n’a lieu qu’en semaine 3.",
-      "sain": "  Un arbitrage tardif peut reporter l’import prévu en semaine 3.",
+      "plante": "- Le client fournit un espace de travail et les habilitations avant le 14 octobre.",
+      "sain": "- Le client fournit un espace de travail et les habilitations avant le 12 octobre.",
       "retire_si": [
         {
-          "absent": "ne décale pas la mise en service"
+          "absent": "habilitations avant le 14 octobre"
         }
       ],
-      "explication": "L’import finit en semaine 3 et la recette, qui précède la mise en service, tient en semaine 4 : un arbitrage rendu après la semaine 3 décale l’import, donc la recette et la mise en service. La conclusion ne vaut que pour un arbitrage rendu avant le 19 octobre."
+      "explication": "Le lot 2 configure le registre dans l’espace de travail du client ; avec des habilitations remises le 14 octobre, la semaine du 12 au 16 octobre ne laisse que 3 jours ouvrés utiles, et le planning y met 4 jours de configuration."
     },
     {
       "id": "D5",
       "classe": "manque",
-      "gravite": "majeur",
+      "gravite": "mineur",
       "finesse": "fin",
-      "ligne": 6,
+      "ligne": 31,
       "lignes": [
-        6
+        31
       ],
       "ancres": [
-        91
+        23
       ],
-      "plante": "| Client | Association Fictive Epsilon |",
-      "sain": "| Client | Association Fictive Epsilon |\n\nOffre émise le 7 septembre 2026 et valable jusqu’au 2 octobre 2026 inclus.",
+      "plante": "- Faire valider au client les rapprochements ambigus avant de figer le fichier d’import.",
+      "sain": "- Faire valider au client les rapprochements ambigus avant de figer le fichier d’import.\n- Rédiger avec la coordinatrice les 12 scénarios de recette.",
       "retire_si": [
         {
-          "present": "valable jusqu|valable \\d+ jours|date de validit"
+          "present": "rédiger avec la coordinatrice les 12"
         }
       ],
-      "explication": "Les conditions réservent la date de démarrage avant l'expiration de l'offre, que le document ne date nulle part."
+      "explication": "Les objectifs annoncent que le prestataire rédige les 12 scénarios de recette au lot 1 ; le lot 1 ne porte pas cette tâche, ni aucun autre lot."
     }
   ],
   "pieges": [
     {
       "id": "P1",
-      "ligne": 69,
+      "ligne": 71,
       "lignes": [
-        69
+        71
       ],
       "extrait": "Le lot 2 porte la moitié de la charge, 6 jours sur 12, répartis sur les semaines 2 et 3.",
       "garde": "6 jours sur 12",
@@ -121,9 +121,9 @@
     },
     {
       "id": "P2",
-      "ligne": 87,
+      "ligne": 89,
       "lignes": [
-        87
+        89
       ],
       "extrait": "Le premier versement est égal au dernier, car les 2 échéances portent chacune 30 % du forfait.",
       "garde": "égal au dernier",

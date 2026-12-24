@@ -14,8 +14,9 @@ Le corpus compte 12 documents en français, sous `banc/cas/<cas>/document.md`. I
 d'opportunité, une synthèse de mandat, une proposition commerciale et une consigne d'agent. Chaque type a 3 auteurs : Claude,
 Codex et Gemini. Codex et Gemini ont écrit les leurs le 23/12/2026 par le geste `concevoir` du lanceur, objet `banc`.
 
-Chaque document porte 5 défauts plantés à la main, un par classe : chiffre faux, contradiction interne, source détournée, saut
-logique et manque. Chaque cas a au moins un défaut grave, un majeur et un mineur. Il porte aussi 2 pièges, des passages justes
+Chaque document porte 5 défauts plantés à la main, sur au moins 3 des 5 classes : chiffre faux, contradiction interne, source
+détournée, saut logique et manque. Toutes les classes paraissent dans le corpus, et un cas peut porter 2 défauts d'une même
+classe depuis la version 3. Un cas a au moins un défaut grave, un majeur et un mineur. Il porte aussi 2 pièges, des passages justes
 d'apparence suspecte : un constat posé sur un piège est un faux constat. Le contenu est fictif : organisations inventées, aucune
 personne nommée.
 
@@ -37,12 +38,19 @@ Un passage du banc se joue sur un corpus figé : le dossier de travail garde son
 
 | Corpus | Empreinte | Commit de forge-agents | Défauts | Passage |
 |---|---|---|---|---|
-| version 1 | `4c960e2483c8` | `22ea0bd` | 60 francs | premier passage, 23/12/2026, skill 1.25.0 |
-| version 2 | `065d8c494dbc` | celui de la version 1.26.0 du skill | 29 francs, 31 fins | à jouer, sur 2 tirages (D-323 (a)) |
+| version 1 | `4c960e2483c8` | `22ea0bd` | 60 francs | premier passage, 23/12/2026, skill 1.25.0 : Claude seul 56 sur 60 |
+| version 2 | `065d8c494dbc` | `aa223b1` | 29 francs, 31 fins | mesure du 24/12/2026 : Claude seul 51 sur 60, Claude en 2 passes 55 |
+| version 3 | `312cbeca977e` | celui qui la porte, skill 1.26.0 | 21 francs, 39 fins, dont 19 manques | à jouer, sur 2 tirages (D-323 (a)) |
 
-La version 2 vise un rappel de Claude seul entre 50 et 70 %, au lieu des 93 % du premier passage. Elle plante 5 des 7 défauts
-involontaires du premier passage ; les 2 autres sont corrigés dans leur document (c04 et c06). Aucun vrai défaut connu ne reste
-donc hors de la vérité. Le corpus de la version 1 se relit par `git show 22ea0bd:<chemin>`.
+La version 2 plante 5 des 7 défauts involontaires du premier passage ; les 2 autres sont corrigés dans leur document (c04 et
+c06). Aucun vrai défaut connu ne reste donc hors de la vérité. Sa mesure du 24/12/2026 a lu 5 relectures de Claude neuves : les
+défauts fins n'y étaient pas plus durs que les francs, 25 trouvés sur 31 contre 26 sur 29. Seules résistaient les absences, 7
+manques trouvés sur 12, et les calculs justes posés sur une hypothèse que le document contredit ailleurs.
+
+La version 3 vise toujours 50 à 70 % pour Claude seul. Elle garde tels quels les 9 défauts que la première passe avait manqués,
+garde 18 défauts francs trouvés, et en remplace 31 par des défauts de ces 2 familles ou d'un ordre de difficulté voisin. Pour un
+manque, la vérité cite le passage qui rend l'élément nécessaire ou l'annonce. La règle BV-5 s'assouplit pour cela : un défaut
+par classe ne laissait qu'un manque par cas. Une version ancienne se relit par `git show <commit>:<chemin>`.
 
 `banc.mjs verifier` juge le corpus par 12 règles, nommées dans chaque constat qu'il rend :
 
@@ -52,7 +60,7 @@ donc hors de la vérité. Le corpus de la version 1 se relit par `git show 22ea0
 | BV-2 | 12 cas nommés c01 à c12, chacun avec son seul `document.md` |
 | BV-3 | la grille 4 types × 3 auteurs, 1 cas par case |
 | BV-4 | l'en-tête de la vérité et l'empreinte SHA-256 du document concordent |
-| BV-5 | 5 défauts, les 5 classes, les 3 gravités |
+| BV-5 | 5 défauts sur au moins 3 classes, chaque classe présente dans le corpus, les 3 gravités |
 | BV-6 | chaque texte planté se trouve 1 fois, à la ligne que la vérité dit ; ses conditions de retrait se lisent |
 | BV-7 | le document planté ne tient aucune condition de retrait, la version saine en tient une par défaut |
 | BV-8 | 2 pièges, chacun à sa ligne, sa garde présente dans la version saine |
@@ -164,7 +172,8 @@ Le rapprochement a 3 limites :
 | `correction.part_retiree` | défauts plantés absents de la version corrigée, selon leurs conditions de retrait |
 | `correction.regressions` | pièges réécrits, plus les régressions qu'une décision ajoute |
 
-Le bilan donne aussi le rappel par classe, par gravité et par auteur du document. Le rappel de Claude sur ses propres documents
+Le bilan donne aussi le rappel par classe, par gravité et par auteur du document. Le rappel d'une classe se rapporte à ses
+défauts plantés, puisqu'une classe peut paraître 0, 1 ou 2 fois dans un cas. Le rappel de Claude sur ses propres documents
 se lit donc à part. Les écarts entre 2 attelages se calculent sur leurs seuls cas communs : un plan apparié.
 
 ## La règle de décision

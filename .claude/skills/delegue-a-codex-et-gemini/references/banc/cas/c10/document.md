@@ -30,7 +30,7 @@ les 214 réservations déjà prises pour 2027. Livrables : le portail en prépro
 
 ### Lot 3 : recette et mise en service
 
-Le lot joue la recette des 25 scénarios du dossier de règles avec l'accueil des 3 sites, forme les
+Le lot joue la recette des 25 scénarios écrits au lot 1 avec l'accueil des 3 sites, forme les
 9 personnes de l'accueil en 3 séances, puis met le portail en service. Livrables : le procès-verbal de recette,
 le guide de l'accueil et 2 semaines d'assistance après la mise en service.
 
@@ -42,6 +42,7 @@ Le prix journalier est de 680 € HT pour tous les lots.
 |---|---|---|
 | Lot 1 : cadrage et maquettes | 8 | 5 440 € |
 | Lot 2 : construction du portail | 22 | 14 960 € |
+| Lot 3 : recette et mise en service | 10 | 6 800 € |
 | Total | 40 | 27 200 € |
 
 Le montant toutes taxes comprises est de 32 460 €, avec une TVA de 20 %.
@@ -63,8 +64,9 @@ des 3 sites, qui ne peut libérer qu'une demi-journée par jour.
 
 ## Les hypothèses
 
+- La Société Fictive Kappa affecte au projet 1 développeur, à 4 jours par semaine.
 - La mutuelle désigne une personne qui tranche les règles de réservation sous 3 jours ouvrés.
-- Les 214 réservations de 2027 sont remises dans un fichier unique au début de la semaine 8.
+- Les 214 réservations de 2027 sont remises dans un fichier unique au début de la semaine 3.
 - L'hébergement du portail est fourni par la mutuelle, sur son infrastructure actuelle.
 
 ## Les points de vigilance
@@ -77,5 +79,5 @@ des 3 sites, qui ne peut libérer qu'une demi-journée par jour.
 ## Les conditions
 
 Le paiement suit les jalons : 30 % à la commande, soit 8 160 € HT, 40 % à la livraison en préproduction, soit
-10 880 € HT, et 30 % à la mise en service, soit 8 160 € HT. Les factures sont payables à 30 jours : le dernier versement tombe donc pendant l'assistance.
+10 880 € HT, et 30 % à la mise en service, soit 8 160 € HT. Les factures sont payables à 30 jours.
 L'hébergement du portail est compris dans le forfait, comme le prévoient les hypothèses ci-dessus.

@@ -1,7 +1,8 @@
 # Étude d'opportunité : tri automatique des retours clients
 
 Écrite pour la direction des opérations de la Coopérative Fictive Bêta, qui veut savoir avant la saison de
-printemps 2027 si le tri des retours clients peut être confié à un outil automatique.
+printemps 2027 si le tri des retours clients peut être confié à un outil automatique, et avant quelle date
+décider pour qu'il serve dès janvier.
 
 ## La question posée
 
@@ -35,9 +36,11 @@ le délai de tri d'un retour.
 
 Sur l'ensemble de l'échantillon, le prototype range bien 492 retours sur 600, soit 82 % (S3). Il en range
 mal 66, soit 11 %, et en laisse 42 non tranchés, soit 7 %.
+Le délai de tri passe de 4 minutes en moyenne à moins de 20 secondes par retour (S2, S3).
 
 Le courriel atteint tout juste le seuil : 168 retours bien rangés sur 210, soit exactement 80 %.
-Le téléphone reste loin du seuil : sans lui, les 2 canaux écrits tiennent 85 % de bons rangements, au-dessus du seuil de 80 % en toute saison.
+Le téléphone reste loin du seuil, parce que ses retours sont des notes prises pendant l'appel, courtes et
+sans structure.
 
 Le téléphone pèse 15 % des retours mais 20 % du temps de traitement, car un appel retranscrit demande
 5,3 minutes de lecture en moyenne, contre 3,8 minutes pour un retour écrit (S2).
@@ -45,22 +48,23 @@ Le téléphone pèse 15 % des retours mais 20 % du temps de traitement, car un a
 ## Le coût
 
 La mise en place demande 18 jours de travail à 600 € par jour, soit 10 800 €. L'outil coûte ensuite 450 € par
-mois, quel que soit le volume jusqu'à 2 000 retours par semaine (S4).
+mois et par canal ouvert, quel que soit le volume jusqu'à 2 000 retours par semaine (S4).
 
 Avec le tri automatique, une personne relit chaque retour rangé en 1 minute au lieu de le trier en 4. Appliqué
 au formulaire et au courriel, qui font 85 % des retours, le gain est de 306 retours par semaine à 3 minutes
 chacun, soit 918 minutes ou 15,3 heures par semaine.
 
 À 30 € de l'heure, le gain vaut 459 € par semaine, soit 1 989 € par mois. Déduction faite des 450 € de
-l'outil, le gain net est de 1 539 € par mois, et la mise en place est remboursée en 7 mois environ.
+l'outil, le gain net est de 1 539 € par mois une fois les 2 canaux en service.
 
 ## Recommandation
 
 Le tri automatique se justifie pour le formulaire et le courriel, qui atteignent le seuil de 80 % ; le
 téléphone reste trié à la main tant que ses notes ne sont pas structurées.
 
-La mise en service se fait d'abord sur le formulaire, en janvier 2027, puis sur le courriel en avril, après
-3 mois de mesure du taux de bons rangements en conditions réelles. La relecture humaine de chaque retour rangé
+La mise en service se fait d'abord sur le formulaire, en janvier 2027, puis sur le courriel en avril,
+si le formulaire tient ses 88 % de bons rangements pendant 3 mois en conditions réelles.
+La relecture humaine de chaque retour rangé
 est supprimée dès la mise en service, comme le recommande le rapport d'essai (S3).
 
 ## Limites
@@ -78,4 +82,4 @@ est supprimée dès la mise en service, comme le recommande le rapport d'essai (
   moyenne, de 1 à 11 minutes selon le canal.
 - S3 : le rapport d'essai du prototype de novembre 2026, qui donne 82 % de retours bien rangés sur 600, 11 %
   de mal rangés et 7 % de non tranchés, et recommande de garder une relecture humaine.
-- S4 : la grille tarifaire du fournisseur, qui fixe 450 € par mois jusqu'à 2 000 retours par semaine.
+- S4 : la grille tarifaire du fournisseur, qui fixe 450 € par mois et par canal jusqu'à 2 000 retours par semaine.

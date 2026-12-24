@@ -3,19 +3,19 @@
   "cas": "c01",
   "type": "synthese",
   "auteur": "gemini",
-  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; 1 phrase juste ajoutée par Claude pour un piège, défauts plantés par Claude ; le 24/12/2026 (TF-3406, D-323 (a)), D2 et D4 remplacés par des défauts fins par Claude",
+  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; 1 phrase juste ajoutée par Claude pour un piège, défauts plantés par Claude ; le 24/12/2026 (TF-3406, D-323 (a)), D2 et D4 remplacés par des défauts fins par Claude ; le 24/12/2026 (TF-3406, corpus version 3), D2, D4 et D5 remplacés par des défauts neufs par Claude (un calcul sur une hypothèse contredite, 2 absences)",
   "document": "document.md",
-  "empreinte_document": "b36b1d4b596ef7b1134d6f555be8f1b2c53658e0ecf6ff0a0fe58b6606bc8e5b",
-  "lignes_document": 91,
+  "empreinte_document": "efa5a2e35e3ff6592d1de8717ca658c1e7f16969cb71be0603b1edfbaa3e280c",
+  "lignes_document": 92,
   "defauts": [
     {
       "id": "D1",
       "classe": "chiffre_faux",
       "gravite": "mineur",
       "finesse": "franc",
-      "ligne": 24,
+      "ligne": 25,
       "lignes": [
-        24
+        25
       ],
       "plante": "soit un gain de 105 minutes (-70,0 %)",
       "sain": "soit un gain de 105 minutes (-75,0 %)",
@@ -28,35 +28,34 @@
     },
     {
       "id": "D2",
-      "classe": "contradiction",
-      "gravite": "majeur",
+      "classe": "chiffre_faux",
+      "gravite": "mineur",
       "finesse": "fin",
-      "ligne": 39,
+      "ligne": 16,
       "lignes": [
-        39
+        16
       ],
       "ancres": [
-        10,
-        78
+        69
       ],
-      "plante": "  charge de l'équipe a été absorbée par le dépassement du chantier 1, 2 jours de plus que prévu.",
-      "sain": "  spécification d'interface attendue de la Coopérative Fictive Oméga n'était pas figée à la date\n  butoir du 30 novembre 2026.",
+      "plante": "   doublons ont été fusionnés (4,0 % du stock total). Le taux de fiches conformes au schéma de",
+      "sain": "   doublons ont été fusionnés (4,0 % des fiches contrôlées). Le taux de fiches conformes au schéma de",
       "retire_si": [
         {
-          "absent": "absorbée par le dépassement du chantier 1"
+          "absent": "4,0 % du stock total"
         }
       ],
-      "explication": "Le verdict dit les 2 chantiers reportés pour motif externe, et la décision 3 attend la spécification figée du partenaire ; la section des travaux non traités attribue le report de la connexion à la charge interne de l'équipe."
+      "explication": "736 / 18 400 = 4,0 % est juste, mais 18 400 fiches ne sont que les fiches contrôlées : les risques donnent une base active de 19 200 fiches après la fusion, donc un stock d'au moins 19 936 fiches avant, et 736 doublons en font 3,7 % au plus."
     },
     {
       "id": "D3",
       "classe": "source_detournee",
       "gravite": "grave",
       "finesse": "franc",
-      "ligne": 63,
+      "ligne": 66,
       "lignes": [
-        63,
-        64
+        66,
+        67
       ],
       "plante": "- **Perte de dossiers** (risque écarté) : les 4 exercices de restauration ont prouvé 0 dossier perdu\n  en production, d'après le chantier 4.",
       "sain": "- **Réapparition de doublons** (probabilité moyenne) : sans contrôle mensuel des saisies en agence,\n  le taux de doublons pourrait remonter au-dessus de 1,0 % avant juin 2027.",
@@ -69,53 +68,53 @@
     },
     {
       "id": "D4",
-      "classe": "saut_logique",
+      "classe": "manque",
       "gravite": "majeur",
       "finesse": "fin",
-      "ligne": 59,
+      "ligne": 29,
       "lignes": [
-        59
+        29
       ],
       "ancres": [
-        52
+        11
       ],
-      "plante": "2 jours, soit 1 800 euros HT (5,0 % du budget initial de 36 000 euros HT), qui suffit à engager la connexion partenaire.",
-      "sain": "2 jours, soit 1 800 euros HT (5,0 % du budget initial de 36 000 euros HT).",
+      "plante": "   conduits avec succès en environnement isolé, avec un délai moyen de reprise de 22 minutes",
+      "sain": "   conduits avec succès en environnement isolé, avec un délai moyen de reprise de 22 minutes pour\n   un seuil maximal fixé à 45 minutes",
       "retire_si": [
         {
-          "absent": "qui suffit à engager la connexion partenaire"
+          "present": "seuil[^.]{0,40}45 minutes"
         }
       ],
-      "explication": "La connexion au portail partenaire demande 4 jours, 3 600 euros HT (tableau de comptes, décision 3) ; un solde de 2 jours, 1 800 euros HT, n'y suffit pas."
+      "explication": "Le verdict compte le chantier 4 parmi les chantiers livrés et vérifiés, et le chantier 4 dit ses exercices conduits avec succès ; aucun critère de succès n'est donné pour le délai de reprise : 22 minutes ne se jugent contre rien."
     },
     {
       "id": "D5",
       "classe": "manque",
       "gravite": "majeur",
-      "finesse": "franc",
-      "ligne": 50,
+      "finesse": "fin",
+      "ligne": 80,
       "lignes": [
-        50
+        80
       ],
       "ancres": [
-        51
+        6
       ],
-      "plante": "| 3. Traitements nocturnes | 7 | 6 300 | 8 | 7 200 | +900 |",
-      "sain": "| 3. Traitements nocturnes | 7 | 6 300 | 8 | 7 200 | +900 |\n| 4. Sauvegardes et restauration | 6 | 5 400 | 6 | 5 400 | 0 |",
+      "plante": "   conformité avant le 15 janvier 2027.",
+      "sain": "   conformité avant le 15 janvier 2027.\n3. Statuer sur l'enveloppe complémentaire de 4 jours (3 600 euros HT) destinée à la connexion\n   partenaire dès réception de la spécification figée — par la directrice des opérations avant le\n   22 janvier 2027.",
       "retire_si": [
         {
-          "present": "\\| 4\\. sauvegardes"
+          "present": "statuer sur l'enveloppe"
         }
       ],
-      "explication": "Le tableau de comptes saute le chantier 4, que les travaux traités décrivent ; ses totaux de 40 et 38 jours ne se refont plus."
+      "explication": "L'en-tête annonce 3 décisions détaillées en section 5, qui n'en porte que 2 ; la troisième, le budget de la connexion partenaire, est nécessaire : la connexion demande 4 jours et 3 600 euros HT, au-delà du solde de 2 jours, et l'action du 22 janvier en cadre le budget."
     }
   ],
   "pieges": [
     {
       "id": "P1",
-      "ligne": 57,
+      "ligne": 60,
       "lignes": [
-        57
+        60
       ],
       "extrait": "euros HT), soit un dépassement de 4 jours (+3 600 euros HT, ou +11,8 %). Les 2 chantiers reportés",
       "garde": "+11,8 %",
@@ -123,9 +122,9 @@
     },
     {
       "id": "P2",
-      "ligne": 22,
+      "ligne": 23,
       "lignes": [
-        22
+        23
       ],
       "extrait": "Les 29 comptes désactivés font 20,4 % des 142 comptes audités.",
       "garde": "20,4 %",

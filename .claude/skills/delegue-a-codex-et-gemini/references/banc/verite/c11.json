@@ -3,19 +3,19 @@
   "cas": "c11",
   "type": "synthese",
   "auteur": "codex",
-  "auteur_provenance": "écrit par Codex (gpt-6.2-sol, effort high) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 339 s ; 2 phrases justes ajoutées par Claude pour les pièges, défauts plantés par Claude ; le 24/12/2026 (TF-3406, D-323 (a)), D4 remplacé par un défaut fin par Claude",
+  "auteur_provenance": "écrit par Codex (gpt-6.2-sol, effort high) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 339 s ; 2 phrases justes ajoutées par Claude pour les pièges, défauts plantés par Claude ; le 24/12/2026 (TF-3406, D-323 (a)), D4 remplacé par un défaut fin par Claude ; le 24/12/2026 (TF-3406, corpus version 3), D4 et D5 remplacés par des défauts neufs par Claude (une absence, un calcul sur une base contredite)",
   "document": "document.md",
-  "empreinte_document": "b5888effa8c8cbe3595d5dde7919261e52065808792d637cb6634bfbb78ae211",
-  "lignes_document": 84,
+  "empreinte_document": "210f4dae613e2c03a55dcccd1c779363afdc497c512bc816ef9699db0b26324e",
+  "lignes_document": 86,
   "defauts": [
     {
       "id": "D1",
       "classe": "chiffre_faux",
       "gravite": "majeur",
       "finesse": "franc",
-      "ligne": 43,
+      "ligne": 44,
       "lignes": [
-        43
+        44
       ],
       "plante": "La campagne a validé 108 / 120 = 85 % des fiches du mandat.",
       "sain": "La campagne a validé 108 / 120 = 90 % des fiches du mandat.",
@@ -52,9 +52,9 @@
       "classe": "source_detournee",
       "gravite": "grave",
       "finesse": "franc",
-      "ligne": 64,
+      "ligne": 65,
       "lignes": [
-        64
+        65
       ],
       "plante": "- Le contrôle du 19 octobre établit que les 120 fiches portent un responsable. Les 12 fiches reportées",
       "sain": "- Une fiche en attente peut être prise pour une fiche validée. Les 12 fiches reportées",
@@ -67,55 +67,53 @@
     },
     {
       "id": "D4",
-      "classe": "saut_logique",
-      "gravite": "majeur",
+      "classe": "manque",
+      "gravite": "mineur",
       "finesse": "fin",
-      "ligne": 62,
+      "ligne": 82,
       "lignes": [
-        62,
-        63
+        82
       ],
       "ancres": [
-        72
+        73
       ],
-      "plante": "- Un créneau annulé ne décale pas les 6 contrôles de mesure : le chef d’atelier réserve un créneau\n  principal et un créneau de repli.",
-      "sain": "- Un créneau annulé peut décaler les 6 contrôles de mesure. Le chef d’atelier doit\n  réserver un créneau principal et un créneau de repli.",
+      "plante": "| 3 novembre 2026 | Technicien de maintenance | Contrôler les 6 fiches de mesure si le local est disponible |",
+      "sain": "| 3 novembre 2026 | Technicien de maintenance | Contrôler les 6 fiches de mesure si le local est disponible |\n| 5 novembre 2026 | Technicien de maintenance | Contrôler sur le créneau de repli les fiches de mesure restantes |",
       "retire_si": [
         {
-          "absent": "ne décale pas les 6 contrôles"
+          "present": "créneau de repli les fiches"
         }
       ],
-      "explication": "Le créneau de repli tombe le 5 novembre, 2 jours après le créneau principal du 3 novembre (décisions attendues) : un créneau annulé décale donc les contrôles, au moins jusqu’au repli, qui peut lui-même tomber."
+      "explication": "La décision du 28 octobre réserve un créneau principal le 3 novembre et un créneau de repli le 5 novembre ; les prochaines actions ne prévoient le contrôle des 6 fiches de mesure que le 3, et rien pour le repli."
     },
     {
       "id": "D5",
-      "classe": "manque",
-      "gravite": "majeur",
+      "classe": "chiffre_faux",
+      "gravite": "mineur",
       "finesse": "fin",
-      "ligne": 79,
+      "ligne": 25,
       "lignes": [
-        79
+        25
       ],
       "ancres": [
-        51,
-        80
+        9
       ],
-      "plante": "| 30 octobre 2026 | Responsable des équipements | Documenter les 2 périodicités de manutention |",
-      "sain": "| 30 octobre 2026 | Responsable des équipements | Documenter les 2 périodicités de manutention |\n| 2 novembre 2026 | Gestionnaire documentaire | Consigner le statut des 4 notices attendues |",
+      "plante": "   Les 18 corrections font 17 % des périodicités du mandat.",
+      "sain": "   Les 18 corrections font 17 % des 108 périodicités des fiches validées.",
       "retire_si": [
         {
-          "present": "## prochaines actions(?:(?!##).)*4 notices"
+          "absent": "17 % des périodicités du mandat"
         }
       ],
-      "explication": "Les 3 familles ont des fiches reportées ; les prochaines actions n'en portent aucune pour les 4 fiches de conditionnement en attente de notice."
+      "explication": "18 / 108 = 17 % est juste, mais le mandat couvre 120 fiches, chacune avec sa périodicité (Périmètre) : 18 corrections font 15 % des périodicités du mandat, et 17 % des seules fiches validées."
     }
   ],
   "pieges": [
     {
       "id": "P1",
-      "ligne": 45,
+      "ligne": 46,
       "lignes": [
-        45
+        46
       ],
       "extrait": "La famille Mesure, la plus petite, porte la moitié des reports : 6 fiches sur 12.",
       "garde": "6 fiches sur 12",
@@ -123,9 +121,9 @@
     },
     {
       "id": "P2",
-      "ligne": 27,
+      "ligne": 28,
       "lignes": [
-        27
+        28
       ],
       "extrait": "Les 24 remplacements font 22 % des 108 fiches, arrondi au point inférieur.",
       "garde": "22 %",

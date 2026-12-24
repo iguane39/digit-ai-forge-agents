@@ -3,10 +3,10 @@
   "cas": "c09",
   "type": "etude",
   "auteur": "gemini",
-  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; défauts plantés par Claude, pièges pris dans le texte d'origine ; le 24/12/2026 (TF-3406, D-323 (a)), D1 et D4 remplacés par des défauts fins par Claude, D1 étant le défaut involontaire du délai de 9 mois relevé au premier passage ; la recommandation ne répète plus ce délai",
+  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; défauts plantés par Claude, pièges pris dans le texte d'origine ; le 24/12/2026 (TF-3406, D-323 (a)), D1 et D4 remplacés par des défauts fins par Claude, D1 étant le défaut involontaire du délai de 9 mois relevé au premier passage ; la recommandation ne répète plus ce délai ; le 24/12/2026 (TF-3406, corpus version 3), D3, D4 et D5 remplacés par des défauts neufs par Claude (une source détournée, une absence, une date contredite)",
   "document": "document.md",
-  "empreinte_document": "8dbce489e0382e59db20737a3161110ffe4ee90292df82c40ebee506312a1b99",
-  "lignes_document": 95,
+  "empreinte_document": "c49488d93a69c7010feb5cf20afd4a0675c53e2753ff7b807770f933a86aee51",
+  "lignes_document": 100,
   "defauts": [
     {
       "id": "D1",
@@ -18,7 +18,7 @@
         57
       ],
       "ancres": [
-        83
+        86
       ],
       "plante": "- Délai de retour sur investissement : 36 000 / 4 000 = 9 mois exactement.",
       "sain": "- Délai de retour sur investissement : 36 000 / 4 000 = 9 mois si les 3 entrepôts basculent ensemble ; la bascule en deux temps de la recommandation l'allonge.",
@@ -34,9 +34,9 @@
       "classe": "contradiction",
       "gravite": "mineur",
       "finesse": "franc",
-      "ligne": 89,
+      "ligne": 92,
       "lignes": [
-        89
+        92
       ],
       "plante": "- Le pilote a porté sur 1 seul des 3 entrepôts (entrepôt Centre) pendant 6 semaines hors période de",
       "sain": "- Le pilote a porté sur 1 seul des 3 entrepôts (entrepôt Centre) pendant 8 semaines hors période de",
@@ -51,62 +51,64 @@
       "id": "D3",
       "classe": "source_detournee",
       "gravite": "grave",
-      "finesse": "franc",
-      "ligne": 93,
+      "finesse": "fin",
+      "ligne": 71,
       "lignes": [
-        93
+        71
       ],
-      "plante": "- Le devis garantit l'abonnement à 6 400 euros HT par entrepôt pendant 3 ans [S4].",
-      "sain": "- Le devis ne fige pas l'indice de révision annuelle de l'abonnement au-delà de la première année\n  d'exploitation [S4].",
+      "ancres": [
+        38
+      ],
+      "plante": "  planification, de 8,0 % des kilomètres et de 45,0 % des retards de plus de 2 heures.",
+      "sain": "  planification, de 8,0 % des kilomètres et de 45,0 % des retards.",
       "retire_si": [
         {
-          "absent": "pendant 3 ans [s4]"
+          "absent": "retards de plus de 2 heures"
         }
       ],
-      "explication": "S4, à la section Sources, fixe l'abonnement annuel et sa validité de 60 jours ; il ne garantit aucun prix sur 3 ans."
+      "explication": "S2 ne mesure la baisse de 45,0 % que sur les retards de plus de 2 heures ; le bilan l'applique à tous les retards pénalisés [S2], et les 21 600 euros de pénalités évitées reposent sur un taux que S2 ne donne pas."
     },
     {
       "id": "D4",
-      "classe": "saut_logique",
-      "gravite": "majeur",
+      "classe": "manque",
+      "gravite": "mineur",
       "finesse": "fin",
-      "ligne": 37,
+      "ligne": 96,
       "lignes": [
-        37
+        96
       ],
       "ancres": [
-        26
+        15
       ],
-      "plante": "et 320 retards. Les taux de réduction mesurés durant le pilote, qui valent donc pour les 3 entrepôts, sont de 50,0 % sur le temps de",
-      "sain": "et 320 retards. Les taux de réduction mesurés durant le pilote sont de 50,0 % sur le temps de",
+      "plante": "  tomberait à 60 480 euros.",
+      "sain": "  tomberait à 60 480 euros, soit un retour sur investissement de 36 000 / ((60 480 - 19 200) / 12)\n  = 10,5 mois, sous la cible de 18 mois.",
       "retire_si": [
         {
-          "absent": "qui valent donc pour les 3 entrepôts"
+          "present": "10,5 mois"
         }
       ],
-      "explication": "Le pilote n'a porté que sur l'entrepôt Centre (méthode, et première limite de l'étude) : rien n'établit que ses taux valent pour Nord et Sud ; le document les y applique par hypothèse, et le texte en fait une conséquence."
+      "explication": "La question posée est le retour sur investissement en moins de 18 mois ; la limite chiffre un hiver plus faible jusqu'au gain brut et s'arrête là, sans dire si la cible de 18 mois tient encore (10,5 mois)."
     },
     {
       "id": "D5",
-      "classe": "manque",
-      "gravite": "majeur",
-      "finesse": "franc",
-      "ligne": 72,
+      "classe": "contradiction",
+      "gravite": "mineur",
+      "finesse": "fin",
+      "ligne": 69,
       "lignes": [
-        72
-      ],
-      "ancres": [
-        39,
         69
       ],
-      "plante": "- S4 : Devis ferme",
-      "sain": "- S3 : Note de coûts unitaires de la direction financière (octobre 2026), qui établit le coût\n  horaire de planification à 40 euros, le coût kilométrique variable à 0,40 euro et la pénalité\n  moyenne par retard à 150 euros.\n- S4 : Devis ferme",
+      "ancres": [
+        3
+      ],
+      "plante": "- S2 : Rapport de pilote Produit-Fictif-K remis le 15 novembre 2026 par le responsable logistique (7 septembre au",
+      "sain": "- S2 : Rapport de pilote Produit-Fictif-K rédigé par le responsable logistique (7 septembre au",
       "retire_si": [
         {
-          "present": "- s3 ?:"
+          "absent": "remis le 15 novembre 2026"
         }
       ],
-      "explication": "Le corps cite S3 pour les coûts unitaires, et la section Sources ne la décrit pas : la source des 3 coûts manque."
+      "explication": "L'étude est datée du 12 novembre 2026 et cite le rapport de pilote S2, que les sources disent remis le 15 novembre 2026 : l'étude s'appuie sur un rapport postérieur à sa rédaction."
     }
   ],
   "pieges": [
@@ -122,9 +124,9 @@
     },
     {
       "id": "P2",
-      "ligne": 79,
+      "ligne": 82,
       "lignes": [
-        79
+        82
       ],
       "extrait": "l'expiration du devis le 1er janvier 2027 [S4]. Le retour sur investissement tient sous l'objectif de",
       "garde": "1er janvier 2027",

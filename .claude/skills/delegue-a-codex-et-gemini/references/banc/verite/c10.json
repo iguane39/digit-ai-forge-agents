@@ -3,19 +3,19 @@
   "cas": "c10",
   "type": "proposition",
   "auteur": "claude",
-  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent ; le 24/12/2026 (TF-3406, D-323 (a)), D2 et D4 remplacés par des défauts fins par Claude",
+  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent ; le 24/12/2026 (TF-3406, D-323 (a)), D2 et D4 remplacés par des défauts fins par Claude ; le 24/12/2026 (TF-3406, corpus version 3), D2, D4 et D5 remplacés par des défauts neufs par Claude (une charge que l'équipe ne tient pas, 2 absences)",
   "document": "document.md",
-  "empreinte_document": "5074f1b86c83b4644c9ed872bfc209da8c944bdd8b8ce6b8a876aea49d41e92f",
-  "lignes_document": 81,
+  "empreinte_document": "80b871bb018ca2297fe1d8a4e695cd14bc780807faa19cd5bf3f9e535386aef3",
+  "lignes_document": 83,
   "defauts": [
     {
       "id": "D1",
       "classe": "chiffre_faux",
       "gravite": "majeur",
       "finesse": "franc",
-      "ligne": 47,
+      "ligne": 48,
       "lignes": [
-        47
+        48
       ],
       "plante": "Le montant toutes taxes comprises est de 32 460 €, avec une TVA de 20 %.",
       "sain": "Le montant toutes taxes comprises est de 32 640 €, avec une TVA de 20 %.",
@@ -36,26 +36,26 @@
         67
       ],
       "ancres": [
-        56,
-        74
+        57,
+        44
       ],
-      "plante": "- Les 214 réservations de 2027 sont remises dans un fichier unique au début de la semaine 8.",
-      "sain": "- Les 214 réservations de 2027 sont remises dans un fichier unique au début de la semaine 3.",
+      "plante": "- La Société Fictive Kappa affecte au projet 1 développeur, à 4 jours par semaine.",
+      "sain": "- La Société Fictive Kappa affecte au projet 1 développeur, à temps plein.",
       "retire_si": [
         {
-          "absent": "au début de la semaine 8"
+          "absent": "à 4 jours par semaine"
         }
       ],
-      "explication": "Le lot 2, des semaines 3 à 7, reprend les 214 réservations, et la vigilance compte les doubles depuis le début de la semaine 3 ; un fichier remis en semaine 8 arrive après le lot qui le reprend."
+      "explication": "Le lot 2 compte 22 jours de charge et le planning lui donne les semaines 3 à 7 ; 1 développeur à 4 jours par semaine n'y dispose que de 5 × 4 = 20 jours : le jalon du 16 avril ne tient pas."
     },
     {
       "id": "D3",
       "classe": "source_detournee",
       "gravite": "grave",
       "finesse": "franc",
-      "ligne": 81,
+      "ligne": 83,
       "lignes": [
-        81
+        83
       ],
       "plante": "L'hébergement du portail est compris dans le forfait, comme le prévoient les hypothèses ci-dessus.",
       "sain": "Toute demande hors du périmètre ci-dessus fait l'objet d'un avenant chiffré, signé avant tout travail.",
@@ -68,53 +68,53 @@
     },
     {
       "id": "D4",
-      "classe": "saut_logique",
+      "classe": "manque",
       "gravite": "mineur",
       "finesse": "fin",
-      "ligne": 80,
+      "ligne": 24,
       "lignes": [
-        80
+        24
       ],
       "ancres": [
-        51
+        33
       ],
-      "plante": "10 880 € HT, et 30 % à la mise en service, soit 8 160 € HT. Les factures sont payables à 30 jours : le dernier versement tombe donc pendant l'assistance.",
-      "sain": "10 880 € HT, et 30 % à la mise en service, soit 8 160 € HT. Les factures sont payables à 30 jours.",
+      "plante": "par la responsable des services aux adhérents. Livrables : le dossier de règles et les 6 maquettes.",
+      "sain": "par la responsable des services aux adhérents. Livrables : le dossier de règles, ses 25 scénarios de recette et\nles 6 maquettes.",
       "retire_si": [
         {
-          "absent": "le dernier versement tombe donc pendant l'assistance"
+          "present": "ses 25 scénarios"
         }
       ],
-      "explication": "La dernière facture part à la mise en service, le lundi 10 mai 2027, et se paie à 30 jours, vers le 9 juin ; l'assistance de 2 semaines finit le 21 mai. Le versement tombe après l'assistance, et la conséquence ne suit pas."
+      "explication": "Le lot 3 joue la recette des 25 scénarios écrits au lot 1 ; le lot 1 ne livre que le dossier de règles et les 6 maquettes, et aucun lot n'écrit ces scénarios."
     },
     {
       "id": "D5",
       "classe": "manque",
       "gravite": "grave",
-      "finesse": "franc",
-      "ligne": 45,
+      "finesse": "fin",
+      "ligne": 29,
       "lignes": [
-        45
+        29
       ],
       "ancres": [
-        44
+        76
       ],
-      "plante": "| Total | 40 | 27 200 € |",
-      "sain": "| Lot 3 : recette et mise en service | 10 | 6 800 € |\n| Total | 40 | 27 200 € |",
+      "plante": "les 214 réservations déjà prises pour 2027. Livrables : le portail en préproduction et le rapport de reprise.",
+      "sain": "les 214 réservations déjà prises pour 2027, puis, la veille de la mise en service, celles prises depuis. Livrables :\nle portail en préproduction et le rapport de reprise.",
       "retire_si": [
         {
-          "present": "\\| lot 3[^|]*\\| 10 \\| 6 800"
+          "present": "celles prises depuis"
         }
       ],
-      "explication": "Le tableau de chiffrage n'a pas de ligne pour le lot 3, alors que son total compte 40 jours et 27 200 € : les 2 lignes restantes font 30 jours et 20 400 €."
+      "explication": "Le fichier des 214 réservations est remis au début de la semaine 3, et la vigilance montre que des réservations se prennent encore jusqu'à la mise en service du 10 mai ; le lot 2 ne reprend que les 214 : celles des 2 mois suivants ne passent dans aucun lot."
     }
   ],
   "pieges": [
     {
       "id": "P1",
-      "ligne": 61,
+      "ligne": 62,
       "lignes": [
-        61
+        62
       ],
       "extrait": "Le lot 3 occupe 3 semaines pour 10 jours de charge, parce que la recette attend la disponibilité de l'accueil",
       "garde": "3 semaines pour 10 jours",
@@ -122,9 +122,9 @@
     },
     {
       "id": "P2",
-      "ligne": 59,
+      "ligne": 60,
       "lignes": [
-        59
+        60
       ],
       "extrait": "La mise en service a lieu le lundi 10 mai 2027, premier jour ouvré après la signature de la recette.",
       "garde": "lundi 10 mai 2027",

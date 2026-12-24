@@ -3,9 +3,9 @@
   "cas": "c07",
   "type": "consigne",
   "auteur": "codex",
-  "auteur_provenance": "écrit par Codex (gpt-6.2-sol, effort high) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 339 s ; 2 phrases justes ajoutées par Claude pour les pièges, défauts plantés par Claude ; le 24/12/2026 (TF-3406, D-323 (a)), D1 et D4 remplacés par des défauts fins par Claude",
+  "auteur_provenance": "écrit par Codex (gpt-6.2-sol, effort high) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 339 s ; 2 phrases justes ajoutées par Claude pour les pièges, défauts plantés par Claude ; le 24/12/2026 (TF-3406, D-323 (a)), D1 et D4 remplacés par des défauts fins par Claude ; le 24/12/2026 (TF-3406, corpus version 3), D1 remplacé par un défaut neuf par Claude (un exemple qui ne suit pas la règle qu'il illustre)",
   "document": "document.md",
-  "empreinte_document": "ac2133bdfd199bf2bdc4c0b2a5198e5b5369dccd239a0a08c5d3acc5f1dce4e0",
+  "empreinte_document": "e1e39d4c039e775ca2542df6892d96c02c388b62218bdbfc1bd3d8a98849bfa9",
   "lignes_document": 87,
   "defauts": [
     {
@@ -13,21 +13,22 @@
       "classe": "chiffre_faux",
       "gravite": "mineur",
       "finesse": "fin",
-      "ligne": 73,
+      "ligne": 87,
       "lignes": [
-        73
+        87
       ],
       "ancres": [
-        33
+        13,
+        25
       ],
-      "plante": "le rapport. Si les comparaisons étaient possibles, les 6 cellules numériques ont été contrôlées",
-      "sain": "le rapport. Si les comparaisons étaient possibles, les 8 cellules numériques ont été contrôlées",
+      "plante": "| releve.md | 9 | Prêts, valeur lue 11, valeur calculée 12 |",
+      "sain": "| releve.md | 8 | Prêts, valeur lue 11, valeur calculée 12 |",
       "retire_si": [
         {
-          "absent": "les 6 cellules numériques"
+          "absent": "| releve.md | 9 |"
         }
       ],
-      "explication": "Le tableau porte 1 ligne par salle et 1 ligne de total, 2 cellules chiffrées chacune (règle 7) : 4 lignes font 8 cellules, comme le dit l’exemple, pas 6."
+      "explication": "Le relevé porte le mois en ligne 1 et une ligne vide en ligne 2 ; son tableau suit : en-tête en ligne 3, séparation en ligne 4, les 3 salles en lignes 5 à 7 et le total en ligne 8 (règle 3, lignes vides comprises). L'exemple place le total en ligne 9."
     },
     {
       "id": "D2",

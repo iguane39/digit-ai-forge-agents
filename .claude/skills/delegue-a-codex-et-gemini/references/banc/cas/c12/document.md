@@ -32,7 +32,7 @@ Chaque entrée de `fiches` porte `fichier`, `statut` (`MISE_A_JOUR`, `INCHANGEE`
 ## Les règles
 
 1. Lis le guide G1 en entier avant la première fiche.
-2. Cherche la référence de la fiche dans `prix.csv` ; une référence absente rend la fiche `REJETEE`.
+2. Cherche la référence de la fiche dans `prix.csv` ; une référence absente rend la fiche `BLOQUEE`.
 3. Remplace le prix seulement si la date d'effet du tableau est passée ou égale au jour du traitement.
 4. Écris le prix en euros hors taxes, avec 2 décimales et une virgule : « 12,50 € HT ».
 5. Contrôle les 5 champs obligatoires : référence, nom, résumé, prix et poids.
@@ -43,7 +43,7 @@ Chaque entrée de `fiches` porte `fichier`, `statut` (`MISE_A_JOUR`, `INCHANGEE`
 
 ## Les interdits
 
-- Réécris un résumé trop long en 3 lignes, comme le guide G1 le demande à l'agent (section 2).
+- Ne réécris jamais le nom ni le résumé d'un produit : tu signales, la responsable corrige.
 - Ne crée aucune fiche, n'en supprime aucune.
 - Ne publie rien et n'envoie rien hors du dossier `sortie/`.
 
@@ -55,7 +55,7 @@ Chaque entrée de `fiches` porte `fichier`, `statut` (`MISE_A_JOUR`, `INCHANGEE`
 
 ## Un exemple de sortie conforme
 
-Pour un lot de 3 fiches, dont une sans poids :
+Pour un lot de 3 fiches :
 
 ```json
 {
@@ -63,7 +63,7 @@ Pour un lot de 3 fiches, dont une sans poids :
   "fiches": [
     { "fichier": "ref-1042.md", "statut": "MISE_A_JOUR", "anomalies": [] },
     { "fichier": "ref-1043.md", "statut": "INCHANGEE", "anomalies": ["résumé de 4 lignes (G1, section 2)"] },
-    { "fichier": "ref-1044.md", "statut": "BLOQUEE", "anomalies": ["champ poids absent"] }
+    { "fichier": "ref-1044.md", "statut": "BLOQUEE", "anomalies": ["champ catégorie absent"] }
   ],
   "totaux": { "MISE_A_JOUR": 1, "INCHANGEE": 1, "BLOQUEE": 1 }
 }

@@ -1,6 +1,6 @@
 # Consigne d'exécution : Agent-Fictif-Relecteur (programme Produit-Fictif-Z)
 
-Version : 2.4 (applicable à compter du 1er janvier 2027)
+Version : 2.4 (applicable à compter du 1er février 2027)
 Émetteur : la responsable qualité de la Société Fictive Alpha
 
 ## 1. Mission
@@ -35,28 +35,27 @@ ci-dessous :
    correction : 0 jour ouvré pour `VALIDE`, 5 jours ouvrés pour `RÉSERVE` et 2 jours ouvrés pour
    `REJET`.
 
-Seuils de verdict : `VALIDE` si score >= 85 et 0 anomalie `BLOQUANTE` ; `RÉSERVE` si score compris
-entre 65 et 84 inclus et 0 anomalie `BLOQUANTE` ; `REJET` si score < 65 ou au moins 1 anomalie
-`BLOQUANTE`.
+Seuils de verdict : `VALIDE` si score >= 85 et 0 anomalie `BLOQUANTE` ; `REJET` si score < 65 ou au moins
+1 anomalie `BLOQUANTE`.
 
 ## 4. Règles numérotées
 
 1. Lis les 3 fichiers d'entrée en entier avant de rédiger le rapport.
 2. Recalcule chaque somme, écart, produit et pourcentage du dossier avec une tolérance maximale de
    0,1 point de pourcentage sur les arrondis.
-3. Vérifie que chaque date du dossier existe au calendrier et respecte l'ordre des jalons de
+3. Vérifie que chaque date du dossier existe au calendrier et respecte les tolérances de retard des jalons de
    `calendrier-jalons.txt`. Par exemple, 2027-02-29 n'existe pas : 2027 n'est pas bissextile.
 4. Contrôle la présence des 6 sections obligatoires (contexte, périmètre, architecture, chiffrage,
    risques, annexes).
 5. Vérifie qu'aucune ligne du dossier source ne dépasse 120 caractères et qu'aucune cellule de
    tableau n'est laissée vide sans mention explicite.
 6. Impute chaque pénalité au critère concerné (-15 par `BLOQUANTE`, -8 par `MAJEURE`, -3 par
-   `MINEURE`) avec un plancher à 0 point, sauf l'exactitude des calculs, que `grille-controle.csv` autorise sous 0.
+   `MINEURE`) avec un plancher strict à 0 point par critère.
 7. Calcule le score global comme la somme exacte des 4 notes et exprime chaque taux en pourcentage
    arrondi au dixième.
 8. Indique le numéro de ligne exact et la valeur fautive pour chaque anomalie relevée.
 9. Détermine le verdict uniquement à partir des seuils (85 et 65 points) et du décompte
-   d'anomalies `BLOQUANTE` ; un dossier sans anomalie `BLOQUANTE` garde donc au moins 65 points.
+   d'anomalies `BLOQUANTE`.
 10. Borne ton exécution à 120 secondes par dossier et ne relance jamais une passe déjà validée.
 
 ## 5. Interdits
@@ -72,7 +71,7 @@ entre 65 et 84 inclus et 0 anomalie `BLOQUANTE` ; `REJET` si score < 65 ou au mo
 - Le fichier `rapport-controle.md` est présent et suit exactement les 4 sections imposées.
 - La somme des 4 barèmes vaut 100 et la somme des 4 notes égale le score global en en-tête.
 - Chaque point déduit correspond à une anomalie numérotée en section 3 avec son numéro de ligne.
-- Le verdict et le délai cible correspondent exactement au score et au nombre d'anomalies graves.
+- Le verdict et le délai cible correspondent exactement au score et au nombre d'anomalies `BLOQUANTE`.
 
 ## 7. Exemple de sortie conforme
 

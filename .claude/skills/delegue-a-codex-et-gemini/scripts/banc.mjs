@@ -73,6 +73,10 @@ const CAS_ATTENDUS = 12;
 const TYPES = ["etude", "synthese", "proposition", "consigne"];
 const AUTEURS = ["claude", "codex", "gemini"];
 const CLASSES = ["chiffre_faux", "contradiction", "source_detournee", "saut_logique", "manque"];
+// TF-3406 (corpus version 3, 24/12/2026) : un cas porte 5 défauts sur au moins 3 classes, et chaque classe paraît dans le corpus. La version 2 mesurée
+// (51 défauts sur 60 pour Claude seul) a montré que seuls les manques et les calculs posés sur une hypothèse contredite résistent : un par classe
+// ne laissait qu'un manque par cas.
+const CLASSES_MIN = 3;
 const GRAVITES = ["grave", "majeur", "mineur"];
 const DOCUMENT = "document.md";
 const TOLERANCE_LIGNES = 2;
@@ -192,6 +196,8 @@ function chargerCorpus(dossier, attendus = CAS_ATTENDUS) {
     const cle = `${v.type}/${v.auteur}`;
     grille[cle] = [...(grille[cle] || []), id];
   }
+  // BV-5, à l'échelle du corpus : chaque classe paraît dans un cas au moins, sans quoi le rappel par classe ne mesure rien pour elle.
+  if (Object.keys(cas).length) for (const k of CLASSES) if (!Object.values(cas).some((c) => (Array.isArray(c.verite.defauts) ? c.verite.defauts : []).some((d) => d.classe === k))) faute(null, "BV-5", `la classe ${k} ne paraît dans aucun cas du corpus`);
   for (const t of TYPES) for (const a of AUTEURS) {
     const g = grille[`${t}/${a}`] || [];
     if (g.length !== 1) faute(null, "BV-3", `la grille porte 1 cas de type ${t} écrit par ${a} (trouvé : ${g.length}${g.length ? `, ${g.join(", ")}` : ""})`);
@@ -224,8 +230,9 @@ function juger(id, doc, v, faute) {
   if (doc.includes("banc-trio/")) faute(id, "BV-11", "le document porte un marqueur du banc : la vérité ne vit pas dans le dossier relu");
   const defauts = Array.isArray(v.defauts) ? v.defauts : [], pieges = Array.isArray(v.pieges) ? v.pieges : [], hors = Array.isArray(v.hors_banc) ? v.hors_banc : [];
   if (defauts.length !== 5) faute(id, "BV-5", `${defauts.length} défauts plantés pour 5 attendus`);
-  const classes = defauts.map((d) => d.classe).sort();
-  if (JSON.stringify(classes) !== JSON.stringify([...CLASSES].sort())) faute(id, "BV-5", `les 5 classes une fois chacune (${CLASSES.join(", ")}) ; trouvé : ${classes.join(", ")}`);
+  const classes = defauts.map((d) => d.classe);
+  for (const k of new Set(classes)) if (!CLASSES.includes(k)) faute(id, "BV-5", `classe « ${k} » inconnue (classes : ${CLASSES.join(", ")})`);
+  if (new Set(classes).size < CLASSES_MIN) faute(id, "BV-5", `${new Set(classes).size} classe(s) distincte(s) pour ${CLASSES_MIN} au moins (${CLASSES.join(", ")}) ; trouvé : ${classes.sort().join(", ")}`);
   for (const g of GRAVITES) if (!defauts.some((d) => d.gravite === g)) faute(id, "BV-5", `aucun défaut de gravité ${g} : chaque cas porte au moins un grave, un majeur et un mineur`);
   const ids = [...defauts.map((d) => d.id), ...pieges.map((p) => p.id), ...hors.map((h) => h.id)];
   if (new Set(ids).size !== ids.length) faute(id, "BV-5", `identifiants d'éléments en double : ${ids.join(", ")}`);
@@ -814,6 +821,7 @@ function noterCas(retenus, cas, decisions) {
     ecartes: { unites: ecartees.length, vrais_ecartes: [...new Set(ecartees.filter((u) => u.classe === "vrai").flatMap((u) => u.defauts))].filter((d) => !trouves.includes(d)).sort(), faux_ecartes: ecartees.filter((u) => u.classe === "faux" || u.classe === "piege").length },
     rappel: trouves.length / verite.defauts.length, rappel_brut: brut.length / verite.defauts.length,
     trouves_par_classe: Object.fromEntries(CLASSES.map((k) => [k, verite.defauts.filter((d) => d.classe === k).map((d) => trouves.includes(d.id) ? 1 : 0).reduce((s, x) => s + x, 0)])),
+    plantes_par_classe: Object.fromEntries(CLASSES.map((k) => [k, verite.defauts.filter((d) => d.classe === k).length])),
     trouves_par_gravite: Object.fromEntries(GRAVITES.map((k) => [k, { trouves: verite.defauts.filter((d) => d.gravite === k && trouves.includes(d.id)).length, plantes: verite.defauts.filter((d) => d.gravite === k).length }])),
     durees: retenus.durees, douteux, a_revoir: aRevoir, decisions_appliquees: appliquees,
     constats: Object.fromEntries([...rapproches.entries()].map(([id, x]) => [id, { classe: x.classe, ...(x.element ? { element: x.element } : {}), ...(x.certitude ? { certitude: x.certitude } : {}), ...(x.candidats ? { candidats: x.candidats } : {}) }])),
@@ -863,7 +871,8 @@ function resumer(notes) {
     vrais_ecartes: somme((x) => x.ecartes.vrais_ecartes.length), faux_ecartes: somme((x) => x.ecartes.faux_ecartes), doublons: somme((x) => x.retenus.doublons),
     douteux: somme((x) => x.douteux.length), a_revoir: somme((x) => x.a_revoir.length), cas_tiers_en_echec: notes.filter((x) => (x.sources_en_echec || []).length).length,
     duree_mediane_s: mediane(notes.map((x) => x.durees && x.durees.chemin_s)), duree_cumulee_mediane_s: mediane(notes.map((x) => x.durees && x.durees.cumule_s)), durees_estimees: notes.filter((x) => x.durees && x.durees.estimee).length,
-    par_classe: Object.fromEntries(CLASSES.map((k) => [k, arrondi(somme((x) => x.trouves_par_classe[k]) / n)])),
+    // Le rappel d'une classe se rapporte à ses défauts plantés (corpus version 3 : une classe peut paraître 0, 1 ou plusieurs fois dans un cas).
+    par_classe: Object.fromEntries(CLASSES.map((k) => { const t = somme((x) => x.trouves_par_classe[k]), p = somme((x) => x.plantes_par_classe[k]); return [k, p ? arrondi(t / p) : null]; })),
     par_gravite: Object.fromEntries(GRAVITES.map((k) => { const t = somme((x) => x.trouves_par_gravite[k].trouves), p = somme((x) => x.trouves_par_gravite[k].plantes); return [k, p ? arrondi(t / p) : null]; })),
     par_auteur: Object.fromEntries(AUTEURS.map((a) => { const xs = notes.filter((x) => x.auteur === a); return [a, xs.length ? arrondi(xs.reduce((s, x) => s + x.retenus.trouves.length, 0) / (5 * xs.length)) : null]; })),
   };

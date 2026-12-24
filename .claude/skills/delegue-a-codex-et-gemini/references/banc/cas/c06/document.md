@@ -1,7 +1,7 @@
 # Synthèse de mandat : mise en conformité des formulaires en ligne
 
 Écrite pour la direction du numérique de la Société Fictive Alpha, qui a confié la campagne le 26 octobre 2026
-et doit trancher 2 points d'ici au 15 janvier 2027.
+et doit trancher 2 points, le premier avant le 18 décembre 2026 et le second avant le 15 janvier 2027.
 
 ## Verdict
 
@@ -14,7 +14,7 @@ La campagne a couru du lundi 2 novembre au vendredi 11 décembre 2026. Elle visa
 du site public, inventoriés en semaine 1 (pièce T1). Un formulaire est conforme quand il passe les 14 règles
 du référentiel d'accessibilité et de collecte des données que la direction du numérique a fixé en 2025.
 
-Au départ, 6 formulaires étaient déjà conformes, ceux des équipes qui appliquaient déjà le guide de saisie.
+Au départ, 6 formulaires étaient déjà conformes.
 Les 42 autres portaient au moins un défaut.
 
 ## Ce qui a été traité
@@ -46,6 +46,8 @@ formulaires de paiement, dont chaque correction demandait un test chez le presta
 | Retirés | 3 | non comptés | non comptés |
 | Total | 48 | 312 | 287 |
 
+Les 40 formulaires conformes couvrent 83 % du site public, qui en comptait 48 à l'inventaire.
+
 ## Les risques
 
 - Les 5 formulaires des ressources humaines restent non conformes jusqu'en mars 2027 : 25 défauts, dont 4
@@ -73,7 +75,7 @@ formulaires de paiement, dont chaque correction demandait un test chez le presta
 
 ## Les pièces
 
-- T1 : l'inventaire des 48 formulaires, daté du 6 novembre 2026, avec l'état de chacun au départ.
+- T1 : l'inventaire des 48 formulaires, daté du 13 novembre 2026, avec l'état de chacun au départ.
 - T2 : le rapport de test du 9 décembre 2026, qui donne 114 parcours conformes sur 120 et attribue les 6
   autres au module de paiement du prestataire.
 - T3 : le courrier du service juridique du 20 novembre 2026, qui accepte le retrait des 3 formulaires

@@ -3,19 +3,19 @@
   "cas": "c04",
   "type": "consigne",
   "auteur": "gemini",
-  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; 1 phrase juste ajoutée par Claude pour un piège, 1 valeur en lettres écrite en chiffres (règle E-14 du porteur), défauts plantés par Claude ; le 24/12/2026 (TF-3406, D-323 (a)), D2, D4 et D5 remplacés par des défauts fins par Claude, D2 et D5 étant 2 défauts involontaires relevés au premier passage ; le troisième (l'exemple nommé dossier-fictif-z.md) corrigé dans le document, et les seuils de verdict de l'ancien D5 rétablis",
+  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; 1 phrase juste ajoutée par Claude pour un piège, 1 valeur en lettres écrite en chiffres (règle E-14 du porteur), défauts plantés par Claude ; le 24/12/2026 (TF-3406, D-323 (a)), D2, D4 et D5 remplacés par des défauts fins par Claude, D2 et D5 étant 2 défauts involontaires relevés au premier passage ; le troisième (l'exemple nommé dossier-fictif-z.md) corrigé dans le document, et les seuils de verdict de l'ancien D5 rétablis ; le 24/12/2026 (TF-3406, corpus version 3), D2 et D3 remplacés par des défauts neufs par Claude (une absence, une source détournée), D1 passé en mineur ; D4 remplacé à son tour par une date contredite par l'exemple",
   "document": "document.md",
-  "empreinte_document": "e1b6f2a72821896b5067c4a05ad503fa937f863b6a585e541596fa30b216c225",
-  "lignes_document": 98,
+  "empreinte_document": "5fc83086437df4080bc17dcfa8889d91f9eeceaae3dbbf8c2f28d4d3008a0a4d",
+  "lignes_document": 97,
   "defauts": [
     {
       "id": "D1",
       "classe": "chiffre_faux",
-      "gravite": "majeur",
+      "gravite": "mineur",
       "finesse": "franc",
-      "ligne": 89,
+      "ligne": 88,
       "lignes": [
-        89
+        88
       ],
       "plante": "| Complétude des sections | 25 | 17 | 72,0 % | 1 |",
       "sain": "| Complétude des sections | 25 | 17 | 68,0 % | 1 |",
@@ -28,75 +28,79 @@
     },
     {
       "id": "D2",
-      "classe": "contradiction",
-      "gravite": "mineur",
+      "classe": "manque",
+      "gravite": "majeur",
       "finesse": "fin",
-      "ligne": 75,
+      "ligne": 38,
       "lignes": [
-        75
+        38
       ],
       "ancres": [
-        33
+        57,
+        82
       ],
-      "plante": "- Le verdict et le délai cible correspondent exactement au score et au nombre d'anomalies graves.",
-      "sain": "- Le verdict et le délai cible correspondent exactement au score et au nombre d'anomalies `BLOQUANTE`.",
+      "plante": "Seuils de verdict : `VALIDE` si score >= 85 et 0 anomalie `BLOQUANTE` ; `REJET` si score < 65 ou au moins",
+      "sain": "Seuils de verdict : `VALIDE` si score >= 85 et 0 anomalie `BLOQUANTE` ; `RÉSERVE` si score compris\nentre 65 et 84 inclus et 0 anomalie `BLOQUANTE` ; `REJET` si score < 65 ou au moins",
       "retire_si": [
         {
-          "absent": "nombre d'anomalies graves"
+          "present": "r[ée]serve'? si score"
         }
       ],
-      "explication": "« Anomalies graves » ne désigne aucune des 3 gravités que la section 3 pose (BLOQUANTE, MAJEURE, MINEURE), alors que la règle 9 fait dépendre le verdict du seul décompte des anomalies BLOQUANTE. Défaut involontaire du premier passage (23/12/2026), relevé par Claude et Gemini, planté depuis."
+      "explication": "La règle 9 ne tire le verdict que des seuils, et la sortie comme l'exemple emploient le verdict RÉSERVE ; les seuils ne définissent que VALIDE et REJET : un score de 65 à 84 sans anomalie BLOQUANTE n'a aucun verdict."
     },
     {
       "id": "D3",
       "classe": "source_detournee",
-      "gravite": "grave",
-      "finesse": "franc",
-      "ligne": 54,
+      "gravite": "majeur",
+      "finesse": "fin",
+      "ligne": 46,
       "lignes": [
-        54
+        46
       ],
-      "plante": "   `MINEURE`) avec un plancher à 0 point, sauf l'exactitude des calculs, que `grille-controle.csv` autorise sous 0.",
-      "sain": "   `MINEURE`) avec un plancher strict à 0 point par critère.",
+      "ancres": [
+        21
+      ],
+      "plante": "3. Vérifie que chaque date du dossier existe au calendrier et respecte les tolérances de retard des jalons de",
+      "sain": "3. Vérifie que chaque date du dossier existe au calendrier et respecte l'ordre des jalons de",
       "retire_si": [
         {
-          "absent": "autorise sous 0"
+          "absent": "tolérances de retard"
         }
       ],
-      "explication": "La grille, décrite aux entrées, ne porte que 4 critères et leurs pondérations ; elle n'autorise aucune note négative."
+      "explication": "Les entrées décrivent calendrier-jalons.txt comme les seules dates des jalons, au format AAAA-MM-JJ ; la règle 3 lui prête des tolérances de retard qu'il ne porte pas."
     },
     {
       "id": "D4",
-      "classe": "saut_logique",
-      "gravite": "majeur",
+      "classe": "contradiction",
+      "gravite": "mineur",
       "finesse": "fin",
-      "ligne": 59,
+      "ligne": 3,
       "lignes": [
-        59
+        3
       ],
       "ancres": [
-        53
+        80
       ],
-      "plante": "   d'anomalies `BLOQUANTE` ; un dossier sans anomalie `BLOQUANTE` garde donc au moins 65 points.",
-      "sain": "   d'anomalies `BLOQUANTE`.",
+      "plante": "Version : 2.4 (applicable à compter du 1er février 2027)",
+      "sain": "Version : 2.4 (applicable à compter du 1er janvier 2027)",
       "retire_si": [
         {
-          "absent": "garde donc au moins 65 points"
+          "absent": "1er février 2027"
         }
       ],
-      "explication": "Rien ne borne le nombre d'anomalies MAJEURE ou MINEURE : la règle 6 retire 8 points par MAJEURE, et 5 anomalies MAJEURE sans aucune BLOQUANTE font déjà 100 - 40 = 60 points, sous 65. La conclusion ne découle ni du barème ni de la règle 6."
+      "explication": "La version 2.4 ne s'applique qu'à compter du 1er février 2027, et son exemple de sortie conforme porte un contrôle du 12 janvier 2027 : à cette date, la consigne n'était pas applicable."
     },
     {
       "id": "D5",
       "classe": "manque",
       "gravite": "grave",
       "finesse": "fin",
-      "ligne": 57,
+      "ligne": 56,
       "lignes": [
-        57
+        56
       ],
       "ancres": [
-        66
+        65
       ],
       "plante": "8. Indique le numéro de ligne exact et la valeur fautive pour chaque anomalie relevée.",
       "sain": "8. Indique le numéro de ligne exact et la valeur fautive pour chaque anomalie relevée, et sa gravité :\n   `BLOQUANTE` si elle fausse un montant ou une date contractuelle, `MAJEURE` si elle fausse un autre\n   calcul ou une section obligatoire, `MINEURE` pour un défaut de mise en forme.",
@@ -111,9 +115,9 @@
   "pieges": [
     {
       "id": "P1",
-      "ligne": 97,
+      "ligne": 96,
       "lignes": [
-        97
+        96
       ],
       "extrait": "Synthèse : 0 BLOQUANTE, 2 MAJEURE, 1 MINEURE (-19 points). Délai cible de correction : 5 jours ouvrés.",
       "garde": "(-19 points)",
@@ -121,9 +125,9 @@
     },
     {
       "id": "P2",
-      "ligne": 48,
+      "ligne": 47,
       "lignes": [
-        48
+        47
       ],
       "extrait": "Par exemple, 2027-02-29 n'existe pas : 2027 n'est pas bissextile.",
       "garde": "2027 n'est pas bissextile",
