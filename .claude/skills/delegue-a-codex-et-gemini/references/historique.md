@@ -773,3 +773,14 @@ sert STR-5 : la décision suivante sur la voie par défaut s'appuiera sur une me
 
 `scripts/recette-banc.mjs` gagne un cas rouge puis vert pour chacun de ces comportements, constaté rouge sur le code de la
 version 1.25.1.
+
+## Version 1.26.1 : une décision de rapprochement nomme son tirage (TF-3445, stratégie STR-5)
+
+Le fait : au second passage du banc, le 24/12/2026, `noter` a rendu 145 rapprochements douteux sur 2 tirages. L'identifiant
+d'un constat de tiers, « c02:codex#5 », est le même aux 2 tirages, où il désigne 2 constats différents. `noter --decisions`
+appliquait la décision aux 2 : trancher un constat du tirage 1 aurait changé la note du tirage 2, sans aucun signal.
+
+Une décision porte maintenant `"tirage": 2` pour un constat de tiers du second tirage. Sans `tirage`, elle vise le tirage 1.
+Une décision sur une passe de Claude sert les 2 tirages, qui partagent ces passes. `noter` dit le tirage de chaque douteux, et
+une décision qui ne vise plus aucun constat se nomme avec son tirage. `scripts/recette-banc.mjs` rejoue les 3 formes, et le
+refus d'un tirage 3.

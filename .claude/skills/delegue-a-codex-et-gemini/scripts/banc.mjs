@@ -768,11 +768,15 @@ function lireDecisions(f) {
   const liste = Array.isArray(j.decisions) ? j.decisions : [];
   for (const d of liste) {
     if (!d || typeof d.constat !== "string" || !/^c\d{2}:[a-z0-9-]+#\d+$/.test(d.constat)) refus(`--decisions : constat « ${d && d.constat} » : <cas>:<source>#<rang>, tel que noter le donne`);
+    if (d.tirage !== undefined && d.tirage !== 1 && d.tirage !== 2) refus(`--decisions : ${d.constat} : tirage vaut 1 ou 2 ; sans lui, la décision vise le tirage 1`);
     if (typeof d.rattache !== "string" || !/^(D[1-5]|P[12]|H\d+|faux|hors_banc)$/.test(d.rattache)) refus(`--decisions : ${d.constat} : rattache vaut D1 à D5, P1, P2, H<n>, faux ou hors_banc`);
     if (typeof d.motif !== "string" || d.motif.trim().length < MOTIF_MIN || /<[^<>]+>/.test(d.motif)) refus(`--decisions : ${d.constat} : un motif de ${MOTIF_MIN} caractères au moins, sans chevrons, dit pourquoi`);
   }
   return { liste, corrections: lireDecisionsCorrection(j), empreinte: sha256(readFileSync(resolve(f))) };
 }
+/** La clé d'une décision : le constat d'un tiers n'existe que dans son tirage (« c02:codex#5 » désigne 2 constats différents aux tirages 1 et 2, TF-3445),
+ *  celui d'une passe de Claude sert les 2 tirages. Sans `tirage`, une décision vise le tirage 1. */
+const cleDecision = (constat, tirage) => (/^c\d{2}:claude-/.test(constat) || (tirage || 1) === 1 ? constat : `${constat}@t${tirage}`);
 function appliquerDecision(r, d, verite) {
   if (d.rattache === "faux") return { classe: "faux", motif: `décision manuelle : ${d.motif}`, manuelle: true };
   if (d.rattache === "hors_banc") return { classe: "hors_banc", element: null, motif: `décision manuelle : ${d.motif}`, manuelle: true };
@@ -783,15 +787,15 @@ function appliquerDecision(r, d, verite) {
 }
 
 /** La note d'un attelage sur un cas, d'après retenus.json et la vérité. */
-function noterCas(retenus, cas, decisions) {
+function noterCas(retenus, cas, decisions, tirage = 1) {
   const { verite, doc } = cas;
   const elements = elementsDe(verite, doc);
-  const parDecision = new Map(decisions.liste.map((d) => [d.constat, d]));
+  const parDecision = new Map(decisions.liste.map((d) => [cleDecision(d.constat, d.tirage), d]));
   const rapproches = new Map(), appliquees = [];
   for (const r of retenus.rendus) for (const c of r.constats) {
     let x = rapprocher(c, elements);
-    const d = parDecision.get(c.id);
-    if (d) { x = appliquerDecision(x, d, verite); appliquees.push(c.id); }
+    const d = parDecision.get(cleDecision(c.id, tirage));
+    if (d) { x = appliquerDecision(x, d, verite); appliquees.push(cleDecision(c.id, tirage)); }
     if (x.classe === "defaut") { const def = verite.defauts.find((y) => y.id === x.element); const texte = norm([c.titre, c.extrait, c.preuve, c.correction].join(" ")); x.cite_marque = marquesDe(def).length ? marquesDe(def).some((m) => texte.includes(m)) : null; }
     rapproches.set(c.id, { ...x, source: r.source });
   }
@@ -837,7 +841,7 @@ function notesDe(travail, etat, corpus, decisions, seulement = null) {
       const f = join(racineTirage(join(travail, "cas", id), k), "attelages", att.id, "retenus.json");
       if (!existsSync(f)) continue;
       const cle = cleNote(att.id, k);
-      (notes[cle] = notes[cle] || {})[id] = noterCas(lireJson(f), corpus.cas[id], decisions);
+      (notes[cle] = notes[cle] || {})[id] = noterCas(lireJson(f), corpus.cas[id], decisions, k);
     }
   }
   return notes;
@@ -849,9 +853,9 @@ function noter(o) {
   const notes = notesDe(travail, etat, corpus, decisions, o["--attelage"] || null);
   for (const [att, parCas] of Object.entries(notes)) ecrireJson(join(travail, "notes", `${att}.json`), { attelage: att, ecrit_le: maintenant(), decisions: decisions.empreinte, cas: parCas });
   const resume = Object.fromEntries(Object.entries(notes).map(([att, parCas]) => [att, resumer(Object.values(parCas))]));
-  const douteux = Object.values(notes).flatMap((p) => Object.values(p).flatMap((n) => n.douteux.map((d) => ({ attelage: n.attelage, ...d }))));
+  const douteux = Object.entries(notes).flatMap(([cle, p]) => Object.values(p).flatMap((n) => n.douteux.map((d) => ({ attelage: n.attelage, tirage: lireCle(cle).tirage, ...d }))));
   const utiles = new Set(Object.values(notes).flatMap((p) => Object.values(p).flatMap((n) => n.decisions_appliquees)));
-  const sansObjet = decisions.liste.map((d) => d.constat).filter((c) => !utiles.has(c));
+  const sansObjet = decisions.liste.map((d) => cleDecision(d.constat, d.tirage)).filter((c) => !utiles.has(c));
   fin("PASS", { travail, attelages: resume, notes: join(travail, "notes"), douteux: douteux.length, ...(douteux.length ? { douteux_a_trancher: douteux.slice(0, 50), douteux_tronques: Math.max(0, douteux.length - 50) } : {}),
     ...(decisions.empreinte ? { decisions: { fichier: resolve(o["--decisions"]), appliquees: utiles.size, sans_objet: sansObjet } } : {}) }, 0);
 }

@@ -475,6 +475,15 @@ check("lancer ROUGE→VERT (TF-3406) : un second tirage des tiers se joue dans l
   ok(banc(["noter", "--travail", T2]).code === 0, "noter");
   const note = (cle) => JSON.parse(readFileSync(join(T2, "notes", `${cle}.json`), "utf8")).cas.c01;
   ok(note("trio@t2").rappel === 1 && note("claude-codex@t2").rappel === 0.8 && note("claude-gemini@t2").rappel === 0.4 && note("trio").rappel === 0.8, `rappels du tirage 2 : ${["trio@t2", "claude-codex@t2", "claude-gemini@t2"].map((c) => note(c).rappel)}`);
+  // TF-3445 (passage réel du 24/12/2026) : « c01:codex#1 » désigne 2 constats différents aux tirages 1 et 2. ROUGE sur le code d'avant : la décision s'appliquait aux 2.
+  const motifT = "relu à la source : ce constat du second tirage ne vise aucun défaut planté";
+  const d2 = banc(["noter", "--travail", T2, "--decisions", ecrire(join(T, "decisions-t2.json"), { decisions: [{ constat: "c01:codex#1", tirage: 2, rattache: "faux", motif: motifT }] })]);
+  ok(d2.code === 0 && note("trio@t2").constats["c01:codex#1"].classe === "faux" && note("trio").constats["c01:codex#1"].classe !== "faux" && d2.j.decisions.sans_objet.length === 0, `une décision du tirage 2 ne touche pas le tirage 1 : ${d2.brut}`);
+  const d1 = banc(["noter", "--travail", T2, "--decisions", ecrire(join(T, "decisions-t1.json"), { decisions: [{ constat: "c01:codex#1", rattache: "faux", motif: motifT }] })]);
+  ok(d1.code === 0 && note("trio").constats["c01:codex#1"].classe === "faux" && note("trio@t2").constats["c01:codex#1"].classe !== "faux", `sans tirage, la décision vise le tirage 1 seul : ${d1.brut}`);
+  const d3 = banc(["noter", "--travail", T2, "--decisions", ecrire(join(T, "decisions-t3.json"), { decisions: [{ constat: "c01:codex#1", tirage: 3, rattache: "faux", motif: motifT }] })]);
+  ok(d3.code === 2 && /tirage/.test(d3.j.message || ""), `un tirage 3 est refusé : exit ${d3.code}`);
+  ok(banc(["noter", "--travail", T2]).code === 0, "noter sans décision, pour la suite");
   const b = banc(["bilan", "--travail", T2, "--md", join(T2, "bilan.md")]);
   const t = b.j.tirages || {};
   ok(b.code === 0 && t.trio && t.trio.tirages[2].rappel === 1 && t.trio.ecart && t.trio.ecart.cas === 1 && t.trio.ecart.rappel_points === 20 && t["claude-gemini"].ecart.rappel_points === 0, `tirages au bilan : ${JSON.stringify(t)}`);

@@ -145,7 +145,9 @@ d'arbitrage du banc et celle du parcours le disent en une phrase (TF-3408) : un 
 et `rejoint`. Au premier passage, 34 fichiers d'arbitrage sur 36 portaient une preuve ou une gravité sur un groupe fondu.
 
 Un douteux se tranche par `--decisions <f.json>`, avec un motif d'au moins 15 caractères :
-`{"decisions": [{"constat": "c03:codex#2", "rattache": "D4", "motif": "…"}]}`. Le rattachement vaut D1 à D5, P1, P2, H<n>,
+`{"decisions": [{"constat": "c03:codex#2", "rattache": "D4", "motif": "…"}]}`. Le constat d'un tiers au second tirage porte en plus
+`"tirage": 2` : le même identifiant y désigne un autre constat, et sans `tirage` la décision vise le tirage 1 (TF-3445). Une
+décision sur une passe de Claude sert les 2 tirages. Le rattachement vaut D1 à D5, P1, P2, H<n>,
 `faux` ou `hors_banc`. La sortie de `noter` trace chaque décision appliquée et nomme celles qui ne visent plus aucun constat.
 La même voie corrige la note d'une correction : `{"corrections": [{"cas", "attelage", "element", "statut", "motif"}]}`.
 
