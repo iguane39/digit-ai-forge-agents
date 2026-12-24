@@ -12,10 +12,14 @@
  *   noter    : notation exacte sur un jeu de constats connus (sûr, probable, piège, faux, douteux, doublon), voie manuelle tracée ;
  *   attelages: le Trio, Claude et un tiers et l'arbitre neuf sur le même tirage, rappel exact de chacun ;
  *   corriger-noter : défauts retirés, piège altéré compté en régression, document inchangé ;
- *   bilan    : la règle de décision rend le Trio quand il gagne 10 points sur le meilleur attelage à un tiers, sinon ce tiers, prononcée sur les 12 cas.
+ *   bilan    : la règle de décision rend le Trio quand il gagne 10 points sur le meilleur attelage à un tiers, sinon ce tiers, prononcée sur les 12 cas ;
+ *   TF-3406  : la durée d'une passe mesurée de la remise (remettre) au dépôt ; un tirage 2 des tiers dans le même dossier, noté à part, l'écart entre tirages au
+ *              bilan, et la règle qui ne se prononce ni sur un seul tirage, ni quand l'écart entre attelages ne dépasse pas l'écart entre tirages ;
+ *   TF-3407  : le Trio avec arbitre neuf forme les unités du Trio arbitré par la session ;
+ *   TF-3408  : la consigne d'arbitrage du banc et celle du parcours disent la règle des groupes fondus, que confronter.mjs contrôle comme avant.
  * Usage : node recette-banc.mjs · exit 0 = vert, 1 = au moins un cas rouge.
  */
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, copyFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, copyFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -214,7 +218,8 @@ check("noter VERT : notation exacte sur un jeu de constats connus : rappel 2 sur
   ok(n.retenus.faux === 1 && n.retenus.unites_piege === 1 && JSON.stringify(n.retenus.pieges_mordus) === '["P1"]' && n.retenus.douteux === 1 && n.retenus.doublons === 1, `retenus ${JSON.stringify(n.retenus)}`);
   ok(n.constats["c01:claude-1#1"].certitude === "sûr" && n.constats["c01:claude-1#2"].certitude === "probable" && n.constats["c01:claude-1#5"].classe === "douteux", `constats ${JSON.stringify(n.constats)}`);
   ok(r.j.attelages["claude-seul"].faux_retenus === 2 && r.j.douteux === 1 && r.j.douteux_a_trancher[0].constat === "c01:claude-1#5", `résumé ${JSON.stringify(r.j.attelages["claude-seul"])}`);
-  ok(n.durees.claude.passe_1.s === 120 && n.durees.claude.passe_1.estimee === false && n.durees.chemin_s === 120, `durées ${JSON.stringify(n.durees)}`);
+  // TF-3406 (D-323 (a)) : une durée déclarée dans le fichier, sans remise horodatée par le banc, reste la valeur retenue mais se dit estimée.
+  ok(n.durees.claude.passe_1.s === 120 && n.durees.claude.passe_1.estimee === true && n.durees.claude.passe_1.source === "declaree" && n.durees.chemin_s === 120, `durées ${JSON.stringify(n.durees)}`);
 });
 check("noter VERT : la voie manuelle tranche un douteux et se trace ; ROUGE : une décision sans motif est refusée", () => {
   const sans = banc(["noter", "--travail", TRAVAIL, "--decisions", ecrire(join(T, "decisions-ko.json"), { decisions: [{ constat: "c01:claude-1#5", rattache: "D4", motif: "court" }] })]);
@@ -243,6 +248,33 @@ check("lancer ROUGE : une passe de Claude modifiée après son sceau est refusé
   writeFileSync(f, avant);
   ok(r.code === 2 && /a changé depuis son sceau/.test(r.j.message), `exit ${r.code} ${r.brut}`);
   ok(banc(["lancer", "--attelage", "claude-seul", "--travail", TRAVAIL, "--cas", "c01"]).code === 0, "la passe rétablie se relit");
+});
+// TF-3406 (D-323 (a)) : au premier passage, la durée d'une passe de Claude était déclarée par l'agent lui-même. Le banc la mesure désormais : `remettre` horodate la
+// remise de la consigne, le sceau relève l'heure d'écriture du fichier déposé. ROUGE sur le code d'avant : la commande remettre n'existe pas (code 2).
+check("remettre ROUGE→VERT (TF-3406) : la durée d'une passe de Claude est mesurée par le banc, de la remise de sa consigne au dépôt de son fichier ; sans remise, elle se dit estimée même déclarée ; une remise après le dépôt est refusée", () => {
+  const t = join(T, "travail-duree");
+  ok(banc(["preparer", "--travail", t, "--corpus", CORPUS, "--cas", "c05,c06"]).code === 0, "préparation");
+  const a = banc(["lancer", "--attelage", "claude-seul", "--travail", t]);
+  const att = a.j.cas && a.j.cas.c05 && a.j.cas.c05.attendu && a.j.cas.c05.attendu[0];
+  ok(a.code === 3 && att && /remettre/.test(att.remise || "") && att.remise.includes(att.consigne), `la sortie ATTENTE nomme la commande de remise : ${a.brut}`);
+  const r = banc(["remettre", "--travail", t, "--consigne", att.consigne]);
+  ok(r.code === 0 && r.j.verdict === "PASS" && Number.isFinite(Date.parse(r.j.remis_le)), `remettre : exit ${r.code} ${r.brut}`);
+  ecrire(att.fichier, { duree_s: 999, defauts: [surElement(cas("c05"), "D1", "Le total est faux")], preuves_lecture: [] });
+  const depot = new Date(Date.parse(r.j.remis_le) + 90000);
+  utimesSync(att.fichier, depot, depot);
+  ok(banc(["lancer", "--attelage", "claude-seul", "--travail", t, "--cas", "c05"]).code === 0, "passe déposée, attelage joué");
+  const apres = banc(["remettre", "--travail", t, "--consigne", att.consigne]);
+  ok(apres.code === 2 && /déjà déposé/.test(apres.j.message || ""), `une remise après le dépôt est refusée : exit ${apres.code} ${apres.brut}`);
+  const ignoree = banc(["remettre", "--travail", t, "--consigne", join(t, "cas", "c05", "consigne.md")]);
+  ok(ignoree.code === 2 && /aucune sortie ATTENTE/.test(ignoree.j.message || ""), `une consigne qu'aucune attente ne nomme est refusée : exit ${ignoree.code} ${ignoree.brut}`);
+  ok(banc(["lancer", "--attelage", "claude-seul", "--travail", t, "--cas", "c06", "--reponse-claude", ecrire(join(T, "passe-c06-declaree.json"), { duree_s: 120, defauts: [], preuves_lecture: [] })]).code === 0, "c06 sans remise");
+  ok(banc(["noter", "--travail", t, "--attelage", "claude-seul"]).code === 0, "noter");
+  const n = JSON.parse(readFileSync(join(t, "notes", "claude-seul.json"), "utf8")).cas;
+  const m = n.c05.durees.claude.passe_1, e = n.c06.durees.claude.passe_1;
+  ok(m.s === 90 && m.estimee === false && m.source === "mesuree" && n.c05.durees.estimee === false, `mesurée : ${JSON.stringify(m)}`);
+  ok(e.s === 120 && e.estimee === true && e.source === "declaree" && n.c06.durees.estimee === true, `déclarée sans remise : ${JSON.stringify(e)}`);
+  const b = banc(["bilan", "--travail", t]);
+  ok(b.code === 0 && b.j.attelages["claude-seul"].durees_estimees === 1, `bilan : ${JSON.stringify(b.j.attelages && b.j.attelages["claude-seul"])}`);
 });
 
 // ---- les attelages à tiers sur un même tirage ------------------------------------------------------------------------------------------------------
@@ -349,6 +381,51 @@ check("lancer ROUGE→VERT (essai réel du 23/12/2026) : un groupe qui en rejoin
   const fondue = r.unites.find((u) => u.n === source.n);
   ok(r.unites.length === conf.constats.length - 1 && fondue && fondue.membres.length === 2 && JSON.stringify(fondue.fusionnes) === JSON.stringify([piege.n]) && fondue.decision === "retenu", `unités ${JSON.stringify(r.unites.map((u) => [u.n, u.membres.length, u.fusionnes || []]))}`);
 });
+// TF-3407 : au premier passage, l'attelage à arbitre neuf ne fondait pas les groupes que la session fondait (47 doublons, 125 constats à corriger contre 71 pour le
+// Trio). Ses unités sont désormais celles du Trio arbitré par la session ; seule la décision de l'arbitre les distingue. ROUGE sur le code d'avant : le groupe fondu
+// par la session, jugé par l'arbitre neuf, restait une unité de plus.
+check("lancer ROUGE→VERT (TF-3407) : le Trio avec arbitre neuf forme les unités du Trio arbitré par la session : le groupe que la session fond dans un autre ne fait pas une unité de plus, et l'unité prend le jugement de l'arbitre neuf sur sa cible", () => {
+  const dTrio = join(T2, "cas", "c02", "attelages", "trio");
+  const conf = JSON.parse(readFileSync(join(dTrio, "confrontation.json"), "utf8"));
+  const trio = JSON.parse(readFileSync(join(dTrio, "retenus.json"), "utf8"));
+  const consigne = readFileSync(join(dTrio, "consigne-arbitre.md"), "utf8");
+  const empreinte = (/`([0-9a-f]{16})`/.exec(consigne) || [])[1];
+  const piege = conf.constats.find((c) => /février/i.test(c.titre)), source = conf.constats.find((c) => /source/i.test(c.titre));
+  const dus = conf.constats.filter((c) => ["grave", "majeur"].includes(c.gravite)).map((c) => c.n);
+  ok(dus.includes(piege.n) && dus.includes(source.n), `le groupe fondu et sa cible sont soumis à l'arbitre neuf : ${JSON.stringify(dus)}`);
+  // L'arbitre neuf juge la cible infondée et le groupe fondu fondé : l'unité suit la cible, comme le Trio arbitré par la session.
+  const preuve = { fichier: "document.md", ligne: 1, extrait: "relu à la source" };
+  const avis = join(T, "avis-neuf-c02.json");
+  writeFileSync(avis, `Provenance : arbitre neuf (relecteur), aucune hypothèse non résolue.\n\n\`\`\`json\n${JSON.stringify({ confrontation: empreinte, groupes: dus.map((n) => ({ n, jugement: n === source.n ? "infondé" : "fondé", preuve })) }, null, 1)}\n\`\`\`\n`);
+  const b = banc(["lancer", "--attelage", "trio-arbitre-neuf", "--travail", T2, "--cas", "c02", "--avis", avis], ENV_TIERS);
+  ok(b.code === 0 && b.j.cas.c02.etat === "complet", `exit ${b.code} ${b.brut}`);
+  const r = JSON.parse(readFileSync(join(T2, "cas", "c02", "attelages", "trio-arbitre-neuf", "retenus.json"), "utf8"));
+  ok(r.unites.length === trio.unites.length && JSON.stringify(r.unites.map((u) => u.membres.slice().sort())) === JSON.stringify(trio.unites.map((u) => u.membres.slice().sort())), `unités du neuf ${JSON.stringify(r.unites.map((u) => [u.n, u.membres.length]))} contre celles du Trio ${JSON.stringify(trio.unites.map((u) => [u.n, u.membres.length]))}`);
+  const fondue = r.unites.find((u) => u.n === source.n);
+  ok(fondue && JSON.stringify(fondue.fusionnes) === JSON.stringify([piege.n]) && fondue.decision === "écarté" && fondue.par === "neuf", `unité fondue : ${JSON.stringify(fondue)}`);
+  ok(banc(["noter", "--travail", T2, "--attelage", "trio-arbitre-neuf"]).code === 0, "noter");
+  const n = JSON.parse(readFileSync(join(T2, "notes", "trio-arbitre-neuf.json"), "utf8")).cas.c02;
+  ok(n.retenus.doublons === 0 && n.retenus.unites === r.unites.filter((u) => u.decision === "retenu").length, `notes du neuf sur c02 : ${JSON.stringify(n.retenus)}`);
+});
+// TF-3408 : au premier passage, 34 fichiers d'arbitrage sur 36 portaient une preuve, une gravité ou une décision sur un groupe fondu, que confronter.mjs refuse : la
+// consigne donnait l'exemple `{"n": 3, "rejoint": 1}` sans dire la règle. ROUGE sur le code d'avant : la phrase manque aux 2 consignes.
+check("consigne ROUGE→VERT (TF-3408) : la consigne d'arbitrage du banc et celle du parcours (trio.mjs relire) disent en une phrase qu'un groupe fondu ne porte que n et rejoint ; le contrôle de confronter.mjs ne change pas", () => {
+  const regle = /Un groupe qui en rejoint un autre ne porte que `n` et `rejoint`/;
+  const banque = readFileSync(join(T2, "cas", "c01", "attelages", "trio", "consigne-arbitrage.md"), "utf8");
+  ok(regle.test(banque), "la consigne d'arbitrage du banc ne dit pas la règle des groupes fondus");
+  const p = spawnSync(process.execPath, [join(ICI, "trio.mjs"), "relire", "--entree", join(T2, "cas", "c01", "dossier"), "--consigne", join(T2, "cas", "c01", "consigne.md"), "--json", "--travail", join(T, "trio-consigne"),
+    "--reponse-claude", join(T2, "cas", "c01", "claude", "passe-1.json"), "--objet", "banc"], { encoding: "utf8", env: { ...ENV, ...ENV_TIERS, BANC_FAUX_JOURNAL: join(T, "journal-consigne.jsonl") }, timeout: 600000, maxBuffer: 64 * 1024 * 1024 });
+  let j = {}; try { j = JSON.parse(p.stdout); } catch { /* jugé ci-dessous */ }
+  ok(j.arbitrer && regle.test(j.arbitrer.consigne || ""), `la consigne d'arbitrage du parcours ne dit pas la règle : ${JSON.stringify(j.arbitrer || p.stdout.slice(0, 300))}`);
+  // Le contrôle reste celui d'avant : une preuve posée sur le groupe qui rejoint fait refuser l'arbitrage.
+  const dAtt = join(T2, "cas", "c02", "attelages", "claude-gemini");
+  ok(banc(["lancer", "--attelage", "claude-gemini", "--travail", T2, "--cas", "c02"], ENV_TIERS).code === 3, "attente de l'arbitrage de Claude et Gemini sur c02");
+  const conf = JSON.parse(readFileSync(join(dAtt, "confrontation.json"), "utf8"));
+  ok(conf.constats.length >= 2, `2 groupes au moins à fondre : ${conf.constats.length}`);
+  const [g1, g2] = conf.constats;
+  const ko = banc(["lancer", "--attelage", "claude-gemini", "--travail", T2, "--cas", "c02", "--arbitrage", ecrire(join(T, "arb-rejoint-preuve.json"), { groupes: conf.constats.map((c) => (c === g2 ? { n: c.n, rejoint: g1.n, preuve: "une preuve posée sur le groupe qui rejoint" } : { n: c.n, decision: "retenu", preuve: "relu à la source : le défaut tient à la ligne citée" })) })], ENV_TIERS);
+  ok(ko.code === 2 && /groupe rejoint/.test(ko.j.message || ""), `une preuve sur le groupe qui rejoint reste refusée : exit ${ko.code} ${ko.brut}`);
+});
 check("lancer PARTIEL : sans Gemini, Claude et Gemini est non jouable (code 4), le motif le dit ; Claude et Codex se joue", () => {
   const t = join(T, "travail-sans-gemini");
   ok(banc(["preparer", "--travail", t, "--corpus", CORPUS, "--cas", "c03"]).code === 0, "préparation");
@@ -356,6 +433,35 @@ check("lancer PARTIEL : sans Gemini, Claude et Gemini est non jouable (code 4), 
   ok(banc(["lancer", "--attelage", "claude-codex", "--travail", t, "--reponse-claude", passeClaude("c03")], env).code === 3, "Claude et Codex attend son arbitrage");
   const r = banc(["lancer", "--attelage", "claude-gemini", "--travail", t], env);
   ok(r.code === 4 && r.j.verdict === "PARTIEL" && r.j.cas.c03.etat === "non_jouable" && /antigravity/.test(r.j.cas.c03.motif), `exit ${r.code} ${r.brut}`);
+});
+// TF-3406 (D-323 (a)) : 2 tirages indépendants des tiers par cas, dans le même dossier de travail. Au tirage 2 de c01, Codex trouve D1, D2 et D5, Gemini D3 seul :
+// Claude et Codex 4 sur 5, Claude et Gemini 2 sur 5, le Trio 5 sur 5 (au tirage 1 : 3, 2 et 4 sur 5). ROUGE sur le code d'avant : --tirage est une option inconnue.
+check("lancer ROUGE→VERT (TF-3406) : un second tirage des tiers se joue dans le même dossier de travail, sur la même passe de Claude, avec ses propres arbitrages ; chaque tirage se note, le bilan rend la valeur de chacun et leur écart, et la règle ne se prononce pas quand l'écart entre attelages ne dépasse pas l'écart entre tirages", () => {
+  const table2 = { codex: { c01: [surElement(C1, "D1", "Le total est faux"), surElement(C1, "D2", "Durée contradictoire"), surElement(C1, "D5", "Le code manque aux livrables")] }, antigravity: { c01: [surElement(C1, "D3", "Source détournée")] } };
+  const env2 = { BANC_FAUX_CONSTATS: ecrire(join(T, "table-tirage-2.json"), table2), BANC_FAUX_JOURNAL: join(T, "journal-tirage-2.jsonl") };
+  const sansTiers = banc(["lancer", "--attelage", "claude-seul", "--travail", T2, "--cas", "c01", "--tirage", "2"], env2);
+  ok(sansTiers.code === 2 && /aucun tiers/.test(sansTiers.j.message || ""), `un attelage sans tiers n'a qu'un tirage : exit ${sansTiers.code} ${sansTiers.brut}`);
+  for (const att of ["trio", "claude-codex", "claude-gemini"]) {
+    const a = banc(["lancer", "--attelage", att, "--travail", T2, "--cas", "c01", "--tirage", "2"], env2);
+    ok(a.code === 3 && a.j.tirage === 2 && a.j.cas.c01.etat === "attente_arbitrage", `${att} tirage 2 : exit ${a.code} ${a.brut}`);
+    const dAtt = join(T2, "cas", "c01", "tirage-2", "attelages", att);
+    ok(a.j.cas.c01.attendu[0].fichier === join(dAtt, "arbitrage.json"), `${att} : l'arbitrage du tirage 2 a son propre fichier : ${JSON.stringify(a.j.cas.c01.attendu)}`);
+    ok(banc(["lancer", "--attelage", att, "--travail", T2, "--cas", "c01", "--tirage", "2", "--arbitrage", arbitrer(dAtt)], env2).code === 0, `${att} tirage 2 arbitré`);
+  }
+  const appels = readFileSync(env2.BANC_FAUX_JOURNAL, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((x) => x.geste === "relire");
+  ok(appels.length === 2 && appels.every((x) => x.cas === "c01"), `le tirage 2 est un appel neuf des 2 tiers, partagé par les 3 attelages : ${appels.length} appel(s)`);
+  ok(existsSync(join(T2, "cas", "c01", "tirages", "defaut", "tirage.json")) && JSON.parse(readFileSync(join(T2, "cas", "c01", "tirage-2", "tirages", "defaut", "tirage.json"), "utf8")).numero === 2, "les 2 tirages vivent côte à côte");
+  ok(banc(["noter", "--travail", T2]).code === 0, "noter");
+  const note = (cle) => JSON.parse(readFileSync(join(T2, "notes", `${cle}.json`), "utf8")).cas.c01;
+  ok(note("trio@t2").rappel === 1 && note("claude-codex@t2").rappel === 0.8 && note("claude-gemini@t2").rappel === 0.4 && note("trio").rappel === 0.8, `rappels du tirage 2 : ${["trio@t2", "claude-codex@t2", "claude-gemini@t2"].map((c) => note(c).rappel)}`);
+  const b = banc(["bilan", "--travail", T2, "--md", join(T2, "bilan.md")]);
+  const t = b.j.tirages || {};
+  ok(b.code === 0 && t.trio && t.trio.tirages[2].rappel === 1 && t.trio.ecart && t.trio.ecart.cas === 1 && t.trio.ecart.rappel_points === 20 && t["claude-gemini"].ecart.rappel_points === 0, `tirages au bilan : ${JSON.stringify(t)}`);
+  ok(b.j.attelages["trio@t2"] && /tirage 2/.test(b.j.attelages["trio@t2"].libelle), `ligne du tirage 2 au tableau : ${JSON.stringify(Object.keys(b.j.attelages))}`);
+  const r = b.j.regle_de_decision;
+  // Moyennes sur c01 : le Trio 0,9, Claude et Codex 0,7 : 20 points d'écart entre attelages ; le Trio et Claude et Codex varient de 20 points d'un tirage à l'autre.
+  ok(r.tirages === 2 && r.ecart_points === 20 && r.ecart_tirages_points.trio === 20 && r.prononcee === false && /ne dépasse pas l'écart entre tirages/.test(r.motif) && /bruit/.test(r.lecture), `règle : ${JSON.stringify(r)}`);
+  ok(/## Les tirages des tiers/.test(readFileSync(join(T2, "bilan.md"), "utf8")), "le bilan Markdown porte les tirages");
 });
 
 // ---- corriger-noter -------------------------------------------------------------------------------------------------------------------------------
@@ -376,32 +482,36 @@ check("corriger-noter VERT : la version saine retire les 5 défauts sans régres
 });
 
 // ---- bilan : la règle de décision -------------------------------------------------------------------------------------------------------------------
-/** Joue les 3 attelages de la règle sur les 12 cas d'un dossier neuf, chaque groupe retenu. */
-function jouerRegle(nom, table) {
+/** Joue les 3 attelages de la règle sur les 12 cas d'un dossier neuf, chaque groupe retenu ; `table2` joue un tirage 2 sur sa propre table (TF-3406). */
+function jouerRegle(nom, table, table2 = null) {
   const t = join(T, nom), env = { BANC_FAUX_CONSTATS: ecrire(join(T, `${nom}.json`), table) };
   ok(banc(["preparer", "--travail", t, "--corpus", CORPUS]).code === 0, "préparation");
-  const jouer = (args, code, quoi) => { const r = banc(args, env); ok(r.code === code, `${quoi} : exit ${r.code} ${r.brut}`); };
+  const jouer = (args, code, quoi, e = env) => { const r = banc(args, e); ok(r.code === code, `${quoi} : exit ${r.code} ${r.brut}`); };
   for (const id of IDS) jouer(["lancer", "--attelage", "claude-seul", "--travail", t, "--cas", id, "--reponse-claude", passeClaude(id)], 0, `${id} claude-seul`);
-  for (const att of ["trio", "claude-codex", "claude-gemini"]) {
-    jouer(["lancer", "--attelage", att, "--travail", t], 3, `${att} : attente des arbitrages`);
-    for (const id of IDS) jouer(["lancer", "--attelage", att, "--travail", t, "--cas", id, "--arbitrage", arbitrer(join(t, "cas", id, "attelages", att))], 0, `${att} ${id} arbitré`);
+  const tirages = table2 ? [[1, env], [2, { BANC_FAUX_CONSTATS: ecrire(join(T, `${nom}-t2.json`), table2) }]] : [[1, env]];
+  for (const [k, e] of tirages) for (const att of ["trio", "claude-codex", "claude-gemini"]) {
+    jouer(["lancer", "--attelage", att, "--travail", t, "--tirage", String(k)], 3, `${att} tirage ${k} : attente des arbitrages`, e);
+    for (const id of IDS) jouer(["lancer", "--attelage", att, "--travail", t, "--tirage", String(k), "--cas", id, "--arbitrage", arbitrer(join(t, "cas", id, ...(k === 1 ? [] : [`tirage-${k}`]), "attelages", att))], 0, `${att} ${id} tirage ${k} arbitré`, e);
   }
   const b = banc(["bilan", "--travail", t, "--md", join(t, "bilan.md")]);
   ok(b.code === 0, `bilan : exit ${b.code} ${b.brut}`);
   return { b: b.j, md: readFileSync(join(t, "bilan.md"), "utf8") };
 }
-check("bilan VERT : le Trio retrouve 20 points de plus que le meilleur attelage à un tiers sur les 12 cas : il reste la voie par défaut, verdict prononcé", () => {
-  const { b, md } = jouerRegle("regle-trio", TABLE(IDS));
+check("bilan VERT : sur 2 tirages identiques, le Trio retrouve 20 points de plus que le meilleur attelage à un tiers sur les 12 cas, au-delà de l'écart entre tirages (0 point) : il reste la voie par défaut, verdict prononcé", () => {
+  const { b, md } = jouerRegle("regle-trio", TABLE(IDS), TABLE(IDS));
   const r = b.regle_de_decision;
-  ok(r.verdict === "trio" && r.prononcee === true && r.cas === 12 && r.ecart_points === 20 && r.rappel["claude-codex"] === 0.6, `règle ${JSON.stringify(r)}`);
+  ok(r.verdict === "trio" && r.prononcee === true && r.cas === 12 && r.tirages === 2 && r.ecart_points === 20 && r.rappel["claude-codex"] === 0.6 && r.ecart_tirages_points.trio === 0 && /dépasse le plus grand écart entre tirages/.test(r.lecture), `règle ${JSON.stringify(r)}`);
   ok(b.attelages["claude-seul"].rappel === 0.2 && b.ecarts["trio contre claude-seul"].rappel_points === 60 && b.ecarts["trio contre claude-seul"].cas_gagnes === 12, `écarts ${JSON.stringify(b.ecarts["trio contre claude-seul"])}`);
-  ok(/Le Trio \(trio\) \| 12 \| 80 %/.test(md) && /Verdict prononcé/.test(md), "tableau Markdown");
+  ok(b.tirages.trio.tirages[1].rappel === 0.8 && b.tirages.trio.tirages[2].rappel === 0.8 && b.tirages.trio.ecart.rappel_points === 0 && b.tirages.trio.ecart.cas === 12, `tirages ${JSON.stringify(b.tirages.trio)}`);
+  ok(/Le Trio \(trio\) \| 12 \| 80 %/.test(md) && /Le Trio, tirage 2 \(trio@t2\) \| 12 \| 80 %/.test(md) && /Verdict prononcé/.test(md), "tableau Markdown");
 });
-check("bilan ROUGE : quand Gemini ne trouve que ce que Codex trouve, l'écart est de 0 point : un seul tiers suffit (Claude et Codex)", () => {
+// TF-3406 : ROUGE sur le code d'avant, qui prononçait le verdict sur un seul tirage, sans connaître le bruit d'un tirage.
+check("bilan ROUGE→VERT (TF-3406) : sur un seul tirage, la règle ne se prononce pas et dit pourquoi ; quand Gemini ne trouve que ce que Codex trouve, l'écart est de 0 point : un seul tiers suffit (Claude et Codex)", () => {
   const table = TABLE(IDS);
   table.antigravity = Object.fromEntries(IDS.map((id) => [id, [surElement(cas(id), "D1", "Le total est faux")]]));
   const r = jouerRegle("regle-un-tiers", table).b.regle_de_decision;
   ok(r.verdict === "claude-codex" && r.ecart_points === 0 && /un seul tiers suffit/.test(r.lecture), `règle ${JSON.stringify(r)}`);
+  ok(r.prononcee === false && r.cas === 12 && r.tirages === 1 && /1 tirage noté/.test(r.motif) && /un seul tirage/.test(r.lecture), `un seul tirage : ${JSON.stringify(r)}`);
 });
 check("bilan VERT : sur une partie des cas seulement, la règle reste provisoire et dit pourquoi", () => {
   const b = banc(["bilan", "--travail", T2]).j.regle_de_decision;

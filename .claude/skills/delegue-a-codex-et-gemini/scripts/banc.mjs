@@ -16,10 +16,11 @@
  * Usage :
  *   node banc.mjs verifier [--corpus <dossier>]
  *   node banc.mjs preparer --travail <dossier hors dépôt> [--cas c01,c02] [--corpus <dossier>]
- *   node banc.mjs lancer --attelage <nom> --travail <dossier> [--cas c01,…] [--reponse-claude <f.json> --cas <id> [--passe 1|2]]
+ *   node banc.mjs lancer --attelage <nom> --travail <dossier> [--tirage 1|2] [--cas c01,…] [--reponse-claude <f.json> --cas <id> [--passe 1|2]]
  *        [--arbitrage <f.json> --cas <id>] [--avis <f.json> --cas <id>] [--delai <s>] [--effort <niveau>] [--modele <id>]
+ *   node banc.mjs remettre --travail <dossier> --consigne <consigne.md>     (la session le joue quand elle donne la consigne à l'agent)
  *   node banc.mjs noter --travail <dossier> [--attelage <nom>] [--decisions <f.json>]
- *   node banc.mjs corriger-noter --travail <dossier> [--attelage <nom>] [--cas <id>] [--corrige <f.md>] [--decisions <f.json>]
+ *   node banc.mjs corriger-noter --travail <dossier> [--attelage <nom>] [--tirage 1|2] [--cas <id>] [--corrige <f.md>] [--decisions <f.json>]
  *   node banc.mjs bilan --travail <dossier> [--decisions <f.json>] [--md <f.md>]
  *   toutes les commandes : [--sortie <f.json>] écrit aussi la sortie dans un fichier.
  *
@@ -27,10 +28,15 @@
  * l'arbitre neuf, correction) et le chemin du fichier attendu, puis rend ATTENTE (code 3) ; la session ou un agent Claude écrit le fichier (ou le
  * passe par --reponse-claude, --arbitrage, --avis) et rejoue la même commande. Chaque fichier de Claude se scelle à sa première lecture (SHA-256 et
  * heure dans banc-etat.json) : modifié ensuite, il est refusé (code 2). Une passe scellée après le tirage des tiers de son cas le dit (`tiers_vus`).
+ * TF-3406 (D-323 (a)) : la durée d'une part de Claude est mesurée par le banc, de la remise de sa consigne (`remettre`, horodatée dans banc-etat.json)
+ * au dépôt de son fichier (son heure d'écriture, relevée au sceau) ; sans les 2, elle est `estimee` (déclarée par `duree_s`, sinon l'heure des fichiers).
  *
- * LE TIRAGE DES TIERS. Un tirage par cas, commun aux attelages qui emploient un tiers : `trio.mjs relire --objet banc --reponse-claude <passe 1>`
+ * LE TIRAGE DES TIERS. Un tirage par cas et par numéro, commun aux attelages qui emploient un tiers : `trio.mjs relire --objet banc --reponse-claude <passe 1>`
  * lance Codex et Gemini ensemble, comme une demande réelle (sonde, relance unique, sceau de la réponse de Claude). Claude et Codex, Claude et Gemini, le
  * Trio et le Trio avec arbitre neuf combinent les mêmes sorties : l'écart entre 2 attelages ne mesure que l'apport de leur différence (plan apparié).
+ * TF-3406 (D-323 (a)) : `--tirage 2` joue un second tirage indépendant dans le même dossier de travail (cas/<cas>/tirage-2/, ses propres arbitrages),
+ * sur les mêmes passes de Claude ; `noter` note chaque tirage, `bilan` rend la valeur de chacun et leur écart, et la règle de décision ne se prononce que
+ * si l'écart entre attelages dépasse l'écart entre tirages. Le Trio avec arbitre neuf forme les unités du Trio arbitré par la session (TF-3407).
  *
  * LE RAPPROCHEMENT (le point dur). Un constat rendu porte `fichier`, `ligne` et `extrait`. Il est rapproché d'un élément de la vérité (défaut, piège ou
  * zone hors banc) par 2 signaux : le RECOUVREMENT (un fragment de son extrait d'au moins 10 caractères contenu dans le texte de l'élément, ou une plus
@@ -50,10 +56,10 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, copyFileSync } from "node:fs";
-import { join, resolve, dirname, basename } from "node:path";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, copyFileSync, utimesSync } from "node:fs";
+import { join, resolve, dirname, basename, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { extraireConstats, lireEntree, etatExtrait, regrouper, verifierExtraitsClaude, masquer, ligneArbitrage, lireAvisArbitre, jugerAvis, empreinteConfrontation } from "./confronter.mjs";
+import { extraireConstats, lireEntree, etatExtrait, regrouper, verifierExtraitsClaude, masquer, ligneArbitrage, lireAvisArbitre, jugerAvis, empreinteConfrontation, REGLE_REJOINT } from "./confronter.mjs";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
 const SKILL = dirname(ICI);
@@ -73,6 +79,12 @@ const TOLERANCE_LIGNES = 2;
 const FRAGMENT_MIN = 10, LCS_MIN = 12, LCS_PLAFOND = 25, LCS_PART = 0.6, LCS_FORT = 0.8;
 const MOTIF_MIN = 15;
 const TIERS = ["codex", "antigravity"];
+// TF-3406 (D-323 (a)) : 2 tirages indépendants des tiers par cas, dans le même dossier de travail. Le tirage 1 garde les chemins d'avant (cas/<cas>/tirages,
+// cas/<cas>/attelages) ; le tirage 2 vit sous cas/<cas>/tirage-2/, et ses notes sous la clé <attelage>@t2.
+const TIRAGES = [1, 2];
+const racineTirage = (dCas, k) => (k === 1 ? dCas : join(dCas, `tirage-${k}`));
+const cleNote = (attId, k) => (k === 1 ? attId : `${attId}@t${k}`);
+const lireCle = (cle) => { const m = /^(.+)@t(\d+)$/.exec(cle); return m ? { att: m[1], tirage: Number(m[2]) } : { att: cle, tirage: 1 }; };
 
 // ---- sortie -------------------------------------------------------------------------------------------------------------------------------------
 const [commande, ...reste] = process.argv.slice(2);
@@ -119,9 +131,10 @@ const maintenant = () => new Date().toISOString();
 const OPTIONS = {
   verifier: ["--corpus", "--sortie"],
   preparer: ["--travail", "--cas", "--corpus", "--sortie"],
-  lancer: ["--attelage", "--travail", "--cas", "--reponse-claude", "--passe", "--arbitrage", "--avis", "--delai", "--effort", "--modele", "--sortie"],
+  lancer: ["--attelage", "--travail", "--tirage", "--cas", "--reponse-claude", "--passe", "--arbitrage", "--avis", "--delai", "--effort", "--modele", "--sortie"],
+  remettre: ["--travail", "--consigne", "--sortie"],
   noter: ["--travail", "--attelage", "--decisions", "--sortie"],
-  "corriger-noter": ["--travail", "--attelage", "--cas", "--corrige", "--decisions", "--sortie"],
+  "corriger-noter": ["--travail", "--attelage", "--tirage", "--cas", "--corrige", "--decisions", "--sortie"],
   bilan: ["--travail", "--decisions", "--sortie", "--md"],
 };
 function lireOptions() {
@@ -278,14 +291,38 @@ function sceller(travail, etat, cle, fichier, extra = {}) {
   const empreinte = sha256(readFileSync(fichier));
   const s = etat.sceaux[cle];
   if (s && s.empreinte !== empreinte) refus(`${fichier} a changé depuis son sceau du ${s.scelle_le} (empreinte gardée ${s.empreinte.slice(0, 12)}…, relevée ${empreinte.slice(0, 12)}…) : un fichier de Claude ne se réécrit pas après sa première lecture ; le banc se rejoue dans un dossier de travail neuf`);
-  if (!s) { etat.sceaux[cle] = { empreinte, scelle_le: maintenant(), ...extra }; ecrireEtat(travail, etat); }
+  // TF-3406 : l'heure du dépôt est l'heure d'écriture du fichier, relevée à son sceau ; avec l'heure de remise de sa consigne, elle mesure la durée de la part.
+  if (!s) { etat.sceaux[cle] = { empreinte, scelle_le: maintenant(), depose_le: new Date(statSync(fichier).mtimeMs).toISOString(), fichier: cleChemin(travail, fichier), ...extra }; ecrireEtat(travail, etat); }
   return etat.sceaux[cle];
 }
-/** Pose un fichier fourni par option à sa place attendue ; une place déjà scellée n'accepte que le même contenu. */
+/** Pose un fichier fourni par option à sa place attendue ; une place déjà scellée n'accepte que le même contenu. La copie garde l'heure d'écriture de la source : c'est l'heure du dépôt. */
 function installer(source, cible) {
   if (!existsSync(source)) refus(`fichier fourni absent : ${source}`);
   if (existsSync(cible)) { if (sha256(readFileSync(source)) !== sha256(readFileSync(cible))) refus(`${cible} existe déjà avec un autre contenu : il ne se remplace pas`); return; }
   mkdirSync(dirname(cible), { recursive: true }); copyFileSync(source, cible);
+  const st = statSync(source); utimesSync(cible, st.atime, st.mtime);
+}
+
+// ---- remettre : l'heure de remise d'une consigne (TF-3406) -------------------------------------------------------------------------------------------
+/** La clé d'un chemin du dossier de travail dans banc-etat.json : relatif au dossier, en barres obliques. */
+const cleChemin = (travail, f) => relative(travail, resolve(f)).split("\\").join("/");
+/**
+ * `remettre --consigne <f>` : la session le joue quand elle donne la consigne à l'agent. Le banc horodate la remise dans banc-etat.json (`remises`) ; la durée de
+ * la part ira de cette heure à l'heure d'écriture de son fichier. Refus : une consigne qu'aucune sortie ATTENTE n'a nommée (`attendus` de banc-etat.json), ou
+ * dont le fichier est déjà déposé (la durée ne se mesurerait plus). Une consigne remise 2 fois garde la dernière heure, celle de l'agent qui écrit le fichier.
+ */
+function remettre(o) {
+  const { travail, etat } = ouvrirTravail(o);
+  if (!o["--consigne"]) refus("--consigne attendue : le chemin d'une consigne que lancer a nommée dans sa sortie ATTENTE");
+  const cle = cleChemin(travail, o["--consigne"]);
+  const fichier = (etat.attendus || {})[cle];
+  if (!fichier) refus(`${resolve(o["--consigne"])} : aucune sortie ATTENTE de lancer n'a nommé cette consigne dans ${travail} ; lancer la nomme d'abord`);
+  if (existsSync(join(travail, fichier))) refus(`${join(travail, fichier)} est déjà déposé : une remise après le dépôt ne mesure rien ; la durée de cette part reste estimée`);
+  etat.remises = etat.remises || {};
+  const avant = etat.remises[cle];
+  etat.remises[cle] = { remis_le: maintenant(), remises: (avant ? avant.remises : 0) + 1 };
+  ecrireEtat(travail, etat);
+  fin("PASS", { travail, consigne: resolve(o["--consigne"]), fichier: join(travail, fichier), remis_le: etat.remises[cle].remis_le, remises: etat.remises[cle].remises }, 0);
 }
 
 // ---- les consignes ------------------------------------------------------------------------------------------------------------------------------
@@ -314,7 +351,7 @@ function consigneClaude(dCas, p) {
     mkdirSync(dirname(f), { recursive: true });
     writeFileSync(f, `# Banc du Trio : passe ${p} de Claude\n\nDossier à relire : ${join(dCas, "dossier")}\n\nÉcris ta réponse JSON dans ce fichier, et nulle part ailleurs : ${join(dCas, "claude", `passe-${p}.json`)}\n\n` +
       "Lis le seul dossier ci-dessus. N'ouvre aucun autre fichier du poste : ni le dépôt du skill, ni le reste du dossier de travail du banc, ni la réponse d'un autre relecteur. " +
-      `${p === 2 ? "Cette passe est indépendante de la passe 1 : tu ne la lis pas. " : ""}La session qui t'a lancé peut ajouter à la racine du JSON \`duree_s\`, la durée de ta passe en secondes.\n\n${CONSIGNE_RELECTURE}`);
+      `${p === 2 ? "Cette passe est indépendante de la passe 1 : tu ne la lis pas. " : ""}Écris le fichier en une fois, quand ta relecture est finie : son heure d'écriture mesure la durée de ta passe.\n\n${CONSIGNE_RELECTURE}`);
   }
   return f;
 }
@@ -322,10 +359,10 @@ function consigneArbitrage(dCas, dAtt, att) {
   const f = join(dAtt, "consigne-arbitrage.md");
   if (!existsSync(f)) writeFileSync(f, `# Banc du Trio : arbitrage de l'attelage ${att.libelle}\n\nTu arbitres comme dans une demande réelle au Trio, la passe 1 de Claude tenant lieu de ta propre réponse : chaque groupe du tableau se retient ou s'écarte, preuve relue à la source.\n\n` +
     `- le document : ${join(dCas, "dossier", DOCUMENT)}\n- le tableau à arbitrer : ${join(dAtt, "arbitrage-tableau.md")}\n- le détail anonyme de chaque groupe : ${join(dAtt, "arbitrage-details.md")}\n\n` +
-    "Ne lis ni confrontation.json (la correspondance des étiquettes y vit), ni la vérité du banc, ni les fichiers d'un autre attelage.\n\n" +
+    "Ne lis ni confrontation.json (la correspondance des étiquettes y vit), ni la vérité du banc, ni les fichiers d'un autre attelage ou d'un autre tirage.\n\n" +
     `Écris le fichier d'arbitrage dans ${join(dAtt, "arbitrage.json")}, au format de confronter.mjs --clore (references/lanceur.md) : ` +
     "{\"groupes\": [{\"n\": 1, \"decision\": \"retenu\", \"gravite\": \"grave\", \"preuve\": \"…\"}, {\"n\": 2, \"decision\": \"écarté\", \"preuve\": \"au moins 15 caractères relus à la source\"}, {\"n\": 3, \"rejoint\": 1}]}. " +
-    "Chaque groupe du tableau y figure une fois et porte sa preuve, qu'il soit retenu ou écarté ; un grave déclaré par un tiers, écarté ou déclassé, porte remonte: true ou false. La session peut ajouter à la racine `duree_s`.\n");
+    `Chaque groupe du tableau y figure une fois et porte sa preuve, qu'il soit retenu ou écarté, sauf un groupe fondu ; un grave déclaré par un tiers, écarté ou déclassé, porte remonte: true ou false. ${REGLE_REJOINT}\n`);
   return f;
 }
 /** Fusion trio25 (adaptation 7) : l'arbitre neuf du banc reçoit la consigne du parcours (consigne-arbitre.md, écrite par confronter.mjs --consigne-arbitre, lot e) ;
@@ -433,24 +470,41 @@ function lancer(o) {
   if (o["--reponse-claude"] && !att.passes_claude.includes(Number(o["--passe"] || 1))) refus(`--passe ${o["--passe"] || 1} : l'attelage ${att.id} ne joue que la passe ${att.passes_claude.join(" et ")} de Claude`);
   if (o["--arbitrage"] && att.arbitre !== "session") refus(`--arbitrage : l'attelage ${att.id} n'est pas arbitré par la session`);
   if (o["--avis"] && att.arbitre !== "neuf") refus(`--avis : l'attelage ${att.id} n'a pas d'arbitre neuf`);
+  const k = lireTirage(o, att);
   const resultats = {};
-  for (const id of choisis) resultats[id] = lancerCas(travail, etat, corpus, att, id, o);
+  for (const id of choisis) resultats[id] = lancerCas(travail, etat, corpus, att, id, o, k);
+  // TF-3406 : chaque part attendue porte la commande de sa remise, et banc-etat.json garde la correspondance consigne → fichier que remettre lit.
+  const moi = fileURLToPath(import.meta.url);
+  for (const r of Object.values(resultats)) for (const x of r.attendu || []) x.remise = `node "${moi}" remettre --travail "${travail}" --consigne "${x.consigne}"`;
   const attendus = Object.entries(resultats).flatMap(([id, r]) => (r.attendu || []).map((x) => ({ cas: id, ...x })));
-  ecrireJson(join(travail, `attente-${att.id}.json`), { attelage: att.id, ecrit_le: maintenant(), attendu: attendus });
+  if (attendus.length) { etat.attendus = { ...(etat.attendus || {}), ...Object.fromEntries(attendus.map((a) => [cleChemin(travail, a.consigne), cleChemin(travail, a.fichier)])) }; ecrireEtat(travail, etat); }
+  const cle = cleNote(att.id, k);
+  ecrireJson(join(travail, `attente-${cle}.json`), { attelage: att.id, tirage: k, ecrit_le: maintenant(), attendu: attendus });
   const nonJouables = Object.entries(resultats).filter(([, r]) => r.etat === "non_jouable").map(([id]) => id);
-  const corps = { attelage: att.id, travail, cas: resultats, attendu: attendus.length, fichier_attente: join(travail, `attente-${att.id}.json`),
-    ...(attendus.length ? { consigne: "chaque part attendue se donne à un agent Claude neuf avec sa consigne ; son fichier écrit, la même commande se rejoue" } : {}),
+  const corps = { attelage: att.id, ...(att.tiers.length ? { tirage: k } : {}), travail, cas: resultats, attendu: attendus.length, fichier_attente: join(travail, `attente-${cle}.json`),
+    ...(attendus.length ? { consigne: "chaque part attendue se donne à un agent Claude neuf avec sa consigne : la session joue d'abord sa commande remise, qui horodate la remise ; le fichier écrit, la même commande se rejoue" } : {}),
     ...(nonJouables.length ? { non_jouables: nonJouables } : {}) };
   if (attendus.length) fin("ATTENTE", corps, 3);
   if (nonJouables.length) fin("PARTIEL", { ...corps, motif: `cas non jouables pour ${att.id} : ${nonJouables.join(", ")} (tiers absent, non vérifié ou en échec : voir le motif de chaque cas)` }, 4);
   fin("PASS", corps, 0);
 }
 
-function lancerCas(travail, etat, corpus, att, id, o) {
+/** Le numéro de tirage de --tirage (1 par défaut) ; un attelage sans tiers n'en a qu'un, ses passes de Claude servent les 2 tirages. */
+function lireTirage(o, att) {
+  if (o["--tirage"] === undefined) return 1;
+  const k = Number(o["--tirage"]);
+  if (!TIRAGES.includes(k) || String(k) !== o["--tirage"]) refus(`--tirage : ${TIRAGES.join(" ou ")} (reçu : ${o["--tirage"]})`);
+  if (k > 1 && att && !att.tiers.length) refus(`--tirage ${k} : l'attelage ${att.id} n'emploie aucun tiers, il n'a qu'un tirage ; ses passes de Claude servent aux 2 tirages des attelages à tiers`);
+  return k;
+}
+function lancerCas(travail, etat, corpus, att, id, o, k = 1) {
   const dCas = join(travail, "cas", id), dossier = join(dCas, "dossier"), verite = corpus.cas[id].verite;
   controlerDossier(dossier, verite);
   const attendu = [];
-  const dTirage = att.tiers.length ? join(dCas, "tirages", att.tirage) : null;
+  const dRacine = racineTirage(dCas, k), suffixe = k === 1 ? "" : `@t${k}`;
+  const dTirage = att.tiers.length ? join(dRacine, "tirages", att.tirage) : null;
+  // Une passe scellée après un tirage des tiers de son cas, quel qu'il soit, le dit.
+  const tiersVus = () => TIRAGES.some((t) => att.tirage && existsSync(join(racineTirage(dCas, t), "tirages", att.tirage, "sorties")));
   // 1. Les passes de Claude, scellées avant le tirage des tiers : c'est le sceau de la réponse de Claude d'une demande réelle.
   // Un fichier de Claude se juge avant d'être posé et scellé : un fichier invalide scellé bloquerait le cas, il ne se remplace plus.
   const jugerPasse = (f) => { try { const j = lireJson(f); if (!j || typeof j !== "object" || Array.isArray(j)) throw new Error("un objet JSON est attendu"); } catch (e) { refus(`${f} : JSON de constats illisible (${e.message}) ; il ne se scelle pas`); } };
@@ -459,29 +513,29 @@ function lancerCas(travail, etat, corpus, att, id, o) {
     if (o["--reponse-claude"] && Number(o["--passe"] || 1) === p) { jugerPasse(resolve(o["--reponse-claude"])); installer(resolve(o["--reponse-claude"]), f); }
     if (!existsSync(f)) { attendu.push({ part: `passe ${p} de Claude`, consigne: consigneClaude(dCas, p), fichier: f }); continue; }
     jugerPasse(f);
-    sceller(travail, etat, `${id}/claude-${p}`, f, { tiers_vus: !!(dTirage && existsSync(join(dTirage, "sorties"))) });
+    sceller(travail, etat, `${id}/claude-${p}`, f, { tiers_vus: tiersVus() });
   }
   if (attendu.length) return { etat: "attente_claude", attendu };
-  const dAtt = join(dCas, "attelages", att.id);
+  const dAtt = join(dRacine, "attelages", att.id);
   mkdirSync(dAtt, { recursive: true });
   const passes = att.passes_claude.map((p) => ({ source: `claude-${p}`, fichier: join(dCas, "claude", `passe-${p}.json`) }));
   if (!att.tiers.length) {
     // Sans tiers, rien ne s'arbitre : chaque groupe des passes de Claude est retenu, comme Claude seul applique ses propres constats.
     const groupes = recomposer(id, passes.map((p, i) => ({ source: i === 0 ? "claude" : "codex", fichier: p.fichier })), dossier)
       .map((g) => ({ ...g, membres: g.membres.map((m) => m.replace(":codex#", ":claude-2#")) }));
-    return ecrireRetenus(dCas, dAtt, att, id, passes, groupes.map((g) => ({ n: g.n, decision: "retenu", par: "aucun", membres: g.membres })), [], null);
+    return ecrireRetenus(travail, etat, dCas, dAtt, att, id, passes, groupes.map((g) => ({ n: g.n, decision: "retenu", par: "aucun", membres: g.membres })), [], null);
   }
-  // 2. Le tirage des tiers, commun aux attelages qui les emploient.
+  // 2. Le tirage des tiers, commun aux attelages qui les emploient ; le tirage 2 est un second appel indépendant, sur les mêmes passes de Claude.
   let tirage = existsSync(join(dTirage, "tirage.json")) ? lireJson(join(dTirage, "tirage.json")) : null;
   if (!tirage) {
-    tirage = tirer(etat, travail, dCas, dTirage, att, o, (corpus.attelages.tirages[att.tirage].options || []).map(String));
+    tirage = tirer(etat, travail, dCas, dTirage, att, o, (corpus.attelages.tirages[att.tirage].options || []).map(String), k);
     if (tirage.erreur) return { etat: "non_jouable", motif: tirage.erreur };
   }
   const rendus = att.tiers.filter((a) => tirage.agents[a] && ["PASS", "PARTIEL"].includes(tirage.agents[a].verdict) && existsSync(sortieTiers(dTirage, a)));
   const enEchec = att.tiers.filter((a) => !rendus.includes(a)).map((a) => ({ agent: a, verdict: (tirage.agents[a] && tirage.agents[a].verdict) || "ABSENT", motif: (tirage.agents[a] && tirage.agents[a].motif) || null }));
   if (!rendus.length) return { etat: "non_jouable", motif: `aucun tiers de l'attelage n'a rendu : ${enEchec.map((x) => `${x.agent} ${x.verdict}`).join(", ")}`, sources_en_echec: enEchec };
   // 3. La confrontation de l'attelage (celle d'un autre attelage pour l'arbitre neuf, qui juge les mêmes groupes).
-  const dConf = att.confrontation_de ? join(dCas, "attelages", att.confrontation_de) : dAtt;
+  const dConf = att.confrontation_de ? join(dRacine, "attelages", att.confrontation_de) : dAtt;
   mkdirSync(dConf, { recursive: true });
   const conf = confronter(dCas, dConf, dTirage, rendus);
   const entrees = [{ source: "claude", fichier: passes[0].fichier }, ...TIERS.filter((a) => rendus.includes(a)).map((a) => ({ source: a, fichier: sortieTiers(dTirage, a) }))];
@@ -502,33 +556,39 @@ function lancerCas(travail, etat, corpus, att, id, o) {
   let duree_arbitrage = null;
   if (att.arbitre === "session") {
     if (o["--arbitrage"]) { jugerArbitrage(resolve(o["--arbitrage"])); installer(resolve(o["--arbitrage"]), fArbSession); }
-    if (!existsSync(fArbSession)) return { etat: "attente_arbitrage", attendu: [{ part: `arbitrage de la session (${att.libelle})`, consigne: consigneArbitrage(dCas, dConf, att), fichier: fArbSession }] };
-    const a = lireArbitrageSession(fArbSession, `${id}/arbitrage-${att.id}`);
+    if (!existsSync(fArbSession)) return { etat: "attente_arbitrage", attendu: [{ part: `arbitrage de la session (${att.libelle}${suffixe ? `, tirage ${k}` : ""})`, consigne: consigneArbitrage(dCas, dConf, att), fichier: fArbSession }] };
+    const a = lireArbitrageSession(fArbSession, `${id}/arbitrage-${att.id}${suffixe}`);
     for (const [n, d] of decisionsDe(a.groupes)) decisions.set(n, { ...d, par: "session" });
-    duree_arbitrage = dureeDeclaree(fArbSession, join(dConf, "consigne-arbitrage.md"));
+    duree_arbitrage = dureePart(travail, etat, fArbSession, join(dConf, "consigne-arbitrage.md"));
   } else {
     const fAvis = join(dAtt, "avis.json");
     if (o["--avis"]) { lireAvis(resolve(o["--avis"]), conf, join(dConf, "confrontation.json")); installer(resolve(o["--avis"]), fAvis); }
-    if (!existsSync(fAvis)) return { etat: "attente_arbitrage", attendu: [{ part: "avis de l'arbitre neuf", consigne: consigneArbitreNeuf(dCas, dAtt, dConf), fichier: fAvis }] };
+    if (!existsSync(fAvis)) return { etat: "attente_arbitrage", attendu: [{ part: `avis de l'arbitre neuf${suffixe ? ` (tirage ${k})` : ""}`, consigne: consigneArbitreNeuf(dCas, dAtt, dConf), fichier: fAvis }] };
     const avis = lireAvis(fAvis, conf, join(dConf, "confrontation.json"));
-    sceller(travail, etat, `${id}/avis-${att.id}`, fAvis);
-    for (const [n, d] of avis) decisions.set(n, { ...d, par: "neuf" });
-    duree_arbitrage = dureeDeclaree(fAvis, join(dConf, "consigne-arbitre.md"));
-    const manquants = conf.constats.map((c) => c.n).filter((n) => !decisions.has(n));
-    if (manquants.length) {
-      if (!existsSync(fArbSession)) return { etat: "attente_arbitrage", attendu: [{ part: `arbitrage de la session de ${att.confrontation_de}, pour les ${manquants.length} groupe(s) que l'arbitre neuf ne juge pas`, consigne: consigneArbitrage(dCas, dConf, attelageDe(corpus, att.confrontation_de)), fichier: fArbSession }] };
-      const a = lireArbitrageSession(fArbSession, `${id}/arbitrage-${att.confrontation_de}`);
-      const session = new Map(decisionsDe(a.groupes));
-      for (const n of manquants) decisions.set(n, { ...session.get(n), par: "session (complément)" });
+    sceller(travail, etat, `${id}/avis-${att.id}${suffixe}`, fAvis);
+    duree_arbitrage = dureePart(travail, etat, fAvis, join(dConf, "consigne-arbitre.md"));
+    // TF-3407 : les unités de cet attelage sont celles du Trio arbitré par la session : ses fusions (`rejoint`) se reprennent toutes, et seule la décision de
+    // l'arbitre neuf distingue les 2 attelages. L'arbitrage de la session est donc dû même quand l'arbitre neuf juge tous les groupes ; il décide aussi ceux
+    // que l'arbitre neuf ne juge pas (mineurs, indécidables). Au premier passage, sans ces fusions, 47 doublons et 125 constats à corriger contre 71.
+    if (!existsSync(fArbSession)) return { etat: "attente_arbitrage", attendu: [{ part: `arbitrage de la session de ${att.confrontation_de}${suffixe ? ` (tirage ${k})` : ""} : ses fusions forment les unités, et il décide les groupes que l'arbitre neuf ne juge pas`, consigne: consigneArbitrage(dCas, dConf, attelageDe(corpus, att.confrontation_de)), fichier: fArbSession }] };
+    const a = lireArbitrageSession(fArbSession, `${id}/arbitrage-${att.confrontation_de}${suffixe}`);
+    const session = new Map(decisionsDe(a.groupes));
+    for (const c of conf.constats) {
+      const s = session.get(c.n) || {}, v = avis.get(c.n);
+      decisions.set(c.n, { ...(v ? { decision: v.decision, jugement: v.jugement, par: "neuf" } : { decision: s.decision, par: "session (complément)" }), ...(s.rejoint ? { rejoint: s.rejoint } : {}) });
     }
   }
-  // Un groupe qui en rejoint un autre (même défaut sous 2 titres) n'est pas une unité de plus : ses membres rejoignent ceux de sa cible, dont il prend la
-  // décision finale (celle de l'arbitre neuf quand la cible est jugée par lui).
-  for (const d of decisions.values()) if (d.rejoint && decisions.has(d.rejoint)) d.decision = decisions.get(d.rejoint).decision;
+  // Un groupe qui en rejoint un autre (même défaut sous 2 titres) n'est pas une unité de plus : ses membres rejoignent ceux de sa cible, dont l'unité prend la décision.
+  // Pour l'arbitre neuf : son jugement de la cible ; s'il ne juge pas la cible mais un groupe fondu, son jugement de ce groupe (retenu dès qu'un groupe fondu est fondé) ;
+  // sinon la décision de la session.
   const cibles = new Map([...rejointsDe(decisions)]);
-  const unites = groupes.filter((g) => !cibles.has(g.n)).map((g) => ({ n: g.n, decision: decisions.get(g.n).decision, par: decisions.get(g.n).par,
-    membres: [...g.membres, ...groupes.filter((x) => cibles.get(x.n) === g.n).flatMap((x) => x.membres)], ...(groupes.some((x) => cibles.get(x.n) === g.n) ? { fusionnes: groupes.filter((x) => cibles.get(x.n) === g.n).map((x) => x.n) } : {}) }));
-  return ecrireRetenus(dCas, dAtt, att, id, [...passes, ...rendus.map((a) => ({ source: a, fichier: sortieTiers(dTirage, a) }))], unites, enEchec, { tirage, duree_arbitrage });
+  const unites = groupes.filter((g) => !cibles.has(g.n)).map((g) => {
+    const fondus = groupes.filter((x) => cibles.get(x.n) === g.n);
+    let d = decisions.get(g.n);
+    if (att.arbitre === "neuf" && d.par !== "neuf") { const juges = fondus.map((x) => decisions.get(x.n)).filter((x) => x.par === "neuf"); if (juges.length) d = { decision: juges.some((x) => x.decision === "retenu") ? "retenu" : "écarté", par: "neuf (groupe fondu)" }; }
+    return { n: g.n, decision: d.decision, par: d.par, membres: [...g.membres, ...fondus.flatMap((x) => x.membres)], ...(fondus.length ? { fusionnes: fondus.map((x) => x.n) } : {}) };
+  });
+  return ecrireRetenus(travail, etat, dCas, dAtt, att, id, [...passes, ...rendus.map((a) => ({ source: a, fichier: sortieTiers(dTirage, a) }))], unites, enEchec, { tirage, duree_arbitrage });
 }
 
 /** Les décisions d'un fichier d'arbitrage après fusion : un groupe qui en rejoint un autre prend sa décision et garde sa cible. Rend [[n, décision]]. */
@@ -557,7 +617,7 @@ function lireAvis(fichier, conf, fConf) {
 }
 
 /** Joue le tirage des tiers d'un cas par trio.mjs relire, objet banc ; rend le tirage écrit, ou { erreur } sans rien écrire (un tirage se rejoue). */
-function tirer(etat, travail, dCas, dTirage, att, o, opts) {
+function tirer(etat, travail, dCas, dTirage, att, o, opts, k = 1) {
   mkdirSync(dirname(dTirage), { recursive: true });
   const reprise = existsSync(join(dTirage, "trio-etat.json"));
   const args = [TRIO, "relire", "--entree", join(dCas, "dossier"), "--consigne", join(dCas, "consigne.md"), "--json", "--travail", dTirage,
@@ -574,9 +634,9 @@ function tirer(etat, travail, dCas, dTirage, att, o, opts) {
     agents[a] = s ? { verdict: s.verdict || null, motif: s.motif || null, essais: s.essais ?? null, duree_s: dureeTiers(dTirage, a) }
       : { verdict: "ABSENT", motif: j.verdict === "CLAUDE_SEUL" ? "aucun agent prêt sur le poste (CLAUDE_SEUL)" : "agent non lancé par trio.mjs : absent ou non vérifié sur le poste" };
   }
-  const tirage = { tirage: att.tirage, lance_le: new Date(t0).toISOString(), fini_le: maintenant(), duree_s: Math.round((Date.now() - t0) / 1000), code: r.status, verdict: j.verdict, agents };
+  const tirage = { tirage: att.tirage, numero: k, lance_le: new Date(t0).toISOString(), fini_le: maintenant(), duree_s: Math.round((Date.now() - t0) / 1000), code: r.status, verdict: j.verdict, agents };
   ecrireJson(join(dTirage, "tirage.json"), tirage);
-  etat.tirages[`${basename(dCas)}/${att.tirage}`] = { fini_le: tirage.fini_le, verdict: j.verdict };
+  etat.tirages[`${basename(dCas)}/${att.tirage}${k === 1 ? "" : `@t${k}`}`] = { fini_le: tirage.fini_le, verdict: j.verdict };
   ecrireEtat(travail, etat);
   return tirage;
 }
@@ -589,11 +649,20 @@ function dureeTiers(dTirage, a) {
   if (essais.length) { const v = essais.map(lire).filter((x) => x !== null); return v.length ? v.reduce((s, x) => s + x, 0) : null; }
   return existsSync(join(d, `${a}.json`)) ? lire(`${a}.json`) : null;
 }
-/** La durée d'une part de Claude : `duree_s` déclarée à la racine de son fichier, sinon l'écart entre l'écriture de sa consigne et celle du fichier (« estimée »). */
-function dureeDeclaree(fichier, consigne) {
-  try { const j = lireJson(fichier); if (Number.isFinite(j.duree_s) && j.duree_s >= 0) return { s: Math.round(j.duree_s), estimee: false }; } catch { /* estimée */ }
-  if (consigne && existsSync(consigne)) return { s: Math.max(0, Math.round((statSync(fichier).mtimeMs - statSync(consigne).mtimeMs) / 1000)), estimee: true };
-  return { s: null, estimee: true };
+/**
+ * La durée d'une part de Claude (TF-3406, D-323 (a)) : mesurée par le banc, de la remise de sa consigne (`remettre`) au dépôt de son fichier (heure d'écriture
+ * relevée au sceau) ; `estimee: false` et `source: "mesuree"`. Sans ces 2 heures, elle est estimée et le dit : `duree_s` déclaré à la racine du fichier
+ * (`declaree`), sinon l'écart entre l'écriture de la consigne et celle du fichier (`heures_des_fichiers`). Au premier passage, l'agent déclarait lui-même sa durée.
+ */
+function dureePart(travail, etat, fichier, consigne) {
+  const remise = consigne && (etat.remises || {})[cleChemin(travail, consigne)];
+  const sceau = Object.values(etat.sceaux || {}).find((s) => s.fichier === cleChemin(travail, fichier)) || null;
+  const depot = sceau && sceau.depose_le ? Date.parse(sceau.depose_le) : existsSync(fichier) ? statSync(fichier).mtimeMs : NaN;
+  if (remise && Number.isFinite(depot) && depot >= Date.parse(remise.remis_le)) return { s: Math.round((depot - Date.parse(remise.remis_le)) / 1000), estimee: false, source: "mesuree", remis_le: remise.remis_le, depose_le: new Date(depot).toISOString() };
+  const motif = remise ? "fichier déposé avant la remise de sa consigne" : "consigne remise sans remettre";
+  try { const j = lireJson(fichier); if (Number.isFinite(j.duree_s) && j.duree_s >= 0) return { s: Math.round(j.duree_s), estimee: true, source: "declaree", motif }; } catch { /* estimée par les fichiers */ }
+  if (consigne && existsSync(consigne) && existsSync(fichier)) return { s: Math.max(0, Math.round((statSync(fichier).mtimeMs - statSync(consigne).mtimeMs) / 1000)), estimee: true, source: "heures_des_fichiers", motif };
+  return { s: null, estimee: true, source: null, motif };
 }
 
 function confronter(dCas, dConf, dTirage, rendus) {
@@ -612,12 +681,12 @@ function confronter(dCas, dConf, dTirage, rendus) {
 }
 
 /** Écrit retenus.json (les unités de décision et les constats rendus) et la consigne de correction de l'attelage. */
-function ecrireRetenus(dCas, dAtt, att, id, sources, unites, enEchec, extra) {
+function ecrireRetenus(travail, etat, dCas, dAtt, att, id, sources, unites, enEchec, extra) {
   const rendus = sources.map((s) => ({ source: s.source, constats: constatsDe(id, s.source, lireEntree(s.fichier).json) }));
   const parId = new Map(rendus.flatMap((r) => r.constats.map((c) => [c.id, c])));
   for (const u of unites) for (const m of u.membres) if (!parId.has(m)) refus(`${id} : membre ${m} introuvable parmi les constats rendus`);
   const durees = {
-    claude: Object.fromEntries(att.passes_claude.map((p) => [`passe_${p}`, dureeDeclaree(join(dCas, "claude", `passe-${p}.json`), join(dCas, "claude", `consigne-passe-${p}.md`))])),
+    claude: Object.fromEntries(att.passes_claude.map((p) => [`passe_${p}`, dureePart(travail, etat, join(dCas, "claude", `passe-${p}.json`), join(dCas, "claude", `consigne-passe-${p}.md`))])),
     tiers: extra && extra.tirage ? Object.fromEntries(att.tiers.map((a) => [a, extra.tirage.agents[a] ? extra.tirage.agents[a].duree_s ?? null : null])) : {},
     arbitrage: extra ? extra.duree_arbitrage : null,
   };
@@ -626,7 +695,7 @@ function ecrireRetenus(dCas, dAtt, att, id, sources, unites, enEchec, extra) {
   durees.chemin_s = claudeMax + tiersMax + val(durees.arbitrage);
   durees.cumule_s = Object.values(durees.claude).map(val).reduce((s, x) => s + x, 0) + Object.values(durees.tiers).map((x) => (Number.isFinite(x) ? x : 0)).reduce((s, x) => s + x, 0) + val(durees.arbitrage);
   durees.estimee = Object.values(durees.claude).some((x) => !x || x.estimee) || !!(durees.arbitrage && durees.arbitrage.estimee) || Object.values(durees.tiers).some((x) => !Number.isFinite(x));
-  const retenus = { format: FORMAT_RETENUS, cas: id, attelage: att.id, arbitre: att.arbitre, complet: true, ecrit_le: maintenant(), sources: sources.map((s) => s.source), sources_en_echec: enEchec || [],
+  const retenus = { format: FORMAT_RETENUS, cas: id, attelage: att.id, ...(extra && extra.tirage ? { tirage: extra.tirage.numero || 1 } : {}), arbitre: att.arbitre, complet: true, ecrit_le: maintenant(), sources: sources.map((s) => s.source), sources_en_echec: enEchec || [],
     rendus, unites: unites.map((u) => ({ ...u })), durees };
   ecrireJson(join(dAtt, "retenus.json"), retenus);
   consigneCorrection(dCas, dAtt, att, unites.map((u) => ({ ...u, membres: u.membres.map((m) => parId.get(m)) })));
@@ -751,14 +820,16 @@ function noterCas(retenus, cas, decisions) {
   };
 }
 const compter = (xs) => xs.reduce((o, x) => ((o[x] = (o[x] || 0) + 1), o), {});
+/** Les notes par clé : l'attelage pour le tirage 1, `<attelage>@t2` pour le tirage 2 d'un attelage à tiers (TF-3406). */
 function notesDe(travail, etat, corpus, decisions, seulement = null) {
   const notes = {};
   for (const att of corpus.attelages.attelages) {
     if (seulement && att.id !== seulement) continue;
-    for (const id of Object.keys(etat.cas).sort()) {
-      const f = join(travail, "cas", id, "attelages", att.id, "retenus.json");
+    for (const k of att.tiers.length ? TIRAGES : [1]) for (const id of Object.keys(etat.cas).sort()) {
+      const f = join(racineTirage(join(travail, "cas", id), k), "attelages", att.id, "retenus.json");
       if (!existsSync(f)) continue;
-      (notes[att.id] = notes[att.id] || {})[id] = noterCas(lireJson(f), corpus.cas[id], decisions);
+      const cle = cleNote(att.id, k);
+      (notes[cle] = notes[cle] || {})[id] = noterCas(lireJson(f), corpus.cas[id], decisions);
     }
   }
   return notes;
@@ -832,30 +903,33 @@ function corrections(travail, etat, corpus, decisions, filtre = {}) {
   const out = {};
   for (const att of corpus.attelages.attelages) {
     if (filtre.attelage && att.id !== filtre.attelage) continue;
-    for (const id of Object.keys(etat.cas).sort()) {
+    for (const k of att.tiers.length ? TIRAGES : [1]) for (const id of Object.keys(etat.cas).sort()) {
       if (filtre.cas && id !== filtre.cas) continue;
-      const f = join(travail, "cas", id, "attelages", att.id, "corrige.md");
+      if (filtre.tirage && k !== filtre.tirage) continue;
+      const f = join(racineTirage(join(travail, "cas", id), k), "attelages", att.id, "corrige.md");
       if (!existsSync(f)) continue;
-      (out[att.id] = out[att.id] || {})[id] = noterCorrection(corpus.cas[id], lireTexte(f), decisions.filter((d) => d.cas === id && d.attelage === att.id));
+      const cle = cleNote(att.id, k);
+      (out[cle] = out[cle] || {})[id] = noterCorrection(corpus.cas[id], lireTexte(f), decisions.filter((d) => d.cas === id && d.attelage === cle));
     }
   }
   return out;
 }
 function corrigerNoter(o) {
   const { travail, etat, corpus } = ouvrirTravail(o);
-  if (o["--attelage"]) attelageDe(corpus, o["--attelage"]);
+  const att = o["--attelage"] ? attelageDe(corpus, o["--attelage"]) : null;
+  const k = lireTirage(o, att);
   if (o["--cas"] && !etat.cas[o["--cas"]]) refus(`cas non préparé : ${o["--cas"]}`);
   if (o["--corrige"]) {
     if (!o["--attelage"] || !o["--cas"]) refus("--corrige va avec --attelage et --cas : la version corrigée appartient à un attelage sur un cas");
-    const cible = join(travail, "cas", o["--cas"], "attelages", o["--attelage"], "corrige.md");
-    if (!existsSync(join(dirname(cible), "retenus.json"))) refus(`--corrige : l'attelage ${o["--attelage"]} n'est pas joué sur ${o["--cas"]} (aucun retenus.json) : la correction suit l'arbitrage`);
+    const cible = join(racineTirage(join(travail, "cas", o["--cas"]), k), "attelages", o["--attelage"], "corrige.md");
+    if (!existsSync(join(dirname(cible), "retenus.json"))) refus(`--corrige : l'attelage ${o["--attelage"]} n'est pas joué sur ${o["--cas"]}${k > 1 ? ` au tirage ${k}` : ""} (aucun retenus.json) : la correction suit l'arbitrage`);
     installer(resolve(o["--corrige"]), cible);
   }
-  for (const att of corpus.attelages.attelages) for (const id of Object.keys(etat.cas)) {
-    const f = join(travail, "cas", id, "attelages", att.id, "corrige.md");
-    if (existsSync(f)) sceller(travail, etat, `${id}/corrige-${att.id}`, f);
+  for (const a of corpus.attelages.attelages) for (const t of a.tiers.length ? TIRAGES : [1]) for (const id of Object.keys(etat.cas)) {
+    const f = join(racineTirage(join(travail, "cas", id), t), "attelages", a.id, "corrige.md");
+    if (existsSync(f)) sceller(travail, etat, `${id}/corrige-${cleNote(a.id, t)}`, f);
   }
-  const notes = corrections(travail, etat, corpus, lireDecisions(o["--decisions"]).corrections, { attelage: o["--attelage"] || null, cas: o["--cas"] || null });
+  const notes = corrections(travail, etat, corpus, lireDecisions(o["--decisions"]).corrections, { attelage: o["--attelage"] || null, cas: o["--cas"] || null, tirage: o["--tirage"] ? k : null });
   if (!Object.keys(notes).length) refus(`aucune version corrigée à noter sous ${travail} : lancer écrit consigne-correction.md à côté de retenus.json, la version corrigée s'écrit en corrige.md`);
   fin("PASS", { travail, attelages: Object.fromEntries(Object.entries(notes).map(([att, parCas]) => [att, resumerCorrections(Object.values(parCas))])), detail: notes }, 0);
 }
@@ -873,7 +947,10 @@ function bilan(o) {
   const notes = notesDe(travail, etat, corpus, decisions);
   const corr = corrections(travail, etat, corpus, decisions.corrections);
   const ids = corpus.attelages.attelages.map((a) => a.id);
-  const tableau = Object.fromEntries(ids.map((a) => [a, { libelle: corpus.attelages.attelages.find((x) => x.id === a).libelle, ...resumer(Object.values(notes[a] || {})), correction: resumerCorrections(Object.values(corr[a] || {})) }]));
+  // TF-3406 : le tableau porte une ligne par attelage pour le tirage 1, et une ligne `<attelage>@t2` par attelage à tiers dont le tirage 2 est noté.
+  const cles = [...ids, ...corpus.attelages.attelages.filter((a) => a.tiers.length).flatMap((a) => TIRAGES.slice(1).map((k) => cleNote(a.id, k))).filter((c) => notes[c])];
+  const libelleDe = (cle) => { const { att, tirage } = lireCle(cle); const l = corpus.attelages.attelages.find((x) => x.id === att).libelle; return tirage === 1 ? l : `${l}, tirage ${tirage}`; };
+  const tableau = Object.fromEntries(cles.map((a) => [a, { libelle: libelleDe(a), ...resumer(Object.values(notes[a] || {})), correction: resumerCorrections(Object.values(corr[a] || {})) }]));
   // Les écarts se lisent sur les seuls cas communs aux 2 attelages : un plan apparié, jamais 2 moyennes sur des cas différents.
   const ecart = (a, b) => {
     const communs = Object.keys(notes[a] || {}).filter((c) => (notes[b] || {})[c]);
@@ -885,34 +962,66 @@ function bilan(o) {
   };
   const ecarts = Object.fromEntries(ids.filter((a) => a !== "claude-seul").map((a) => [`${a} contre claude-seul`, ecart(a, "claude-seul")]));
   if (notes["trio-arbitre-neuf"] && notes.trio) ecarts["trio-arbitre-neuf contre trio"] = ecart("trio-arbitre-neuf", "trio");
+  // TF-3406 : la valeur de chaque tirage d'un attelage à tiers, et l'écart entre ses tirages sur leurs cas communs : ce que vaut un défaut de différence.
+  const tirages = Object.fromEntries(corpus.attelages.attelages.filter((a) => a.tiers.length && notes[a.id]).map((a) => {
+    const presents = TIRAGES.filter((k) => notes[cleNote(a.id, k)]);
+    const parTirage = Object.fromEntries(presents.map((k) => { const r = resumer(Object.values(notes[cleNote(a.id, k)])); return [k, { cas: r.cas, rappel: r.rappel, trouves: r.trouves, faux_par_cas: r.faux_par_cas, pieges_mordus: r.pieges_mordus }]; }));
+    const communs = Object.keys(notes[a.id]).filter((c) => presents.every((k) => notes[cleNote(a.id, k)][c]));
+    const surCommuns = presents.map((k) => resumer(communs.map((c) => notes[cleNote(a.id, k)][c])));
+    const ec = presents.length > 1 && communs.length ? { cas: communs.length, rappel_points: arrondi(100 * (Math.max(...surCommuns.map((r) => r.rappel)) - Math.min(...surCommuns.map((r) => r.rappel)))),
+      trouves: Math.max(...surCommuns.map((r) => r.trouves)) - Math.min(...surCommuns.map((r) => r.trouves)), faux_par_cas: arrondi(Math.max(...surCommuns.map((r) => r.faux_par_cas)) - Math.min(...surCommuns.map((r) => r.faux_par_cas))) } : null;
+    return [a.id, { tirages: parTirage, ecart: ec }];
+  }));
   const regle = regleDeDecision(corpus, notes);
-  const corps = { travail, version_skill: etat.version_skill, corpus: etat.corpus.empreinte.slice(0, 12), attelages: tableau, ecarts, regle_de_decision: regle,
+  const corps = { travail, version_skill: etat.version_skill, corpus: etat.corpus.empreinte.slice(0, 12), attelages: tableau, ecarts, tirages, regle_de_decision: regle,
     ...(decisions.empreinte ? { decisions: resolve(o["--decisions"]) } : {}) };
   if (o["--md"]) writeFileSync(resolve(o["--md"]), bilanMarkdown(corps) + "\n");
   fin("PASS", corps, 0);
 }
 /**
  * La règle de l'étude 20261222c : le Trio complet reste la voie par défaut s'il retrouve au moins 10 points de rappel de plus que Claude et un seul tiers
- * (le meilleur des 2), sur les mêmes cas. Prononcée seulement sur les 12 cas et sans rapprochement douteux non tranché ; sinon « provisoire », motif dit.
+ * (le meilleur des 2), sur les mêmes cas. TF-3406 (D-323 (a)) : chaque rappel est la moyenne des tirages notés, sur les cas communs à tous les tirages des
+ * 3 attelages ; l'écart entre tirages d'un attelage est l'écart de son rappel d'un tirage à l'autre, en points. Prononcée seulement sur les 12 cas, sans
+ * rapprochement douteux non tranché, sur 2 tirages au moins et quand l'écart entre attelages dépasse le plus grand écart entre tirages ; sinon « provisoire »,
+ * chaque motif dit.
  */
 function regleDeDecision(corpus, notes) {
   const r = corpus.attelages.regle_de_decision;
-  const communs = Object.keys(notes[r.attelage] || {}).filter((c) => r.contre.every((b) => (notes[b] || {})[c]));
-  if (!communs.length) return { verdict: "non_mesuree", motif: `aucun cas joué à la fois par ${[r.attelage, ...r.contre].join(", ")}`, source: r.source };
-  const rappel = (a) => resumer(communs.map((c) => notes[a][c])).rappel;
+  const atts = [r.attelage, ...r.contre];
+  const presents = TIRAGES.filter((k) => atts.every((a) => notes[cleNote(a, k)]));
+  const communs = Object.keys(notes[r.attelage] || {}).filter((c) => presents.length && atts.every((a) => presents.every((k) => (notes[cleNote(a, k)] || {})[c])));
+  if (!communs.length) return { verdict: "non_mesuree", motif: `aucun cas joué à la fois par ${atts.join(", ")}`, source: r.source };
+  const rappelTirage = (a, k) => resumer(communs.map((c) => notes[cleNote(a, k)][c])).rappel;
+  const rappel = (a) => arrondi(presents.reduce((s, k) => s + rappelTirage(a, k), 0) / presents.length);
   const meilleur = r.contre.map((b) => ({ b, v: rappel(b) })).sort((x, y) => y.v - x.v)[0];
   const ecartPoints = arrondi(100 * (rappel(r.attelage) - meilleur.v));
-  const douteux = [r.attelage, ...r.contre].reduce((s, a) => s + communs.reduce((t, c) => t + notes[a][c].douteux.length, 0), 0);
-  const prononcee = communs.length === Object.keys(corpus.cas).length && douteux === 0;
-  return { verdict: ecartPoints >= r.ecart_min_points ? r.attelage : meilleur.b, prononcee, ...(prononcee ? {} : { motif: `${communs.length} cas communs sur ${Object.keys(corpus.cas).length}, ${douteux} rapprochement(s) douteux non tranché(s)` }),
-    cas: communs.length, rappel: { [r.attelage]: rappel(r.attelage), ...Object.fromEntries(r.contre.map((b) => [b, rappel(b)])) }, ecart_points: ecartPoints, seuil_points: r.ecart_min_points,
-    lecture: ecartPoints >= r.ecart_min_points ? `le Trio complet retrouve ${ecartPoints} points de rappel de plus que le meilleur attelage à un seul tiers : il reste la voie par défaut` : `le Trio complet ne retrouve que ${ecartPoints} point(s) de plus que ${meilleur.b} : un seul tiers suffit`, source: r.source };
+  const ecartsTirages = presents.length > 1 ? Object.fromEntries(atts.map((a) => { const v = presents.map((k) => rappelTirage(a, k)); return [a, arrondi(100 * (Math.max(...v) - Math.min(...v)))]; })) : null;
+  const bruit = ecartsTirages ? Object.entries(ecartsTirages).sort((x, y) => y[1] - x[1])[0] : null;
+  const douteux = atts.reduce((s, a) => s + presents.reduce((t, k) => t + communs.reduce((u, c) => u + notes[cleNote(a, k)][c].douteux.length, 0), 0), 0);
+  const motifs = [];
+  if (communs.length !== Object.keys(corpus.cas).length) motifs.push(`${communs.length} cas communs sur ${Object.keys(corpus.cas).length}`);
+  if (douteux) motifs.push(`${douteux} rapprochement(s) douteux non tranché(s)`);
+  if (presents.length < 2) motifs.push(`${presents.length} tirage noté pour ${atts.join(", ")} : l'écart entre tirages n'est pas mesuré, il en faut 2`);
+  else if (!(Math.abs(ecartPoints) > bruit[1])) motifs.push(`l'écart entre attelages (${ecartPoints} point(s)) ne dépasse pas l'écart entre tirages (${bruit[1]} point(s), ${bruit[0]})`);
+  const prononcee = !motifs.length;
+  const versTrio = ecartPoints >= r.ecart_min_points;
+  const bruitDit = bruit ? (Math.abs(ecartPoints) > bruit[1] ? ` ; cet écart dépasse le plus grand écart entre tirages, ${bruit[1]} point(s) (${bruit[0]})` : ` ; cet écart ne dépasse pas le plus grand écart entre tirages, ${bruit[1]} point(s) (${bruit[0]}) : il se lit dans le bruit d'un tirage`) : " ; l'écart entre tirages n'est pas mesuré (un seul tirage)";
+  return { verdict: versTrio ? r.attelage : meilleur.b, prononcee, ...(prononcee ? {} : { motif: motifs.join(" ; ") }),
+    cas: communs.length, tirages: presents.length, rappel: { [r.attelage]: rappel(r.attelage), ...Object.fromEntries(r.contre.map((b) => [b, rappel(b)])) },
+    ...(presents.length > 1 ? { rappel_par_tirage: Object.fromEntries(atts.map((a) => [a, Object.fromEntries(presents.map((k) => [k, rappelTirage(a, k)]))])) } : {}),
+    ecart_points: ecartPoints, ecart_tirages_points: ecartsTirages, seuil_points: r.ecart_min_points,
+    lecture: (versTrio ? `le Trio complet retrouve ${ecartPoints} points de rappel de plus que le meilleur attelage à un seul tiers : il reste la voie par défaut` : `le Trio complet ne retrouve que ${ecartPoints} point(s) de plus que ${meilleur.b} : un seul tiers suffit`) + bruitDit, source: r.source };
 }
 function bilanMarkdown(b) {
   const pc = (x) => (x === null || x === undefined ? "—" : `${Math.round(100 * x)} %`);
   const lignes = ["# Bilan du banc du Trio", "", `Corpus ${b.corpus}, skill ${b.version_skill || "?"}, dossier de travail ${b.travail}.`, "",
     "| Attelage | Cas | Rappel | Rappel brut | Faux retenus par cas | Pièges mordus | Vrais écartés | Durée médiane | Retirés après correction | Régressions |", "|---|---|---|---|---|---|---|---|---|---|"];
-  for (const [id, a] of Object.entries(b.attelages)) lignes.push(`| ${a.libelle} (${id}) | ${a.cas} | ${pc(a.rappel)} | ${pc(a.rappel_brut)} | ${a.faux_par_cas ?? "—"} | ${a.pieges_mordus ?? "—"} sur ${a.pieges ?? "—"} | ${a.vrais_ecartes ?? "—"} | ${a.duree_mediane_s ?? "—"} s | ${a.correction.cas ? pc(a.correction.part_retiree) : "—"} | ${a.correction.cas ? a.correction.regressions : "—"} |`);
+  for (const [id, a] of Object.entries(b.attelages)) lignes.push(`| ${a.libelle} (${id}) | ${a.cas} | ${pc(a.rappel)} | ${pc(a.rappel_brut)} | ${a.faux_par_cas ?? "—"} | ${a.pieges_mordus ?? "—"} sur ${a.pieges ?? "—"} | ${a.vrais_ecartes ?? "—"} | ${a.duree_mediane_s ?? "—"} s${a.durees_estimees ? ` (${a.durees_estimees} cas estimé(s))` : ""} | ${a.correction.cas ? pc(a.correction.part_retiree) : "—"} | ${a.correction.cas ? a.correction.regressions : "—"} |`);
+  const t = Object.entries(b.tirages || {});
+  if (t.length) {
+    lignes.push("", "## Les tirages des tiers", "", "| Attelage | Rappel du tirage 1 | Rappel du tirage 2 | Écart entre tirages | Faux par cas, tirage 1 | Faux par cas, tirage 2 |", "|---|---|---|---|---|---|");
+    for (const [id, x] of t) lignes.push(`| ${id} | ${pc(x.tirages[1] && x.tirages[1].rappel)} | ${pc(x.tirages[2] && x.tirages[2].rappel)} | ${x.ecart ? `${x.ecart.rappel_points} point(s), ${x.ecart.trouves} défaut(s) sur ${x.ecart.cas} cas` : "non mesuré"} | ${x.tirages[1] ? x.tirages[1].faux_par_cas : "—"} | ${x.tirages[2] ? x.tirages[2].faux_par_cas : "—"} |`);
+  }
   lignes.push("", "## La règle de décision", "", b.regle_de_decision.lecture || b.regle_de_decision.motif, "", b.regle_de_decision.prononcee ? "Verdict prononcé." : `Verdict provisoire : ${b.regle_de_decision.motif || "mesure incomplète"}.`);
   return lignes.join("\n");
 }
@@ -934,6 +1043,7 @@ try {
   if (commande === "verifier") verifier(o);
   else if (commande === "preparer") preparer(o);
   else if (commande === "lancer") lancer(o);
+  else if (commande === "remettre") remettre(o);
   else if (commande === "noter") noter(o);
   else if (commande === "corriger-noter") corrigerNoter(o);
   else bilan(o);

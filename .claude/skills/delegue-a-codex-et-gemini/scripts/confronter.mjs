@@ -592,6 +592,10 @@ const cleGravite = (g) => (g === "non classé" ? "non_classe" : g);
 
 // Lot 2a du challenge ISTO (STR-4) : la preuve d'un écart, et l'emplacement d'un gabarit resté entre chevrons, qu'une preuve ne porte pas.
 export const PREUVE_MIN = 15;
+// TF-3408 : la règle des groupes fondus en une phrase, que la consigne d'arbitrage du parcours (trio.mjs relire) et celle du banc (banc.mjs) écrivent là où l'arbitre
+// la lit. Au premier passage du banc (23/12/2026, note 20261223c du pilot), 34 fichiers d'arbitrage sur 36 ont été refusés : ils portaient une preuve, une gravité ou une
+// décision sur un groupe fondu dans un autre. La phrase dit la règle ; le contrôle d'arbitrer() reste celui d'avant.
+export const REGLE_REJOINT = "Un groupe qui en rejoint un autre ne porte que `n` et `rejoint` : sa décision, sa gravité, sa preuve et son `remonte` se disent sur le groupe rejoint ; une gravité, une preuve ou une décision contraire posée sur lui fait refuser le fichier.";
 const EMPLACEMENT_CHEVRONS = /<[^<>\r\n]+>/;
 const decisionNormale = (d) => String(d ?? "").toLowerCase().normalize("NFD").replace(DIACRITIQUES, "");
 const plusGrave = (liste) => liste.filter((g) => g in ORDRE_GRAVITE).sort((x, y) => ORDRE_GRAVITE[x] - ORDRE_GRAVITE[y])[0] || null;

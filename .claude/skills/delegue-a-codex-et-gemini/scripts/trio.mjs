@@ -159,7 +159,7 @@ import { fileURLToPath } from "node:url";
 import { extraireConstats, etatExtrait, regrouper, matrice, lanceur, masquerTiers, bilanStrategies, OBJETS, fichierArbitrage as journalArbitrage, fichierGestes as journalGestes,
   VERDICTS_LIVRAISON, ligneLivraison, ajouterAuJournalArbitrage, OBJETS_JOURNAL, lireRubrique, verifierSceauRubrique, noterVariantes } from "./confronter.mjs";
 // trio25 (TF-3311, STR-3) : l'abandon, les relectures ouvertes et le fichier des demandes du porteur.
-import { MOTIFS_ABANDON, JOURS_OUVERTE, PREUVE_MIN, ligneAbandon, relecturesOuvertes, fichierDemandes } from "./confronter.mjs";
+import { MOTIFS_ABANDON, JOURS_OUVERTE, PREUVE_MIN, ligneAbandon, relecturesOuvertes, fichierDemandes, REGLE_REJOINT } from "./confronter.mjs";
 import { appendFileSync } from "node:fs";
 
 const AGENTS = ["codex", "antigravity"];
@@ -1124,7 +1124,7 @@ if (geste === "relire" && sceauClaude && arbitrables.length) {
       arbitre: jc.arbitre && jc.arbitre.du
         ? { du: true, groupes: jc.arbitre.groupes, consigne: consigneArbitre, avis: avisArbitre, agent: "relecteur", phrase: `Lis en entier ${consigneArbitre} et suis-la : juge chaque constat à la source, puis rends ton avis dans un seul bloc json, à la fin de ta réponse.` }
         : { du: false, motif: "aucun groupe grave ni majeur : l'arbitre neuf n'est pas dû, la demande se clôt sans lui" },
-      consigne: "Si arbitre.du, la session lance d'abord l'arbitre neuf (un agent arbitre.agent, sans le fil, sur arbitre.phrase) et enregistre sa réponse telle quelle dans arbitre.avis. Claude arbitre sur le tableau et le détail (retenu ou écarté, preuve relue à la source), écrit le fichier d'arbitrage (format : references/lanceur.md, journal d'arbitrage ; lot 2a : un groupe écarté porte sa `preuve`, 15 caractères au moins sans emplacement entre chevrons, un grave d'un tiers écarté ou déclassé porte `remonte`, et `rejoint: <n>` fond le même défaut vu sous 2 titres), puis joue commande_clore, qui rend la révélation. TF-3314 : un groupe grave ou majeur retenu porte aussi sa `preuve`, une décision contraire à l'avis son `desaccord` ; à défaut de l'avis dû, commande_clore --sans-arbitre \"<motif>\" dit pourquoi" }
+      consigne: "Si arbitre.du, la session lance d'abord l'arbitre neuf (un agent arbitre.agent, sans le fil, sur arbitre.phrase) et enregistre sa réponse telle quelle dans arbitre.avis. Claude arbitre sur le tableau et le détail (retenu ou écarté, preuve relue à la source), écrit le fichier d'arbitrage (format : references/lanceur.md, journal d'arbitrage ; lot 2a : un groupe écarté porte sa `preuve`, 15 caractères au moins sans emplacement entre chevrons, un grave d'un tiers écarté ou déclassé porte `remonte`, et `rejoint: <n>` fond le même défaut vu sous 2 titres), puis joue commande_clore, qui rend la révélation. TF-3314 : un groupe grave ou majeur retenu porte aussi sa `preuve`, une décision contraire à l'avis son `desaccord` ; à défaut de l'avis dû, commande_clore --sans-arbitre \"<motif>\" dit pourquoi. TF-3408 : " + REGLE_REJOINT }
     : { verdict: jc && typeof jc.verdict === "string" ? jc.verdict : "ECHEC", motif: masquerTiers(`la confrontation enchaînée n'a pas abouti (code ${rc.status}${rc.error ? `, ${rc.error.code || rc.error.message}` : ""}${jc && jc.message ? ` : ${jc.message}` : ""}) : le verdict des agents tient ; la commande de confrontation de consigne la rejoue`) };
 }
 // TF-3253 : l'annexe dans la sortie, le commit d'abord (« sans --commit, HEAD, écrit dans la sortie »), puis les comptes du premier lanceur qui l'a
