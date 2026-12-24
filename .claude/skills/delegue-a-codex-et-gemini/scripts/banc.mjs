@@ -37,6 +37,9 @@
  * TF-3406 (D-323 (a)) : `--tirage 2` joue un second tirage indépendant dans le même dossier de travail (cas/<cas>/tirage-2/, ses propres arbitrages),
  * sur les mêmes passes de Claude ; `noter` note chaque tirage, `bilan` rend la valeur de chacun et leur écart, et la règle de décision ne se prononce que
  * si l'écart entre attelages dépasse l'écart entre tirages. Le Trio avec arbitre neuf forme les unités du Trio arbitré par la session (TF-3407).
+ * TF-3451 (STR-4, règle du démenti) : la consigne d'arbitrage importe REGLE_DEMENTI de confronter.mjs ; une unité retenue sous réserve porte `reserve: true`, une unité
+ * écartée par la session son `motif`. `noter` et `bilan` gardent leurs comptes (un retenu sous réserve reste un retenu) et rendent à côté le détail sous réserve, le
+ * rappel ferme et les écartés par motif. Un arbitrage déjà scellé ne se rejuge pas : un dossier écrit par la version 1.26.1 se rejoue et se note toujours.
  *
  * LE RAPPROCHEMENT (le point dur). Un constat rendu porte `fichier`, `ligne` et `extrait`. Il est rapproché d'un élément de la vérité (défaut, piège ou
  * zone hors banc) par 2 signaux : le RECOUVREMENT (un fragment de son extrait d'au moins 10 caractères contenu dans le texte de l'élément, ou une plus
@@ -59,7 +62,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, copyFileSync, utimesSync } from "node:fs";
 import { join, resolve, dirname, basename, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { extraireConstats, lireEntree, etatExtrait, regrouper, verifierExtraitsClaude, masquer, ligneArbitrage, lireAvisArbitre, jugerAvis, empreinteConfrontation, REGLE_REJOINT } from "./confronter.mjs";
+import { extraireConstats, lireEntree, etatExtrait, regrouper, verifierExtraitsClaude, masquer, ligneArbitrage, lireAvisArbitre, jugerAvis, empreinteConfrontation, REGLE_REJOINT, REGLE_DEMENTI, MOTIFS_ECART } from "./confronter.mjs";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
 const SKILL = dirname(ICI);
@@ -368,8 +371,10 @@ function consigneArbitrage(dCas, dAtt, att) {
     `- le document : ${join(dCas, "dossier", DOCUMENT)}\n- le tableau à arbitrer : ${join(dAtt, "arbitrage-tableau.md")}\n- le détail anonyme de chaque groupe : ${join(dAtt, "arbitrage-details.md")}\n\n` +
     "Ne lis ni confrontation.json (la correspondance des étiquettes y vit), ni la vérité du banc, ni les fichiers d'un autre attelage ou d'un autre tirage.\n\n" +
     `Écris le fichier d'arbitrage dans ${join(dAtt, "arbitrage.json")}, au format de confronter.mjs --clore (references/lanceur.md) : ` +
-    "{\"groupes\": [{\"n\": 1, \"decision\": \"retenu\", \"gravite\": \"grave\", \"preuve\": \"…\"}, {\"n\": 2, \"decision\": \"écarté\", \"preuve\": \"au moins 15 caractères relus à la source\"}, {\"n\": 3, \"rejoint\": 1}]}. " +
-    `Chaque groupe du tableau y figure une fois et porte sa preuve, qu'il soit retenu ou écarté, sauf un groupe fondu ; un grave déclaré par un tiers, écarté ou déclassé, porte remonte: true ou false. ${REGLE_REJOINT}\n`);
+    "{\"groupes\": [{\"n\": 1, \"decision\": \"retenu\", \"gravite\": \"grave\", \"preuve\": \"…\"}, {\"n\": 2, \"decision\": \"écarté\", \"motif\": \"dementi\", \"preuve\": \"le passage relu qui contredit le constat, 15 caractères au moins\"}, " +
+    "{\"n\": 3, \"decision\": \"retenu\", \"gravite\": \"mineur\", \"preuve\": \"…\", \"reserve\": \"ce qui est contesté de sa portée, 15 caractères au moins\"}, {\"n\": 4, \"rejoint\": 1}]}. " +
+    // TF-3451 : la règle du démenti, dans les mots du parcours réel (REGLE_DEMENTI de confronter.mjs, importée, jamais recopiée).
+    `Chaque groupe du tableau y figure une fois et porte sa preuve, qu'il soit retenu ou écarté, sauf un groupe fondu ; un grave déclaré par un tiers, écarté ou déclassé, porte remonte: true ou false. ${REGLE_DEMENTI} ${REGLE_REJOINT}\n`);
   return f;
 }
 /** Fusion trio25 (adaptation 7) : l'arbitre neuf du banc reçoit la consigne du parcours (consigne-arbitre.md, écrite par confronter.mjs --consigne-arbitre, lot e) ;
@@ -559,7 +564,13 @@ function lancerCas(travail, etat, corpus, att, id, o, k = 1) {
     try { ligneArbitrage(a, conf, { sansArbitre: SANS_ARBITRE_BANC }); } catch (e) { refus(`${fichier} : arbitrage refusé par confronter.mjs : ${e.message}`); }
     return a;
   };
-  const lireArbitrageSession = (fichier, cle) => { const a = jugerArbitrage(fichier); sceller(travail, etat, cle, fichier); return a; };
+  // TF-3451 : un arbitrage se juge à sa remise, par la règle de la version qui le reçoit, puis se scelle. Déjà scellé, il ne se rejuge pas : un dossier de travail écrit
+  // par une version d'avant (1.26.1, sans motif d'écart) se rejoue et se note toujours ; le sceau garantit qu'il n'a pas changé depuis son jugement.
+  const lireArbitrageSession = (fichier, cle) => {
+    if (!etat.sceaux[cle]) { const a = jugerArbitrage(fichier); sceller(travail, etat, cle, fichier); return a; }
+    sceller(travail, etat, cle, fichier);
+    try { return lireJson(fichier); } catch (e) { return refus(`${fichier} : JSON illisible (${e.message})`); }
+  };
   let duree_arbitrage = null;
   if (att.arbitre === "session") {
     if (o["--arbitrage"]) { jugerArbitrage(resolve(o["--arbitrage"])); installer(resolve(o["--arbitrage"]), fArbSession); }
@@ -582,7 +593,10 @@ function lancerCas(travail, etat, corpus, att, id, o, k = 1) {
     const session = new Map(decisionsDe(a.groupes));
     for (const c of conf.constats) {
       const s = session.get(c.n) || {}, v = avis.get(c.n);
-      decisions.set(c.n, { ...(v ? { decision: v.decision, jugement: v.jugement, par: "neuf" } : { decision: s.decision, par: "session (complément)" }), ...(s.rejoint ? { rejoint: s.rejoint } : {}) });
+      // TF-3451 : la réserve de la session suit un groupe que l'arbitre neuf retient (une réserve n'est pas un désaccord avec « fondé ») ; le motif d'un écart de la session
+      // ne vaut que pour les groupes qu'elle décide.
+      decisions.set(c.n, { ...(v ? { decision: v.decision, jugement: v.jugement, par: "neuf", ...(v.decision === "retenu" && s.reserve ? { reserve: true } : {}) }
+        : { decision: s.decision, par: "session (complément)", ...(s.reserve ? { reserve: true } : {}), ...(s.motif ? { motif: s.motif } : {}) }), ...(s.rejoint ? { rejoint: s.rejoint } : {}) });
     }
   }
   // Un groupe qui en rejoint un autre (même défaut sous 2 titres) n'est pas une unité de plus : ses membres rejoignent ceux de sa cible, dont l'unité prend la décision.
@@ -593,16 +607,23 @@ function lancerCas(travail, etat, corpus, att, id, o, k = 1) {
     const fondus = groupes.filter((x) => cibles.get(x.n) === g.n);
     let d = decisions.get(g.n);
     if (att.arbitre === "neuf" && d.par !== "neuf") { const juges = fondus.map((x) => decisions.get(x.n)).filter((x) => x.par === "neuf"); if (juges.length) d = { decision: juges.some((x) => x.decision === "retenu") ? "retenu" : "écarté", par: "neuf (groupe fondu)" }; }
-    return { n: g.n, decision: d.decision, par: d.par, membres: [...g.membres, ...fondus.flatMap((x) => x.membres)], ...(fondus.length ? { fusionnes: fondus.map((x) => x.n) } : {}) };
+    // TF-3451 : une unité retenue sous réserve porte reserve: true ; une unité écartée par la session porte son motif (dementi ou hors_consigne).
+    return { n: g.n, decision: d.decision, par: d.par, membres: [...g.membres, ...fondus.flatMap((x) => x.membres)], ...(fondus.length ? { fusionnes: fondus.map((x) => x.n) } : {}),
+      ...(d.decision === "retenu" && d.reserve ? { reserve: true } : {}), ...(d.decision !== "retenu" && d.motif ? { motif: d.motif } : {}) };
   });
   return ecrireRetenus(travail, etat, dCas, dAtt, att, id, [...passes, ...rendus.map((a) => ({ source: a, fichier: sortieTiers(dTirage, a) }))], unites, enEchec, { tirage, duree_arbitrage });
 }
 
-/** Les décisions d'un fichier d'arbitrage après fusion : un groupe qui en rejoint un autre prend sa décision et garde sa cible. Rend [[n, décision]]. */
+/** Les décisions d'un fichier d'arbitrage après fusion : un groupe qui en rejoint un autre prend sa décision et garde sa cible. Rend [[n, décision]].
+ *  TF-3451 : la décision porte aussi la réserve de la cible retenue (`reserve: true`) et le motif de la cible écartée ; un arbitrage d'avant la règle n'en a pas. */
 function decisionsDe(groupes) {
   const parN = new Map(groupes.map((g) => [g.n, g]));
   const sans = (d) => String(d ?? "").toLowerCase().normalize("NFD").replace(new RegExp(`[${String.fromCharCode(0x300)}-${String.fromCharCode(0x36f)}]`, "g"), "");
-  return groupes.map((g) => { const cible = g.rejoint ? parN.get(g.rejoint) : g; return [g.n, { decision: sans(cible.decision).startsWith("retenu") ? "retenu" : "écarté", ...(g.rejoint ? { rejoint: g.rejoint } : {}) }]; });
+  return groupes.map((g) => {
+    const cible = g.rejoint ? parN.get(g.rejoint) : g, retenu = sans(cible.decision).startsWith("retenu"), motif = sans(cible.motif).trim();
+    return [g.n, { decision: retenu ? "retenu" : "écarté", ...(g.rejoint ? { rejoint: g.rejoint } : {}), ...(retenu && typeof cible.reserve === "string" && cible.reserve.trim() ? { reserve: true } : {}),
+      ...(!retenu && MOTIFS_ECART.includes(motif) ? { motif } : {}) }];
+  });
 }
 /** Les fusions d'un jeu de décisions : [[n, cible]] pour chaque groupe qui en rejoint un autre. */
 const rejointsDe = (decisions) => [...decisions.entries()].filter(([, d]) => d.rejoint).map(([n, d]) => [n, d.rejoint]);
@@ -817,13 +838,25 @@ function noterCas(retenus, cas, decisions, tirage = 1) {
   const parDefaut = Object.fromEntries(verite.defauts.map((d) => [d.id, ret.filter((u) => u.classe === "vrai" && u.defauts.includes(d.id)).length]));
   const douteux = paires.filter(([, x]) => x.classe === "douteux").map(([id, x]) => ({ constat: id, candidats: x.candidats, motif: x.motif }));
   const aRevoir = paires.filter(([, x]) => x.classe === "defaut" && x.cite_marque === false).map(([id, x]) => ({ constat: id, defaut: x.element }));
+  // TF-3451 (STR-4) : un retenu sous réserve reste un retenu, les comptes d'avant ne changent pas. À côté : ce que les réserves seules apportent (vrais défauts trouvés
+  // seulement sous réserve) et coûtent (faux retenus sous réserve, pièges mordus seulement sous réserve), le rappel ferme sans elles, et les écartés par motif. Une unité
+  // écartée par l'arbitre neuf (« infondé ») se compte à part ; une unité écartée sans motif vient d'un arbitrage remis avant la règle (version 1.26.1 et avant).
+  const sousReserve = ret.filter((u) => u.reserve === true), fermes = ret.filter((u) => u.reserve !== true);
+  const trouvesFermes = [...new Set(fermes.filter((u) => u.classe === "vrai").flatMap((u) => u.defauts))].sort();
+  const piegesFermes = new Set(fermes.filter((u) => u.classe === "piege").flatMap((u) => u.pieges));
+  const motifEcart = (u) => (MOTIFS_ECART.includes(u.motif) ? u.motif : String(u.par || "").startsWith("neuf") ? "arbitre_neuf" : "sans_motif");
+  const parMotif = Object.fromEntries([...MOTIFS_ECART, "arbitre_neuf", "sans_motif"].map((k) => [k, ecartees.filter((u) => motifEcart(u) === k).length]));
   return {
     cas: retenus.cas, attelage: retenus.attelage, type: verite.type, auteur: verite.auteur, sources: retenus.sources, sources_en_echec: retenus.sources_en_echec,
     rendus: { constats: tous.length, par_classe: compter(tous.map((x) => x.classe)), trouves: brut },
     retenus: { unites: ret.length, trouves, faux: ret.filter((u) => u.classe === "faux").length, pieges_mordus: pieges, unites_piege: ret.filter((u) => u.classe === "piege").length,
-      douteux: ret.filter((u) => u.classe === "douteux").length, neutres: ret.filter((u) => u.classe === "neutre").length, doublons: Object.values(parDefaut).reduce((s, n) => s + Math.max(0, n - 1), 0) },
-    ecartes: { unites: ecartees.length, vrais_ecartes: [...new Set(ecartees.filter((u) => u.classe === "vrai").flatMap((u) => u.defauts))].filter((d) => !trouves.includes(d)).sort(), faux_ecartes: ecartees.filter((u) => u.classe === "faux" || u.classe === "piege").length },
-    rappel: trouves.length / verite.defauts.length, rappel_brut: brut.length / verite.defauts.length,
+      douteux: ret.filter((u) => u.classe === "douteux").length, neutres: ret.filter((u) => u.classe === "neutre").length, doublons: Object.values(parDefaut).reduce((s, n) => s + Math.max(0, n - 1), 0),
+      trouves_fermes: trouvesFermes,
+      sous_reserve: { unites: sousReserve.length, trouves_seulement: trouves.filter((d) => !trouvesFermes.includes(d)), faux: sousReserve.filter((u) => u.classe === "faux").length,
+        unites_piege: sousReserve.filter((u) => u.classe === "piege").length, pieges_mordus_seulement: pieges.filter((p) => !piegesFermes.has(p)) } },
+    ecartes: { unites: ecartees.length, vrais_ecartes: [...new Set(ecartees.filter((u) => u.classe === "vrai").flatMap((u) => u.defauts))].filter((d) => !trouves.includes(d)).sort(), faux_ecartes: ecartees.filter((u) => u.classe === "faux" || u.classe === "piege").length,
+      par_motif: parMotif },
+    rappel: trouves.length / verite.defauts.length, rappel_brut: brut.length / verite.defauts.length, rappel_ferme: trouvesFermes.length / verite.defauts.length,
     trouves_par_classe: Object.fromEntries(CLASSES.map((k) => [k, verite.defauts.filter((d) => d.classe === k).map((d) => trouves.includes(d.id) ? 1 : 0).reduce((s, x) => s + x, 0)])),
     plantes_par_classe: Object.fromEntries(CLASSES.map((k) => [k, verite.defauts.filter((d) => d.classe === k).length])),
     trouves_par_gravite: Object.fromEntries(GRAVITES.map((k) => [k, { trouves: verite.defauts.filter((d) => d.gravite === k && trouves.includes(d.id)).length, plantes: verite.defauts.filter((d) => d.gravite === k).length }])),
@@ -873,6 +906,11 @@ function resumer(notes) {
     trouves: somme((x) => x.retenus.trouves.length), plantes, faux_retenus: somme((x) => x.retenus.faux + x.retenus.unites_piege), faux_par_cas: arrondi(somme((x) => x.retenus.faux + x.retenus.unites_piege) / n),
     part_faux: unitesRet ? arrondi(somme((x) => x.retenus.faux + x.retenus.unites_piege) / unitesRet) : null, pieges_mordus: somme((x) => x.retenus.pieges_mordus.length), pieges, part_pieges: arrondi(somme((x) => x.retenus.pieges_mordus.length) / pieges),
     vrais_ecartes: somme((x) => x.ecartes.vrais_ecartes.length), faux_ecartes: somme((x) => x.ecartes.faux_ecartes), doublons: somme((x) => x.retenus.doublons),
+    // TF-3451 : le rappel sans les réserves, ce qu'elles apportent et coûtent, et les écartés par motif ; les comptes ci-dessus restent ceux d'avant la règle.
+    rappel_ferme: arrondi(somme((x) => x.retenus.trouves_fermes.length) / plantes),
+    sous_reserve: { unites: somme((x) => x.retenus.sous_reserve.unites), trouves_seulement: somme((x) => x.retenus.sous_reserve.trouves_seulement.length),
+      faux_retenus: somme((x) => x.retenus.sous_reserve.faux + x.retenus.sous_reserve.unites_piege), pieges_mordus_seulement: somme((x) => x.retenus.sous_reserve.pieges_mordus_seulement.length) },
+    ecartes_par_motif: Object.fromEntries(Object.keys(notes[0].ecartes.par_motif).map((k) => [k, somme((x) => x.ecartes.par_motif[k])])),
     douteux: somme((x) => x.douteux.length), a_revoir: somme((x) => x.a_revoir.length), cas_tiers_en_echec: notes.filter((x) => (x.sources_en_echec || []).length).length,
     duree_mediane_s: mediane(notes.map((x) => x.durees && x.durees.chemin_s)), duree_cumulee_mediane_s: mediane(notes.map((x) => x.durees && x.durees.cumule_s)), durees_estimees: notes.filter((x) => x.durees && x.durees.estimee).length,
     // Le rappel d'une classe se rapporte à ses défauts plantés (corpus version 3 : une classe peut paraître 0, 1 ou plusieurs fois dans un cas).
@@ -1034,6 +1072,15 @@ function bilanMarkdown(b) {
   if (t.length) {
     lignes.push("", "## Les tirages des tiers", "", "| Attelage | Rappel du tirage 1 | Rappel du tirage 2 | Écart entre tirages | Faux par cas, tirage 1 | Faux par cas, tirage 2 |", "|---|---|---|---|---|---|");
     for (const [id, x] of t) lignes.push(`| ${id} | ${pc(x.tirages[1] && x.tirages[1].rappel)} | ${pc(x.tirages[2] && x.tirages[2].rappel)} | ${x.ecart ? `${x.ecart.rappel_points} point(s), ${x.ecart.trouves} défaut(s) sur ${x.ecart.cas} cas` : "non mesuré"} | ${x.tirages[1] ? x.tirages[1].faux_par_cas : "—"} | ${x.tirages[2] ? x.tirages[2].faux_par_cas : "—"} |`);
+  }
+  // TF-3451 : les retenus sous réserve et les motifs d'écart, par attelage et par tirage ; le premier tableau garde ses comptes.
+  lignes.push("", "## Les retenus sous réserve et les motifs d'écart", "",
+    "Un constat retenu sous réserve reste un retenu : le premier tableau le compte. Le rappel ferme ne compte que les retenus sans réserve.", "",
+    "| Attelage | Rappel ferme | Retenus sous réserve | Vrais trouvés seulement sous réserve | Faux retenus sous réserve | Pièges mordus seulement sous réserve | Écartés démentis | Écartés hors consigne | Écartés par l'arbitre neuf | Écartés sans motif |",
+    "|---|---|---|---|---|---|---|---|---|---|");
+  for (const [id, a] of Object.entries(b.attelages)) {
+    const s = a.sous_reserve, m = a.ecartes_par_motif;
+    lignes.push(`| ${a.libelle} (${id}) | ${pc(a.rappel_ferme)} | ${s ? s.unites : "—"} | ${s ? s.trouves_seulement : "—"} | ${s ? s.faux_retenus : "—"} | ${s ? s.pieges_mordus_seulement : "—"} | ${m ? m.dementi : "—"} | ${m ? m.hors_consigne : "—"} | ${m ? m.arbitre_neuf : "—"} | ${m ? m.sans_motif : "—"} |`);
   }
   lignes.push("", "## La règle de décision", "", b.regle_de_decision.lecture || b.regle_de_decision.motif, "", b.regle_de_decision.prononcee ? "Verdict prononcé." : `Verdict provisoire : ${b.regle_de_decision.motif || "mesure incomplète"}.`);
   return lignes.join("\n");

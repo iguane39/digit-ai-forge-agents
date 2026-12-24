@@ -23,11 +23,13 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
 const BANC = join(ICI, "banc.mjs");
+// TF-3451 : la règle du démenti telle que confronter.mjs l'exporte ; la consigne du banc doit la porter mot pour mot (absente sur la version 1.26.1 : les cas restent rouges).
+const MOD_CONFRONTER = await import(pathToFileURL(join(ICI, "confronter.mjs")).href);
 let pass = 0, fail = 0;
 // RECETTE_SEULEMENT (comme les autres recettes du skill) : ne joue que les cas dont le nom satisfait le motif ; un cas qui lit l'état d'un cas sauté peut alors rougir.
 const SEULEMENT = process.env.RECETTE_SEULEMENT ? new RegExp(process.env.RECETTE_SEULEMENT, "i") : null;
@@ -309,12 +311,13 @@ const FICHIER_TABLE = ecrire(join(T, "table.json"), TABLE(IDS));
 const ENV_TIERS = { BANC_FAUX_CONSTATS: FICHIER_TABLE, BANC_FAUX_JOURNAL: join(T, "journal-tiers.jsonl") };
 const T2 = join(T, "travail-tiers");
 const passeClaude = (id) => ecrire(join(T, `passe-${id}.json`), { duree_s: 100, defauts: [surElement(cas(id), "D4", "La conclusion sur les ventes ne suit pas")], preuves_lecture: [] });
-/** L'arbitrage de la session : chaque groupe retenu, sauf les numéros donnés, écartés ; chaque groupe porte sa preuve (le levier L3 l'exige aussi pour retenir). */
-const arbitrer = (dAtt, ecartes = []) => {
+/** L'arbitrage de la session : chaque groupe retenu, sauf les numéros donnés, écartés ; chaque groupe porte sa preuve (le levier L3 l'exige aussi pour retenir).
+ *  TF-3451 : un écart porte son motif (`motifs` : n → motif, dementi par défaut), et les numéros de `reserves` se retiennent sous réserve. */
+const arbitrer = (dAtt, ecartes = [], { motifs = {}, reserves = [] } = {}) => {
   const conf = JSON.parse(readFileSync(join(dAtt, "confrontation.json"), "utf8"));
   return ecrire(join(T, `arb-${Math.random().toString(36).slice(2)}.json`), { duree_s: 60, groupes: conf.constats.map((c) => (ecartes.includes(c.n)
-    ? { n: c.n, decision: "écarté", preuve: "relu à la source : le passage visé est juste", remonte: false }
-    : { n: c.n, decision: "retenu", preuve: "relu à la source : le défaut tient à la ligne citée" })) });
+    ? { n: c.n, decision: "écarté", motif: motifs[c.n] || "dementi", preuve: "relu à la source : le passage visé est juste", remonte: false }
+    : { n: c.n, decision: "retenu", preuve: "relu à la source : le défaut tient à la ligne citée", ...(reserves.includes(c.n) ? { reserve: "les faits tiennent, la portée du constat reste contestée" } : {}) })) });
 };
 check("lancer VERT (trio, agents simulés) : passe scellée, tirage par trio.mjs objet banc, confrontation, ATTENTE de l'arbitrage, puis retenus.json", () => {
   ok(banc(["preparer", "--travail", T2, "--corpus", CORPUS]).code === 0, "préparation");
@@ -546,6 +549,89 @@ check("bilan ROUGE→VERT (TF-3406) : sur un seul tirage, la règle ne se pronon
 check("bilan VERT : sur une partie des cas seulement, la règle reste provisoire et dit pourquoi", () => {
   const b = banc(["bilan", "--travail", T2]).j.regle_de_decision;
   ok(b.prononcee === false && /cas communs sur 12/.test(b.motif), `règle ${JSON.stringify(b)}`);
+});
+
+// ---- TF-3451 (STR-4, décision du porteur du 24/12/2026) : la règle du démenti au banc -------------------------------------------------------------------------
+// Un dossier de travail neuf (c01 et c02), son propre journal des tiers. Sur c01, au Trio : Claude trouve D4, Codex D1 et D2, Gemini D3 et le piège P2. Chacun de ces cas
+// est rouge sur la version 1.26.1, qui ne lisait ni motif ni réserve.
+const T3 = join(T, "travail-dementi");
+const ENV_D = { ...ENV_TIERS, BANC_FAUX_JOURNAL: join(T, "journal-dementi.jsonl") };
+const groupeDe = (conf, re) => (conf.constats.find((c) => re.test(c.titre)) || {}).n;
+check("consigne ROUGE→VERT (TF-3451) : la consigne d'arbitrage du banc porte la règle du démenti dans les mots du parcours (REGLE_DEMENTI de confronter.mjs, importée), et son exemple montre le motif d'un écart et la réserve d'un retenu", () => {
+  ok(banc(["preparer", "--travail", T3, "--corpus", CORPUS, "--cas", "c01,c02"]).code === 0, "préparation");
+  const a = banc(["lancer", "--attelage", "trio", "--travail", T3, "--cas", "c01", "--reponse-claude", passeClaude("c01")], ENV_D);
+  ok(a.code === 3 && a.j.cas.c01.etat === "attente_arbitrage", `attente de l'arbitrage : exit ${a.code} ${a.brut}`);
+  const consigne = readFileSync(join(T3, "cas", "c01", "attelages", "trio", "consigne-arbitrage.md"), "utf8");
+  ok(typeof MOD_CONFRONTER.REGLE_DEMENTI === "string" && consigne.includes(MOD_CONFRONTER.REGLE_DEMENTI) && /"motif": "dementi"/.test(consigne) && /"reserve": /.test(consigne), `consigne : ${consigne.slice(0, 700)}`);
+});
+check("lancer, noter et bilan ROUGE→VERT (TF-3451) : une unité retenue sous réserve porte reserve: true dans retenus.json, une unité écartée son motif ; noter garde ses comptes (un retenu sous réserve reste un retenu) et rend à côté le détail sous réserve, le rappel ferme et les écartés par motif ; le bilan les rend, --md les montre", () => {
+  const dAtt = join(T3, "cas", "c01", "attelages", "trio");
+  const conf = JSON.parse(readFileSync(join(dAtt, "confrontation.json"), "utf8"));
+  const [nD1, nD2, nD3, nP2, nD4] = [/total est faux/i, /durée contradictoire/i, /source détournée/i, /février/i, /ventes/i].map((re) => groupeDe(conf, re));
+  ok(conf.constats.length === 5 && [nD1, nD2, nD3, nP2, nD4].every(Number.isInteger), `groupes : ${JSON.stringify(conf.constats.map((c) => [c.n, c.titre]))}`);
+  const b = banc(["lancer", "--attelage", "trio", "--travail", T3, "--cas", "c01", "--arbitrage", arbitrer(dAtt, [nD2], { reserves: [nD3, nP2] })], ENV_D);
+  ok(b.code === 0 && b.j.cas.c01.retenues === 4, `arbitré : exit ${b.code} ${b.brut}`);
+  const r = JSON.parse(readFileSync(join(dAtt, "retenus.json"), "utf8")), u = (k) => r.unites.find((x) => x.n === k) || {};
+  ok(u(nD3).reserve === true && u(nP2).reserve === true && !("reserve" in u(nD1)) && !("reserve" in u(nD4)) && u(nD2).decision === "écarté" && u(nD2).motif === "dementi" && !("motif" in u(nD1)), `unités : ${JSON.stringify(r.unites)}`);
+  ok(banc(["noter", "--travail", T3, "--attelage", "trio"]).code === 0, "noter");
+  const n = JSON.parse(readFileSync(join(T3, "notes", "trio.json"), "utf8")).cas.c01, s = n.retenus.sous_reserve || {};
+  ok(n.rappel === 0.6 && JSON.stringify(n.retenus.trouves) === '["D1","D3","D4"]' && n.retenus.unites === 4 && n.retenus.unites_piege === 1 && JSON.stringify(n.retenus.pieges_mordus) === '["P2"]' && JSON.stringify(n.ecartes.vrais_ecartes) === '["D2"]',
+    `comptes d'avant : ${JSON.stringify([n.rappel, n.retenus, n.ecartes])}`);
+  ok(n.rappel_ferme === 0.4 && JSON.stringify(n.retenus.trouves_fermes) === '["D1","D4"]' && s.unites === 2 && JSON.stringify(s.trouves_seulement) === '["D3"]' && s.faux === 0 && s.unites_piege === 1 && JSON.stringify(s.pieges_mordus_seulement) === '["P2"]',
+    `détail sous réserve : ${JSON.stringify([n.rappel_ferme, n.retenus.trouves_fermes, n.retenus.sous_reserve])}`);
+  ok(JSON.stringify(n.ecartes.par_motif) === JSON.stringify({ dementi: 1, hors_consigne: 0, arbitre_neuf: 0, sans_motif: 0 }), `écartés par motif : ${JSON.stringify(n.ecartes.par_motif)}`);
+  const bl = banc(["bilan", "--travail", T3, "--md", join(T3, "bilan.md")]), a = (bl.j.attelages || {}).trio || {};
+  ok(bl.code === 0 && a.rappel === 0.6 && a.rappel_ferme === 0.4 && JSON.stringify(a.sous_reserve) === JSON.stringify({ unites: 2, trouves_seulement: 1, faux_retenus: 1, pieges_mordus_seulement: 1 })
+    && JSON.stringify(a.ecartes_par_motif) === JSON.stringify({ dementi: 1, hors_consigne: 0, arbitre_neuf: 0, sans_motif: 0 }), `bilan : ${JSON.stringify(a).slice(0, 600)}`);
+  const md = readFileSync(join(T3, "bilan.md"), "utf8"), i = md.indexOf("## Les retenus sous réserve");
+  ok(i >= 0 && /\| Le Trio \(trio\) \| 40 % \| 2 \| 1 \| 1 \| 1 \| 1 \| 0 \| 0 \| 0 \|/.test(md), `bilan --md : ${i >= 0 ? md.slice(i, i + 900) : md.slice(0, 400)}`);
+});
+check("lancer ROUGE→VERT (TF-3451) : au Trio avec arbitre neuf, la réserve de la session suit une unité que l'arbitre retient et pas une unité qu'il écarte ; noter compte cet écart à l'arbitre neuf", () => {
+  const dTrio = join(T3, "cas", "c01", "attelages", "trio");
+  const conf = JSON.parse(readFileSync(join(dTrio, "confrontation.json"), "utf8"));
+  const empreinte = (/`([0-9a-f]{16})`/.exec(readFileSync(join(dTrio, "consigne-arbitre.md"), "utf8")) || [])[1];
+  const [nD3, nP2] = [/source détournée/i, /février/i].map((re) => groupeDe(conf, re));
+  const dus = conf.constats.filter((c) => ["grave", "majeur"].includes(c.gravite)).map((c) => c.n);
+  const preuve = { fichier: "document.md", ligne: 1, extrait: "relu à la source" };
+  const avis = ecrire(join(T, "avis-dementi.json"), `Provenance : arbitre neuf (relecteur), aucune hypothèse non résolue.\n\n\`\`\`json\n${JSON.stringify({ confrontation: empreinte, groupes: dus.map((k) => ({ n: k, jugement: k === nP2 ? "infondé" : "fondé", preuve })) }, null, 1)}\n\`\`\`\n`);
+  const r = banc(["lancer", "--attelage", "trio-arbitre-neuf", "--travail", T3, "--cas", "c01", "--avis", avis], ENV_D);
+  ok(r.code === 0 && dus.includes(nD3) && dus.includes(nP2), `exit ${r.code} ${r.brut}`);
+  const unites = JSON.parse(readFileSync(join(T3, "cas", "c01", "attelages", "trio-arbitre-neuf", "retenus.json"), "utf8")).unites, x = (k) => unites.find((y) => y.n === k) || {};
+  ok(x(nD3).decision === "retenu" && x(nD3).reserve === true && x(nD3).par === "neuf" && x(nP2).decision === "écarté" && !("reserve" in x(nP2)) && !("motif" in x(nP2)), `unités du neuf : ${JSON.stringify(unites)}`);
+  ok(banc(["noter", "--travail", T3, "--attelage", "trio-arbitre-neuf"]).code === 0, "noter");
+  const n = JSON.parse(readFileSync(join(T3, "notes", "trio-arbitre-neuf.json"), "utf8")).cas.c01;
+  ok(JSON.stringify(n.ecartes.par_motif) === JSON.stringify({ dementi: 0, hors_consigne: 0, arbitre_neuf: 1, sans_motif: 0 }) && n.retenus.sous_reserve.unites === 1, `notes du neuf : ${JSON.stringify([n.ecartes, n.retenus.sous_reserve])}`);
+});
+check("noter VERT (TF-3451) : un dossier de travail écrit par la version 1.26.1 se rejoue et se note toujours : son arbitrage scellé, sans motif d'écart, n'est pas rejugé, et ses écartés se comptent sans motif ; un arbitrage neuf remis dans ce dossier suit la règle du démenti", () => {
+  const dAtt = join(T3, "cas", "c02", "attelages", "claude-codex");
+  ok(banc(["lancer", "--attelage", "claude-codex", "--travail", T3, "--cas", "c02", "--reponse-claude", passeClaude("c02")], ENV_D).code === 3, "attente de l'arbitrage de Claude et Codex sur c02");
+  const conf = JSON.parse(readFileSync(join(dAtt, "confrontation.json"), "utf8")), nD2 = groupeDe(conf, /durée contradictoire/i);
+  ok(Number.isInteger(nD2) && banc(["lancer", "--attelage", "claude-codex", "--travail", T3, "--cas", "c02", "--arbitrage", arbitrer(dAtt, [nD2])], ENV_D).code === 0, "arbitrage de Claude et Codex sur c02");
+  // Le dossier, ramené à ce que la version 1.26.1 écrivait : un arbitrage scellé sans motif d'écart, un retenus.json sans réserve ni motif, banc-etat.json à la version 1.26.1.
+  const fArb = join(dAtt, "arbitrage.json"), arb = JSON.parse(readFileSync(fArb, "utf8"));
+  writeFileSync(fArb, JSON.stringify({ ...arb, groupes: arb.groupes.map(({ motif, reserve, ...g }) => g) }, null, 1));
+  const fEtat = join(T3, "banc-etat.json"), etat = JSON.parse(readFileSync(fEtat, "utf8"));
+  ok(etat.sceaux["c02/arbitrage-claude-codex"], `sceau de l'arbitrage absent : ${Object.keys(etat.sceaux)}`);
+  etat.version_skill = "1.26.1"; etat.sceaux["c02/arbitrage-claude-codex"].empreinte = createHash("sha256").update(readFileSync(fArb)).digest("hex");
+  writeFileSync(fEtat, JSON.stringify(etat, null, 1));
+  const fRet = join(dAtt, "retenus.json"), ret = JSON.parse(readFileSync(fRet, "utf8"));
+  writeFileSync(fRet, JSON.stringify({ ...ret, unites: ret.unites.map(({ motif, reserve, ...x }) => x) }, null, 1));
+  ok(banc(["noter", "--travail", T3, "--attelage", "claude-codex"]).code === 0, "noter le dossier de la 1.26.1");
+  const note = () => JSON.parse(readFileSync(join(T3, "notes", "claude-codex.json"), "utf8")).cas.c02;
+  const n = note();
+  ok(n.rappel === 0.4 && n.rappel_ferme === n.rappel && n.retenus.sous_reserve.unites === 0 && JSON.stringify(n.ecartes.par_motif) === JSON.stringify({ dementi: 0, hors_consigne: 0, arbitre_neuf: 0, sans_motif: 1 }),
+    `notes du dossier de la 1.26.1 : ${JSON.stringify([n.rappel, n.rappel_ferme, n.retenus.sous_reserve, n.ecartes])}`);
+  const rejoue = banc(["lancer", "--attelage", "claude-codex", "--travail", T3, "--cas", "c02"], ENV_D);
+  ok(rejoue.code === 0 && rejoue.j.cas.c02.etat === "complet", `l'arbitrage scellé de la 1.26.1 n'est pas rejugé : exit ${rejoue.code} ${rejoue.brut}`);
+  ok(banc(["noter", "--travail", T3, "--attelage", "claude-codex"]).code === 0 && note().ecartes.par_motif.sans_motif === 1 && note().rappel === 0.4, `notes après le rejeu : ${JSON.stringify(note().ecartes)}`);
+  ok(banc(["bilan", "--travail", T3]).code === 0, "bilan du dossier de la 1.26.1");
+  const dGem = join(T3, "cas", "c02", "attelages", "claude-gemini");
+  ok(banc(["lancer", "--attelage", "claude-gemini", "--travail", T3, "--cas", "c02"], ENV_D).code === 3, "attente de l'arbitrage de Claude et Gemini sur c02");
+  const confG = JSON.parse(readFileSync(join(dGem, "confrontation.json"), "utf8"));
+  const sansMotif = ecrire(join(T, "arb-sans-motif.json"), { groupes: confG.constats.map((c, k) => (k === 0 ? { n: c.n, decision: "écarté", preuve: "relu à la source : le passage visé est juste", remonte: false }
+    : { n: c.n, decision: "retenu", preuve: "relu à la source : le défaut tient à la ligne citée" })) });
+  const ko = banc(["lancer", "--attelage", "claude-gemini", "--travail", T3, "--cas", "c02", "--arbitrage", sansMotif], ENV_D);
+  ok(ko.code === 2 && /motif/.test(ko.j.message || "") && !existsSync(join(dGem, "retenus.json")), `un arbitrage neuf sans motif d'écart est refusé : exit ${ko.code} ${ko.brut}`);
 });
 
 rmSync(T, { recursive: true, force: true });
