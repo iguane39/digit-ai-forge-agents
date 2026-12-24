@@ -13,7 +13,7 @@ description: >
   juger un livrable par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un
   produit (→ integre-openai-gemini).
 metadata:
-  version: "1.26.1"
+  version: "1.27.0"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir, dessiner et transcrire
@@ -30,14 +30,14 @@ seul. Cinq stratégies la servent ([references/CASCADE.json](references/CASCADE.
 - **STR-1 meilleur livrable** : des apports que Claude seul n'aurait pas eus (`apport_propre`, `apport_livre`).
 - **STR-2 plus de choix** : conception et image rendent des variantes utilisables (`conception_utilisable`, `variante_tiers_retenue`, `image_aboutie`).
 - **STR-3 coût proportionné** : une demande se clôt, en peu de gestes et dans un délai mesuré (`cloture`, `arbitrables`, `livraison`, `duree_mediane_s`).
-- **STR-4 jugement juste** : Claude n'écarte pas sans preuve les constats des tiers (`ecart_tiers`, `ecart_claude`, `ecarts_sans_preuve`, `graves_remontes`).
+- **STR-4 jugement juste** : Claude n'écarte les constats des tiers que démentis (`ecart_tiers`, `ecart_claude`, `ecarts_sans_preuve`, `graves_remontes`).
 - **STR-5 évolution prouvée** : chaque évolution a un effet mesuré, lu dans les revues (`non_mesure`) et au banc `scripts/banc.mjs` ([détail](references/banc.md)).
 
 Une évolution du skill nomme la stratégie qu'elle sert (STR-1 à STR-5) ; un challenge du Trio rend aussi ses retraits.
 
 ## Avant tout geste : seulement les agents configurés
 
-Consigne du porteur du 23/11/2026 (texte exact : `historique.md`) : un agent non configuré ne travaille pas, sans erreur. `node {skilldir}/scripts/agent-tiers.mjs etat [--verifier]` :
+Consigne du porteur du 23/11/2026 : un agent non configuré ne travaille pas, sans erreur. `node {skilldir}/scripts/agent-tiers.mjs etat [--verifier]` :
 `PRET`, seuls les agents de `disponibles` reçoivent un geste ; `CLAUDE_SEUL` ou `ABSENT`, Claude fait sa part, rien ne se signale comme défaut ; `annonce` non nulle se
 recopie une fois ; `--verifier` sonde pour de vrai. « procédure Codex et Gemini » : [references/installer-codex-et-gemini.md](references/installer-codex-et-gemini.md).
 
@@ -65,17 +65,18 @@ node {skilldir}/scripts/trio.mjs concevoir --objet porteur --entree <dossier> --
 ```
 
 `--objet` est obligatoire : `porteur` pour votre travail, `challenge`, `banc` ou `recette` sinon. Un seul tiers passe aussi par `trio.mjs`
-(`--agent codex|antigravity`) : une sonde, une copie, la même confrontation et la même clôture ; le bilan signale tout geste hors de ce parcours.
+(`--agent codex|antigravity`), au même parcours ; le bilan signale tout geste hors de ce parcours.
 
 **Arbitrer à l'aveugle, en 3 temps (STR-3, STR-4).**
 
 1. Claude écrit et scelle sa réponse en JSON de constats, puis lance `trio.mjs relire … --reponse-claude <f>`, qui n'affiche aucun
    constat et enchaîne `confronter.mjs` : constats regroupés sous A, B, C tirées au hasard. `arbitrer` donne le tableau, le
-   détail et le fichier d'arbitrage ; un échec se dit dans `arbitrer.motif`, `consigne` le rejoue.
+   détail et le fichier d'arbitrage, ou `arbitrer.motif` d'un échec.
 2. Un groupe grave ou majeur appelle l'arbitre neuf : la session lance un agent `relecteur` sur `arbitrer.arbitre.phrase`, enregistre sa
    réponse telle quelle dans `arbitre.avis`, puis Claude arbitre. Retenir comme écarter un grave ou un majeur exige une `preuve` relue à la
-   source, contredire l'avis un `desaccord` ; `rejoint: <n>` fond un même défaut vu sous 2 titres. Rien ne se retient sur un extrait
-   introuvable, et un défaut grave écarté par Claude remonte au porteur (`remonte`).
+   source, contredire l'avis un `desaccord` ; `rejoint: <n>` fond un même défaut vu sous 2 titres. Un constat ne s'écarte que démenti par
+   la source ou hors consigne (`motif`) : contester sa portée ne le dément pas, il se retient sous `reserve`.
+   Rien ne se retient sur un extrait introuvable, et un défaut grave écarté par Claude remonte au porteur (`remonte`).
 3. `trio.mjs clore --travail <dossier>` contrôle l'avis à la source, écrit la ligne du journal d'arbitrage et rend la révélation ; sans avis,
    `--sans-arbitre "<motif>"` le dit. Après la correction et l'oracle du domaine, `trio.mjs livrer` déclare les groupes appliqués (STR-1).
    Une relecture du porteur se clôt ou s'abandonne à motif fermé (`abandonner`) ; restée ouverte, elle bloque 7 jours les demandes neuves du porteur (STR-3).
@@ -99,7 +100,7 @@ maquettes. Chaque facteur se cite de la demande, un facteur ambigu se lit au plu
 | `image` | génération native, PNG au nom demandé | regarde le fichier avant de l'employer |
 | `transcrire` | Gemini seul, `transcript.json` par locuteur | lit le `controle`, relit les attributions douteuses |
 
-Tout dossier envoyé est hors de tout dépôt git ; `agent-tiers.mjs` appelé seul exige `--objet` et sort « hors parcours » du bilan. La consigne d'un relecteur nomme le lecteur et les
+Tout dossier envoyé est hors de tout dépôt git ; `agent-tiers.mjs` appelé seul exige `--objet`. La consigne d'un relecteur nomme le lecteur et les
 classes de défaut et exige une citation exacte avec fichier et ligne ; il ne voit ni l'analyse, ni les passes précédentes, ni l'auteur. Le brief de `concevoir` est le même pour les 3.
 
 ## Lire le verdict

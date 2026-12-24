@@ -160,11 +160,26 @@ Le rapprochement a 3 limites :
 - Les unités se forment par le regroupement de `confronter.mjs`, refait par ses fonctions exportées et contrôlé contre la
   confrontation écrite. Un regroupement imparfait laisse 2 unités sur un même défaut : c'est un doublon, compté à part.
 
+## La règle du démenti au banc
+
+La consigne d'arbitrage du banc porte la règle du parcours, dans ses mots (TF-3451, STR-4). Un constat ne s'écarte que si la source
+relue le dément, ou s'il sort de la consigne de relecture. Un constat dont les faits tiennent se retient, et sa réserve dit ce qui est contesté.
+Le texte vient de `confronter.mjs`, importé : la mesure juge la règle que l'arbitre lit dans une demande réelle.
+
+Dans `retenus.json`, une unité retenue sous réserve porte `reserve: true`, et une unité écartée par la session porte son `motif`. Un retenu
+sous réserve reste un retenu : les comptes d'avant ne changent pas, et le bilan rend à côté ce que les réserves apportent et coûtent.
+
+Un arbitrage se juge à sa remise, par la règle de la version qui le reçoit, puis se scelle. Scellé, il ne se rejuge plus. Un dossier de
+travail écrit par la version 1.26.1 se rejoue et se note donc toujours ; ses écartés se comptent sans motif.
+
 ## Les indicateurs du bilan
 
 | Indicateur | Définition |
 |---|---|
 | `rappel` | défauts plantés trouvés par une unité retenue ÷ défauts plantés des cas joués |
+| `rappel_ferme` | défauts plantés trouvés par une unité retenue sans réserve ÷ défauts plantés ; `rappel` compte aussi les retenus sous réserve |
+| `sous_reserve` | unités retenues sous réserve ; défauts trouvés seulement sous réserve ; faux retenus sous réserve, pièges compris ; pièges mordus seulement sous réserve |
+| `ecartes_par_motif` | unités écartées par motif : démenti, hors consigne, par l'arbitre neuf, sans motif (arbitrage remis avant la version 1.27.0) |
 | `rappel_brut` | défauts trouvés par un constat rendu, avant l'arbitrage |
 | `faux_retenus`, `faux_par_cas` | unités retenues qui ne visent aucun défaut, pièges compris |
 | `pieges_mordus` | pièges visés par une unité retenue, sur 2 par cas |

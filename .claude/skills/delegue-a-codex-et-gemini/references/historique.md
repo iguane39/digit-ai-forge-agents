@@ -784,3 +784,29 @@ Une décision porte maintenant `"tirage": 2` pour un constat de tiers du second 
 Une décision sur une passe de Claude sert les 2 tirages, qui partagent ces passes. `noter` dit le tirage de chaque douteux, et
 une décision qui ne vise plus aucun constat se nomme avec son tirage. `scripts/recette-banc.mjs` rejoue les 3 formes, et le
 refus d'un tirage 3.
+
+## Version 1.27.0 : un constat ne s'écarte que démenti (TF-3451, stratégie STR-4)
+
+Le fait date du second passage du banc, le 24/12/2026 (note 20261224g du pilot). 12 arbitrages de Claude sur les mêmes relectures
+y ont écarté 23 vrais défauts plantés, de 0 à 6 par arbitrage. 19 des 23 n'étaient vus que par une source, et 21 venaient de
+Gemini. Dans presque chaque cas, la preuve de l'écart confirmait les faits du constat, puis l'écartait en contestant sa portée.
+La règle exigeait une preuve pour écarter, jamais que cette preuve démente le constat. Le porteur a décidé le 24/12/2026 (A8)
+« une règle de tri qui garde un constat tant qu'aucune preuve relue à la source ne le dément ».
+
+- **Le motif d'un écart.** Un groupe écarté porte `motif`, `dementi` ou `hors_consigne`. Sans lui, ou hors de ce jeu, le fichier
+  d'arbitrage est refusé, et le message dit la règle et la voie.
+- **La réserve d'un retenu.** Contester la portée d'un constat ne le dément pas. Un constat dont les faits tiennent se retient, à
+  gravité recomptée, et `reserve` dit ce que Claude conteste. Une réserve n'est pas un désaccord avec l'arbitre neuf.
+- **La phrase du tableau.** « Se recompte à la source avant d'être retenu » faisait du recompte une condition pour retenir, et de
+  l'écart la voie par défaut. Elle dit maintenant que tout constat se recompte, et qu'il ne s'écarte que démenti. Le texte vit
+  dans `REGLE_DEMENTI` de `confronter.mjs`, que le tableau, la consigne de `trio.mjs relire` et celle du banc importent.
+- **Les comptes.** La ligne du journal d'arbitrage porte `ecartes_par_motif`, `reserves` et `tiers_reserves`. `trio.mjs bilan`
+  rend sous STR-4 `retenus_sous_reserve` et `ecartes_par_motif`, et `trio.mjs clore` liste à part les groupes sous réserve. Au
+  banc, `noter` et `bilan` gardent leurs comptes et rendent à côté le rappel ferme, le détail sous réserve et les écartés par motif.
+- **La transition.** Une ligne d'avant se lit toujours. Un dossier du banc écrit par la version 1.26.1 se rejoue et se note : son
+  arbitrage scellé n'est pas rejugé. Les cas de recette écrits avant reçoivent `motif: dementi` par une règle de transition, comme
+  ils avaient reçu une preuve à l'arrivée de l'arbitre neuf.
+
+Le texte de la règle ne cite aucun cas du banc ni aucune preuve d'écart : la mesure de l'effet se fera sur ce même banc, et un
+texte accordé à ses cas la fausserait. `scripts/recette-confronter.mjs`, `recette-trio.mjs` et `recette-banc.mjs` gagnent 13 cas,
+constatés rouges sur le code de la version 1.26.1.

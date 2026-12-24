@@ -223,9 +223,13 @@ node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]
   avant et après une évolution (STR-5). Sans ligne, `valeur` vaut null avec un `motif` ; `journaux.lignes_non_dit` avertit des demandes sans objet.
   Depuis trio25, STR-3 rend aussi `abandon`, par motif, qui ne compte jamais comme clôture, et `ni_close_ni_abandonnee`, au-delà de 7 jours, avec la liste des `ouvertes`.
   Ses médianes `duree_arbitrage_mediane_s`, `delai_cloture_median_s` et `delai_correction_median_s` ne lisent que les lignes qui portent ces délais.
+- **La règle du démenti au bilan et à la clôture (TF-3451, STR-4).** STR-4 rend aussi `retenus_sous_reserve` et `ecartes_par_motif`. Le premier compte les groupes retenus sous
+  réserve sur les groupes retenus, le second les écarts par motif, de valeur {dementi, hors_consigne}, sur les lignes qui portent ces comptes. Une ligne d'avant se lit toujours et se compte dans `journaux.arbitrage_avant_reserves`.
+  `trio.mjs clore` liste à part les groupes retenus sous réserve (`groupes_sous_reserve`, avec leur `reserve` et leurs sources), pour que la restitution les montre au porteur.
 - **Livraison (STR-1).** `trio.mjs livrer --travail <d> [--appliques n,…] [--variante A|B|C] --oracle <nom> --verdict PASS|PARTIEL|FAIL|NON_JOUE`, après `clore`
   (en conception et en image, après la présentation sous A, B, C), écrit une ligne `type: "livraison"` : groupes appliqués, `appliques_tiers`,
-  `appliques_seuls_tiers`, `variante_retenue`. Un groupe non retenu est refusé. `confronter.mjs --bilan` compte ces lignes à part. En relecture, la ligne porte depuis
+  `appliques_seuls_tiers`, `variante_retenue`. Un groupe non retenu est refusé ; un groupe retenu sous réserve peut figurer parmi les appliqués, sans y être attendu (TF-3451).
+  `confronter.mjs --bilan` compte ces lignes à part. En relecture, la ligne porte depuis
   trio25 `delai_correction_s`, de la ligne de clôture à la livraison. C'est la seule voie qui déclare une livraison.
 - **Rubrique scellée (STR-2, trio25, C17).** `trio.mjs concevoir` exige `--rubrique <f.json>` : critères, échelle et poids de la notation des variantes, écrits avant de voir la moindre
   variante (gabarit : `references/rubrique-conception.json` : `echelle {min, max}`, 2 à 12 `criteres {id, libelle, poids}`). Son empreinte SHA-256 s'écrit dans `trio-etat.json`
@@ -311,17 +315,26 @@ node confronter.mjs --bilan
   à côté du journal des gestes, coupé par `AGENT_TIERS_JOURNAL=0` ; une écriture qui échoue ne change pas le verdict. Dans le fichier d'arbitrage, `rejoint: <n>` fond un groupe dans un autre (cible absente, soi-même ou chaîne : code 2) ; un groupe écarté exige `preuve` (15 caractères
   au moins, sans chevrons) ; un grave déclaré par un tiers, écarté ou déclassé, exige `remonte: true|false`. La ligne porte aussi `gravites`, `graves_tiers_ecartes`,
   `graves_tiers_declasses`, `graves_remontes`, `fusionnes`, `objet`, `tiers` {groupes,
-  retenus, ecartes, graves, graves_ecartes}, `tiers_seuls` {groupes, retenus}, et depuis trio25 `delai_cloture_s` et `duree_arbitrage_s` (null sans `--lance-le` ni
+  retenus, ecartes, graves, graves_ecartes}, `tiers_seuls` {groupes, retenus}, depuis TF-3451 `ecartes_par_motif` {dementi, hors_consigne}, `reserves` et `tiers_reserves`, et depuis trio25 `delai_cloture_s` et `duree_arbitrage_s` (null sans `--lance-le` ni
   `--retour-le`). Le champ `livraison` du fichier d'arbitrage est retiré par trio25 : un fichier ancien qui le porte reste lisible, la ligne ne le recopie pas et la sortie
   le signale (`avertissement`) ; la livraison se déclare par `trio.mjs livrer`. `--bilan` compte à part les lignes de livraison et d'abandon. Le fichier que Claude remplit :
 
 ```json
 { "geste": "relire", "demande": "<identifiant de trio-etat.json, facultatif>",
-  "groupes": [ { "n": 1, "decision": "retenu", "gravite": "grave", "annexe": false }, { "n": 2, "decision": "écarté" } ] }
+  "groupes": [ { "n": 1, "decision": "retenu", "gravite": "grave", "annexe": false, "preuve": "doc.md:12 relu : le défaut y est" },
+    { "n": 2, "decision": "écarté", "motif": "dementi", "preuve": "doc.md:30 relu : la ligne dit le contraire du constat" },
+    { "n": 3, "decision": "retenu", "gravite": "mineur", "reserve": "les faits tiennent, la gravité du constat se discute" } ] }
 ```
 
   `n` est le numéro du groupe du tableau ; `decision`, `retenu` ou `écarté` ; `gravite`, recomptée à la source (absente : celle du tableau) ; `annexe` vaut `true` quand le constat porte
-  sur un fichier de l'annexe ; `geste` vaut `relire` par défaut. `--demande <id>` inscrit la demande quand l'arbitrage n'en porte pas ; une autre demande, ou une forme invalide, est
+  sur un fichier de l'annexe ; `geste` vaut `relire` par défaut.
+- **Un constat ne s'écarte que démenti (TF-3451, STR-4).** Un groupe écarté porte `motif`, d'un jeu fermé de 2, casse et accents libres. `dementi` : la source contredit le fait que
+  le constat affirme, et la `preuve` cite le passage relu ou le calcul rejoué qui le contredit. `hors_consigne` : le constat sort de ce que la consigne de relecture demande de relever, et
+  la `preuve` cite la consigne. Sans motif, ou d'un motif hors du jeu, le fichier est refusé (code 2), et le message dit la règle et la voie.
+- **La réserve d'un constat retenu (TF-3451, STR-4).** Contester la portée d'un constat ne le dément pas. Si ses faits tiennent à la source, il se retient à gravité recomptée, et
+  `reserve` dit ce qui est contesté : sa portée, sa gravité ou son utilité. `reserve` se juge comme une preuve, 15 caractères au moins sans chevrons, et ne va qu'avec un groupe retenu. `motif` ne va
+  qu'avec un groupe écarté, et ni l'un ni l'autre sur un groupe qui en rejoint un autre. La règle vit dans `REGLE_DEMENTI` de `confronter.mjs`, que le tableau, la consigne de
+  `trio.mjs relire` et celle du banc importent. Les groupes retenus rendus portent leur `reserve` ; la ligne n'en garde que les comptes. `--demande <id>` inscrit la demande quand l'arbitrage n'en porte pas ; une autre demande, ou une forme invalide, est
   refusée (code 2). Chaque groupe du tableau figure une fois : un arbitrage partiel est refusé. La ligne porte `ts`, `geste`, `version_skill`, `demande`, `groupes`, `retenus`, `ecartes`,
   `graves_ecartes`, `vu_par`, `retenus_par_gravite`, `annexe {groupes, retenus}` et, par membre (`claude`, `codex`, `antigravity`), `vus`, `retenus`, `ecartes`, `seuls`, `seuls_retenus`,
   `annexe`, `annexe_retenus` ; aucun chemin, contenu, titre, étiquette ni nom de personne. `--bilan` somme le journal par geste et par membre (`part_retenue` = retenus ÷ vus) ; une
@@ -349,7 +362,8 @@ node confronter.mjs --bilan
   Le motif compte de 15 à 300 caractères, sans chevrons ni chemin absolu. Un avis joint à une dérogation est refusé ; sans grave ni majeur, elle est sans objet.
 - **Preuve, désaccord et remède.** Un groupe grave ou majeur, au tableau ou recompté, retenu exige sa `preuve` comme un écarté.
   Retenir un « infondé » ou écarter un « fondé » exige `desaccord: "<motif>"`, écrit au journal ; un grave écarté contre l'avis exige `remonte: true`.
-  Sous « fondé, remède non établi », un groupe retenu dit `remede` ou `applique: false` ; `trio.mjs livrer` refuse de déclarer appliqué ce dernier.
+  Une réserve sur un groupe jugé « fondé » n'est pas un désaccord, et le groupe reste retenu (TF-3451) ; sous « fondé, remède non établi », un groupe retenu dit `remede` ou
+  `applique: false`, et `trio.mjs livrer` refuse de déclarer appliqué ce dernier.
   `avant_avis` (retenu ou écarté) dit la décision écrite avant de lire l'avis : le bilan en tire la part des issues que l'avis a changées.
 - **La ligne de l'arbitre.** Elle porte le bloc `arbitre` : `du`, `groupes_dus`, `avis`, `sans_arbitre`, `jugements` et `juges`.
   Puis `desaccords`, `motifs_desaccord` [{n, jugement, decision, motif}], `avant_avis`, `issue_changee`, `remedes` {dits, sans_application} et `graves_contre_avis`.
