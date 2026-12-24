@@ -576,7 +576,10 @@ const journal6 = () => { const f = join(ENV6.FORGE_UTILISATEUR_DIR, "agents-tier
 // dérogation dite. Les cas écrits avant ne jugent ni l'un ni l'autre : `prouve` donne une preuve à chaque groupe retenu qui n'en a pas, SANS_ARBITRE la dérogation, la
 // règle de transition des demandes ouvertes avant le changement. Les règles neuves ont leurs cas propres, en fin de recette.
 const PREUVE_RETENU = "relu à la source, à la ligne citée : le défaut y est";
-const prouve = (a) => (a && Array.isArray(a.groupes) ? { ...a, groupes: a.groupes.map((g) => (g && /^retenu$/i.test(String(g.decision || "")) && g.rejoint === undefined && g.preuve === undefined ? { ...g, preuve: PREUVE_RETENU } : g)) } : a);
+// TF-3451 (STR-4) : depuis la règle du démenti, un groupe écarté porte son motif. Les cas écrits avant ne le jugent pas : `motive` donne « dementi » à chaque groupe écarté
+// qui n'en porte pas, `prouve` l'applique avec la preuve, et les cas de l'arbitre neuf (cloreA) le reçoivent aussi. Les règles neuves ont leurs cas propres, en fin de recette.
+const motive = (a) => (a && Array.isArray(a.groupes) ? { ...a, groupes: a.groupes.map((g) => (g && /^(écarté|ecarte)$/i.test(String(g.decision || "")) && g.rejoint === undefined && g.motif === undefined ? { ...g, motif: "dementi" } : g)) } : a);
+const prouve = (a) => motive(a && Array.isArray(a.groupes) ? { ...a, groupes: a.groupes.map((g) => (g && /^retenu$/i.test(String(g.decision || "")) && g.rejoint === undefined && g.preuve === undefined ? { ...g, preuve: PREUVE_RETENU } : g)) } : a);
 const SANS_ARBITRE = ["--sans-arbitre", "cas de recette écrit avant l'arbitre neuf : la dérogation de transition"];
 const clore6 = (arbitrage, env = {}) => lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-${++n}.json`, prouve(arbitrage)), "--confrontation", CONF6, ...SANS_ARBITRE], { ...ENV6, ...env });
 check("T6 ROUGE→VERT : confronter.mjs --clore écrit UNE ligne par demande dans le journal d'arbitrage — retenus, écartés, propres à chaque membre, gravité recomptée, constats de l'annexe — sans chemin, contenu ni nom de personne", () => {
@@ -836,7 +839,7 @@ const avisA = (groupes, plus = {}) => ({ confrontation: EMPREINTE_A, groupes, ..
 // L'avis tel que la session l'enregistre : le message de l'arbitre, son en-tête de provenance, puis un seul bloc json.
 const ecrireAvis = (avis) => ecrire(lotA, `avis-${++n}.md`, typeof avis === "string" ? avis : `Provenance : arbitre neuf (relecteur), aucune hypothèse non résolue.\n\n\`\`\`json\n${JSON.stringify(avis, null, 1)}\n\`\`\`\n`);
 const avecAvis = (avis) => ["--avis", ecrireAvis(avis), "--dossier", E];
-const cloreA = (arbitrage, plus = [], env = {}) => lancer(CONFRONTER, ["--clore", ecrire(lotA, `arbitrage-${++n}.json`, arbitrage), "--confrontation", CONF_A, ...plus], { ...ENVA, ...env });
+const cloreA = (arbitrage, plus = [], env = {}) => lancer(CONFRONTER, ["--clore", ecrire(lotA, `arbitrage-${++n}.json`, motive(arbitrage)), "--confrontation", CONF_A, ...plus], { ...ENVA, ...env });
 const AVIS_BON = () => avisA([{ n: nA("grave"), jugement: "fondé", preuve: preuveA(), raison: "la garde laisse passer le JSON vide" }, { n: nA("majeur"), jugement: "infondé", preuve: preuveA(), raison: "la source ne porte pas ce défaut" }]);
 const ARB_A = () => ({ groupes: [{ n: nA("grave"), decision: "retenu", preuve: PREUVE_G }, { n: nA("majeur"), decision: "écarté", preuve: PREUVE_M }, { n: nA("mineur"), decision: "retenu" }] });
 check("TF-3314 C12 ROUGE→VERT : --consigne-arbitre écrit la consigne de l'arbitre neuf : les groupes graves et majeurs sous leurs lettres, leurs extraits, les sources à relire, le format exact de l'avis et l'empreinte de la confrontation ; ni le groupe mineur, ni un nom de modèle, ni la correspondance des lettres, ni l'arbitrage déjà écrit", () => {
@@ -949,6 +952,89 @@ check("TF-3314 C16 ROUGE→VERT : retenir un « infondé » ou écarter un « fo
   ok(v.code === 0 && a.desaccords === 2 && a.juges === 2 && a.graves_contre_avis === 1 && a.avant_avis === 2 && a.issue_changee === 1 && l.graves_remontes === 1, `désaccords motivés : exit ${v.code} ${v.brut.slice(0, 400)}`);
   ok(JSON.stringify((a.motifs_desaccord || []).map((x) => [x.n, x.jugement, x.decision, x.motif])) === JSON.stringify([[G, "fonde", "ecarte", MOTIF_G], [M, "infonde", "retenu", MOTIF_M]]), `motifs : ${JSON.stringify(a.motifs_desaccord)}`);
   ok(readFileSync(join(ENVA.FORGE_UTILISATEUR_DIR, "agents-tiers-arbitrage.jsonl"), "utf8").includes(MOTIF_M), "le motif du désaccord n'est pas écrit au journal");
+});
+
+// ——— TF-3451 (STR-4, décision du porteur du 24/12/2026) : un constat ne s'écarte que démenti par la source relue ———
+// Le fait : au second passage du banc, 12 arbitrages ont écarté 23 vrais défauts plantés, sur des preuves qui confirmaient les faits du constat avant de contester sa portée.
+// Sur la confrontation des cas T6 : G grave vu par les 3, M majeur de Claude seul, m mineur de Codex seul. Journal jetable à part (poste-dementi). Ces fichiers d'arbitrage ne
+// passent pas par `motive` : ils jugent la règle neuve. Chacun de ces cas est rouge sur la version 1.26.1, qui ne lisait ni motif ni réserve.
+const ENVD = { FORGE_UTILISATEUR_DIR: join(lotT6, "poste-dementi"), AGENT_TIERS_JOURNAL: "" };
+const journalD = () => { const f = join(ENVD.FORGE_UTILISATEUR_DIR, "agents-tiers-arbitrage.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []; };
+const brutD = () => { const f = join(ENVD.FORGE_UTILISATEUR_DIR, "agents-tiers-arbitrage.jsonl"); return existsSync(f) ? readFileSync(f, "utf8") : ""; };
+const cloreD = (arbitrage) => lancer(CONFRONTER, ["--clore", ecrire(lotT6, `arbitrage-dementi-${++n}.json`, arbitrage), "--confrontation", CONF6, ...SANS_ARBITRE], ENVD);
+const PREUVE_DEMENTI = "seul.md:5 relu : la ligne dit le contraire du constat";
+check("TF-3451 ROUGE→VERT : un groupe écarté sans motif, ou d'un motif hors du jeu fermé, est refusé (code 2, rien d'écrit) ; le message dit la règle et la voie : un constat dont les faits tiennent se retient, à gravité recomptée, avec reserve", () => {
+  const [G, M, m] = [n2a("grave"), n2a("majeur"), n2a("mineur")];
+  const avant = journalD().length;
+  for (const [nom, motif] of [["sans motif", undefined], ["motif vide", ""], ["motif hors du jeu", "probable"], ["portée contestée donnée pour motif", "portée"]]) {
+    const r = cloreD({ groupes: [{ n: G, decision: "retenu", preuve: PREUVE_RETENU }, { n: M, decision: "écarté", preuve: PREUVE_DEMENTI, ...(motif === undefined ? {} : { motif }) }, { n: m, decision: "retenu" }] });
+    const msg = r.j.message || "";
+    ok(r.code === 2 && r.j.verdict === "REFUS" && /motif/.test(msg) && /"dementi"/.test(msg) && /"hors_consigne"/.test(msg) && /se retient à gravité recomptée/.test(msg) && /`reserve`/.test(msg), `${nom} : exit ${r.code} ${r.brut.slice(0, 300)}`);
+  }
+  ok(journalD().length === avant, `le journal a grandi malgré les refus : ${avant} → ${journalD().length}`);
+});
+check("TF-3451 ROUGE→VERT : dementi et hors_consigne sont acceptés, casse et accents libres (« Démenti », « HORS_CONSIGNE ») ; la ligne compte ecartes_par_motif, et ne recopie aucune preuve", () => {
+  const [G, M, m] = [n2a("grave"), n2a("majeur"), n2a("mineur")];
+  const a = cloreD({ demande: "d1e1m1e1n1t1", groupes: [{ n: G, decision: "retenu", preuve: PREUVE_RETENU }, { n: M, decision: "écarté", motif: "Démenti", preuve: PREUVE_DEMENTI },
+    { n: m, decision: "écarté", motif: "HORS_CONSIGNE", preuve: "consigne.md:4 relue : le style ne fait pas partie des classes demandées" }] });
+  const l = a.j.ligne || {};
+  ok(a.code === 0 && a.j.verdict === "PASS" && l.ecartes === 2 && JSON.stringify(l.ecartes_par_motif) === JSON.stringify({ dementi: 1, hors_consigne: 1 }) && l.reserves === 0 && l.tiers_reserves === 0, `deux motifs : exit ${a.code} ${a.brut.slice(0, 300)}`);
+  const b = cloreD({ demande: "d2e2m2e2n2t2", groupes: [{ n: G, decision: "retenu", preuve: PREUVE_RETENU }, { n: M, decision: "écarté", motif: "dementi", preuve: PREUVE_DEMENTI }, { n: m, decision: "retenu" }] });
+  ok(b.code === 0 && JSON.stringify(b.j.ligne.ecartes_par_motif) === JSON.stringify({ dementi: 1, hors_consigne: 0 }), `démenti seul : exit ${b.code} ${b.brut.slice(0, 300)}`);
+  ok(!brutD().includes("dit le contraire") && !brutD().includes("classes demandées"), "la ligne du journal recopie une preuve");
+});
+check("TF-3451 ROUGE→VERT : reserve est acceptée sur un groupe retenu et comptée au journal (reserves, et tiers_reserves pour celui qu'un tiers a vu) ; la sortie rend la réserve avec le groupe retenu, la ligne n'en garde que le compte ; une réserve de moins de 15 caractères ou à chevrons est refusée", () => {
+  const [G, M, m] = [n2a("grave"), n2a("majeur"), n2a("mineur")];
+  const RES_G = "les faits tiennent ; la gravité du constat se discute", RES_M = "le défaut tient à la source, son utilité reste contestée";
+  const r = cloreD({ demande: "d3e3m3e3n3t3", groupes: [{ n: G, decision: "retenu", preuve: PREUVE_RETENU, reserve: RES_G }, { n: M, decision: "retenu", preuve: PREUVE_RETENU, reserve: RES_M }, { n: m, decision: "retenu" }] });
+  const l = r.j.ligne || {}, gr = (k) => (r.j.groupes_retenus || []).find((x) => x.n === k) || {};
+  ok(r.code === 0 && l.retenus === 3 && l.ecartes === 0 && l.reserves === 2 && l.tiers_reserves === 1 && JSON.stringify(l.ecartes_par_motif) === JSON.stringify({ dementi: 0, hors_consigne: 0 }), `réserves : exit ${r.code} ${r.brut.slice(0, 300)}`);
+  ok(gr(G).reserve === RES_G && gr(M).reserve === RES_M && !("reserve" in gr(m)), `groupes retenus : ${JSON.stringify(r.j.groupes_retenus)}`);
+  ok(!brutD().includes("se discute") && !brutD().includes("utilité reste contestée"), "la ligne du journal recopie une réserve");
+  const avant = journalD().length;
+  for (const [nom, reserve] of [["réserve de 14 caractères", "portée réduite"], ["réserve à chevrons", "<ce qui est contesté du constat>"], ["réserve qui n'est pas un texte", true]]) {
+    const x = cloreD({ groupes: [{ n: G, decision: "retenu", preuve: PREUVE_RETENU, reserve }, { n: M, decision: "retenu", preuve: PREUVE_RETENU }, { n: m, decision: "retenu" }] });
+    ok(x.code === 2 && /reserve/.test(x.j.message || "") && /15/.test(x.j.message || ""), `${nom} : exit ${x.code} ${x.brut.slice(0, 250)}`);
+  }
+  ok(journalD().length === avant, `le journal a grandi malgré les refus : ${avant} → ${journalD().length}`);
+});
+check("TF-3451 ROUGE→VERT : reserve est refusée sur un groupe écarté et sur un groupe qui en rejoint un autre ; motif est refusé sur un groupe qui rejoint et sur un groupe retenu ; rien d'écrit", () => {
+  const [G, M, m] = [n2a("grave"), n2a("majeur"), n2a("mineur")];
+  const RES = "la portée du constat reste contestée ici";
+  const avant = journalD().length;
+  const cas = {
+    "réserve sur un écarté": [[{ n: G, decision: "retenu", preuve: PREUVE_RETENU }, { n: M, decision: "écarté", motif: "dementi", preuve: PREUVE_DEMENTI, reserve: RES }, { n: m, decision: "retenu" }], /reserve se dit sur un groupe retenu/],
+    "réserve sur un groupe qui rejoint": [[{ n: G, decision: "retenu", preuve: PREUVE_RETENU }, { n: M, decision: "retenu", preuve: PREUVE_RETENU }, { n: m, rejoint: G, reserve: RES }], /reserve se dit sur le groupe rejoint/],
+    "motif sur un groupe qui rejoint": [[{ n: G, decision: "écarté", motif: "dementi", preuve: PREUVE_DEMENTI, remonte: false }, { n: M, decision: "retenu", preuve: PREUVE_RETENU }, { n: m, rejoint: G, motif: "dementi" }], /motif se dit sur le groupe rejoint/],
+    "motif sur un retenu": [[{ n: G, decision: "retenu", preuve: PREUVE_RETENU, motif: "dementi" }, { n: M, decision: "retenu", preuve: PREUVE_RETENU }, { n: m, decision: "retenu" }], /un groupe retenu n'en porte pas/] };
+  for (const [nom, [groupes, cause]] of Object.entries(cas)) { const r = cloreD({ groupes }); ok(r.code === 2 && r.j.verdict === "REFUS" && cause.test(r.j.message || ""), `${nom} : exit ${r.code} ${r.brut.slice(0, 250)}`); }
+  ok(journalD().length === avant, `le journal a grandi malgré les refus : ${avant} → ${journalD().length}`);
+});
+check("TF-3451 VERT : les règles d'avant tiennent avec la règle du démenti ; une réserve sur un groupe que l'arbitre neuf juge « fondé » n'est pas un désaccord, le groupe est retenu ; un grave retenu sous réserve garde sa preuve ; écarter un « fondé » exige desaccord, et un grave écarté contre l'avis remonte ; « fondé, remède non établi » exige remede ou applique: false", () => {
+  const [G, M, m] = [nA("grave"), nA("majeur"), nA("mineur")];
+  const avis = avisA([{ n: G, jugement: "fondé", preuve: preuveA() }, { n: M, jugement: "infondé", preuve: preuveA() }]);
+  const RES = "les faits tiennent ; la gravité se discute, elle reste comptée";
+  const bon = cloreA({ groupes: [{ n: G, decision: "retenu", preuve: PREUVE_G, reserve: RES, avant_avis: "retenu" }, { n: M, decision: "écarté", motif: "dementi", preuve: PREUVE_M }, { n: m, decision: "retenu" }] }, avecAvis(avis));
+  const l = bon.j.ligne || {}, a = l.arbitre || {};
+  ok(bon.code === 0 && l.reserves === 1 && l.tiers_reserves === 1 && a.juges === 2 && a.desaccords === 0 && a.avant_avis === 1 && a.issue_changee === 0 && (bon.j.groupes_retenus || []).some((g) => g.n === G && g.reserve === RES),
+    `réserve sur un fondé : exit ${bon.code} ${bon.brut.slice(0, 400)}`);
+  const sansPreuve = cloreA({ groupes: [{ n: G, decision: "retenu", reserve: RES }, { n: M, decision: "écarté", motif: "dementi", preuve: PREUVE_M }, { n: m, decision: "retenu" }] }, avecAvis(avis));
+  ok(sansPreuve.code === 2 && /retenu/.test(sansPreuve.j.message || "") && /preuve/.test(sansPreuve.j.message || ""), `grave retenu sous réserve sans preuve : exit ${sansPreuve.code} ${sansPreuve.brut.slice(0, 250)}`);
+  const fondeEcarte = cloreA({ groupes: [{ n: G, decision: "écarté", motif: "dementi", preuve: PREUVE_G, remonte: true }, { n: M, decision: "écarté", motif: "dementi", preuve: PREUVE_M }, { n: m, decision: "retenu" }] }, avecAvis(avis));
+  ok(fondeEcarte.code === 2 && /fondé/.test(fondeEcarte.j.message || "") && /desaccord/.test(fondeEcarte.j.message || ""), `fondé écarté sans désaccord : exit ${fondeEcarte.code} ${fondeEcarte.brut.slice(0, 250)}`);
+  const sansRemonte = cloreA({ groupes: [{ n: G, decision: "écarté", motif: "dementi", preuve: PREUVE_G, remonte: false, desaccord: "doc.md:3 relu deux fois : la garde refuse déjà le JSON vide" }, { n: M, decision: "écarté", motif: "dementi", preuve: PREUVE_M }, { n: m, decision: "retenu" }] }, avecAvis(avis));
+  ok(sansRemonte.code === 2 && /remonte: true/.test(sansRemonte.j.message || ""), `grave écarté contre l'avis sans remontée : exit ${sansRemonte.code} ${sansRemonte.brut.slice(0, 250)}`);
+  const avisR = avisA([{ n: G, jugement: "fondé, remède non établi", preuve: preuveA() }, { n: M, jugement: "fondé", preuve: preuveA() }]);
+  const sansRemede = cloreA({ groupes: [{ n: G, decision: "retenu", preuve: PREUVE_G, reserve: RES }, { n: M, decision: "retenu", preuve: "seul.md:5 relu : le défaut y est bien" }, { n: m, decision: "retenu" }] }, avecAvis(avisR));
+  ok(sansRemede.code === 2 && /remède non établi/.test(sansRemede.j.message || ""), `remède non établi sous réserve : exit ${sansRemede.code} ${sansRemede.brut.slice(0, 250)}`);
+});
+check("TF-3451 ROUGE→VERT : la ligne « Règles » du tableau dit de recompter chaque constat à la source et qu'il ne s'écarte que démenti par elle ou hors de la consigne, sa portée contestée le gardant sous réserve ; « avant d'être retenu » n'y est plus, et elle ne cite ni cas ni défaut du banc", () => {
+  const md = join(lotT6, "tableau-dementi.md");
+  const r = lancer(CONFRONTER, ["--claude", CL6, "--codex", CX6, "--antigravity", AG6, "--dossier", E, "--sortie", join(lotT6, "confrontation-dementi.json"), "--md", md]);
+  const regles = (existsSync(md) ? readFileSync(md, "utf8") : "").split("\n").find((x) => x.startsWith("Règles :")) || "";
+  ok(r.code === 0 && regles, `tableau : exit ${r.code} ${r.brut.slice(0, 200)}`);
+  ok(/se recompte à la source/.test(regles) && /ne s'écarte que si la source relue le dément/.test(regles) && /`hors_consigne`/.test(regles) && /ne le dément pas/.test(regles) && /`reserve`/.test(regles) && !/avant d'être retenu/.test(regles), `règles : ${regles.slice(0, 500)}`);
+  ok(!/\bc\d{2}\b|\bD[1-5]\b|\bP[12]\b|banc/i.test(regles), `la règle cite un cas, un défaut ou le banc : ${regles.slice(0, 300)}`);
 });
 
 rmSync(T, { recursive: true, force: true });

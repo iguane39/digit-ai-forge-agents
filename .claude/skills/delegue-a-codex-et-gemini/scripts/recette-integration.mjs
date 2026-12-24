@@ -610,8 +610,8 @@ check("T6 ROUGE→VERT : trio.mjs relire, la commande de confrontation de la con
   const groupes = JSON.parse(readFileSync(conf, "utf8")).constats;
   ok(groupes.length >= 2, `la confrontation compte ${groupes.length} groupe(s)`);
   const arbitrage = join(p.H, "arbitrage.json");
-  // Lot 2a du challenge ISTO (changement 2) : le groupe écarté porte sa preuve.
-  writeFileSync(arbitrage, JSON.stringify({ demande: p.etat().demande, groupes: groupes.map((g, n) => ({ n: g.n, decision: n === 0 ? "écarté" : "retenu", gravite: g.gravite, ...(n === 0 ? { preuve: "doc.md:3 relu : la règle y est précise" } : {}) })) }));
+  // Lot 2a du challenge ISTO (changement 2) : le groupe écarté porte sa preuve ; TF-3451 (règle du démenti) : et son motif.
+  writeFileSync(arbitrage, JSON.stringify({ demande: p.etat().demande, groupes: groupes.map((g, n) => ({ n: g.n, decision: n === 0 ? "écarté" : "retenu", gravite: g.gravite, ...(n === 0 ? { motif: "dementi", preuve: "doc.md:3 relu : la règle y est précise" } : {}) })) }));
   // TF-3314 (C14) : l'arbitre neuf est dû (le groupe majeur) ; ce cas d'avant clôt par la règle de transition, la dérogation dite.
   const k2 = spawnSync(process.execPath, [join(ICI, "confronter.mjs"), "--clore", arbitrage, "--confrontation", conf, ...SANS_ARBITRE], { encoding: "utf8", env: p.env, timeout: 60000 });
   let j = {}; try { j = JSON.parse(k2.stdout); } catch { /* jugé ci-dessous */ }
@@ -636,8 +636,8 @@ check("R5 ROUGE→VERT : trio.mjs relire donne `cloture` ; la commande de consig
   ok(c.status === 0, `confrontation : exit ${c.status} ${String(c.stderr || "").slice(-200)}`);
   const conf = JSON.parse(readFileSync(r.j.cloture.confrontation, "utf8"));
   ok(conf.constats.length >= 2, `la confrontation que la clôture lit est celle de la commande de consigne : ${conf.constats.length} groupe(s)`);
-  // Lot 2a du challenge ISTO (changement 2) : le groupe écarté porte sa preuve.
-  writeFileSync(r.j.cloture.arbitrage, JSON.stringify({ groupes: conf.constats.map((g, n) => ({ n: g.n, decision: n === 0 ? "écarté" : "retenu", ...(n === 0 ? { preuve: "doc.md:3 relu : la règle y est précise" } : {}) })) }));
+  // Lot 2a du challenge ISTO (changement 2) : le groupe écarté porte sa preuve ; TF-3451 (règle du démenti) : et son motif.
+  writeFileSync(r.j.cloture.arbitrage, JSON.stringify({ groupes: conf.constats.map((g, n) => ({ n: g.n, decision: n === 0 ? "écarté" : "retenu", ...(n === 0 ? { motif: "dementi", preuve: "doc.md:3 relu : la règle y est précise" } : {}) })) }));
   // TF-3314 (C14) : la commande de secours porte l'avis attendu, absent ici ; ce cas d'avant clôt par la dérogation dite.
   const k = [...commandeDeLaConsigne(r.j.cloture.commande, {}), ...SANS_ARBITRE];
   const x = spawnSync(process.execPath, k, { encoding: "utf8", env: p.env, timeout: 60000 });

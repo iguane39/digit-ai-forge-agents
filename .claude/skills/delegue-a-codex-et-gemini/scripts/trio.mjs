@@ -121,7 +121,8 @@
  *   TRIO_LANCEUR_JS (recettes seulement) : un faux lanceur à la place d'agent-tiers.mjs.
  *   node trio.mjs clore --travail <dossier> [--arbitrage <f>] [--avis <f>] [--sans-arbitre <motif>] [--sortie <f>]   (STR-3 ; TF-3314 : --avis absent, <travail>/avis-arbitre.md
  *     s'il existe) --arbitrage absent : <travail>/arbitrage.json ; sortie {verdict, geste, travail,
- *     demande, objet, ligne, journal, deja_close?, groupes_retenus, correspondance (étiquette → membre), revelation (contenu de revelation-trio.json)} ; code 2 sans état,
+ *     demande, objet, ligne, journal, deja_close?, groupes_retenus, groupes_sous_reserve (TF-3451 : les retenus dont Claude conteste la portée, avec leur `reserve`),
+ *     correspondance (étiquette → membre), revelation (contenu de revelation-trio.json)} ; code 2 sans état,
  *     confrontation ou arbitrage, ou sur un arbitrage refusé ; code 1 (lot 2a) quand le journal ou l'état ne s'écrit pas : rien n'est révélé, la commande se rejoue.
  *   node trio.mjs livrer --travail <dossier> [--appliques <n,n,…>] [--variante A|B|C] --oracle <nom> --verdict PASS|PARTIEL|FAIL|NON_JOUE [--sortie <f>]   (lot 2a, STR-1)
  *     Trio25 (C17) : en conception, --notes <f.json> ({ lettre: { critère: note } }) est exigé : rubrique scellée présente et inchangée, notes sur ses seuls critères et dans son
@@ -134,7 +135,8 @@
  *   node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--jusqua AAAA-MM-JJ] [--version x.y.z] [--sortie <f>]   (STR-1 à STR-4) sortie {verdict PASS, geste, filtres,
  *     journaux, avertissements?, strategies, non_mesure} ; --objet admet aussi non_dit (lot 2a), qui retient les lignes sans objet dit. Lot 2a (changement 5) : les
  *     indicateurs portent les noms de references/CASCADE.json (STR-1 apport_livre, apport_propre ; STR-2 conception_utilisable, variante_tiers_retenue, image_aboutie ;
- *     STR-3 cloture, arbitrables, livraison, duree_mediane_s par geste ; STR-4 ecart_tiers, ecart_claude, ecarts_sans_preuve, graves_remontes) ; --jusqua (le jour
+ *     STR-3 cloture, arbitrables, livraison, duree_mediane_s par geste ; STR-4 ecart_tiers, ecart_claude, ecarts_sans_preuve, graves_remontes, et depuis TF-3451
+ *     retenus_sous_reserve et ecartes_par_motif) ; --jusqua (le jour
  *     compris) et --version (version_skill des lignes) rejouent les indicateurs avant et après une évolution (STR-5).
  * Sortie : {verdict, geste, travail, objet, agent_demande?, agents: {codex, antigravity}, croisement, annonce, arbitrer?, consigne}
  *   croisement (relire --json) : {vu_par_1, vu_par_2, constats_total, sources} ; (concevoir, image) : {livrables}.
@@ -159,7 +161,7 @@ import { fileURLToPath } from "node:url";
 import { extraireConstats, etatExtrait, regrouper, matrice, lanceur, masquerTiers, bilanStrategies, OBJETS, fichierArbitrage as journalArbitrage, fichierGestes as journalGestes,
   VERDICTS_LIVRAISON, ligneLivraison, ajouterAuJournalArbitrage, OBJETS_JOURNAL, lireRubrique, verifierSceauRubrique, noterVariantes } from "./confronter.mjs";
 // trio25 (TF-3311, STR-3) : l'abandon, les relectures ouvertes et le fichier des demandes du porteur.
-import { MOTIFS_ABANDON, JOURS_OUVERTE, PREUVE_MIN, ligneAbandon, relecturesOuvertes, fichierDemandes, REGLE_REJOINT } from "./confronter.mjs";
+import { MOTIFS_ABANDON, JOURS_OUVERTE, PREUVE_MIN, ligneAbandon, relecturesOuvertes, fichierDemandes, REGLE_REJOINT, REGLE_DEMENTI } from "./confronter.mjs";
 import { appendFileSync } from "node:fs";
 
 const AGENTS = ["codex", "antigravity"];
@@ -306,11 +308,13 @@ async function sousGeste() {
   let correspondance = null, revelation = null;
   try { correspondance = JSON.parse(readFileSync(confrontation, "utf8")).revelation || null; } catch { /* dite nulle */ }
   try { revelation = JSON.parse(readFileSync(join(travailClos, "revelation-trio.json"), "utf8")); } catch { /* dite nulle */ }
+  // TF-3451 (STR-4) : les groupes retenus sous réserve, listés à part avec ce que Claude conteste, pour que la restitution les montre au porteur.
+  const retenusClos = e.cloture && Array.isArray(e.cloture.groupes_retenus) ? e.cloture.groupes_retenus : null;
   fin("PASS", { travail: travailClos, demande: e.demande, objet, ligne: j.ligne, journal: j.journal, ...(j.deja_close ? { deja_close: true } : {}), ...(j.motif ? { motif: j.motif } : {}), ...(j.avertissement ? { avertissement: j.avertissement } : {}),
-    groupes_retenus: e.cloture ? e.cloture.groupes_retenus : null, correspondance, revelation,
+    groupes_retenus: e.cloture ? e.cloture.groupes_retenus : null, groupes_sous_reserve: retenusClos ? retenusClos.filter((g) => g && typeof g.reserve === "string") : null, correspondance, revelation,
     // Lot 2a (STR-1, changement 4) : la livraison est un geste à part, joué après la correction du livrable et le jugement de l'oracle du domaine.
     livraison: { commande: `node "${TRIO_JS}" livrer --travail "${travailClos}" --appliques <n,n,…> --oracle <nom de l'oracle du domaine> --verdict <PASS|PARTIEL|FAIL|NON_JOUE>`,
-      consigne: "après la correction du livrable avec les groupes retenus et le jugement de l'oracle de son domaine : les numéros appliqués (groupes_retenus), l'oracle et son verdict ; --appliques absent, aucun groupe appliqué" } }, 0);
+      consigne: "après la correction du livrable avec les groupes retenus et le jugement de l'oracle de son domaine : les numéros appliqués (groupes_retenus), l'oracle et son verdict ; --appliques absent, aucun groupe appliqué ; un groupe sous réserve (groupes_sous_reserve) peut figurer parmi les appliqués sans y être attendu" } }, 0);
 }
 
 /**
@@ -1124,7 +1128,7 @@ if (geste === "relire" && sceauClaude && arbitrables.length) {
       arbitre: jc.arbitre && jc.arbitre.du
         ? { du: true, groupes: jc.arbitre.groupes, consigne: consigneArbitre, avis: avisArbitre, agent: "relecteur", phrase: `Lis en entier ${consigneArbitre} et suis-la : juge chaque constat à la source, puis rends ton avis dans un seul bloc json, à la fin de ta réponse.` }
         : { du: false, motif: "aucun groupe grave ni majeur : l'arbitre neuf n'est pas dû, la demande se clôt sans lui" },
-      consigne: "Si arbitre.du, la session lance d'abord l'arbitre neuf (un agent arbitre.agent, sans le fil, sur arbitre.phrase) et enregistre sa réponse telle quelle dans arbitre.avis. Claude arbitre sur le tableau et le détail (retenu ou écarté, preuve relue à la source), écrit le fichier d'arbitrage (format : references/lanceur.md, journal d'arbitrage ; lot 2a : un groupe écarté porte sa `preuve`, 15 caractères au moins sans emplacement entre chevrons, un grave d'un tiers écarté ou déclassé porte `remonte`, et `rejoint: <n>` fond le même défaut vu sous 2 titres), puis joue commande_clore, qui rend la révélation. TF-3314 : un groupe grave ou majeur retenu porte aussi sa `preuve`, une décision contraire à l'avis son `desaccord` ; à défaut de l'avis dû, commande_clore --sans-arbitre \"<motif>\" dit pourquoi. TF-3408 : " + REGLE_REJOINT }
+      consigne: "Si arbitre.du, la session lance d'abord l'arbitre neuf (un agent arbitre.agent, sans le fil, sur arbitre.phrase) et enregistre sa réponse telle quelle dans arbitre.avis. Claude arbitre sur le tableau et le détail (retenu ou écarté, preuve relue à la source), écrit le fichier d'arbitrage (format : references/lanceur.md, journal d'arbitrage ; lot 2a : un groupe écarté porte sa `preuve`, 15 caractères au moins sans emplacement entre chevrons, un grave d'un tiers écarté ou déclassé porte `remonte`, et `rejoint: <n>` fond le même défaut vu sous 2 titres), puis joue commande_clore, qui rend la révélation. TF-3314 : un groupe grave ou majeur retenu porte aussi sa `preuve`, une décision contraire à l'avis son `desaccord` ; à défaut de l'avis dû, commande_clore --sans-arbitre \"<motif>\" dit pourquoi. TF-3408 : " + REGLE_REJOINT + " TF-3451 : " + REGLE_DEMENTI }
     : { verdict: jc && typeof jc.verdict === "string" ? jc.verdict : "ECHEC", motif: masquerTiers(`la confrontation enchaînée n'a pas abouti (code ${rc.status}${rc.error ? `, ${rc.error.code || rc.error.message}` : ""}${jc && jc.message ? ` : ${jc.message}` : ""}) : le verdict des agents tient ; la commande de confrontation de consigne la rejoue`) };
 }
 // TF-3253 : l'annexe dans la sortie, le commit d'abord (« sans --commit, HEAD, écrit dans la sortie »), puis les comptes du premier lanceur qui l'a

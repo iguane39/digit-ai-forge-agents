@@ -1114,7 +1114,9 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
   const REP_CLAUDE = reponse("reponse-lot1.json", JSON.stringify({ propositions: [{ titre: "Le document ne dit pas son lecteur", gravite: "majeur", fichier: "doc.md", ligne: 1, extrait: "# Document" }] }));
   // TF-3314 (levier L3, C14 et C15) : les cas écrits avant l'arbitre neuf closent par la règle de transition, une preuve sur chaque groupe retenu et la dérogation dite.
   const PREUVE_RETENU = "doc.md:3 relu : la ligne porte bien ce défaut";
-  const prouve = (a) => ({ ...a, groupes: a.groupes.map((g) => (/^retenu$/i.test(String(g.decision || "")) && g.rejoint === undefined && g.preuve === undefined ? { ...g, preuve: PREUVE_RETENU } : g)) });
+  // TF-3451 (STR-4) : depuis la règle du démenti, un groupe écarté porte son motif ; les cas écrits avant reçoivent « dementi » par la même règle de transition.
+  const prouve = (a) => ({ ...a, groupes: a.groupes.map((g) => (/^retenu$/i.test(String(g.decision || "")) && g.rejoint === undefined && g.preuve === undefined ? { ...g, preuve: PREUVE_RETENU }
+    : /^(écarté|ecarte)$/i.test(String(g.decision || "")) && g.rejoint === undefined && g.motif === undefined ? { ...g, motif: "dementi" } : g)) });
   const SANS_ARBITRE = ["--sans-arbitre", "cas de recette écrit avant l'arbitre neuf : la dérogation de transition"];
   check("STR-3 ROUGE→VERT : relire --reponse-claude enchaîne la confrontation : arbitrer donne tableau, détail, fichier d'arbitrage et commande de clôture, les fichiers existent sous --travail, la sortie ne porte ni constat des tiers ni correspondance", () => {
     const c = nouveau("str3-arbitrer");
@@ -1951,6 +1953,61 @@ check("V12 : lanceur.md réconcilié avec la 1.14.0, sans marque de lot, et chaq
     const m = (i) => (S[i] ? `${S[i].denominateur}/${S[i].valeur}` : "absent");
     ok(b.code === 0 && m("delai_cloture_median_s") === "3/300" && m("duree_arbitrage_mediane_s") === "2/60" && m("delai_correction_median_s") === "2/90",
       `médianes : delai_cloture_median_s ${m("delai_cloture_median_s")}, duree_arbitrage_mediane_s ${m("duree_arbitrage_mediane_s")}, delai_correction_median_s ${m("delai_correction_median_s")}`);
+  });
+}
+
+// ——— TF-3451 (STR-4, décision du porteur du 24/12/2026) : un constat ne s'écarte que démenti ; trio.mjs dit la règle, liste les réserves à la clôture et les compte au bilan ———
+// Chacun de ces cas est rouge sur la version 1.26.1, qui ne lisait ni motif ni réserve.
+{
+  const SANS_ARBITRE_D = ["--sans-arbitre", "cas de recette de la règle du démenti : la dérogation dite"];
+  const REP_D = join(T, "reponse-dementi.json");
+  writeFileSync(REP_D, JSON.stringify({ propositions: [{ titre: "Le document ne dit pas son lecteur", gravite: "majeur", fichier: "doc.md", ligne: 1, extrait: "# Document" }] }));
+  const PREUVE_D = "doc.md:3 relu : la ligne porte bien ce défaut";
+  const PHRASE_D = "Un constat ne s'écarte que si la source relue le dément";
+  check("TF-3451 ROUGE→VERT : la consigne d'arbitrage du parcours (arbitrer.consigne de trio.mjs relire) dit la règle du démenti, dans les mots du tableau d'arbitrage", () => {
+    const r = relire(nouveau("dementi-consigne"), ["--reponse-claude", REP_D]);
+    const x = r.j.arbitrer || {}, tableau = x.tableau && existsSync(x.tableau) ? readFileSync(x.tableau, "utf8") : "";
+    ok(r.code === 0 && x.verdict === "PASS" && (x.consigne || "").includes(PHRASE_D) && /`hors_consigne`/.test(x.consigne || "") && /`reserve`/.test(x.consigne || "") && tableau.includes(PHRASE_D), `consigne : ${(x.consigne || r.brut).slice(0, 400)}`);
+  });
+  check("TF-3451 ROUGE→VERT : trio.mjs clore liste à part les groupes retenus sous réserve (groupes_sous_reserve, avec leur réserve et leurs sources), que trio-etat.json garde, et la ligne les compte ; livrer accepte un groupe sous réserve parmi les appliqués sans l'y attendre", () => {
+    const c = nouveau("dementi-clore");
+    const r = relire(c, ["--reponse-claude", REP_D]);
+    const conf = JSON.parse(readFileSync(r.j.arbitrer.confrontation, "utf8"));
+    const RES = "les faits tiennent à la source ; la gravité du constat se discute";
+    const [g1, g2] = conf.constats;
+    writeFileSync(r.j.arbitrer.fichier_arbitrage, JSON.stringify({ groupes: conf.constats.map((g) => ({ n: g.n, decision: "retenu", preuve: PREUVE_D, ...(g === g1 ? { reserve: RES } : {}) })) }));
+    const k = lancer(TRIO, ["clore", "--travail", c.travail, ...SANS_ARBITRE_D]);
+    const sr = k.j.groupes_sous_reserve;
+    ok(k.code === 0 && Array.isArray(sr) && sr.length === 1 && sr[0].n === g1.n && sr[0].reserve === RES && Array.isArray(sr[0].sources) && sr[0].sources.length > 0 && (k.j.ligne || {}).reserves === 1,
+      `clore : exit ${k.code} ${JSON.stringify(sr)} ${k.brut.slice(0, 300)}`);
+    ok((etatTrio(c).cloture.groupes_retenus || []).some((g) => g.n === g1.n && g.reserve === RES), "trio-etat.json ne garde pas la réserve du groupe retenu");
+    ok(/sous réserve/.test((k.j.livraison || {}).consigne || ""), `consigne de livraison : ${(k.j.livraison || {}).consigne}`);
+    const livrer = (plus) => lancer(TRIO, ["livrer", "--travail", c.travail, "--oracle", "oracle-synthese", "--verdict", "PASS", ...plus]);
+    const avec = livrer(["--appliques", String(g1.n)]), sans = livrer(["--appliques", String(g2.n)]);
+    ok(avec.code === 0 && avec.j.ligne.appliques === 1 && sans.code === 0 && sans.j.ligne.appliques === 1, `livrer : avec le groupe sous réserve, exit ${avec.code} ${avec.brut.slice(0, 200)} ; sans lui, exit ${sans.code} ${sans.brut.slice(0, 200)}`);
+  });
+  check("TF-3451 ROUGE→VERT : trio.mjs bilan rend sous STR-4 retenus_sous_reserve (sur les lignes qui portent reserves) et ecartes_par_motif ; une ligne d'avant, sans ces champs, se lit toujours et n'entre dans aucun de leurs dénominateurs (journaux.arbitrage_avant_reserves)", () => {
+    const dir = join(T, "bilan-dementi"); mkdirSync(dir, { recursive: true });
+    const ts = new Date(Date.now() - 3600000).toISOString();
+    const ligne = (demande, plus) => ({ ts, geste: "relire", version_skill: "1.27.0", demande, objet: "porteur", groupes: 6, retenus: 4, ecartes: 2, graves_ecartes: 0, vu_par: { 1: 6, 2: 0, 3: 0 },
+      retenus_par_gravite: {}, annexe: { groupes: 0, retenus: 0 }, par_membre: { claude: { vus: 6, retenus: 4, ecartes: 2, seuls: 6, seuls_retenus: 4 } },
+      tiers: { groupes: 0, retenus: 0, ecartes: 0, graves: 0, graves_ecartes: 0 }, tiers_seuls: { groupes: 0, retenus: 0 }, ...plus });
+    writeFileSync(join(dir, "agents-tiers-arbitrage.jsonl"), [
+      ligne("a1b1c1d1e1f1", { version_skill: "1.26.1" }),
+      ligne("a2b2c2d2e2f2", { ecartes_par_motif: { dementi: 1, hors_consigne: 1 }, reserves: 1, tiers_reserves: 0 }),
+      ligne("a3b3c3d3e3f3", { retenus: 2, ecartes: 1, ecartes_par_motif: { dementi: 1, hors_consigne: 0 }, reserves: 1, tiers_reserves: 1 }),
+    ].map((l) => JSON.stringify(l)).join("\n") + "\n");
+    const b = lancer(TRIO, ["bilan", "--objet", "porteur"], { FORGE_UTILISATEUR_DIR: dir });
+    const S = (b.j.strategies || {})["STR-4"] || {}, rr = S.retenus_sous_reserve || {}, em = S.ecartes_par_motif || {};
+    ok(b.code === 0 && (b.j.journaux || {}).arbitrage === 3 && b.j.journaux.arbitrage_avant_reserves === 1, `journaux : exit ${b.code} ${JSON.stringify(b.j.journaux || b.brut.slice(0, 300))}`);
+    ok(rr.numerateur === 2 && rr.denominateur === 6 && rr.valeur === 0.33 && typeof rr.source === "string" && rr.source, `retenus_sous_reserve : ${JSON.stringify(rr)}`);
+    ok(em.denominateur === 3 && JSON.stringify(em.valeur) === JSON.stringify({ dementi: 2, hors_consigne: 1 }) && typeof em.source === "string" && em.source, `ecartes_par_motif : ${JSON.stringify(em)}`);
+    ok(S.ecart_claude && S.ecart_claude.denominateur === 18, `la ligne d'avant ne se lit plus : ecart_claude ${JSON.stringify(S.ecart_claude)}`);
+    const avant = join(T, "bilan-dementi-avant"); mkdirSync(avant, { recursive: true });
+    writeFileSync(join(avant, "agents-tiers-arbitrage.jsonl"), JSON.stringify(ligne("a4b4c4d4e4f4", { version_skill: "1.26.1" })) + "\n");
+    const v = lancer(TRIO, ["bilan"], { FORGE_UTILISATEUR_DIR: avant }), V = (v.j.strategies || {})["STR-4"] || {};
+    ok(v.code === 0 && V.retenus_sous_reserve && V.retenus_sous_reserve.valeur === null && /règle du démenti/.test(V.retenus_sous_reserve.motif || "") && V.ecartes_par_motif && V.ecartes_par_motif.valeur === null && typeof V.ecartes_par_motif.motif === "string",
+      `journal d'avant seul : ${JSON.stringify(V).slice(0, 400)}`);
   });
 }
 

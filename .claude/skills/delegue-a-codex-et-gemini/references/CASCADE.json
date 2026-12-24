@@ -1,8 +1,8 @@
 {
   "format": "pilot/cascade-isto@1",
   "projet": "Trio (skill delegue-a-codex-et-gemini)",
-  "version": "1.4.0",
-  "date": "2026-12-23",
+  "version": "1.5.0",
+  "date": "2026-12-24",
   "statut": "validée — intention reformulée validée par le porteur (D-305 (a) du 20/12/2026)",
   "regle": "references/INTENTION.md 3.0.0 du pilot digit-ai-factory (annexe : la cascade de produit)",
   "intention": {
@@ -145,7 +145,7 @@
       "effet": "Claude arbitre sans écarter sans preuve les constats des tiers, en particulier sur ses propres livrables.",
       "manque": "Le masquage vise une préférence entre Codex et Gemini ; le biais de l'auteur qui arbitre les critiques de son propre travail n'était pas mesuré.",
       "indicateur": {
-        "formule": "ecarts_sans_preuve = constats des tiers écartés sans preuve ÷ constats des tiers écartés (cible 0) ; graves_remontes = graves des tiers écartés et remontés au porteur ÷ graves des tiers écartés ; desaccords_arbitre = groupes jugés par l'arbitre neuf et décidés contre son avis, chacun motivé ÷ groupes jugés ; arbitre_change_issue = groupes jugés dont la décision a changé après l'avis ÷ groupes jugés qui disent la décision d'avant ; sans_arbitre = demandes closes sans avis, par dérogation dite ÷ demandes où l'arbitre était dû",
+        "formule": "ecarts_sans_preuve = constats des tiers écartés sans preuve ÷ constats des tiers écartés (cible 0) ; graves_remontes = graves des tiers écartés et remontés au porteur ÷ graves des tiers écartés ; desaccords_arbitre = groupes jugés par l'arbitre neuf et décidés contre son avis, chacun motivé ÷ groupes jugés ; arbitre_change_issue = groupes jugés dont la décision a changé après l'avis ÷ groupes jugés qui disent la décision d'avant ; sans_arbitre = demandes closes sans avis, par dérogation dite ÷ demandes où l'arbitre était dû ; retenus_sous_reserve = groupes retenus dont les faits tiennent et dont Claude conteste la portée ÷ groupes retenus, sur les lignes qui comptent les réserves ; ecartes_par_motif = groupes écartés comptés par motif, démenti par la source ou hors de la consigne",
         "numerateur": "constats des tiers écartés sans preuve écrite",
         "denominateur": "constats des tiers écartés",
         "source": "trio.mjs bilan (journal d'arbitrage, champ preuve de chaque écart)"
@@ -253,7 +253,7 @@
     {
       "id": "TAC-4",
       "strategie": "STR-4",
-      "moyen": "Réponse de Claude scellée avant lecture des tiers, confrontation à étiquettes, part des constats des tiers écartés mesurée, grave écarté remonté au porteur ; un arbitre Claude neuf, sans le fil de la session, juge à l'aveugle les groupes graves et majeurs, et une preuve relue à la source est exigée pour retenir comme pour écarter.",
+      "moyen": "Réponse de Claude scellée avant lecture des tiers, confrontation à étiquettes, part des constats des tiers écartés mesurée, grave écarté remonté au porteur ; un arbitre Claude neuf, sans le fil de la session, juge à l'aveugle les groupes graves et majeurs, et une preuve relue à la source est exigée pour retenir comme pour écarter ; un constat ne s'écarte que démenti par la source ou hors de la consigne, et celui dont les faits tiennent se retient sous réserve quand sa portée est contestée (TF-3451).",
       "alternative_ecartee": "L'auteur arbitre seul les objections à son texte : un agent de moins par demande, mais il retenait 32 groupes sur 33 et 8 de ses constats sur 8 à la relecture close du 20/12/2026, sans preuve exigée pour retenir.",
       "justification": "Un juge Claude notait seul Claude face aux 2 autres modèles (biais relevé par Gemini le 05/12/2026). Le biais de l'auteur qui arbitre les critiques de son propre livrable se mesure par ecarts_sans_preuve. À l'essai du 22/12/2026, un arbitre neuf a jugé 10 constats disputés en 146 s et changé 3 décisions de l'auteur (étude 20261222c du pilot, levier L3).",
       "source": "references/historique.md",
@@ -273,7 +273,7 @@
         {
           "id": "OP-13",
           "type": "composant",
-          "libelle": "fichier d'arbitrage : rejoint, preuve d'écart, remonte d'un grave des tiers"
+          "libelle": "fichier d'arbitrage : rejoint, preuve d'écart, remonte d'un grave des tiers, motif d'un écart et réserve d'un retenu (TF-3451)"
         },
         {
           "id": "OP-14",
@@ -345,6 +345,13 @@
       "niveau": "T",
       "resume": "Lots 1 et 2 des leviers de progrès du Trio fusionnés (skill 1.25.0) : STR-3 compte l'abandon, les relectures ni closes ni abandonnées et les délais d'arbitrage, de clôture et de correction ; STR-4 compte les désaccords avec l'arbitre neuf, ce que son avis change et les clôtures sans lui (OP-14 sous TAC-4) ; le banc de 12 cas mesure STR-5 (OP-15 sous TAC-5, renuméroté à la fusion, les lots c et e ayant chacun créé un OP-14).",
       "decision": "D-314 (b) du 22/12/2026, sujets TF-3310 à TF-3315 du registre du pilot"
+    },
+    {
+      "version": "1.5.0",
+      "date": "2026-12-24",
+      "niveau": "T",
+      "resume": "Règle du démenti (skill 1.27.0) : un écart porte son motif, démenti par la source ou hors de la consigne, et un constat dont les faits tiennent se retient sous réserve ; STR-4 compte les retenus sous réserve et les écarts par motif, TAC-4 en fait un moyen. Le fait : au second passage du banc, 12 arbitrages ont écarté 23 vrais défauts plantés, sur des preuves qui confirmaient les faits du constat.",
+      "decision": "décision du porteur du 24/12/2026 (A8), sujet TF-3451 du registre du pilot"
     }
   ]
 }

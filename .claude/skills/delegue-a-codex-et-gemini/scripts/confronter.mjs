@@ -420,7 +420,9 @@ export function tableauMarkdown({ groupes, etiquette, mat, ctlClaude, revelation
     ...(annexe ? [`Les extraits cités sur projet/ se vérifient dans l'annexe au commit ${annexe.commit.slice(0, 12)}, lue par git show.${annexe.exclure && annexe.exclure.length ? ` ${annexe.exclure.length} motif(s) --exclure relayé(s) du lancement : un extrait sur un fichier qu'ils excluent est « hors de la vue des tiers » (les tiers ne l'ont pas reçu) et ne compte pas comme vérifié.` : ""}${annexe.exclusions_depot ? ` ${annexe.exclusions_depot.motifs.length} motif(s) d'exclusion du dépôt, lus dans les sorties des tiers (annexe.exclusions_depot) : même règle.` : ""}`, ""] : []),
     ...(sourcesEcartees.length ? [`Source(s) écartée(s), hors des groupes et de la matrice : ${sourcesEcartees.map((x) => `${x.etiquette} (verdict ${x.verdict} du lanceur)`).join(", ")}.`, ""] : []),
     `Contrôle des extraits de la réponse de Claude : ${ctlClaude.joue ? `${ctlClaude.verdict} (${ctlClaude.controle_extraits.verifies ?? 0} vérifié(s), ${(ctlClaude.controle_extraits.introuvables || []).length} introuvable(s), ${(ctlClaude.controle_extraits.non_verifiables || []).length} non vérifiable(s)${ctlClaude.controle_extraits.hors_vue_des_tiers ? `, ${ctlClaude.controle_extraits.hors_vue_des_tiers} hors de la vue des tiers` : ""})` : `non joué : ${ctlClaude.motif}`}.`, "",
-    "Règles : un constat vu par une seule source se recompte à la source avant d'être retenu. Aucun constat posé sur un extrait introuvable n'est retenu. Un défaut grave écarté remonte au porteur, avec sa preuve. La colonne Preuve cite le fichier et la ligne relus, ou la mesure rejouée.", "",
+    // TF-3451 : « se recompte à la source avant d'être retenu » faisait du recompte une condition pour retenir, et l'écart la voie par défaut. Tout constat se recompte, et
+    // seule une source qui le dément l'écarte (REGLE_DEMENTI, les mots de la consigne du parcours et de celle du banc).
+    `Règles : un constat vu par une seule source se recompte à la source, comme tout constat. ${REGLE_DEMENTI} Aucun constat posé sur un extrait introuvable n'est retenu. Un défaut grave écarté remonte au porteur, avec sa preuve. La colonne Preuve cite le fichier et la ligne relus, ou la mesure rejouée.`, "",
     ...(groupes.some((g) => g.a_confirmer && g.a_confirmer.length) ? ["Un accord ne se compte qu'entre extraits vérifiés et défauts concordants. Un rapprochement « à confirmer » (même lieu sans titre commun, ou extrait non vérifié) est une proposition : il ne fait pas « vu par 2 » ; l'arbitrage relit les 2 constats à la source, puis les rapproche ou les laisse séparés.", ""] : []),
     "## Défauts graves, majeurs et non classés", "", entete, ...principaux.map(ligne), "");
   if (mineurs.length) lignes.push("## Défauts mineurs", "", entete, ...mineurs.map((g, i) => ligne(g, principaux.length + i)), "");
@@ -557,6 +559,11 @@ function principalVariantes(opt, refus) {
  *   majeur, au tableau ou recompté, retenu exige sa `preuve` comme un écarté. Sur le groupe qui décide : `desaccord` (motif écrit au journal) quand la décision contredit
  *   l'avis, `remede` ou `applique: false` sous « fondé, remède non établi », `avant_avis` (retenu ou écarté, la décision écrite avant de lire l'avis). La ligne porte
  *   `arbitre` {du, groupes_dus, avis, sans_arbitre, jugements, juges, desaccords, motifs_desaccord, avant_avis, issue_changee, remedes, graves_contre_avis}.
+ * TF-3451 (STR-4, règle du démenti) : un groupe écarté porte `motif`, `dementi` ou `hors_consigne` (casse et accents libres) ; sans lui, ou hors de ce jeu, le fichier est
+ *   refusé, et le message dit la règle et la voie (REGLE_DEMENTI). Un groupe retenu peut porter `reserve`, ce qui est contesté de sa portée, de sa gravité ou de son utilité,
+ *   jugé comme une preuve ; `reserve` sur un écarté, `motif` sur un retenu, l'un ou l'autre sur un groupe qui en rejoint un autre : refusés. Une réserve n'est pas un
+ *   désaccord avec l'avis de l'arbitre neuf : le groupe reste retenu. La ligne porte `ecartes_par_motif` {dementi, hors_consigne}, `reserves` et `tiers_reserves` ; les
+ *   groupes retenus rendus portent leur `reserve`, que trio.mjs clore liste à part.
  */
 const GESTES_JOURNAL = ["relire", "concevoir", "image", "transcrire"];
 const dossierUtilisateur = () => process.env.FORGE_UTILISATEUR_DIR || join(homedir(), ".digit-ai");
@@ -595,9 +602,19 @@ export const PREUVE_MIN = 15;
 // TF-3408 : la règle des groupes fondus en une phrase, que la consigne d'arbitrage du parcours (trio.mjs relire) et celle du banc (banc.mjs) écrivent là où l'arbitre
 // la lit. Au premier passage du banc (23/12/2026, note 20261223c du pilot), 34 fichiers d'arbitrage sur 36 ont été refusés : ils portaient une preuve, une gravité ou une
 // décision sur un groupe fondu dans un autre. La phrase dit la règle ; le contrôle d'arbitrer() reste celui d'avant.
-export const REGLE_REJOINT = "Un groupe qui en rejoint un autre ne porte que `n` et `rejoint` : sa décision, sa gravité, sa preuve et son `remonte` se disent sur le groupe rejoint ; une gravité, une preuve ou une décision contraire posée sur lui fait refuser le fichier.";
+// TF-3451 complète la phrase : le motif d'un écart et la réserve d'un retenu se disent aussi sur le groupe rejoint.
+export const REGLE_REJOINT = "Un groupe qui en rejoint un autre ne porte que `n` et `rejoint` : sa décision, sa gravité, sa preuve, son motif, sa réserve et son `remonte` se disent sur le groupe rejoint ; une gravité, une preuve, un motif, une réserve ou une décision contraire posée sur lui fait refuser le fichier.";
+// TF-3451 (STR-4, décision du porteur du 24/12/2026 : « une règle de tri qui garde un constat tant qu'aucune preuve relue à la source ne le dément »). Le fait : au second
+// passage du banc (24/12/2026, note 20261224g du pilot), 12 arbitrages de Claude sur les mêmes relectures ont écarté 23 vrais défauts plantés. Dans presque chaque cas, la
+// preuve de l'écart confirmait les faits du constat, puis contestait sa portée : la règle exigeait une preuve pour écarter, jamais que cette preuve démente le constat.
+// Un écart porte maintenant son motif, d'un jeu fermé de 2 ; un constat dont les faits tiennent se retient, et sa réserve dit ce qui est contesté. La phrase vit ici, et
+// le tableau d'arbitrage, la consigne du parcours (trio.mjs relire) et celle du banc (banc.mjs) l'importent : l'arbitre lit partout les mêmes mots.
+export const MOTIFS_ECART = ["dementi", "hors_consigne"];
+export const REGLE_DEMENTI = "Un constat ne s'écarte que si la source relue le dément, ou s'il sort de la consigne de relecture. Un groupe écarté porte `motif`. `dementi` : la source contredit le fait que le constat affirme, et la `preuve` cite le passage relu ou le calcul rejoué qui le contredit. `hors_consigne` : le constat sort de ce que la consigne de relecture demande de relever, et la `preuve` cite la consigne. Contester la portée d'un constat, sa gravité ou son utilité ne le dément pas : si ses faits tiennent à la source, il se retient à gravité recomptée, et `reserve` dit ce qui est contesté.";
 const EMPLACEMENT_CHEVRONS = /<[^<>\r\n]+>/;
 const decisionNormale = (d) => String(d ?? "").toLowerCase().normalize("NFD").replace(DIACRITIQUES, "");
+// TF-3451 : le motif se lit comme la décision, casse et accents libres (« Démenti », « HORS_CONSIGNE »).
+const motifEcartNormal = (m) => decisionNormale(m).trim();
 const plusGrave = (liste) => liste.filter((g) => g in ORDRE_GRAVITE).sort((x, y) => ORDRE_GRAVITE[x] - ORDRE_GRAVITE[y])[0] || null;
 
 // TF-3314 (levier L3 de l'étude 20261222c du pilot, C12 à C16, STR-4). Le fait : à la relecture close du 20/12/2026, l'auteur a retenu 32 groupes sur 33, et 8 sur 8 de ses
@@ -734,7 +751,7 @@ export function ligneArbitrage(arbitrage, confrontation, opts) { return arbitrer
  * annexe, sources (membres du Trio), fusionnes (numéros des groupes qui l'ont rejoint) }), que la sortie de --clore rend pour ses seuls groupes retenus.
  */
 function arbitrer(arbitrage, confrontation, { avis = null, sansArbitre = null, fichierAvis = null } = {}) {
-  if (!arbitrage || typeof arbitrage !== "object" || !Array.isArray(arbitrage.groupes)) throw new Error("l'arbitrage attend { groupes: [{ n, decision, gravite?, annexe?, preuve?, remonte?, rejoint? }] }");
+  if (!arbitrage || typeof arbitrage !== "object" || !Array.isArray(arbitrage.groupes)) throw new Error("l'arbitrage attend { groupes: [{ n, decision, gravite?, annexe?, preuve?, motif?, reserve?, remonte?, rejoint? }] }");
   const geste = arbitrage.geste === undefined ? "relire" : arbitrage.geste;
   if (!GESTES_JOURNAL.includes(geste)) throw new Error(`geste « ${geste} » inconnu (attendus : ${GESTES_JOURNAL.join(", ")})`);
   const demande = typeof arbitrage.demande === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(arbitrage.demande) ? arbitrage.demande : null;
@@ -757,7 +774,7 @@ function arbitrer(arbitrage, confrontation, { avis = null, sansArbitre = null, f
     if (e.rejoint !== undefined && e.rejoint !== null) {
       if (!Number.isInteger(e.rejoint) || !parN.has(e.rejoint)) throw new Error(`groupe n° ${e.n} : rejoint ${JSON.stringify(e.rejoint)} ne désigne aucun groupe de la confrontation (${parN.size} groupe(s))`);
       if (e.rejoint === e.n) throw new Error(`groupe n° ${e.n} : rejoint ne désigne pas le groupe lui-même ; un groupe sans fusion se décide (retenu ou écarté)`);
-      for (const k of ["gravite", "preuve", "remonte", "desaccord", "remede", "applique", "avant_avis"]) if (e[k] !== undefined && e[k] !== null && e[k] !== "") throw new Error(`groupe n° ${e.n} : ${k} se dit sur le groupe rejoint (n° ${e.rejoint}), pas sur celui qui le rejoint`);
+      for (const k of ["gravite", "preuve", "remonte", "desaccord", "remede", "applique", "avant_avis", "motif", "reserve"]) if (e[k] !== undefined && e[k] !== null && e[k] !== "") throw new Error(`groupe n° ${e.n} : ${k} se dit sur le groupe rejoint (n° ${e.rejoint}), pas sur celui qui le rejoint`);
       rejoints.set(e.n, { vers: e.rejoint, decision: e.decision === undefined || e.decision === null || e.decision === "" ? null : decisionNormale(e.decision), annexe: e.annexe === true });
       continue;
     }
@@ -768,12 +785,24 @@ function arbitrer(arbitrage, confrontation, { avis = null, sansArbitre = null, f
       const p = typeof e.preuve === "string" ? e.preuve.trim() : "";
       if ([...p].length < PREUVE_MIN || EMPLACEMENT_CHEVRONS.test(p)) throw new Error(`groupe n° ${e.n} : un groupe écarté exige une preuve d'au moins ${PREUVE_MIN} caractères, sans emplacement entre chevrons (<…>) : le fichier et la ligne relus, ou la mesure rejouée ; une balise HTML se cite sans ses chevrons`);
     }
+    // TF-3451 (STR-4) : un écart dit son motif, dementi ou hors_consigne ; un retenu peut dire sa réserve, texte jugé comme une preuve. Le motif ne va qu'avec un écart, la
+    // réserve qu'avec un retenu : la contestation de la portée d'un constat se dit sur un constat gardé, jamais comme raison de l'écarter.
+    const absent = (x) => x === undefined || x === null || x === "";
+    const motif = absent(e.motif) ? null : motifEcartNormal(e.motif);
+    if (decision === "ecarte") {
+      if (!MOTIFS_ECART.includes(motif)) throw new Error(`groupe n° ${e.n} : un groupe écarté porte motif: "dementi" ou "hors_consigne" (${motif === null ? "motif absent" : `reçu : « ${String(e.motif).slice(0, 40)} »`}). ${REGLE_DEMENTI}`);
+      if (!absent(e.reserve)) throw new Error(`groupe n° ${e.n} : reserve se dit sur un groupe retenu, dont les faits tiennent et dont la portée est contestée ; un groupe écarté dit son motif et sa preuve`);
+    } else {
+      if (motif !== null) throw new Error(`groupe n° ${e.n} : motif dit pourquoi un groupe s'écarte (dementi ou hors_consigne) ; un groupe retenu n'en porte pas, et ce qui est contesté de lui se dit par reserve`);
+      if (!absent(e.reserve) && !preuveValide(e.reserve)) throw new Error(`groupe n° ${e.n} : reserve attend un texte d'au moins ${PREUVE_MIN} caractères, sans emplacement entre chevrons (<…>) : ce qui est contesté du constat retenu, sa portée, sa gravité ou son utilité`);
+    }
     // TF-3314 (C15, C16) : ce que le groupe qui décide dit de l'avis de l'arbitre ; preuve, desaccord et remede se jugent plus bas, quand la gravité ou l'avis les exige.
     if (e.applique !== undefined && e.applique !== null && typeof e.applique !== "boolean") throw new Error(`groupe n° ${e.n} : applique attend true ou false`);
     const avantAvis = e.avant_avis === undefined || e.avant_avis === null || e.avant_avis === "" ? null : decisionNormale(e.avant_avis);
     if (avantAvis !== null && !["retenu", "ecarte"].includes(avantAvis)) throw new Error(`groupe n° ${e.n} : avant_avis « ${e.avant_avis} » inconnu (retenu ou écarté : la décision écrite avant de lire l'avis de l'arbitre)`);
     entrees.set(e.n, { retenu: decision === "retenu", gravite: e.gravite === undefined || e.gravite === null || e.gravite === "" ? null : normaliserGravite(e.gravite), annexe: e.annexe === true, remonte: typeof e.remonte === "boolean" ? e.remonte : null,
-      preuve: typeof e.preuve === "string" ? e.preuve : null, desaccord: e.desaccord ?? null, remede: e.remede === undefined || e.remede === null || e.remede === "" ? null : e.remede, applique: typeof e.applique === "boolean" ? e.applique : null, avant_avis: avantAvis });
+      preuve: typeof e.preuve === "string" ? e.preuve : null, desaccord: e.desaccord ?? null, remede: e.remede === undefined || e.remede === null || e.remede === "" ? null : e.remede, applique: typeof e.applique === "boolean" ? e.applique : null, avant_avis: avantAvis,
+      motif, reserve: absent(e.reserve) ? null : motifNormal(e.reserve) });
   }
   const manquants = [...parN.keys()].filter((n) => !vus.has(n));
   if (manquants.length) throw new Error(`l'arbitrage ne couvre pas le(s) groupe(s) n° ${manquants.join(", ")} de la confrontation : chaque groupe est retenu ou écarté`);
@@ -804,6 +833,9 @@ function arbitrer(arbitrage, confrontation, { avis = null, sansArbitre = null, f
   const vuPar = { 1: 0, 2: 0, 3: 0 }, retenusParGravite = compteGraviteVide(), annexe = { groupes: 0, retenus: 0 };
   const tiers = { groupes: 0, retenus: 0, ecartes: 0, graves: 0, graves_ecartes: 0 }, tiersSeuls = { groupes: 0, retenus: 0 };
   let retenus = 0, gravesEcartes = 0, gravesTiersEcartes = 0, gravesTiersDeclasses = 0, gravesRemontes = 0, tiersEcartesProuves = 0;
+  // TF-3451 : les écarts par motif, et les groupes retenus sous réserve, dont ceux qu'un tiers au moins a vus.
+  const ecartesParMotif = Object.fromEntries(MOTIFS_ECART.map((k) => [k, 0]));
+  let reserves = 0, tiersReserves = 0;
   const gravites = [], rendus = [];
   for (const f of [...fondus.values()].sort((x, y) => x.n - y.n)) {
     // La gravité recomptée ; absente, la plus grave du tableau parmi les groupes fondus. La gravité déclarée par les tiers : la plus grave de leurs constats.
@@ -811,6 +843,8 @@ function arbitrer(arbitrage, confrontation, { avis = null, sansArbitre = null, f
     const declaree = plusGrave(a.declarees);
     vuPar[sources.length] = (vuPar[sources.length] || 0) + 1;
     if (a.retenu) { retenus++; retenusParGravite[cleGravite(a.gravite)]++; } else if (a.gravite === "grave") gravesEcartes++;
+    if (!a.retenu) ecartesParMotif[a.motif]++;
+    else if (a.reserve !== null) { reserves++; if (sources.some((s) => s !== "claude")) tiersReserves++; }
     if (a.annexe) { annexe.groupes++; if (a.retenu) annexe.retenus++; }
     // Lot 1 du challenge ISTO : un groupe qu'un tiers au moins a vu (STR-4 : Claude n'écarte pas sans preuve), et celui que les seuls tiers ont vu (STR-1 : l'apport propre).
     if (sources.some((s) => s !== "claude")) {
@@ -858,11 +892,14 @@ function arbitrer(arbitrage, confrontation, { avis = null, sansArbitre = null, f
       if (a.annexe) { m.annexe++; if (a.retenu) m.annexe_retenus++; }
     }
     gravites.push({ n: a.n, declaree_tiers: declaree, recomptee: a.gravite, decision: a.retenu ? "retenu" : "ecarte" });
-    rendus.push({ n: a.n, retenu: a.retenu, gravite: a.gravite, declaree_tiers: declaree, annexe: a.annexe, sources, fusionnes: a.fusionnes, ...(a.retenu && a.applique === false ? { applique: false } : {}) });
+    // TF-3451 : la réserve d'un groupe retenu sort avec lui (trio.mjs clore la garde et la liste à part, pour la restitution) ; le journal n'en garde que le compte.
+    rendus.push({ n: a.n, retenu: a.retenu, gravite: a.gravite, declaree_tiers: declaree, annexe: a.annexe, sources, fusionnes: a.fusionnes, ...(a.retenu && a.applique === false ? { applique: false } : {}), ...(a.retenu && a.reserve !== null ? { reserve: a.reserve } : {}) });
   }
   const ligne = { ts: new Date().toISOString(), geste, version_skill: versionSkill(), demande, objet, groupes: fondus.size, retenus, ecartes: fondus.size - retenus, graves_ecartes: gravesEcartes,
     vu_par: vuPar, retenus_par_gravite: retenusParGravite, annexe, par_membre: membres, tiers, tiers_seuls: tiersSeuls,
     fusionnes: rejoints.size, gravites, graves_tiers_ecartes: gravesTiersEcartes, graves_tiers_declasses: gravesTiersDeclasses, graves_remontes: gravesRemontes, tiers_ecartes_prouves: tiersEcartesProuves,
+    // TF-3451 (STR-4) : les écarts par motif, les groupes retenus sous réserve et ceux d'entre eux qu'un tiers au moins a vus ; une ligne d'avant ne les porte pas.
+    ecartes_par_motif: ecartesParMotif, reserves, tiers_reserves: tiersReserves,
     // TF-3314 (C14, C16) : l'arbitre neuf, dû ou non, son avis ou la dérogation dite (seul motif libre du journal avec ceux des désaccords), et ce que son avis a changé.
     arbitre: { du, groupes_dus: dus.length, avis: !!(du && avis), sans_arbitre: du && !avis ? sansArbitre : null, jugements, juges: arb.juges, desaccords: arb.motifs.length, motifs_desaccord: arb.motifs,
       avant_avis: arb.avant_avis, issue_changee: arb.issue_changee, remedes: arb.remedes, graves_contre_avis: arb.graves_contre_avis } };
@@ -1011,6 +1048,8 @@ export function bilanArbitrage(lignes) {
  *   écartés ou déclassés, remontés au porteur ÷ (graves_tiers_ecartes + graves_tiers_declasses), sur les lignes du lot 2a. TF-3314, sur les lignes qui portent le bloc
  *   arbitre : desaccords_arbitre = groupes jugés par l'arbitre neuf et décidés contre son avis ÷ groupes jugés ; arbitre_change_issue = groupes jugés dont la décision a
  *   changé après l'avis ÷ groupes jugés qui disent la décision d'avant (avant_avis) ; sans_arbitre = demandes closes par dérogation dite ÷ demandes où l'arbitre était dû.
+ *   TF-3451, sur les lignes qui portent ses comptes : retenus_sous_reserve = groupes retenus sous réserve ÷ groupes retenus ; ecartes_par_motif = les écarts par motif
+ *   (valeur {dementi, hors_consigne}, dénominateur : les groupes écartés de ces lignes) ; une ligne d'avant se compte dans journaux.arbitrage_avant_reserves.
  * Une demande close une seconde fois ne compte qu'une fois : sa dernière ligne d'arbitrage l'emporte ; de même pour sa livraison. Les demandes du Trio sont celles de
  * relire, concevoir et image ; une transcription (Gemini seul) n'en est pas une. Non jugé : une demande close dont les gestes ne sont pas au journal (journal coupé),
  * une demande lancée par une version et close par une autre (--version les sépare), que le livrable ait pris les groupes que la livraison déclare.
@@ -1169,10 +1208,22 @@ export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = nul
     "aucun groupe jugé par l'arbitre neuf ne dit la décision d'avant l'avis (avant_avis)");
   const sansArbitre = indicateur(dues.filter((l) => typeof l.arbitre.sans_arbitre === "string").length, dues.length,
     "journal d'arbitrage, lignes de l'arbitre neuf : demandes closes sans avis, par dérogation dite (--sans-arbitre) / demandes closes où l'arbitre était dû (un groupe grave ou majeur au tableau)", "aucune demande close où l'arbitre neuf était dû");
+  // TF-3451 (STR-4) : la règle du démenti, sur les lignes qui portent ses comptes ; une ligne d'avant n'entre dans aucun dénominateur (journaux.arbitrage_avant_reserves).
+  // retenus_sous_reserve : les groupes gardés dont Claude conteste la portée, sur les groupes retenus ; ecartes_par_motif : les écarts comptés par motif.
+  const avecReserves = A.filter((l) => Number.isFinite(l.reserves));
+  const retenusSousReserve = indicateur(avecReserves.reduce((s, l) => s + nombre(l.reserves), 0), avecReserves.reduce((s, l) => s + nombre(l.retenus), 0),
+    "journal d'arbitrage, lignes de la règle du démenti : groupes retenus sous réserve, faits tenus et portée contestée (reserves) / groupes retenus (retenus)",
+    "aucun groupe retenu au journal d'arbitrage depuis la règle du démenti (une ligne d'avant ne compte pas ses réserves)");
+  const avecMotifs = A.filter((l) => l.ecartes_par_motif && typeof l.ecartes_par_motif === "object" && !Array.isArray(l.ecartes_par_motif));
+  const ecartesParMotif = { numerateur: null, denominateur: avecMotifs.reduce((s, l) => s + nombre(l.ecartes), 0),
+    valeur: avecMotifs.length ? Object.fromEntries(MOTIFS_ECART.map((k) => [k, avecMotifs.reduce((s, l) => s + nombre(l.ecartes_par_motif[k]), 0)])) : null,
+    source: "journal d'arbitrage, lignes de la règle du démenti : groupes écartés comptés par motif, dementi ou hors_consigne (ecartes_par_motif) ; le dénominateur compte les groupes écartés de ces lignes",
+    ...(avecMotifs.length ? {} : { motif: "aucune ligne du journal d'arbitrage ne compte ses écarts par motif (règle du démenti ; une ligne d'avant n'en porte pas)" }) };
   return {
     filtres: { objet, depuis, jusqua, version },
     journaux: { gestes: G.length, arbitrage: A.length, livraisons: livraisons.size, arbitrage_sans_comptes_des_tiers: A.length - avecTiers.length, arbitrage_sans_preuves: avecTiers.length - avecPreuves.length,
-      conceptions_non_jugees: conceptions.length - jugees.length, lignes_non_dit: nonDit, gestes_hors_parcours: horsParcours, arbitrage_avant_arbitre_neuf: A.length - avecArbitre.length },
+      conceptions_non_jugees: conceptions.length - jugees.length, lignes_non_dit: nonDit, gestes_hors_parcours: horsParcours, arbitrage_avant_arbitre_neuf: A.length - avecArbitre.length,
+      arbitrage_avant_reserves: A.length - avecReserves.length },
     ...(nonDit.gestes + nonDit.arbitrage || horsParcours ? { avertissements: [
       ...(nonDit.gestes + nonDit.arbitrage ? [`${nonDit.gestes + nonDit.arbitrage} ligne(s) de la période sans objet dit (non_dit : ${nonDit.gestes} au journal des gestes, ${nonDit.arbitrage} au journal d'arbitrage) : elles ne comptent sous aucun objet dit ; une demande se lance avec --objet porteur, challenge, banc ou recette`] : []),
       ...(horsParcours ? [`${horsParcours} geste(s) de la période hors parcours (appel direct du lanceur, sans trio.mjs) : ils échappent à la confrontation et à la clôture ; la voie d'un tiers seul est trio.mjs relire|concevoir|image --agent`] : []),
@@ -1182,7 +1233,8 @@ export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = nul
       "STR-2": { conception_utilisable: conceptionUtilisable, variante_tiers_retenue: varianteTiersRetenue, image_aboutie: imageAboutie },
       "STR-3": { cloture, arbitrables, livraison, duree_mediane_s: dureeMediane, abandon, ni_close_ni_abandonnee: niCloseNiAbandonnee, duree_arbitrage_mediane_s: dureeArbitrage,
         delai_cloture_median_s: delaiCloture, delai_correction_median_s: delaiCorrection },
-      "STR-4": { ecart_tiers: ecartTiers, ecart_claude: ecartClaude, ecarts_sans_preuve: ecartsSansPreuve, graves_remontes: gravesRemontes, desaccords_arbitre: desaccordsArbitre, arbitre_change_issue: arbitreChangeIssue, sans_arbitre: sansArbitre },
+      "STR-4": { ecart_tiers: ecartTiers, ecart_claude: ecartClaude, ecarts_sans_preuve: ecartsSansPreuve, graves_remontes: gravesRemontes, desaccords_arbitre: desaccordsArbitre, arbitre_change_issue: arbitreChangeIssue, sans_arbitre: sansArbitre,
+        retenus_sous_reserve: retenusSousReserve, ecartes_par_motif: ecartesParMotif },
     },
     non_mesure: { "STR-5": "évolution prouvée : chaque évolution du Trio a un effet mesuré et chaque challenge dit ses retraits ; elle se lit dans les revues (historique.md, revues du pilot), aucun journal ne la porte ; trio.mjs bilan --jusqua et --version en rejouent les indicateurs avant et après" },
   };
@@ -1292,7 +1344,8 @@ function principalArbitrage(args, refus) {
       .find((l) => l && typeof l === "object" && l.type === undefined && l.demande === ligne.demande && l.empreinte_confrontation === empreinte);
     if (deja) {
       // Un arbitrage relu qui diffère de la ligne écrite ne rend pas ses groupes : ils contrediraient la ligne qui tient.
-      const decisions = (l) => JSON.stringify([l.groupes, l.retenus, l.ecartes, l.gravites, l.par_membre, l.tiers, l.tiers_seuls]);
+      // TF-3451 : une réserve posée ou retirée change l'arbitrage ; une ligne d'avant, sans le compte, en porte 0.
+      const decisions = (l) => JSON.stringify([l.groupes, l.retenus, l.ecartes, l.gravites, l.par_membre, l.tiers, l.tiers_seuls, l.reserves ?? 0]);
       rendre("PASS", { ligne: deja, journal, deja_close: true, ...(decisions(deja) !== decisions(ligne)
         ? { groupes_retenus: null, motif: `la clôture de cette demande et de cette confrontation est déjà écrite (${deja.ts}) : la ligne écrite tient ; l'arbitrage relu en diffère, il n'est pas écrit et ses groupes ne sont pas rendus` }
         : { groupes_retenus: groupesRetenus }) }, 0);
