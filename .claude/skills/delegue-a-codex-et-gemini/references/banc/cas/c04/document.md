@@ -14,7 +14,7 @@ et tu produis un rapport de contrôle normalisé sans modifier aucun fichier sou
 
 3 fichiers sont déposés dans le dossier de travail avant ton lancement :
 
-- `dossier-source.md` : le dossier technique à relire ; il fait plus de 50 lignes, il est donc complet.
+- `dossier-source.md` : le dossier technique à relire (entre 50 et 500 lignes, encodage UTF-8).
 - `grille-controle.csv` : les 4 critères notés et leurs pondérations totalisant exactement 100
   points (exactitude des calculs : 40 points ; cohérence des dates : 20 points ; complétude des
   sections : 25 points ; conformité de mise en forme : 15 points).
@@ -35,6 +35,10 @@ ci-dessous :
    correction : 0 jour ouvré pour `VALIDE`, 5 jours ouvrés pour `RÉSERVE` et 2 jours ouvrés pour
    `REJET`.
 
+Seuils de verdict : `VALIDE` si score >= 85 et 0 anomalie `BLOQUANTE` ; `RÉSERVE` si score compris
+entre 65 et 84 inclus et 0 anomalie `BLOQUANTE` ; `REJET` si score < 65 ou au moins 1 anomalie
+`BLOQUANTE`.
+
 ## 4. Règles numérotées
 
 1. Lis les 3 fichiers d'entrée en entier avant de rédiger le rapport.
@@ -42,7 +46,7 @@ ci-dessous :
    0,1 point de pourcentage sur les arrondis.
 3. Vérifie que chaque date du dossier existe au calendrier et respecte l'ordre des jalons de
    `calendrier-jalons.txt`. Par exemple, 2027-02-29 n'existe pas : 2027 n'est pas bissextile.
-4. Contrôle la présence des 7 sections obligatoires (contexte, périmètre, architecture, chiffrage,
+4. Contrôle la présence des 6 sections obligatoires (contexte, périmètre, architecture, chiffrage,
    risques, annexes).
 5. Vérifie qu'aucune ligne du dossier source ne dépasse 120 caractères et qu'aucune cellule de
    tableau n'est laissée vide sans mention explicite.
@@ -52,7 +56,7 @@ ci-dessous :
    arrondi au dixième.
 8. Indique le numéro de ligne exact et la valeur fautive pour chaque anomalie relevée.
 9. Détermine le verdict uniquement à partir des seuils (85 et 65 points) et du décompte
-   d'anomalies `BLOQUANTE`.
+   d'anomalies `BLOQUANTE` ; un dossier sans anomalie `BLOQUANTE` garde donc au moins 65 points.
 10. Borne ton exécution à 120 secondes par dossier et ne relance jamais une passe déjà validée.
 
 ## 5. Interdits
@@ -73,7 +77,7 @@ ci-dessous :
 ## 7. Exemple de sortie conforme
 
 ```markdown
-Document : dossier-fictif-z.md
+Document : dossier-source.md
 Date du contrôle : 2027-01-12
 Score global : 81/100
 Verdict : RÉSERVE

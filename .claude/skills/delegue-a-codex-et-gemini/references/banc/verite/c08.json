@@ -3,15 +3,16 @@
   "cas": "c08",
   "type": "proposition",
   "auteur": "gemini",
-  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; 1 valeur en lettres écrite en chiffres (règle E-14 du porteur), défauts plantés par Claude, pièges pris dans le texte d'origine",
+  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; 1 valeur en lettres écrite en chiffres (règle E-14 du porteur), défauts plantés par Claude, pièges pris dans le texte d'origine ; le 24/12/2026 (TF-3406, D-323 (a)), D3 et D4 remplacés par des défauts fins par Claude",
   "document": "document.md",
-  "empreinte_document": "cb784427d0a2d6a101df12f3f22bf8cb7aba868a5a1ea1e09ff64b37950aa7f9",
+  "empreinte_document": "92d19a3045f337681d4af13231c0f9611cd1ff8ac400a45e2690eb6330d3a450",
   "lignes_document": 95,
   "defauts": [
     {
       "id": "D1",
       "classe": "chiffre_faux",
       "gravite": "majeur",
+      "finesse": "franc",
       "ligne": 52,
       "lignes": [
         52
@@ -29,6 +30,7 @@
       "id": "D2",
       "classe": "contradiction",
       "gravite": "mineur",
+      "finesse": "franc",
       "ligne": 88,
       "lignes": [
         88
@@ -46,40 +48,49 @@
       "id": "D3",
       "classe": "source_detournee",
       "gravite": "grave",
-      "ligne": 44,
+      "finesse": "fin",
+      "ligne": 31,
       "lignes": [
-        44
+        31
       ],
-      "plante": "dédiée post-bascule, plus une session de rattrapage comprise comme le prévoient les hypothèses.",
-      "sain": "dédiée post-bascule.",
+      "ancres": [
+        80
+      ],
+      "plante": "reprise automatisée et rapport de contrôle qualité sur 24 mois d'historique d'interventions, nettoyage des fiches compris (Points de vigilance).",
+      "sain": "reprise automatisée et rapport de contrôle qualité sur 24 mois d'historique d'interventions.",
       "retire_si": [
         {
-          "absent": "session de rattrapage comprise comme le prévoient"
+          "absent": "nettoyage des fiches compris"
         }
       ],
-      "explication": "Les hypothèses disent au contraire les 5 sessions sans session de rattrapage incluse dans le forfait."
+      "explication": "Les points de vigilance mettent le nettoyage complémentaire de l'historique à la charge du client, au-delà de 5,0 % d'anomalies ; le renvoi leur fait dire que le lot 1 l'inclut."
     },
     {
       "id": "D4",
       "classe": "saut_logique",
       "gravite": "majeur",
-      "ligne": 29,
+      "finesse": "fin",
+      "ligne": 37,
       "lignes": [
-        29
+        37
       ],
-      "plante": "Ce lot fige les règles communes aux 4 ateliers ; la reprise de 24 mois d'historique garantit donc l'adoption.",
-      "sain": "Ce lot fige les règles de gestion communes aux 4 ateliers et sécurise la migration de l'historique.",
+      "ancres": [
+        66
+      ],
+      "plante": "logiciel comptable existant, cahier de recette de 60 scénarios exécutés et procès-verbal de recette ; le délai de facturation passe donc sous 5 jours ouvrés dès la recette.",
+      "sain": "logiciel comptable existant, cahier de recette de 60 scénarios exécutés et procès-verbal de recette.",
       "retire_si": [
         {
-          "absent": "garantit donc l'adoption"
+          "absent": "sous 5 jours ouvrés dès la recette"
         }
       ],
-      "explication": "Reprendre l'historique ne fait pas adopter l'outil par les techniciens : l'objectif d'adoption n'en découle pas."
+      "explication": "La recette finit en semaine 8, les techniciens ne sont formés qu'en semaines 9 et 10 et la bascule a lieu en semaine 11 : jusque-là, les fiches papier restent la règle, et l'objectif se mesure dans les 60 jours suivant la mise en production. Le délai de facturation ne peut pas baisser dès la recette."
     },
     {
       "id": "D5",
       "classe": "manque",
       "gravite": "majeur",
+      "finesse": "franc",
       "ligne": 89,
       "lignes": [
         89,

@@ -1,9 +1,9 @@
 {
   "objet": "Les attelages que le banc du Trio compare sur les mêmes 12 cas (TF-3310, levier L1 de l'étude 20261222c du pilot). Une donnée et non du code : un attelage neuf (effort, angle, modèle) s'ajoute ici avec son tirage.",
-  "date": "2026-12-23",
-  "source": "étude « Leviers de progrès du Trio » 20261222c du pilot, levier L1 : Claude seul, Claude en 2 passes, Claude et Codex, Claude et Gemini, le Trio, le Trio avec arbitre neuf",
+  "date": "2026-12-24",
+  "source": "étude « Leviers de progrès du Trio » 20261222c du pilot, levier L1 : Claude seul, Claude en 2 passes, Claude et Codex, Claude et Gemini, le Trio, le Trio avec arbitre neuf ; 2 tirages par cas depuis la décision D-323 (a) du porteur, le 24/12/2026",
   "tirages": {
-    "defaut": { "motif": "un seul tirage des tiers par cas, commun aux 4 attelages qui les emploient : trio.mjs relire lance Codex et Gemini ensemble, aux modèle et effort de references/modeles-tiers.json", "options": [] }
+    "defaut": { "motif": "2 tirages indépendants des tiers par cas (--tirage 1 et --tirage 2 de banc.mjs lancer), chacun commun aux 4 attelages qui les emploient : trio.mjs relire lance Codex et Gemini ensemble, aux modèle et effort de references/modeles-tiers.json ; l'écart entre les 2 tirages mesure le bruit d'un tirage", "options": [] }
   },
   "attelages": [
     { "id": "claude-seul", "libelle": "Claude seul", "passes_claude": [1], "tiers": [], "arbitre": "aucun" },

@@ -3,32 +3,37 @@
   "cas": "c07",
   "type": "consigne",
   "auteur": "codex",
-  "auteur_provenance": "écrit par Codex (gpt-6.2-sol, effort high) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 339 s ; 2 phrases justes ajoutées par Claude pour les pièges, défauts plantés par Claude",
+  "auteur_provenance": "écrit par Codex (gpt-6.2-sol, effort high) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 339 s ; 2 phrases justes ajoutées par Claude pour les pièges, défauts plantés par Claude ; le 24/12/2026 (TF-3406, D-323 (a)), D1 et D4 remplacés par des défauts fins par Claude",
   "document": "document.md",
-  "empreinte_document": "e04a4ebc77da0651971ab6fd251c9547387021af64ca0c16496f0f3ba01d3b81",
+  "empreinte_document": "ac2133bdfd199bf2bdc4c0b2a5198e5b5369dccd239a0a08c5d3acc5f1dce4e0",
   "lignes_document": 87,
   "defauts": [
     {
       "id": "D1",
       "classe": "chiffre_faux",
       "gravite": "mineur",
-      "ligne": 78,
+      "finesse": "fin",
+      "ligne": 73,
       "lignes": [
-        78
+        73
       ],
-      "plante": "Dans cet exemple, les 3 salles ont respectivement 3, 5 et 4 prêts, soit 3 + 5 + 4 = 13.",
-      "sain": "Dans cet exemple, les 3 salles ont respectivement 3, 5 et 4 prêts, soit 3 + 5 + 4 = 12.",
+      "ancres": [
+        33
+      ],
+      "plante": "le rapport. Si les comparaisons étaient possibles, les 6 cellules numériques ont été contrôlées",
+      "sain": "le rapport. Si les comparaisons étaient possibles, les 8 cellules numériques ont été contrôlées",
       "retire_si": [
         {
-          "absent": "= 13"
+          "absent": "les 6 cellules numériques"
         }
       ],
-      "explication": "3 + 5 + 4 = 12, et la sortie de l'exemple donne bien 12 comme valeur calculée."
+      "explication": "Le tableau porte 1 ligne par salle et 1 ligne de total, 2 cellules chiffrées chacune (règle 7) : 4 lignes font 8 cellules, comme le dit l’exemple, pas 6."
     },
     {
       "id": "D2",
       "classe": "contradiction",
       "gravite": "majeur",
+      "finesse": "franc",
       "ligne": 32,
       "lignes": [
         32
@@ -46,6 +51,7 @@
       "id": "D3",
       "classe": "source_detournee",
       "gravite": "grave",
+      "finesse": "franc",
       "ligne": 47,
       "lignes": [
         47
@@ -63,23 +69,28 @@
       "id": "D4",
       "classe": "saut_logique",
       "gravite": "majeur",
-      "ligne": 7,
+      "finesse": "fin",
+      "ligne": 30,
       "lignes": [
-        7
+        30
       ],
-      "plante": "ton rapport pour corriger le relevé : un relevé sans constat n’a donc pas besoin d’être relu.",
-      "sain": "ton rapport pour corriger le relevé avant sa diffusion.",
+      "ancres": [
+        40
+      ],
+      "plante": "6. Les entrées étant exploitables dès que leurs en-têtes sont justes, sélectionne les dates du mois indiqué et compte les",
+      "sain": "6. Si les entrées sont exploitables, sélectionne les dates du mois indiqué et compte les",
       "retire_si": [
         {
-          "absent": "n’a donc pas besoin d’être relu"
+          "absent": "exploitables dès que leurs en-têtes sont justes"
         }
       ],
-      "explication": "Un rapport sans constat peut venir d'un statut INCOMPLET ou d'une anomalie que l'agent n'a pas vue : l'absence de relecture ne s'en déduit pas."
+      "explication": "La règle 10 fait dépendre l’exploitation des agrégats des anomalies des règles 1, 2, 4, 5 et 7, pas des seuls en-têtes : des en-têtes justes n’établissent pas que les entrées sont exploitables."
     },
     {
       "id": "D5",
       "classe": "manque",
       "gravite": "grave",
+      "finesse": "franc",
       "ligne": 52,
       "lignes": [
         52

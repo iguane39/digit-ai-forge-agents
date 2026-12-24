@@ -16,7 +16,7 @@ articles, 3 salles et 12 comptes utilisateurs.
 
 Le registre partagé doit permettre d’enregistrer un prêt, de dater son échéance et de
 confirmer sa restitution. L’équipe doit pouvoir identifier les prêts échus et exporter
-la situation du jour dans un fichier tabulaire, ce qui supprimera toute perte de matériel.
+la situation du jour dans un fichier tabulaire.
 
 La recette couvre 12 scénarios préparés avec la coordinatrice. Elle comprend 4 scénarios
 de prêt, 4 de restitution et 4 de suivi, dont l’export. La mise en service intervient
@@ -32,7 +32,7 @@ après réussite des 12 scénarios et signature du relevé de recette par le cli
 
 - Configurer les 3 salles, les droits des 12 comptes et le suivi des dates de restitution.
 - Importer au plus 300 articles depuis le fichier validé au lot 1.
-- Livrer le registre paramétré dans l’espace de travail du client et le bilan de l’import.
+- Livrer le registre paramétré dans l’espace de travail du client et le bilan de l’import, dont la signature déclenche la facture de 40 % (Conditions commerciales).
 
 ## Lot 3 — Recette et prise en main
 
@@ -71,7 +71,7 @@ Le lot 2 porte la moitié de la charge, 6 jours sur 12, répartis sur les semain
 ## Hypothèses et points de vigilance
 
 - La coordinatrice remet les 3 exports au démarrage et tranche les doublons avant le 9 octobre.
-  Un arbitrage tardif peut reporter l’import prévu en semaine 3.
+  Un arbitrage tardif ne décale pas la mise en service, puisque l’import n’a lieu qu’en semaine 3.
 - Le client fournit un espace de travail et les habilitations avant le 12 octobre.
   Les coûts liés à l’espace, aux comptes et à leur exploitation restent à sa charge.
 - Les deux équipes réservées pour la formation disposent chacune d’un créneau de 90 min
@@ -87,5 +87,5 @@ du registre et du bilan d’import (3 600 € HT), puis à 30 % à la signature 
 Le premier versement est égal au dernier, car les 2 échéances portent chacune 30 % du forfait.
 
 Toute extension du périmètre fait l’objet d’un avenant chiffré soumis au client.
-Les anomalies relevées pendant la recette sont à la charge du client, comme le prévoient les hypothèses.
+Les anomalies relevées pendant la recette sur le périmètre convenu sont corrigées dans le forfait.
 La date de démarrage est réservée à réception du bon de commande avant l’expiration de l’offre.

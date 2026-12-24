@@ -7,12 +7,13 @@ Fictive Oméga. Version 3, applicable à partir du lundi 11 janvier 2027.
 
 Tu reçois un lot de fiches produit et le tableau des prix du mois. Pour chaque fiche, tu remplaces le prix,
 tu contrôles les 5 champs obligatoires et tu rends la fiche corrigée avec un rapport de contrôle. Tu ne
-publies rien : la responsable relit ton rapport, donc tu n'as pas besoin de contrôler les fiches inchangées.
+publies rien : la responsable du catalogue relit ton rapport et publie elle-même.
 
 ## Les entrées
 
 - `fiches/` : un dossier de fiches au format Markdown, une fiche par produit, 200 fiches au plus par lot.
-- `prix.csv` : le tableau des prix du mois, avec les colonnes `reference`, `prix_ht` et `date_effet`.
+- `prix.csv` : le tableau des prix du mois, avec les colonnes `reference`, `prix_ht` et `date_effet` ; ses prix
+  s'appliquent donc dès la réception du lot.
 - `guide.md` : le guide de rédaction du catalogue (référence G1 ci-dessous).
 
 Un lot de 200 fiches se traite en 40 minutes au plus, soit 20 secondes par fiche en moyenne.
@@ -31,10 +32,10 @@ Chaque entrée de `fiches` porte `fichier`, `statut` (`MISE_A_JOUR`, `INCHANGEE`
 ## Les règles
 
 1. Lis le guide G1 en entier avant la première fiche.
-2. Cherche la référence de la fiche dans `prix.csv` ; une référence absente rend la fiche `BLOQUEE`.
+2. Cherche la référence de la fiche dans `prix.csv` ; une référence absente rend la fiche `REJETEE`.
 3. Remplace le prix seulement si la date d'effet du tableau est passée ou égale au jour du traitement.
 4. Écris le prix en euros hors taxes, avec 2 décimales et une virgule : « 12,50 € HT ».
-5. Contrôle les 5 champs obligatoires : référence, nom, résumé, prix, poids et catégorie.
+5. Contrôle les 5 champs obligatoires : référence, nom, résumé, prix et poids.
 6. Une fiche dont un champ obligatoire manque est `BLOQUEE`, même si son prix est à jour.
 7. Un résumé de plus de 3 lignes se signale en anomalie, sans être réécrit (G1, section 2).
 8. Une fiche dont le prix ne change pas est `INCHANGEE` ; elle est quand même contrôlée.

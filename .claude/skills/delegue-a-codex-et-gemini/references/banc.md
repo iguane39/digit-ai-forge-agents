@@ -24,6 +24,26 @@ classe, sa gravité, sa ligne, le texte planté, le texte sain et les conditions
 les zones hors banc. La version saine du document est le document où chaque texte planté reprend son texte sain. Une zone hors
 banc est un passage ambigu de l'auteur : un constat posé dessus ne compte ni comme trouvé, ni comme faux.
 
+Chaque défaut porte aussi sa finesse, `franc` ou `fin`. Un défaut franc se voit à la relecture d'une ligne : un calcul faux sur
+la ligne même, 2 nombres qui se contredisent dans une phrase. Un défaut fin ne se prouve qu'en rapprochant 2 passages éloignés,
+que la vérité nomme : la ligne du texte planté et ses ancres. Il reste prouvable par le seul texte du document. Ses modèles
+sont les 7 défauts que les auteurs avaient laissés sans le vouloir au premier passage. Ce sont un calcul juste sur une hypothèse
+que le document contredit, un critère de verdict défini nulle part, un terme hors de l'échelle posée ou une date de chapeau
+contredite par le corps.
+
+## Les versions du corpus
+
+Un passage du banc se joue sur un corpus figé : le dossier de travail garde son empreinte, et `bilan` la recopie.
+
+| Corpus | Empreinte | Commit de forge-agents | Défauts | Passage |
+|---|---|---|---|---|
+| version 1 | `4c960e2483c8` | `22ea0bd` | 60 francs | premier passage, 23/12/2026, skill 1.25.0 |
+| version 2 | `065d8c494dbc` | celui de la version 1.26.0 du skill | 29 francs, 31 fins | à jouer, sur 2 tirages (D-323 (a)) |
+
+La version 2 vise un rappel de Claude seul entre 50 et 70 %, au lieu des 93 % du premier passage. Elle plante 5 des 7 défauts
+involontaires du premier passage ; les 2 autres sont corrigés dans leur document (c04 et c06). Aucun vrai défaut connu ne reste
+donc hors de la vérité. Le corpus de la version 1 se relit par `git show 22ea0bd:<chemin>`.
+
 `banc.mjs verifier` juge le corpus par 12 règles, nommées dans chaque constat qu'il rend :
 
 | Règle | Contrôle |
@@ -54,8 +74,17 @@ Les attelages vivent dans `banc/attelages.json`, une donnée datée et sourcée 
 | `trio` | la passe 1, Codex et Gemini | la session |
 | `trio-arbitre-neuf` | les mêmes, sur la confrontation du Trio | un Claude neuf ; la session pour les groupes qu'il ne juge pas |
 
-Un seul tirage des tiers se fait par cas : `trio.mjs relire --objet banc` lance Codex et Gemini ensemble, comme une demande réelle.
-Les 4 attelages à tiers combinent les mêmes sorties. L'écart entre 2 attelages ne mesure donc que leur différence.
+Chaque cas reçoit 2 tirages indépendants des tiers, dans le même dossier de travail (D-323 (a) du 24/12/2026). Un tirage est un
+appel de `trio.mjs relire --objet banc`, qui lance Codex et Gemini ensemble, comme une demande réelle. Les 4 attelages à tiers
+combinent les sorties d'un même tirage : l'écart entre 2 attelages ne mesure donc que leur différence. L'écart entre les 2
+tirages d'un même attelage mesure le bruit d'un tirage, que la règle de décision lit. Le tirage 2 vit sous
+`cas/<cas>/tirage-2/`, avec ses propres arbitrages, et sert les mêmes passes de Claude.
+
+Le Trio avec arbitre neuf forme les mêmes unités que le Trio arbitré par la session (TF-3407). Il reprend toutes les fusions
+`rejoint` de cet arbitrage, et seule la décision de l'arbitre les distingue. L'arbitrage de la session est donc dû même quand
+l'arbitre neuf juge tous les groupes. Une unité prend le jugement de l'arbitre neuf sur sa cible ; s'il ne juge que l'un des
+groupes fondus, elle prend ce jugement, et sinon la décision de la session. Au premier passage, sans ces fusions, l'attelage
+comptait 47 doublons.
 
 ## Jouer le banc
 
@@ -63,9 +92,10 @@ Les 4 attelages à tiers combinent les mêmes sorties. L'écart entre 2 attelage
 2. `node scripts/banc.mjs preparer --travail <dossier hors dépôt>` monte un dossier par cas, avec le seul document et la consigne
    de relecture commune.
 3. `node scripts/banc.mjs lancer --attelage <nom> --travail <dossier>` joue l'attelage sur chaque cas. Il rend ATTENTE (code 3)
-   tant qu'une part de Claude manque, et nomme chaque consigne écrite et chaque fichier attendu. La session donne chaque consigne
-   à un agent Claude neuf, puis rejoue la commande. Un fichier se passe aussi par `--reponse-claude`, `--arbitrage` ou `--avis`,
-   avec `--cas`.
+   tant qu'une part de Claude manque, et nomme chaque consigne écrite, chaque fichier attendu et la commande `remise` de chacune.
+   La session joue cette commande au moment où elle donne la consigne à un agent Claude neuf, puis rejoue `lancer` quand le
+   fichier est écrit. Un fichier se passe aussi par `--reponse-claude`, `--arbitrage` ou `--avis`, avec `--cas`. Pour un attelage
+   à tiers, `--tirage 2` joue le second tirage ; sans l'option, c'est le premier.
 4. `node scripts/banc.mjs noter --travail <dossier>` rapproche les constats de la vérité et liste les rapprochements douteux.
 5. Pour mesurer les régressions, la session fait corriger chaque cas par un agent Claude, selon `consigne-correction.md`. Elle
    note ensuite par `node scripts/banc.mjs corriger-noter --travail <dossier>`.
@@ -79,8 +109,11 @@ Les parts de Claude suivent 4 règles :
 - L'arbitrage d'un attelage revient à un agent qui n'a vu aucun autre attelage du cas.
 - Chaque fichier de Claude se juge avant d'être scellé ; modifié après son sceau, il est refusé (code 2).
 
-La durée d'une part de Claude est le champ `duree_s` que la session ajoute à la racine du fichier. Sans lui, le banc l'estime
-par l'heure des fichiers et le dit (`estimee`).
+La durée d'une part de Claude est mesurée par le banc (TF-3406). `node scripts/banc.mjs remettre --travail <dossier> --consigne <f>`
+horodate la remise de la consigne dans `banc-etat.json`, et le sceau relève l'heure d'écriture du fichier déposé. La durée va de
+l'une à l'autre, `source: "mesuree"`. Sans ces 2 heures, elle se dit `estimee` : le champ `duree_s` du fichier s'il existe
+(`declaree`), sinon l'écart entre l'écriture de la consigne et celle du fichier. Une remise après le dépôt est refusée. Au premier
+passage, chaque agent déclarait lui-même sa durée.
 
 ## Le rapprochement d'un constat et de la vérité
 
@@ -99,7 +132,9 @@ plusieurs éléments au même niveau donnent « douteux ». Sans aucun signal, l
 33 lignes de lui, s'y était rattaché.
 
 Une unité est un groupe de la confrontation, ou un constat pour un attelage sans tiers. Un groupe qui en rejoint un autre
-(`rejoint`) se fond dans sa cible et prend sa décision : 2 titres pour un même défaut font une seule unité.
+(`rejoint`) se fond dans sa cible et prend sa décision : 2 titres pour un même défaut font une seule unité. La consigne
+d'arbitrage du banc et celle du parcours le disent en une phrase (TF-3408) : un groupe qui en rejoint un autre ne porte que `n`
+et `rejoint`. Au premier passage, 34 fichiers d'arbitrage sur 36 portaient une preuve ou une gravité sur un groupe fondu.
 
 Un douteux se tranche par `--decisions <f.json>`, avec un motif d'au moins 15 caractères :
 `{"decisions": [{"constat": "c03:codex#2", "rattache": "D4", "motif": "…"}]}`. Le rattachement vaut D1 à D5, P1, P2, H<n>,
@@ -136,13 +171,18 @@ se lit donc à part. Les écarts entre 2 attelages se calculent sur leurs seuls 
 
 L'étude du 22/12/2026 propose cette règle : le Trio complet reste la voie par défaut s'il retrouve au moins 10 points de rappel
 de plus que Claude et un seul tiers. `bilan` la juge sur les cas communs au Trio, à Claude et Codex et à Claude et Gemini, contre
-le meilleur des 2. Sinon, il nomme cet attelage à un seul tiers.
+le meilleur des 2. Sinon, il nomme cet attelage à un seul tiers. Chaque rappel est la moyenne des 2 tirages.
 
-Le verdict n'est prononcé que sur les 12 cas, sans rapprochement douteux non tranché. Avant, il reste provisoire et dit pourquoi.
-Le seuil vit dans `banc/attelages.json` (`regle_de_decision`). Avec 60 défauts plantés, 10 points font 6 défauts.
+Le bilan rend aussi la valeur de chaque tirage et leur écart, attelage par attelage (`tirages`), et une ligne `<attelage>@t2`
+par attelage à tiers. Le verdict n'est prononcé que sur les 12 cas, sans rapprochement douteux non tranché, sur 2 tirages, et
+quand l'écart entre attelages dépasse le plus grand écart entre tirages des 3 attelages de la règle. Avant, il reste provisoire
+et dit chaque motif ; la lecture dit toujours si l'écart sort du bruit d'un tirage. Le seuil vit dans `banc/attelages.json`
+(`regle_de_decision`). Avec 60 défauts plantés, 10 points font 6 défauts.
 
 ## Non jugé
 
 - Qu'un agent Claude doté d'outils de fichiers lise la vérité dans le dépôt : sa consigne le lui interdit, rien ne le prouve.
 - Une régression hors des pièges : seule la part des lignes saines modifiées la signale.
-- La variance d'un tirage : un tirage par cas et par dossier de travail ; une mesure répétée se joue dans un dossier neuf.
+- La variance des passes de Claude : les 2 tirages ne redonnent que les tiers, sur les mêmes passes de Claude.
+- La justesse d'un défaut fin au-delà de sa preuve écrite : la vérité nomme les passages à rapprocher, et seul un passage du
+  banc dit si un relecteur soigneux les rapproche.

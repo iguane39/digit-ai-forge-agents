@@ -22,22 +22,21 @@ soit 95,0 %), avec 5 chantiers livrés et vérifiés sur 7 et 2 chantiers report
    Les 29 comptes désactivés font 20,4 % des 142 comptes audités.
 3. **Accélération des traitements nocturnes** : la durée moyenne d'exécution du lot nocturne a été
    réduite de 140 minutes à 35 minutes, soit un gain de 105 minutes (-70,0 %) mesuré sur 15 nuits
-   consécutives du 1er au 15 décembre 2026 : il ne dépassera donc plus jamais 35 minutes. La charge
-   consommée atteint 8 jours (7 200 euros HT) pour 7 jours prévus.
+   consécutives du 1er au 15 décembre 2026. La charge consommée atteint 8 jours (7 200 euros HT)
+   pour 7 jours prévus.
 4. **Sauvegardes chiffrées et tests de restauration** : 4 exercices complets de restauration ont été
    conduits avec succès en environnement isolé, avec un délai moyen de reprise de 22 minutes pour
    un seuil maximal fixé à 45 minutes et 0 dossier perdu sur les jeux témoins. Ce poste a respecté
    sa prévision exacte de 6 jours (5 400 euros HT).
 5. **Documentation d'exploitation et transfert aux équipes** : 6 procédures opératoires ont été
-   publiées et 3 sessions de formation ont été animées les 14 et 16 décembre 2026 pour les 16
+   publiées et 2 sessions de formation ont été animées les 14 et 16 décembre 2026 pour les 16
    agents inscrits (16 présents, soit 100,0 % de participation). La charge finale correspond aux
    5 jours prévus (4 500 euros HT).
 
 ## 2. Travaux non traités et motifs
 
 - **Connexion au portail partenaire** (4 jours prévus, 3 600 euros HT) : non engagée car la
-  spécification d'interface attendue de la Coopérative Fictive Oméga n'était pas figée à la date
-  butoir du 30 novembre 2026.
+  charge de l'équipe a été absorbée par le dépassement du chantier 1, 2 jours de plus que prévu.
 - **Archivage automatique des pièces de plus de 5 ans** (2 jours prévus, 1 800 euros HT) : reporté
   en attente de l'arbitrage juridique sur la durée réglementaire de conservation de 2 catégories de
   pièces justificatives.
@@ -57,7 +56,7 @@ soit 95,0 %), avec 5 chantiers livrés et vérifiés sur 7 et 2 chantiers report
 Les 5 chantiers traités ont consommé 38 jours (34 200 euros HT) contre 34 jours prévus (30 600
 euros HT), soit un dépassement de 4 jours (+3 600 euros HT, ou +11,8 %). Les 2 chantiers reportés
 représentant 6 jours non engagés (5 400 euros HT), la campagne se clôt avec un solde disponible de
-2 jours, soit 1 800 euros HT (5,0 % du budget initial de 36 000 euros HT).
+2 jours, soit 1 800 euros HT (5,0 % du budget initial de 36 000 euros HT), qui suffit à engager la connexion partenaire.
 
 ## 4. Risques résiduels
 

@@ -3,15 +3,16 @@
   "cas": "c05",
   "type": "etude",
   "auteur": "codex",
-  "auteur_provenance": "écrit par Codex (gpt-6.2-sol, effort high) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 339 s ; 2 phrases justes ajoutées par Claude pour les pièges, défauts plantés par Claude",
+  "auteur_provenance": "écrit par Codex (gpt-6.2-sol, effort high) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 339 s ; 2 phrases justes ajoutées par Claude pour les pièges, défauts plantés par Claude ; le 24/12/2026 (TF-3406, D-323 (a)), D2 et D4 remplacés par des défauts fins par Claude",
   "document": "document.md",
-  "empreinte_document": "1211dd2c8dc2676b40382386691a1ca9052acca660e3b8fb743ae24506bd062d",
+  "empreinte_document": "d7792d0f4b2683b0596b559e0bd2539b68eb5b349e0a06701616f75b4cb93bda",
   "lignes_document": 86,
   "defauts": [
     {
       "id": "D1",
       "classe": "chiffre_faux",
       "gravite": "majeur",
+      "finesse": "franc",
       "ligne": 31,
       "lignes": [
         31
@@ -28,24 +29,29 @@
     {
       "id": "D2",
       "classe": "contradiction",
-      "gravite": "mineur",
-      "ligne": 20,
+      "gravite": "majeur",
+      "finesse": "fin",
+      "ligne": 17,
       "lignes": [
-        20
+        17
       ],
-      "plante": "Sur 40 bordereaux, la feuille a été utilisée en premier. Sur les 30 autres, le formulaire",
-      "sain": "Sur 40 bordereaux, la feuille a été utilisée en premier. Sur les 40 autres, le formulaire",
+      "ancres": [
+        38
+      ],
+      "plante": "Le temps inclut la saisie et le contrôle, sans la correction des écarts repérés pendant l’essai.",
+      "sain": "Le temps inclut la saisie, le contrôle et la correction des écarts repérés pendant l’essai.",
       "retire_si": [
         {
-          "absent": "sur les 30 autres"
+          "absent": "sans la correction des écarts"
         }
       ],
-      "explication": "L'essai porte sur les mêmes 80 bordereaux ; 40 et 30 n'en font que 70."
+      "explication": "La méthode exclut la correction des écarts du temps chronométré ; les mesures disent que les temps de correction figurent déjà dans les temps cumulés, et la projection s’appuie sur cette inclusion pour ne leur attribuer aucun gain."
     },
     {
       "id": "D3",
       "classe": "source_detournee",
       "gravite": "grave",
+      "finesse": "franc",
       "ligne": 79,
       "lignes": [
         79
@@ -63,26 +69,34 @@
       "id": "D4",
       "classe": "saut_logique",
       "gravite": "majeur",
-      "ligne": 46,
+      "finesse": "fin",
+      "ligne": 35,
       "lignes": [
-        46
+        35
       ],
-      "plante": "Ce gain suffit donc à résorber tous les dossiers en attente en un mois.",
-      "sain": "Elle l’affecterait au traitement des dossiers en attente.",
+      "ancres": [
+        77
+      ],
+      "plante": "Le gain moyen est de 3 min par bordereau, soit (640 − 400) / 80, et l’alternance de l’ordre le rend tout entier au formulaire.",
+      "sain": "Le gain moyen est de 3 min par bordereau, soit (640 − 400) / 80.",
       "retire_si": [
         {
-          "absent": "résorber tous les dossiers en attente"
+          "absent": "le rend tout entier au formulaire"
         }
       ],
-      "explication": "Le document ne compte nulle part les dossiers en attente : 30 heures libérées ne prouvent pas qu'ils seront tous traités en un mois."
+      "explication": "Les limites disent que le second passage peut bénéficier du souvenir du bordereau, même en alternant l’ordre : l’alternance n’établit pas que les 3 minutes reviennent toutes au formulaire."
     },
     {
       "id": "D5",
       "classe": "manque",
       "gravite": "mineur",
+      "finesse": "fin",
       "ligne": 59,
       "lignes": [
         59
+      ],
+      "ancres": [
+        55
       ],
       "plante": "libérée tombe à 15 h. La valeur nette mensuelle est alors de 15 × 28 € − 140 € = 280 €.",
       "sain": "libérée tombe à 15 h. La valeur nette mensuelle est alors de 15 × 28 € − 140 € = 280 €.\nIl faut dans ce cas 2 100 / 280 = 7,5 mois d’exploitation pour couvrir la mise en service.",

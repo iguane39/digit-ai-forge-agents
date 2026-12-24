@@ -13,7 +13,7 @@ même, soit 8 % des réservations.
 ## Les objectifs
 
 - Confirmer une réservation en moins d'une minute, sans geste de l'accueil.
-- Ramener les doubles réservations à 0, ce qui doublera le nombre de réservations dès 2027.
+- Ramener les doubles réservations à 0, par un calendrier unique des 9 salles.
 - Permettre l'annulation en ligne jusqu'à 24 heures avant le créneau.
 
 ## Les lots
@@ -21,7 +21,7 @@ même, soit 8 % des réservations.
 ### Lot 1 : cadrage et maquettes
 
 Le lot fixe les règles de réservation de chaque site et livre les maquettes des 6 écrans du portail, validées
-par la responsable des services aux adhérents. Livrables : le dossier de règles et les 8 maquettes.
+par la responsable des services aux adhérents. Livrables : le dossier de règles et les 6 maquettes.
 
 ### Lot 2 : construction du portail
 
@@ -64,7 +64,7 @@ des 3 sites, qui ne peut libérer qu'une demi-journée par jour.
 ## Les hypothèses
 
 - La mutuelle désigne une personne qui tranche les règles de réservation sous 3 jours ouvrés.
-- Les 214 réservations de 2027 sont remises dans un fichier unique au début de la semaine 3.
+- Les 214 réservations de 2027 sont remises dans un fichier unique au début de la semaine 8.
 - L'hébergement du portail est fourni par la mutuelle, sur son infrastructure actuelle.
 
 ## Les points de vigilance
@@ -77,5 +77,5 @@ des 3 sites, qui ne peut libérer qu'une demi-journée par jour.
 ## Les conditions
 
 Le paiement suit les jalons : 30 % à la commande, soit 8 160 € HT, 40 % à la livraison en préproduction, soit
-10 880 € HT, et 30 % à la mise en service, soit 8 160 € HT. Les factures sont payables à 30 jours.
+10 880 € HT, et 30 % à la mise en service, soit 8 160 € HT. Les factures sont payables à 30 jours : le dernier versement tombe donc pendant l'assistance.
 L'hébergement du portail est compris dans le forfait, comme le prévoient les hypothèses ci-dessus.

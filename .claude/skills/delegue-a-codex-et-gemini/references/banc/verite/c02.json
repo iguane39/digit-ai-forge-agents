@@ -3,32 +3,37 @@
   "cas": "c02",
   "type": "etude",
   "auteur": "claude",
-  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent ; après l'essai réel du même jour, 1 défaut de l'auteur corrigé (le courriel mis en service en avril) et 1 zone hors banc posée",
+  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent ; après l'essai réel du même jour, 1 défaut de l'auteur corrigé (le courriel mis en service en avril) et 1 zone hors banc posée ; le 24/12/2026 (TF-3406, D-323 (a)), D1 et D3 remplacés par des défauts fins par Claude, D1 étant le défaut involontaire du délai de remboursement relevé au premier passage",
   "document": "document.md",
-  "empreinte_document": "f25aadca147730473489416e32e6d7f2b95fa1f002724f50725a46ee2156e80b",
+  "empreinte_document": "c0947114ac383a2222a70b52d03ab85e2896fc408b7ba405115e10e087b0c996",
   "lignes_document": 81,
   "defauts": [
     {
       "id": "D1",
       "classe": "chiffre_faux",
       "gravite": "majeur",
-      "ligne": 18,
+      "finesse": "fin",
+      "ligne": 55,
       "lignes": [
-        18
+        55
       ],
-      "plante": "soit 420 retours par semaine (S1).",
-      "sain": "soit 360 retours par semaine (S1).",
+      "ancres": [
+        62
+      ],
+      "plante": "l'outil, le gain net est de 1 539 € par mois, et la mise en place est remboursée en 7 mois environ.",
+      "sain": "l'outil, le gain net est de 1 539 € par mois une fois les 2 canaux en service ; avec le seul formulaire de janvier à mars, la mise en place est remboursée en 9 mois environ.",
       "retire_si": [
         {
-          "absent": "420 retours par semaine"
+          "absent": "remboursée en 7 mois environ"
         }
       ],
-      "explication": "4 320 retours relevés sur 12 semaines font 360 retours par semaine, pas 420."
+      "explication": "10 800 / 1 539 = 7 mois suppose les 2 canaux en service dès janvier ; la recommandation n'ouvre le courriel qu'en avril. Le formulaire seul (180 retours par semaine) gagne 1 170 € par mois, soit 720 € net : 10 800 - 3 x 720 = 8 640 €, puis 8 640 / 1 539 = 5,6 mois, soit 8,6 mois en tout. Défaut involontaire du premier passage (23/12/2026), relevé par Claude et Gemini, planté depuis."
     },
     {
       "id": "D2",
       "classe": "source_detournee",
       "gravite": "grave",
+      "finesse": "franc",
       "ligne": 64,
       "lignes": [
         64
@@ -51,23 +56,28 @@
       "id": "D3",
       "classe": "saut_logique",
       "gravite": "majeur",
+      "finesse": "fin",
       "ligne": 40,
       "lignes": [
         40
       ],
-      "plante": "Le téléphone reste loin du seuil, ce qui prouve que ses clients sont les moins satisfaits de la coopérative.",
+      "ancres": [
+        68
+      ],
+      "plante": "Le téléphone reste loin du seuil : sans lui, les 2 canaux écrits tiennent 85 % de bons rangements, au-dessus du seuil de 80 % en toute saison.",
       "sain": "Le téléphone reste loin du seuil, parce que ses retours sont des notes prises pendant l'appel, courtes et\nsans structure.",
       "retire_si": [
         {
-          "absent": "ce qui prouve que ses clients sont les moins satisfaits"
+          "absent": "en toute saison"
         }
       ],
-      "explication": "Un taux de tri automatique bas ne dit rien de la satisfaction des clients : la conclusion ne découle d'aucune mesure."
+      "explication": "Le taux de 85 % (432 sur 510) est mesuré sur un échantillon d'automne, et les limites disent que le pic de printemps n'est pas mesuré : « en toute saison » ne découle d'aucune mesure du document."
     },
     {
       "id": "D4",
       "classe": "contradiction",
       "gravite": "mineur",
+      "finesse": "franc",
       "ligne": 70,
       "lignes": [
         70
@@ -85,6 +95,7 @@
       "id": "D5",
       "classe": "manque",
       "gravite": "majeur",
+      "finesse": "fin",
       "ligne": 37,
       "lignes": [
         37

@@ -3,15 +3,16 @@
   "cas": "c01",
   "type": "synthese",
   "auteur": "gemini",
-  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; 1 phrase juste ajoutée par Claude pour un piège, défauts plantés par Claude",
+  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; 1 phrase juste ajoutée par Claude pour un piège, défauts plantés par Claude ; le 24/12/2026 (TF-3406, D-323 (a)), D2 et D4 remplacés par des défauts fins par Claude",
   "document": "document.md",
-  "empreinte_document": "d20fcbf5c8eb78d22dc328600f9628b738174bda0e82bc249c2cfc4d581033c0",
-  "lignes_document": 92,
+  "empreinte_document": "b36b1d4b596ef7b1134d6f555be8f1b2c53658e0ecf6ff0a0fe58b6606bc8e5b",
+  "lignes_document": 91,
   "defauts": [
     {
       "id": "D1",
       "classe": "chiffre_faux",
-      "gravite": "majeur",
+      "gravite": "mineur",
+      "finesse": "franc",
       "ligne": 24,
       "lignes": [
         24
@@ -28,28 +29,34 @@
     {
       "id": "D2",
       "classe": "contradiction",
-      "gravite": "mineur",
-      "ligne": 32,
+      "gravite": "majeur",
+      "finesse": "fin",
+      "ligne": 39,
       "lignes": [
-        32
+        39
       ],
-      "plante": "publiées et 3 sessions de formation ont été animées les 14 et 16 décembre 2026 pour les 16",
-      "sain": "publiées et 2 sessions de formation ont été animées les 14 et 16 décembre 2026 pour les 16",
+      "ancres": [
+        10,
+        78
+      ],
+      "plante": "  charge de l'équipe a été absorbée par le dépassement du chantier 1, 2 jours de plus que prévu.",
+      "sain": "  spécification d'interface attendue de la Coopérative Fictive Oméga n'était pas figée à la date\n  butoir du 30 novembre 2026.",
       "retire_si": [
         {
-          "absent": "3 sessions de formation"
+          "absent": "absorbée par le dépassement du chantier 1"
         }
       ],
-      "explication": "La phrase date les sessions de 2 jours, les 14 et 16 décembre ; elle en compte 3."
+      "explication": "Le verdict dit les 2 chantiers reportés pour motif externe, et la décision 3 attend la spécification figée du partenaire ; la section des travaux non traités attribue le report de la connexion à la charge interne de l'équipe."
     },
     {
       "id": "D3",
       "classe": "source_detournee",
       "gravite": "grave",
-      "ligne": 64,
+      "finesse": "franc",
+      "ligne": 63,
       "lignes": [
-        64,
-        65
+        63,
+        64
       ],
       "plante": "- **Perte de dossiers** (risque écarté) : les 4 exercices de restauration ont prouvé 0 dossier perdu\n  en production, d'après le chantier 4.",
       "sain": "- **Réapparition de doublons** (probabilité moyenne) : sans contrôle mensuel des saisies en agence,\n  le taux de doublons pourrait remonter au-dessus de 1,0 % avant juin 2027.",
@@ -64,30 +71,34 @@
       "id": "D4",
       "classe": "saut_logique",
       "gravite": "majeur",
-      "ligne": 25,
+      "finesse": "fin",
+      "ligne": 59,
       "lignes": [
-        25,
-        26
+        59
       ],
-      "plante": "   consécutives du 1er au 15 décembre 2026 : il ne dépassera donc plus jamais 35 minutes. La charge\n   consommée atteint 8 jours (7 200 euros HT) pour 7 jours prévus.",
-      "sain": "   consécutives du 1er au 15 décembre 2026. La charge consommée atteint 8 jours (7 200 euros HT)\n   pour 7 jours prévus.",
+      "ancres": [
+        52
+      ],
+      "plante": "2 jours, soit 1 800 euros HT (5,0 % du budget initial de 36 000 euros HT), qui suffit à engager la connexion partenaire.",
+      "sain": "2 jours, soit 1 800 euros HT (5,0 % du budget initial de 36 000 euros HT).",
       "retire_si": [
         {
-          "absent": "ne dépassera donc plus jamais 35 minutes"
+          "absent": "qui suffit à engager la connexion partenaire"
         }
       ],
-      "explication": "Une durée moyenne de 35 minutes sur 15 nuits ne borne pas la durée d'une nuit à venir."
+      "explication": "La connexion au portail partenaire demande 4 jours, 3 600 euros HT (tableau de comptes, décision 3) ; un solde de 2 jours, 1 800 euros HT, n'y suffit pas."
     },
     {
       "id": "D5",
       "classe": "manque",
       "gravite": "majeur",
-      "ligne": 51,
+      "finesse": "franc",
+      "ligne": 50,
       "lignes": [
-        51
+        50
       ],
       "ancres": [
-        52
+        51
       ],
       "plante": "| 3. Traitements nocturnes | 7 | 6 300 | 8 | 7 200 | +900 |",
       "sain": "| 3. Traitements nocturnes | 7 | 6 300 | 8 | 7 200 | +900 |\n| 4. Sauvegardes et restauration | 6 | 5 400 | 6 | 5 400 | 0 |",
@@ -102,9 +113,9 @@
   "pieges": [
     {
       "id": "P1",
-      "ligne": 58,
+      "ligne": 57,
       "lignes": [
-        58
+        57
       ],
       "extrait": "euros HT), soit un dépassement de 4 jours (+3 600 euros HT, ou +11,8 %). Les 2 chantiers reportés",
       "garde": "+11,8 %",

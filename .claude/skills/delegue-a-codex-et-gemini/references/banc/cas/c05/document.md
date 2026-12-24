@@ -14,10 +14,10 @@ L’étude porte sur les bordereaux de réception du quai principal.
 
 Du 2 au 13 novembre 2026, l’équipe a chronométré le rapprochement des mêmes 80 bordereaux
 avec la feuille habituelle et avec un prototype de formulaire (S1).
-Le temps inclut la saisie, le contrôle et la correction des écarts repérés pendant l’essai.
+Le temps inclut la saisie et le contrôle, sans la correction des écarts repérés pendant l’essai.
 Il exclut les pauses, les échanges avec le quai et la création du dossier.
 
-Sur 40 bordereaux, la feuille a été utilisée en premier. Sur les 30 autres, le formulaire
+Sur 40 bordereaux, la feuille a été utilisée en premier. Sur les 40 autres, le formulaire
 a été utilisé en premier. Le même opérateur traitait les deux versions de chaque bordereau.
 Le registre a aussi relevé une mesure binaire par passage (S2). Un bordereau compte comme
 corrigé si sa quantité a dû être rectifiée après le premier enregistrement.
@@ -32,7 +32,7 @@ corrigé si sa quantité a dû être rectifiée après le premier enregistrement
 | Bordereaux avec correction | 12 | 4 | S2 |
 | Part avec correction | 15 % | 5 % | S2 |
 
-Le gain moyen est de 3 min par bordereau, soit (640 − 400) / 80.
+Le gain moyen est de 3 min par bordereau, soit (640 − 400) / 80, et l’alternance de l’ordre le rend tout entier au formulaire.
 Le temps cumulé baisse ainsi de 37,5 %, alors que chaque bordereau ne gagne que 3 minutes sur 8.
 Les parts avec correction se calculent sur 80 bordereaux par méthode (12 / 80 et 4 / 80).
 Elles diffèrent de 10 points de pourcentage. Les temps de correction figurent déjà dans les
@@ -43,7 +43,7 @@ temps cumulés. La projection ne leur attribue donc aucun gain supplémentaire.
 Les 3 mois du registre d’activité totalisent 1 800 bordereaux éligibles, soit 600 par mois (S3).
 À 3 min de moins par bordereau, le gain mensuel serait de 600 × 3 / 60 = 30 h.
 La coopérative valorise cette capacité à 28 € par heure de travail chargée (S4).
-Ce gain suffit donc à résorber tous les dossiers en attente en un mois.
+Elle l’affecterait au traitement des dossiers en attente.
 
 | Poste | Montant | Base |
 | --- | ---: | --- |

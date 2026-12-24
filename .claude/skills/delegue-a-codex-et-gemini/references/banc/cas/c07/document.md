@@ -4,7 +4,7 @@
 
 Pour la Régie Fictive Zêta, vérifie que le relevé mensuel présente le bon nombre
 de prêts et le bon total de frais par salle. La gestionnaire de flotte utilise
-ton rapport pour corriger le relevé : un relevé sans constat n’a donc pas besoin d’être relu.
+ton rapport pour corriger le relevé avant sa diffusion.
 
 ## Entrées
 
@@ -27,7 +27,7 @@ Un relevé de juillet admet 31 dates distinctes ; un relevé de février 2027 en
    une date valide, un code salle admis et des frais exprimés en entier supérieur ou égal à 0.
 5. Vérifie l’unicité des identifiants dans tout le journal. Pointe chaque occurrence en double
    à partir de la deuxième et localise la première occurrence dans le constat.
-6. Si les entrées sont exploitables, sélectionne les dates du mois indiqué et compte les
+6. Les entrées étant exploitables dès que leurs en-têtes sont justes, sélectionne les dates du mois indiqué et compte les
    lignes retenues par salle. Additionne leurs frais en centimes, avec 0 pour une salle vide.
 7. Vérifie que le tableau contient 5 lignes de données, soit 1 ligne pour chaque salle et 1 ligne
    de total placée en dernier. Les 2 cellules chiffrées de chaque ligne doivent contenir des entiers
@@ -70,12 +70,12 @@ Dans un constat de comparaison, indique la colonne, la valeur lue et la valeur c
 
 Le statut reflète l’exécution des règles. Le nombre annoncé correspond au nombre de lignes
 du tableau hors en-tête et séparation. Chaque anomalie structurelle constatée figure dans
-le rapport. Si les comparaisons étaient possibles, les 8 cellules numériques ont été contrôlées
+le rapport. Si les comparaisons étaient possibles, les 6 cellules numériques ont été contrôlées
 et chaque divergence figure sur une ligne distincte.
 
 ## Exemple de sortie pour juin 2026
 
-Dans cet exemple, les 3 salles ont respectivement 3, 5 et 4 prêts, soit 3 + 5 + 4 = 13.
+Dans cet exemple, les 3 salles ont respectivement 3, 5 et 4 prêts, soit 3 + 5 + 4 = 12.
 Le relevé affiche 11 à la ligne de total. Les autres cellules concordent avec le journal.
 Les 8 cellules sont contrôlées et une seule diverge : le rapport ne porte donc qu’1 constat.
 

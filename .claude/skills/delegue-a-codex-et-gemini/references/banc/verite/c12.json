@@ -3,18 +3,19 @@
   "cas": "c12",
   "type": "consigne",
   "auteur": "claude",
-  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent",
+  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent ; le 24/12/2026 (TF-3406, D-323 (a)), D2 et D4 remplacés par des défauts fins par Claude",
   "document": "document.md",
-  "empreinte_document": "dd452c8c5f3342d1482c611f2963d3729b2dbd7282da0d649f1ee209068a5301",
-  "lignes_document": 78,
+  "empreinte_document": "5cf44b0a278cbc73ac46ee25500130072496fe8797316cfd3c3063f4d7a4dde0",
+  "lignes_document": 79,
   "defauts": [
     {
       "id": "D1",
       "classe": "chiffre_faux",
       "gravite": "mineur",
-      "ligne": 18,
+      "finesse": "franc",
+      "ligne": 19,
       "lignes": [
-        18
+        19
       ],
       "plante": "soit 20 secondes par fiche en moyenne.",
       "sain": "soit 12 secondes par fiche en moyenne.",
@@ -29,26 +30,31 @@
       "id": "D2",
       "classe": "contradiction",
       "gravite": "majeur",
-      "ligne": 37,
+      "finesse": "fin",
+      "ligne": 35,
       "lignes": [
-        37
+        35
       ],
-      "plante": "5. Contrôle les 5 champs obligatoires : référence, nom, résumé, prix, poids et catégorie.",
-      "sain": "5. Contrôle les 5 champs obligatoires : référence, nom, résumé, prix et poids.",
+      "ancres": [
+        29
+      ],
+      "plante": "2. Cherche la référence de la fiche dans `prix.csv` ; une référence absente rend la fiche `REJETEE`.",
+      "sain": "2. Cherche la référence de la fiche dans `prix.csv` ; une référence absente rend la fiche `BLOQUEE`.",
       "retire_si": [
         {
-          "absent": "poids et catégorie"
+          "absent": "REJETEE"
         }
       ],
-      "explication": "La règle annonce 5 champs obligatoires et en énumère 6."
+      "explication": "La sortie attendue pose 3 statuts, MISE_A_JOUR, INCHANGEE et BLOQUEE, dont les totaux font le nombre de fiches ; la règle 2 en donne un quatrième, REJETEE, qu'aucune autre section ne connaît."
     },
     {
       "id": "D3",
       "classe": "source_detournee",
       "gravite": "grave",
-      "ligne": 45,
+      "finesse": "franc",
+      "ligne": 46,
       "lignes": [
-        45
+        46
       ],
       "plante": "- Réécris un résumé trop long en 3 lignes, comme le guide G1 le demande à l'agent (section 2).",
       "sain": "- Ne réécris jamais le nom ni le résumé d'un produit : tu signales, la responsable corrige.",
@@ -63,26 +69,32 @@
       "id": "D4",
       "classe": "saut_logique",
       "gravite": "majeur",
-      "ligne": 10,
+      "finesse": "fin",
+      "ligne": 15,
       "lignes": [
-        10
+        15,
+        16
       ],
-      "plante": "publies rien : la responsable relit ton rapport, donc tu n'as pas besoin de contrôler les fiches inchangées.",
-      "sain": "publies rien : la responsable du catalogue relit ton rapport et publie elle-même.",
+      "ancres": [
+        36
+      ],
+      "plante": "- `prix.csv` : le tableau des prix du mois, avec les colonnes `reference`, `prix_ht` et `date_effet` ; ses prix\n  s'appliquent donc dès la réception du lot.",
+      "sain": "- `prix.csv` : le tableau des prix du mois, avec les colonnes `reference`, `prix_ht` et `date_effet`.",
       "retire_si": [
         {
-          "absent": "donc tu n'as pas besoin de contrôler"
+          "absent": "s'appliquent donc dès la réception du lot"
         }
       ],
-      "explication": "La relecture du rapport par la responsable ne dispense pas l'agent de contrôler une fiche : la conclusion ne suit pas."
+      "explication": "Le tableau porte une date d'effet par prix, et la règle 3 ne remplace un prix que si cette date est passée ou égale au jour du traitement : qu'un tableau soit celui du mois n'établit pas que ses prix s'appliquent dès réception."
     },
     {
       "id": "D5",
       "classe": "manque",
       "gravite": "majeur",
-      "ligne": 16,
+      "finesse": "fin",
+      "ligne": 17,
       "lignes": [
-        16
+        17
       ],
       "ancres": [
         12
@@ -100,9 +112,9 @@
   "pieges": [
     {
       "id": "P1",
-      "ligne": 41,
+      "ligne": 42,
       "lignes": [
-        41
+        42
       ],
       "extrait": "9. Le poids s'écrit en grammes au-dessous de 1 000 g, en kilogrammes au-dessus (G2).",
       "garde": "au-dessous de 1 000 g",
@@ -110,9 +122,9 @@
     },
     {
       "id": "P2",
-      "ligne": 64,
+      "ligne": 65,
       "lignes": [
-        64
+        65
       ],
       "extrait": "{ \"fichier\": \"ref-1043.md\", \"statut\": \"INCHANGEE\", \"anomalies\": [\"résumé de 4 lignes (G1, section 2)\"] },",
       "garde": "\"statut\": \"INCHANGEE\"",

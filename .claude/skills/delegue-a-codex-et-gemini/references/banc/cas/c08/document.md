@@ -26,22 +26,22 @@ La mission vise trois résultats mesurables dans les 60 jours suivant la mise en
 
 ### Lot 1 : cadrage, architecture et reprise des données (12 jours à 950 euros HT/jour)
 
-Ce lot fige les règles communes aux 4 ateliers ; la reprise de 24 mois d'historique garantit donc l'adoption.
+Ce lot fige les règles de gestion communes aux 4 ateliers et sécurise la migration de l'historique.
 Livrables : dossier de cadrage fonctionnel validé, schéma d'architecture technique, script de
-reprise automatisée et rapport de contrôle qualité sur 24 mois d'historique d'interventions.
+reprise automatisée et rapport de contrôle qualité sur 24 mois d'historique d'interventions, nettoyage des fiches compris (Points de vigilance).
 
 ### Lot 2 : paramétrage, intégration et recette (24 jours à 900 euros HT/jour)
 
 Ce lot configure Produit-Fictif-R, raccorde la facturation et vérifie le bon fonctionnement de bout
 en bout. Livrables : plateforme paramétrée pour les 4 ateliers, connecteur de facturation vers le
-logiciel comptable existant, cahier de recette de 60 scénarios exécutés et procès-verbal de recette.
+logiciel comptable existant, cahier de recette de 60 scénarios exécutés et procès-verbal de recette ; le délai de facturation passe donc sous 5 jours ouvrés dès la recette.
 
 ### Lot 3 : formation, bascule et accompagnement (12 jours à 850 euros HT/jour)
 
 Ce lot prépare les équipes terrain et encadre les deux premières semaines d'exploitation réelle.
 Livrables : guide utilisateur et guide administrateur, animation de 5 sessions de formation de 13
 techniciens (couvrant les 65 techniciens), plan de bascule exécuté et 10 jours ouvrés d'assistance
-dédiée post-bascule, plus une session de rattrapage comprise comme le prévoient les hypothèses.
+dédiée post-bascule.
 
 ## 4. Tableau de chiffrage
 

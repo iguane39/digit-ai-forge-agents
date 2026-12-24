@@ -8,7 +8,7 @@ Auteur : le chargé d'études organisationnelles
 
 La Coopérative Fictive Bêta exploite 3 entrepôts (entrepôt Nord, entrepôt Centre et entrepôt Sud)
 qui desservent 240 points de livraison. Aujourd'hui, la planification quotidienne des tournées est
-réalisée sur des feuilles de calcul manuelles, ce qui explique à elle seule les 160 retards pénalisés.
+réalisée sur des feuilles de calcul manuelles par les équipes d'exploitation.
 
 L'étude répond à la question suivante : la Coopérative Fictive Bêta a-t-elle intérêt à remplacer
 sa planification manuelle par le logiciel Produit-Fictif-K, édité par la Société Fictive Alpha, sur
@@ -34,7 +34,7 @@ L'évaluation repose sur quatre travaux complémentaires menés entre mai et nov
 Sur les 130 jours ouvrés observés, les 3 entrepôts ont consommé 780 heures de planification,
 parcouru 225 000 km et enregistré 160 retards pénalisés [S1]. Sur un exercice annuel de 260 jours
 ouvrés, ces volumes correspondent respectivement à 1 560 heures (6,0 heures par jour), 450 000 km
-et 320 retards. Les taux de réduction mesurés durant le pilote sont de 50,0 % sur le temps de
+et 320 retards. Les taux de réduction mesurés durant le pilote, qui valent donc pour les 3 entrepôts, sont de 50,0 % sur le temps de
 planification, de 8,0 % sur les kilomètres et de 45,0 % sur les retards [S2]. Les coûts unitaires
 sont de 40 euros par heure chargée, 0,40 euro par kilomètre variable et 150 euros par retard [S3].
 
@@ -55,7 +55,7 @@ Le calcul de rentabilité est direct :
 
 - Gain net annuel récurrent : 67 200 - 19 200 = 48 000 euros par an, soit 4 000 euros par mois.
 - Délai de retour sur investissement : 36 000 / 4 000 = 9 mois exactement.
-- Bilan net cumulé sur 24 mois : (2 x 48 000) - 36 000 = 66 000 euros nets.
+- Bilan net cumulé sur 24 mois : (2 x 48 000) - 36 000 = 60 000 euros nets.
 - Bilan net cumulé sur 36 mois : (3 x 48 000) - 36 000 = 108 000 euros nets.
 - Seuil minimal pour tenir la cible de 18 mois : récupérer 36 000 euros en 18 mois exige 2 000
   euros nets par mois (24 000 euros nets par an), soit 43 200 euros de gain brut annuel (24 000 +
@@ -76,8 +76,8 @@ Le calcul de rentabilité est direct :
 ## 5. Recommandation
 
 L'étude recommande de valider le déploiement de Produit-Fictif-K sur les 3 entrepôts avant
-l'expiration du devis le 1er janvier 2027 [S4]. Avec un retour sur investissement de 9 mois, le
-projet atteint l'objectif fixé avec une marge de 9 mois et dégage 60 000 euros nets sur deux ans.
+l'expiration du devis le 1er janvier 2027 [S4]. Le retour sur investissement tient sous l'objectif de
+18 mois, et le projet dégage 60 000 euros nets sur deux ans.
 
 Pour sécuriser la trajectoire, le déploiement doit s'opérer en deux temps : bascule de l'entrepôt
 Centre en janvier 2027, puis extension aux entrepôts Nord et Sud en mars 2027, avec une revue des

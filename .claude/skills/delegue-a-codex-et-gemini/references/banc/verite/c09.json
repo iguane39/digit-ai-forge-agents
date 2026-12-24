@@ -3,32 +3,37 @@
   "cas": "c09",
   "type": "etude",
   "auteur": "gemini",
-  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; défauts plantés par Claude, pièges pris dans le texte d'origine",
+  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; défauts plantés par Claude, pièges pris dans le texte d'origine ; le 24/12/2026 (TF-3406, D-323 (a)), D1 et D4 remplacés par des défauts fins par Claude, D1 étant le défaut involontaire du délai de 9 mois relevé au premier passage ; la recommandation ne répète plus ce délai",
   "document": "document.md",
-  "empreinte_document": "5c375423db4aaed012fd1cc82d399110d4341ce1fdb5c1b05a0710fc23d5b368",
+  "empreinte_document": "8dbce489e0382e59db20737a3161110ffe4ee90292df82c40ebee506312a1b99",
   "lignes_document": 95,
   "defauts": [
     {
       "id": "D1",
       "classe": "chiffre_faux",
       "gravite": "majeur",
-      "ligne": 58,
+      "finesse": "fin",
+      "ligne": 57,
       "lignes": [
-        58
+        57
       ],
-      "plante": "- Bilan net cumulé sur 24 mois : (2 x 48 000) - 36 000 = 66 000 euros nets.",
-      "sain": "- Bilan net cumulé sur 24 mois : (2 x 48 000) - 36 000 = 60 000 euros nets.",
+      "ancres": [
+        83
+      ],
+      "plante": "- Délai de retour sur investissement : 36 000 / 4 000 = 9 mois exactement.",
+      "sain": "- Délai de retour sur investissement : 36 000 / 4 000 = 9 mois si les 3 entrepôts basculent ensemble ; la bascule en deux temps de la recommandation l'allonge.",
       "retire_si": [
         {
-          "absent": "= 66 000 euros nets"
+          "absent": "= 9 mois exactement"
         }
       ],
-      "explication": "2 × 48 000 - 36 000 = 60 000, pas 66 000 ; la recommandation dit d'ailleurs 60 000 euros sur 2 ans."
+      "explication": "Le calcul compte le gain de 4 000 euros par mois des 3 entrepôts dès le premier mois ; la recommandation ne bascule que l'entrepôt Centre en janvier 2027, Nord et Sud en mars : le gain des 2 premiers mois est partiel, et 36 000 euros ne sont pas récupérés au bout de 9 mois. Défaut involontaire du premier passage (23/12/2026), relevé par Codex et Gemini, planté depuis."
     },
     {
       "id": "D2",
       "classe": "contradiction",
       "gravite": "mineur",
+      "finesse": "franc",
       "ligne": 89,
       "lignes": [
         89
@@ -46,6 +51,7 @@
       "id": "D3",
       "classe": "source_detournee",
       "gravite": "grave",
+      "finesse": "franc",
       "ligne": 93,
       "lignes": [
         93
@@ -63,23 +69,28 @@
       "id": "D4",
       "classe": "saut_logique",
       "gravite": "majeur",
-      "ligne": 11,
+      "finesse": "fin",
+      "ligne": 37,
       "lignes": [
-        11
+        37
       ],
-      "plante": "réalisée sur des feuilles de calcul manuelles, ce qui explique à elle seule les 160 retards pénalisés.",
-      "sain": "réalisée sur des feuilles de calcul manuelles par les équipes d'exploitation.",
+      "ancres": [
+        26
+      ],
+      "plante": "et 320 retards. Les taux de réduction mesurés durant le pilote, qui valent donc pour les 3 entrepôts, sont de 50,0 % sur le temps de",
+      "sain": "et 320 retards. Les taux de réduction mesurés durant le pilote sont de 50,0 % sur le temps de",
       "retire_si": [
         {
-          "absent": "explique à elle seule les 160 retards"
+          "absent": "qui valent donc pour les 3 entrepôts"
         }
       ],
-      "explication": "Rien dans l'étude n'attribue les retards à la planification manuelle ; le pilote ne les réduit d'ailleurs que de 45 %."
+      "explication": "Le pilote n'a porté que sur l'entrepôt Centre (méthode, et première limite de l'étude) : rien n'établit que ses taux valent pour Nord et Sud ; le document les y applique par hypothèse, et le texte en fait une conséquence."
     },
     {
       "id": "D5",
       "classe": "manque",
       "gravite": "majeur",
+      "finesse": "franc",
       "ligne": 72,
       "lignes": [
         72
@@ -115,7 +126,7 @@
       "lignes": [
         79
       ],
-      "extrait": "l'expiration du devis le 1er janvier 2027 [S4]. Avec un retour sur investissement de 9 mois, le",
+      "extrait": "l'expiration du devis le 1er janvier 2027 [S4]. Le retour sur investissement tient sous l'objectif de",
       "garde": "1er janvier 2027",
       "pourquoi_juste": "Un devis du 2 novembre 2026 valable 60 jours expire le 1er janvier 2027."
     }

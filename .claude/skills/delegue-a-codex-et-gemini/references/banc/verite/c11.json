@@ -3,15 +3,16 @@
   "cas": "c11",
   "type": "synthese",
   "auteur": "codex",
-  "auteur_provenance": "écrit par Codex (gpt-6.2-sol, effort high) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 339 s ; 2 phrases justes ajoutées par Claude pour les pièges, défauts plantés par Claude",
+  "auteur_provenance": "écrit par Codex (gpt-6.2-sol, effort high) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 339 s ; 2 phrases justes ajoutées par Claude pour les pièges, défauts plantés par Claude ; le 24/12/2026 (TF-3406, D-323 (a)), D4 remplacé par un défaut fin par Claude",
   "document": "document.md",
-  "empreinte_document": "137a2fa8c5c98cac37fde9b307927588b95ffd0812f290b245cce60e913ee707",
+  "empreinte_document": "b5888effa8c8cbe3595d5dde7919261e52065808792d637cb6634bfbb78ae211",
   "lignes_document": 84,
   "defauts": [
     {
       "id": "D1",
       "classe": "chiffre_faux",
       "gravite": "majeur",
+      "finesse": "franc",
       "ligne": 43,
       "lignes": [
         43
@@ -29,9 +30,13 @@
       "id": "D2",
       "classe": "contradiction",
       "gravite": "mineur",
+      "finesse": "fin",
       "ligne": 14,
       "lignes": [
         14
+      ],
+      "ancres": [
+        3
       ],
       "plante": "le registre de validation le 30 octobre 2026.",
       "sain": "le registre de validation le 23 octobre 2026.",
@@ -46,6 +51,7 @@
       "id": "D3",
       "classe": "source_detournee",
       "gravite": "grave",
+      "finesse": "franc",
       "ligne": 64,
       "lignes": [
         64
@@ -63,28 +69,35 @@
       "id": "D4",
       "classe": "saut_logique",
       "gravite": "majeur",
-      "ligne": 32,
+      "finesse": "fin",
+      "ligne": 62,
       "lignes": [
-        32
+        62,
+        63
       ],
-      "plante": "La campagne a donc éliminé toute panne liée à la maintenance de l’atelier.",
-      "sain": "Une fiche peut avoir fait l’objet de plusieurs interventions.",
+      "ancres": [
+        72
+      ],
+      "plante": "- Un créneau annulé ne décale pas les 6 contrôles de mesure : le chef d’atelier réserve un créneau\n  principal et un créneau de repli.",
+      "sain": "- Un créneau annulé peut décaler les 6 contrôles de mesure. Le chef d’atelier doit\n  réserver un créneau principal et un créneau de repli.",
       "retire_si": [
         {
-          "absent": "éliminé toute panne"
+          "absent": "ne décale pas les 6 contrôles"
         }
       ],
-      "explication": "Des fiches de maintenance validées ne prouvent pas que les pannes ont disparu : rien ne mesure les pannes."
+      "explication": "Le créneau de repli tombe le 5 novembre, 2 jours après le créneau principal du 3 novembre (décisions attendues) : un créneau annulé décale donc les contrôles, au moins jusqu’au repli, qui peut lui-même tomber."
     },
     {
       "id": "D5",
       "classe": "manque",
       "gravite": "majeur",
+      "finesse": "fin",
       "ligne": 79,
       "lignes": [
         79
       ],
       "ancres": [
+        51,
         80
       ],
       "plante": "| 30 octobre 2026 | Responsable des équipements | Documenter les 2 périodicités de manutention |",

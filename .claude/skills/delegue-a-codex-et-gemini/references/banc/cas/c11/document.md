@@ -29,7 +29,7 @@ le registre de validation le 30 octobre 2026. Une fiche est comptée comme valid
    chacune rattachée à un identifiant de fiche et à la version soumise.
 
 Les contrôles portent sur les mêmes 108 fiches validées à partir du deuxième point.
-La campagne a donc éliminé toute panne liée à la maintenance de l’atelier.
+Une fiche peut avoir fait l’objet de plusieurs interventions.
 
 ## Comptes de clôture
 
@@ -59,8 +59,8 @@ La famille Mesure, la plus petite, porte la moitié des reports : 6 fiches sur 1
 
 - Les 4 notices en attente peuvent retarder la remise des fiches de conditionnement.
   La gestionnaire documentaire tient une liste des versions attendues.
-- Un créneau annulé peut décaler les 6 contrôles de mesure. Le chef d’atelier doit
-  réserver un créneau principal et un créneau de repli.
+- Un créneau annulé ne décale pas les 6 contrôles de mesure : le chef d’atelier réserve un créneau
+  principal et un créneau de repli.
 - Le contrôle du 19 octobre établit que les 120 fiches portent un responsable. Les 12 fiches reportées
   portent la mention « en attente » dans le registre de consultation.
 

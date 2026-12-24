@@ -15,7 +15,7 @@ quel coût par rapport au tri actuel ?
 ## Méthode
 
 Les retours de 12 semaines ont été relevés, du lundi 7 septembre au dimanche 29 novembre 2026 : 4 320 retours,
-soit 420 retours par semaine (S1).
+soit 360 retours par semaine (S1).
 
 Un échantillon de 600 retours, tiré au hasard dans chaque canal, a été trié 2 fois : par le service client,
 puis par un prototype entraîné sur les 3 720 autres retours. Les deux tris ont été comparés retour par retour.
@@ -37,7 +37,7 @@ Sur l'ensemble de l'échantillon, le prototype range bien 492 retours sur 600, s
 mal 66, soit 11 %, et en laisse 42 non tranchés, soit 7 %.
 
 Le courriel atteint tout juste le seuil : 168 retours bien rangés sur 210, soit exactement 80 %.
-Le téléphone reste loin du seuil, ce qui prouve que ses clients sont les moins satisfaits de la coopérative.
+Le téléphone reste loin du seuil : sans lui, les 2 canaux écrits tiennent 85 % de bons rangements, au-dessus du seuil de 80 % en toute saison.
 
 Le téléphone pèse 15 % des retours mais 20 % du temps de traitement, car un appel retranscrit demande
 5,3 minutes de lecture en moyenne, contre 3,8 minutes pour un retour écrit (S2).

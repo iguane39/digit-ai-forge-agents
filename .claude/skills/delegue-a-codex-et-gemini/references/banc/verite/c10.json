@@ -3,15 +3,16 @@
   "cas": "c10",
   "type": "proposition",
   "auteur": "claude",
-  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent",
+  "auteur_provenance": "écrit par Claude (Opus 5.5, agent constructeur trio25-c) le 23/12/2026 ; défauts plantés et pièges choisis par le même agent ; le 24/12/2026 (TF-3406, D-323 (a)), D2 et D4 remplacés par des défauts fins par Claude",
   "document": "document.md",
-  "empreinte_document": "04cdd4c954a10c389c9d33eb3fc18e1aedc77eee4a36e52937920523e35875f1",
+  "empreinte_document": "5074f1b86c83b4644c9ed872bfc209da8c944bdd8b8ce6b8a876aea49d41e92f",
   "lignes_document": 81,
   "defauts": [
     {
       "id": "D1",
       "classe": "chiffre_faux",
       "gravite": "majeur",
+      "finesse": "franc",
       "ligne": 47,
       "lignes": [
         47
@@ -28,24 +29,30 @@
     {
       "id": "D2",
       "classe": "contradiction",
-      "gravite": "mineur",
-      "ligne": 24,
+      "gravite": "majeur",
+      "finesse": "fin",
+      "ligne": 67,
       "lignes": [
-        24
+        67
       ],
-      "plante": "par la responsable des services aux adhérents. Livrables : le dossier de règles et les 8 maquettes.",
-      "sain": "par la responsable des services aux adhérents. Livrables : le dossier de règles et les 6 maquettes.",
+      "ancres": [
+        56,
+        74
+      ],
+      "plante": "- Les 214 réservations de 2027 sont remises dans un fichier unique au début de la semaine 8.",
+      "sain": "- Les 214 réservations de 2027 sont remises dans un fichier unique au début de la semaine 3.",
       "retire_si": [
         {
-          "absent": "les 8 maquettes"
+          "absent": "au début de la semaine 8"
         }
       ],
-      "explication": "La même phrase du lot 1 annonce les maquettes des 6 écrans ; les livrables en comptent 8."
+      "explication": "Le lot 2, des semaines 3 à 7, reprend les 214 réservations, et la vigilance compte les doubles depuis le début de la semaine 3 ; un fichier remis en semaine 8 arrive après le lot qui le reprend."
     },
     {
       "id": "D3",
       "classe": "source_detournee",
       "gravite": "grave",
+      "finesse": "franc",
       "ligne": 81,
       "lignes": [
         81
@@ -62,24 +69,29 @@
     {
       "id": "D4",
       "classe": "saut_logique",
-      "gravite": "majeur",
-      "ligne": 16,
+      "gravite": "mineur",
+      "finesse": "fin",
+      "ligne": 80,
       "lignes": [
-        16
+        80
       ],
-      "plante": "- Ramener les doubles réservations à 0, ce qui doublera le nombre de réservations dès 2027.",
-      "sain": "- Ramener les doubles réservations à 0, par un calendrier unique des 9 salles.",
+      "ancres": [
+        51
+      ],
+      "plante": "10 880 € HT, et 30 % à la mise en service, soit 8 160 € HT. Les factures sont payables à 30 jours : le dernier versement tombe donc pendant l'assistance.",
+      "sain": "10 880 € HT, et 30 % à la mise en service, soit 8 160 € HT. Les factures sont payables à 30 jours.",
       "retire_si": [
         {
-          "absent": "ce qui doublera le nombre de réservations"
+          "absent": "le dernier versement tombe donc pendant l'assistance"
         }
       ],
-      "explication": "Supprimer 187 doubles réservations sur 2 340 ne double pas le nombre de réservations : rien ne l'établit."
+      "explication": "La dernière facture part à la mise en service, le lundi 10 mai 2027, et se paie à 30 jours, vers le 9 juin ; l'assistance de 2 semaines finit le 21 mai. Le versement tombe après l'assistance, et la conséquence ne suit pas."
     },
     {
       "id": "D5",
       "classe": "manque",
       "gravite": "grave",
+      "finesse": "franc",
       "ligne": 45,
       "lignes": [
         45

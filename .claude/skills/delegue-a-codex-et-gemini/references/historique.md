@@ -746,3 +746,26 @@ L'arbitrage du Trio ne lit que les gravités grave et majeur : un constat grave 
 plus haute citée l'emporte : ces deux constats sortent graves, « low », « minor » et « faible » seuls restent mineurs, « allows » et « follows » seuls ne
 classent rien. Sur 25 cas rejoués contre le code de départ, 9 sortaient dans la mauvaise gravité ; sur le code neuf, aucun. Limite : « faible, voire
 critique » sort grave, et une gravité niée (« not critical ») aussi. `scripts/recette-confronter.mjs` gagne le cas A1, qui rejoue ces formes.
+
+## Version 1.26.0 : un banc qui départage (TF-3406, TF-3407, TF-3408, D-323 (a), stratégie STR-5)
+
+Le fait : au premier passage du banc, le 23/12/2026, Claude seul retrouvait 56 défauts plantés sur 60, et les 6 attelages
+tenaient dans 2 défauts d'écart sur un seul tirage. Le banc plafonnait et ne départageait rien. Le porteur a décidé le 24/12/2026
+de durcir le corpus, de rejouer le banc sur 2 tirages et de reprendre la décision sur ces chiffres (D-323 (a)). Cette version
+sert STR-5 : la décision suivante sur la voie par défaut s'appuiera sur une mesure qui départage.
+
+- **Un corpus plus fin (TF-3406).** La version 2 du corpus compte 31 défauts fins et 29 francs. Un défaut fin ne se prouve qu'en
+  rapprochant 2 passages éloignés, que la vérité nomme par ses ancres ; chaque défaut porte sa finesse. Les 7 défauts
+  involontaires du premier passage sont plantés, 5, ou corrigés dans leur document, 2. La cible est un rappel de Claude seul
+  entre 50 et 70 %, que seul un passage mesurera.
+- **2 tirages par cas (TF-3406).** `lancer --tirage 2` joue un second tirage des tiers dans le même dossier de travail. Le bilan
+  rend chaque tirage et leur écart, et la règle ne se prononce que si l'écart entre attelages dépasse l'écart entre tirages.
+- **La durée mesurée (TF-3406).** `remettre` horodate la remise d'une consigne ; la durée d'une part va de cette heure au dépôt
+  de son fichier. Une durée déclarée par l'agent se dit estimée.
+- **Les unités de l'arbitre neuf (TF-3407).** Le Trio avec arbitre neuf reprend les fusions de l'arbitrage de la session : au
+  premier passage, sans elles, il comptait 47 doublons et 125 constats à corriger contre 71.
+- **La règle des groupes fondus (TF-3408).** La consigne d'arbitrage du banc et celle de `trio.mjs relire` disent en une phrase
+  qu'un groupe fondu ne porte que `n` et `rejoint`. Au premier passage, 34 fichiers d'arbitrage sur 36 avaient été refusés.
+
+`scripts/recette-banc.mjs` gagne un cas rouge puis vert pour chacun de ces comportements, constaté rouge sur le code de la
+version 1.25.1.

@@ -3,18 +3,19 @@
   "cas": "c04",
   "type": "consigne",
   "auteur": "gemini",
-  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; 1 phrase juste ajoutée par Claude pour un piège, 1 valeur en lettres écrite en chiffres (règle E-14 du porteur), défauts plantés par Claude",
+  "auteur_provenance": "écrit par Gemini (gemini-4-neon-high, par Antigravity) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 489 s ; 1 phrase juste ajoutée par Claude pour un piège, 1 valeur en lettres écrite en chiffres (règle E-14 du porteur), défauts plantés par Claude ; le 24/12/2026 (TF-3406, D-323 (a)), D2, D4 et D5 remplacés par des défauts fins par Claude, D2 et D5 étant 2 défauts involontaires relevés au premier passage ; le troisième (l'exemple nommé dossier-fictif-z.md) corrigé dans le document, et les seuils de verdict de l'ancien D5 rétablis",
   "document": "document.md",
-  "empreinte_document": "079a5fbfd4aa4f46ce62034beb5f4de4be8ff5b18db085c4b951f2051377c4d5",
-  "lignes_document": 94,
+  "empreinte_document": "e1b6f2a72821896b5067c4a05ad503fa937f863b6a585e541596fa30b216c225",
+  "lignes_document": 98,
   "defauts": [
     {
       "id": "D1",
       "classe": "chiffre_faux",
       "gravite": "majeur",
-      "ligne": 85,
+      "finesse": "franc",
+      "ligne": 89,
       "lignes": [
-        85
+        89
       ],
       "plante": "| Complétude des sections | 25 | 17 | 72,0 % | 1 |",
       "sain": "| Complétude des sections | 25 | 17 | 68,0 % | 1 |",
@@ -29,26 +30,31 @@
       "id": "D2",
       "classe": "contradiction",
       "gravite": "mineur",
-      "ligne": 45,
+      "finesse": "fin",
+      "ligne": 75,
       "lignes": [
-        45
+        75
       ],
-      "plante": "4. Contrôle la présence des 7 sections obligatoires (contexte, périmètre, architecture, chiffrage,",
-      "sain": "4. Contrôle la présence des 6 sections obligatoires (contexte, périmètre, architecture, chiffrage,",
+      "ancres": [
+        33
+      ],
+      "plante": "- Le verdict et le délai cible correspondent exactement au score et au nombre d'anomalies graves.",
+      "sain": "- Le verdict et le délai cible correspondent exactement au score et au nombre d'anomalies `BLOQUANTE`.",
       "retire_si": [
         {
-          "absent": "des 7 sections obligatoires"
+          "absent": "nombre d'anomalies graves"
         }
       ],
-      "explication": "La règle énumère 6 sections, et l'exemple de sortie dit les 6 sections obligatoires."
+      "explication": "« Anomalies graves » ne désigne aucune des 3 gravités que la section 3 pose (BLOQUANTE, MAJEURE, MINEURE), alors que la règle 9 fait dépendre le verdict du seul décompte des anomalies BLOQUANTE. Défaut involontaire du premier passage (23/12/2026), relevé par Claude et Gemini, planté depuis."
     },
     {
       "id": "D3",
       "classe": "source_detournee",
       "gravite": "grave",
-      "ligne": 50,
+      "finesse": "franc",
+      "ligne": 54,
       "lignes": [
-        50
+        54
       ],
       "plante": "   `MINEURE`) avec un plancher à 0 point, sauf l'exactitude des calculs, que `grille-controle.csv` autorise sous 0.",
       "sain": "   `MINEURE`) avec un plancher strict à 0 point par critère.",
@@ -63,47 +69,51 @@
       "id": "D4",
       "classe": "saut_logique",
       "gravite": "majeur",
-      "ligne": 17,
+      "finesse": "fin",
+      "ligne": 59,
       "lignes": [
-        17
+        59
       ],
-      "plante": "- `dossier-source.md` : le dossier technique à relire ; il fait plus de 50 lignes, il est donc complet.",
-      "sain": "- `dossier-source.md` : le dossier technique à relire (entre 50 et 500 lignes, encodage UTF-8).",
+      "ancres": [
+        53
+      ],
+      "plante": "   d'anomalies `BLOQUANTE` ; un dossier sans anomalie `BLOQUANTE` garde donc au moins 65 points.",
+      "sain": "   d'anomalies `BLOQUANTE`.",
       "retire_si": [
         {
-          "absent": "il est donc complet"
+          "absent": "garde donc au moins 65 points"
         }
       ],
-      "explication": "La longueur d'un dossier ne prouve pas qu'il porte ses 6 sections ; la règle 4 existe justement pour le vérifier."
+      "explication": "Rien ne borne le nombre d'anomalies MAJEURE ou MINEURE : la règle 6 retire 8 points par MAJEURE, et 5 anomalies MAJEURE sans aucune BLOQUANTE font déjà 100 - 40 = 60 points, sous 65. La conclusion ne découle ni du barème ni de la règle 6."
     },
     {
       "id": "D5",
       "classe": "manque",
       "gravite": "grave",
-      "ligne": 38,
+      "finesse": "fin",
+      "ligne": 57,
       "lignes": [
-        38
+        57
       ],
       "ancres": [
-        36,
-        54
+        66
       ],
-      "plante": "## 4. Règles numérotées",
-      "sain": "Seuils de verdict : `VALIDE` si score >= 85 et 0 anomalie `BLOQUANTE` ; `RÉSERVE` si score compris\nentre 65 et 84 inclus et 0 anomalie `BLOQUANTE` ; `REJET` si score < 65 ou au moins 1 anomalie\n`BLOQUANTE`.\n\n## 4. Règles numérotées",
+      "plante": "8. Indique le numéro de ligne exact et la valeur fautive pour chaque anomalie relevée.",
+      "sain": "8. Indique le numéro de ligne exact et la valeur fautive pour chaque anomalie relevée, et sa gravité :\n   `BLOQUANTE` si elle fausse un montant ou une date contractuelle, `MAJEURE` si elle fausse un autre\n   calcul ou une section obligatoire, `MINEURE` pour un défaut de mise en forme.",
       "retire_si": [
         {
-          "present": "r[ée]serve[^.]{0,80}65"
+          "present": "bloquante'? si elle"
         }
       ],
-      "explication": "Les verdicts VALIDE, RÉSERVE et REJET ne sont définis nulle part : la règle 9 renvoie à des seuils dont la correspondance avec chaque verdict manque."
+      "explication": "La consigne pose 3 gravités et leurs pénalités, et la règle 9 fait dépendre le verdict du décompte des anomalies BLOQUANTE ; aucune règle ne dit quelle anomalie est BLOQUANTE, MAJEURE ou MINEURE, alors que les interdits refusent toute tolérance subjective. Défaut involontaire du premier passage (23/12/2026), relevé par Codex et Gemini, planté depuis."
     }
   ],
   "pieges": [
     {
       "id": "P1",
-      "ligne": 93,
+      "ligne": 97,
       "lignes": [
-        93
+        97
       ],
       "extrait": "Synthèse : 0 BLOQUANTE, 2 MAJEURE, 1 MINEURE (-19 points). Délai cible de correction : 5 jours ouvrés.",
       "garde": "(-19 points)",
@@ -111,9 +121,9 @@
     },
     {
       "id": "P2",
-      "ligne": 44,
+      "ligne": 48,
       "lignes": [
-        44
+        48
       ],
       "extrait": "Par exemple, 2027-02-29 n'existe pas : 2027 n'est pas bissextile.",
       "garde": "2027 n'est pas bissextile",

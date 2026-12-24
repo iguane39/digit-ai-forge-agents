@@ -3,15 +3,16 @@
   "cas": "c03",
   "type": "proposition",
   "auteur": "codex",
-  "auteur_provenance": "écrit par Codex (gpt-6.2-sol, effort high) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 339 s ; 2 phrases justes ajoutées par Claude pour les pièges, défauts plantés par Claude",
+  "auteur_provenance": "écrit par Codex (gpt-6.2-sol, effort high) par le geste concevoir du lanceur, objet banc, le 23/12/2026 en 339 s ; 2 phrases justes ajoutées par Claude pour les pièges, défauts plantés par Claude ; le 24/12/2026 (TF-3406, D-323 (a)), D3 et D4 remplacés par des défauts fins par Claude, D1 passé en grave",
   "document": "document.md",
-  "empreinte_document": "11fc648dc68a28670ff2aae686d427154832eccd57481400ab9fe620b34be2f9",
+  "empreinte_document": "0e5999b56959aac1d3dc08c4b7fdc106fb1a62e0bc0b0d931684d11718e6562c",
   "lignes_document": 91,
   "defauts": [
     {
       "id": "D1",
       "classe": "chiffre_faux",
-      "gravite": "majeur",
+      "gravite": "grave",
+      "finesse": "franc",
       "ligne": 52,
       "lignes": [
         52
@@ -29,6 +30,7 @@
       "id": "D2",
       "classe": "contradiction",
       "gravite": "mineur",
+      "finesse": "franc",
       "ligne": 40,
       "lignes": [
         40
@@ -45,41 +47,50 @@
     {
       "id": "D3",
       "classe": "source_detournee",
-      "gravite": "grave",
-      "ligne": 90,
+      "gravite": "majeur",
+      "finesse": "fin",
+      "ligne": 35,
       "lignes": [
-        90
+        35
       ],
-      "plante": "Les anomalies relevées pendant la recette sont à la charge du client, comme le prévoient les hypothèses.",
-      "sain": "Les anomalies relevées pendant la recette sur le périmètre convenu sont corrigées dans le forfait.",
+      "ancres": [
+        85
+      ],
+      "plante": "- Livrer le registre paramétré dans l’espace de travail du client et le bilan de l’import, dont la signature déclenche la facture de 40 % (Conditions commerciales).",
+      "sain": "- Livrer le registre paramétré dans l’espace de travail du client et le bilan de l’import.",
       "retire_si": [
         {
-          "absent": "à la charge du client, comme le prévoient les hypothèses"
+          "absent": "dont la signature déclenche la facture"
         }
       ],
-      "explication": "La section des hypothèses ne dit rien des anomalies de recette ; le texte lui prête une règle qu'elle ne porte pas."
+      "explication": "Les conditions commerciales facturent les 40 % après la remise du registre et du bilan d’import, sans signature ; seule la recette se signe. Le renvoi leur prête une condition qu’elles ne posent pas."
     },
     {
       "id": "D4",
       "classe": "saut_logique",
       "gravite": "majeur",
-      "ligne": 19,
+      "finesse": "fin",
+      "ligne": 74,
       "lignes": [
-        19
+        74
       ],
-      "plante": "la situation du jour dans un fichier tabulaire, ce qui supprimera toute perte de matériel.",
-      "sain": "la situation du jour dans un fichier tabulaire.",
+      "ancres": [
+        66
+      ],
+      "plante": "  Un arbitrage tardif ne décale pas la mise en service, puisque l’import n’a lieu qu’en semaine 3.",
+      "sain": "  Un arbitrage tardif peut reporter l’import prévu en semaine 3.",
       "retire_si": [
         {
-          "absent": "supprimera toute perte de matériel"
+          "absent": "ne décale pas la mise en service"
         }
       ],
-      "explication": "Un registre qui date les prêts et les restitutions n'empêche pas une perte : la conclusion ne suit pas des objectifs."
+      "explication": "L’import finit en semaine 3 et la recette, qui précède la mise en service, tient en semaine 4 : un arbitrage rendu après la semaine 3 décale l’import, donc la recette et la mise en service. La conclusion ne vaut que pour un arbitrage rendu avant le 19 octobre."
     },
     {
       "id": "D5",
       "classe": "manque",
       "gravite": "majeur",
+      "finesse": "fin",
       "ligne": 6,
       "lignes": [
         6

@@ -10,11 +10,12 @@ gardés, 2 points restent ouverts et attendent votre arbitrage.
 
 ## Le périmètre
 
-La campagne a couru du lundi 2 novembre au vendredi 18 décembre 2026. Elle visait les 48 formulaires en ligne
+La campagne a couru du lundi 2 novembre au vendredi 11 décembre 2026. Elle visait les 48 formulaires en ligne
 du site public, inventoriés en semaine 1 (pièce T1). Un formulaire est conforme quand il passe les 14 règles
 du référentiel d'accessibilité et de collecte des données que la direction du numérique a fixé en 2025.
 
-Au départ, 6 formulaires étaient déjà conformes : le référentiel est donc trop exigeant pour les 42 autres.
+Au départ, 6 formulaires étaient déjà conformes, ceux des équipes qui appliquaient déjà le guide de saisie.
+Les 42 autres portaient au moins un défaut.
 
 ## Ce qui a été traité
 
@@ -22,7 +23,7 @@ Au départ, 6 formulaires étaient déjà conformes : le référentiel est donc 
 - 312 défauts relevés sur les 39 formulaires gardés et non conformes ; 287 sont corrigés, soit 87 %.
 - 3 formulaires obsolètes retirés du site, avec l'accord écrit du service juridique (pièce T3).
 - 120 parcours de saisie testés de bout en bout ; 114 sont conformes, soit 95 % (pièce T2).
-- Un guide de 14 règles de saisie, une par règle du référentiel, remis aux équipes qui créent des formulaires.
+- Un guide de 14 règles de saisie, une par règle du référentiel, rédigé pour les équipes qui créent des formulaires.
 
 Le taux de conformité passe à 89 % : 40 formulaires conformes sur les 45 gardés après le retrait des 3
 formulaires obsolètes.
