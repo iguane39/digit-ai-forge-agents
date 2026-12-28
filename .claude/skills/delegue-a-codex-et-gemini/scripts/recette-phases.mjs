@@ -51,7 +51,7 @@ if (a.includes("--a-blanc")) {
 }
 const mode = process.env["FAUX_" + String(agent).toUpperCase()] || "pass";
 const essai = lire().filter((x) => x.agent === agent && x.geste === geste).length + 1;
-noter({ agent, geste, essai, delai: opt("--delai"), consigne: fs.readFileSync(opt("--consigne"), "utf8"), contenu, empreintes, parcours: process.env.AGENT_TIERS_PARCOURS || null, objet: opt("--objet") });
+noter({ agent, geste, essai, delai: opt("--delai"), consigne: fs.readFileSync(opt("--consigne"), "utf8"), contenu, empreintes, parcours: process.env.AGENT_TIERS_PARCOURS || null, objet: opt("--objet"), chaine_env: process.env.AGENT_TIERS_CHAINE || null });
 const base = { geste, agent, modele: "faux", dossier, fichiers_ecrits: [] };
 if (mode === "fail-delai") { const d = Number(opt("--delai") || 900); rendre({ ...base, verdict: "FAIL", statut: "delai depasse", json: null, delai_atteint: true, delai_s: d, motif: "délai atteint (recette)" }, 1); }
 if (geste === "concevoir") {
@@ -75,7 +75,7 @@ const RUBRIQUE = join(T, "rubrique.json");
 writeFileSync(RUBRIQUE, JSON.stringify({ echelle: { min: 1, max: 5 }, criteres: [{ id: "reponse", libelle: "La production répond à la demande d'origine", poids: 3 }, { id: "justesse", libelle: "Chaque fait tient à sa source", poids: 3 }, { id: "usage", libelle: "Le lecteur nommé s'en sert tel quel", poids: 2 }] }));
 const CAPTURE = join(T, "capture.md"); writeFileSync(CAPTURE, "Usage : le comité décide en 5 minutes.\n");
 const ENV0 = { ...process.env, FORGE_UTILISATEUR_DIR: join(T, "poste"), TRIO_LANCEUR_JS: FAUX, AGENT_TIERS_RENDER_PAGE: join(T, "render-absent.py") };
-for (const k of ["AGENT_TIERS_DEMANDE", "AGENT_TIERS_ESSAI", "AGENT_TIERS_OBJET", "AGENT_TIERS_PARCOURS", "AGENT_TIERS_JOURNAL", "CLAUDE_CODE_SESSION_ID", "AGENT_TIERS_ANGLE", "TRIO_ANGLES_GRAINE", "FAUX_DISPONIBLES", "FAUX_CODEX", "FAUX_ANTIGRAVITY"]) delete ENV0[k];
+for (const k of ["AGENT_TIERS_DEMANDE", "AGENT_TIERS_ESSAI", "AGENT_TIERS_OBJET", "AGENT_TIERS_PARCOURS", "AGENT_TIERS_JOURNAL", "CLAUDE_CODE_SESSION_ID", "AGENT_TIERS_ANGLE", "TRIO_ANGLES_GRAINE", "FAUX_DISPONIBLES", "FAUX_CODEX", "FAUX_ANTIGRAVITY", "AGENT_TIERS_CHAINE"]) delete ENV0[k];
 const lancer = (args, env = {}) => {
   const r = spawnSync(process.execPath, [TRIO, ...args], { encoding: "utf8", env: { ...ENV0, ...env }, timeout: 300000 });
   let j = {}; try { j = JSON.parse(r.stdout); } catch { /* jugé par le code */ }
@@ -215,6 +215,7 @@ check("Règles 1, 2, 3 et 4 VERT : produire scelle Claude, lance les 2 tiers sur
     ok(extraireBloc(x.consigne, "demande") === TEXTE_DEMANDE, `${x.agent} : la consigne reçue doit porter la demande mot pour mot`);
     ok(x.contenu.join(",") === "DEMANDE.md" && Object.values(x.empreintes).every((h) => h !== sha(readFileSync(prod))), `${x.agent} : le dossier reçu ne porte que DEMANDE.md, jamais la production de Claude (${x.contenu})`);
     ok(/^trio\.mjs [0-9a-f]{12}$/.test(x.parcours) && x.objet === "recette", `${x.agent} : parcours ${x.parcours}, objet ${x.objet}`);
+    ok(x.chaine_env === N.chaine && /^[0-9a-f]{12}$/.test(N.chaine), `${x.agent} : la chaîne pose sa marque jusqu'au lanceur (AGENT_TIERS_CHAINE ${x.chaine_env}, chaîne ${N.chaine})`);
   }
   const consigneJuge = readFileSync(P1.j.juge.consigne, "utf8");
   ok(gardeAveugle(consigneJuge) === null && !NOMS_AGENTS.test(consigneJuge.replace(TEXTE_DEMANDE, "")), "la consigne du juge ne nomme aucun auteur");
@@ -262,6 +263,7 @@ check("Règle 8 VERT : isto lance la relecture des tiers sur le livrable consoli
   ok(appels.length === 2, `2 relectures attendues : ${appels.length}`);
   for (const x of appels) {
     ok(extraireBloc(x.consigne, "demande") === TEXTE_DEMANDE && gardeQualites(x.consigne) === null, `${x.agent} : demande et 9 qualités dans la consigne`);
+    ok(x.chaine_env === N.chaine, `${x.agent} : la relecture d'isto porte aussi la marque de la chaîne (${x.chaine_env})`);
     ok(x.contenu.join(",") === "CAPTURE-ISTO.md,DEMANDE.md,livrable.md", `${x.agent} : dossier ${x.contenu}`);
   }
 });

@@ -434,9 +434,11 @@ function tiersAbsents(sortieTrio, productionsTiers) {
     return { agent: a, verdict: v, cause };
   });
 }
-/** Lance `trio.mjs <args>` en sous-processus ; sa sortie d'erreur passe telle quelle (le dossier de travail s'y nomme). Rend { code, j }. */
-function lancerTrio(args) {
-  const r = spawnSync(process.execPath, [TRIO_JS, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, windowsHide: true, stdio: ["ignore", "pipe", "inherit"], timeout: 4 * 3600 * 1000 });
+/** Lance `trio.mjs <args>` en sous-processus ; sa sortie d'erreur passe telle quelle (le dossier de travail s'y nomme). Rend { code, j }.
+ *  Suite STR-2 du lot : AGENT_TIERS_CHAINE porte l'identifiant de la chaîne jusqu'au lanceur, que trio.mjs lance avec son propre environnement ; le journal des gestes la
+ *  recopie (`chaine`), et le bilan sort ces conceptions de conception_utilisable. */
+function lancerTrio(args, chaine) {
+  const r = spawnSync(process.execPath, [TRIO_JS, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, windowsHide: true, stdio: ["ignore", "pipe", "inherit"], timeout: 4 * 3600 * 1000, env: { ...process.env, AGENT_TIERS_CHAINE: chaine } });
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* jugé par l'appelant */ }
   return { code: r.status, j, erreur: r.error ? r.error.code || r.error.message : null };
 }
@@ -556,7 +558,7 @@ function produire(args) {
   // Le parcours d'une demande au Trio, réemployé tel quel : trio.mjs concevoir, dans le dossier de travail de la phase.
   const trio = join(p.dossier, "trio"), repris = reprendre && existsSync(join(trio, "trio-etat.json"));
   const r = lancerTrio(["concevoir", "--objet", etat.objet, "--entree", p.entree.chemin, "--consigne", p.consigne.chemin, "--livrables", p.livrable, "--rubrique", etat.rubrique.chemin, "--travail", trio,
-    ...(etat.agent ? ["--agent", etat.agent] : []), ...(etat.pseudonymes ? ["--pseudonymes", etat.pseudonymes] : []), ...relais(o), ...(repris ? ["--reprendre"] : [])]);
+    ...(etat.agent ? ["--agent", etat.agent] : []), ...(etat.pseudonymes ? ["--pseudonymes", etat.pseudonymes] : []), ...relais(o), ...(repris ? ["--reprendre"] : [])], etat.chaine);
   const j = r.j;
   if (!j || typeof j.verdict !== "string") fin("FAIL", { travail, phase: p.nom, message: `trio.mjs concevoir n'a pas rendu de sortie lisible (code ${r.code}${r.erreur ? `, ${r.erreur}` : ""}) : la phase reste lancée, phases produire --reprendre la reprend` }, 1);
   if (j.verdict === "REFUS") refus(`trio.mjs concevoir a refusé la phase ${p.nom} : ${j.message || "refus sans message"} ; la phase reste lancée, phases produire --reprendre la reprend une fois la cause levée${remedeChaine(j)}`, { trio: { verdict: j.verdict, ...(j.ouvertes ? { ouvertes: j.ouvertes } : {}), ...(j.remede ? { remede: j.remede } : {}) } });
@@ -712,7 +714,7 @@ function isto(args) {
   p.etat = "lancee"; p.lancee_le = p.lancee_le || maintenant(); sauver();
   const trio = join(p.dossier, "trio"), repris = reprendre && existsSync(join(trio, "trio-etat.json"));
   const r = lancerTrio(["relire", "--objet", etat.objet, "--entree", p.entree.chemin, "--consigne", p.consigne.chemin, "--json", "--reponse-claude", reponse, "--travail", trio,
-    ...(etat.agent ? ["--agent", etat.agent] : []), ...(etat.pseudonymes ? ["--pseudonymes", etat.pseudonymes] : []), ...relais(o), ...(repris ? ["--reprendre"] : [])]);
+    ...(etat.agent ? ["--agent", etat.agent] : []), ...(etat.pseudonymes ? ["--pseudonymes", etat.pseudonymes] : []), ...relais(o), ...(repris ? ["--reprendre"] : [])], etat.chaine);
   const j = r.j;
   if (!j || typeof j.verdict !== "string") fin("FAIL", { travail, phase: p.nom, message: `trio.mjs relire n'a pas rendu de sortie lisible (code ${r.code}${r.erreur ? `, ${r.erreur}` : ""}) : phases isto --reprendre la reprend` }, 1);
   if (j.verdict === "REFUS") refus(`trio.mjs relire a refusé la phase isto : ${j.message || "refus sans message"} ; phases isto --reprendre la reprend une fois la cause levée${remedeChaine(j)}`, { trio: { verdict: j.verdict, ...(j.ouvertes ? { ouvertes: j.ouvertes } : {}), ...(j.remede ? { remede: j.remede } : {}) } });

@@ -2274,6 +2274,9 @@ function journaliser(sortie) {
       // Lot trio25-d (L7, C11, STR-1) : l'identifiant de l'angle que `trio.mjs relire --angles` a donné à ce tiers (AGENT_TIERS_ANGLE), sur sa seule ligne ; sans angle, ou pour toute
       // valeur qui n'a pas la forme d'un identifiant (un chemin, un nom), la ligne garde ses clés.
       ...(/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(process.env.AGENT_TIERS_ANGLE || "") ? { angle: process.env.AGENT_TIERS_ANGLE } : {}),
+      // Lot trio-phases (STR-2) : l'identifiant de la chaîne de phases qui a lancé le geste (AGENT_TIERS_CHAINE, 12 hexadécimaux, que `trio.mjs phases` pose sur chaque demande
+      // qu'il lance) ; `trio.mjs bilan` sort ces conceptions de conception_utilisable. Sans chaîne, ou pour toute autre forme (un chemin, un nom), la ligne garde ses clés.
+      ...(/^[0-9a-f]{12}$/.test(process.env.AGENT_TIERS_CHAINE || "") ? { chaine: process.env.AGENT_TIERS_CHAINE } : {}),
       // Lot 2a du challenge ISTO (STR-2, changements 8 et 11) : sur la seule ligne de concevoir, le compte attendu (null sans --livrables), le compte livré
       // (livrables présents, non vides et écrits pendant le geste) et le verdict des oracles de design (PASS, FAIL, NON_JOUE, SANS_OBJET), que `trio.mjs bilan` lit.
       ...(geste === "concevoir" ? { livrables_attendus: livrablesAttendus.length ? livrablesAttendus.length : null, livrables_livres: compteLivrables ? compteLivrables.livres : 0,

@@ -1106,12 +1106,17 @@ export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = nul
   const apportPropre = indicateur(avecTiers.filter((l) => nombre(l.tiers_seuls.retenus) > 0).length, avecTiers.length,
     "journal d'arbitrage : demandes closes dont un groupe vu par les seuls tiers est retenu (tiers_seuls.retenus > 0) / demandes closes aux comptes des tiers", sansClose);
   // STR-2 : des variantes utilisables, au compte attendu et jugées par les oracles de design ; la variante d'un tiers retenue ; une image rendue.
-  const conceptions = [...derniersEssais("concevoir").values()].flatMap((d) => [...d.values()]);
+  // Lot trio-phases (suite STR-2) : une conception lancée par une chaîne de phases (`chaine` sur la ligne, posée par trio.mjs phases) est une production de phase, un texte
+  // le plus souvent, pas une variante de design : elle sort de la population, numérateur et dénominateur, et se compte à part (ecartees_phases). Le seul SANS_OBJET ne
+  // l'écarte jamais : une conception de design sans page, hors phases, compte comme avant.
+  const deChaine = (l) => typeof l.chaine === "string" && /^[0-9a-f]{12}$/.test(l.chaine);
+  const toutesConceptions = [...derniersEssais("concevoir").values()].flatMap((d) => [...d.values()]);
+  const conceptions = toutesConceptions.filter((l) => !deChaine(l)), conceptionsDePhase = toutesConceptions.length - conceptions.length;
   const jugees = conceptions.filter((l) => typeof l.oracles_design === "string");
   const compteAtteint = (l) => (l.livrables_attendus === null || l.livrables_attendus === undefined ? nombre(l.livrables_livres) > 0 : nombre(l.livrables_attendus) > 0 && nombre(l.livrables_livres) >= nombre(l.livrables_attendus));
-  const conceptionUtilisable = indicateur(jugees.filter((l) => compteAtteint(l) && l.oracles_design === "PASS").length, jugees.length,
-    "journal des gestes : par demande et agent, dernier essai de concevoir lancé au compte atteint (livrables_livres ≥ livrables_attendus) et aux oracles de design en PASS / ces derniers essais (avec oracles_design, lot 2a)",
-    "aucune conception lancée au journal des gestes avec son compte et le verdict des oracles de design (lot 2a)");
+  const conceptionUtilisable = { ...indicateur(jugees.filter((l) => compteAtteint(l) && l.oracles_design === "PASS").length, jugees.length,
+    "journal des gestes : par demande et agent, dernier essai de concevoir lancé au compte atteint (livrables_livres ≥ livrables_attendus) et aux oracles de design en PASS / ces derniers essais (avec oracles_design, lot 2a), hors des conceptions lancées par une chaîne de phases (chaine sur la ligne), comptées dans ecartees_phases",
+    "aucune conception lancée au journal des gestes avec son compte et le verdict des oracles de design (lot 2a), hors des chaînes de phases"), ecartees_phases: conceptionsDePhase };
   const aVariante = [...livraisons.values()].filter((l) => ["concevoir", "image"].includes(l.geste) && SOURCES.includes(l.variante_retenue));
   const varianteTiersRetenue = indicateur(aVariante.filter((l) => l.variante_retenue !== "claude").length, aVariante.length,
     "journal d'arbitrage : livraisons de concevoir et d'image (trio.mjs livrer --variante, la dernière par demande) dont la variante retenue vient d'un tiers / ces livraisons", "aucune variante retenue au journal d'arbitrage (trio.mjs livrer --variante)");

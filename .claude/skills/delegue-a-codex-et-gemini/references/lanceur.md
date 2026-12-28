@@ -153,7 +153,7 @@ Le dossier jetable reste la règle ; l'annexe s'y ajoute, à consulter et non à
 - **Journal des gestes.** Chaque geste d'agent (ni `etat`, ni `verifier-extraits`, ni `--a-blanc`) ajoute une ligne à `agents-tiers-journal.jsonl`, sous `FORGE_UTILISATEUR_DIR` ou
   `~/.digit-ai` : {ts, geste, agent, modele, effort, duree_s, verdict, statut, extraits ou null, fichiers_ecrits (un nombre), version_skill, delai_s, taille_entree_ko, nb_fichiers, essai,
   demande, objet, parcours, session}, plus les champs d'annexe, `secrets_acceptes` quand l'option est donnée et `angle` (l'identifiant de l'angle du tiers) quand `trio.mjs relire --angles`
-  en a donné un. Aucun chemin, contenu ni nom. Trio-25 (C3, STR-3) : `parcours` dit la
+  en a donné un. `chaine`, 12 hexadécimaux lus de `AGENT_TIERS_CHAINE`, dit la chaîne de phases qui a lancé le geste ; une autre forme ne s'écrit pas. Aucun chemin, contenu ni nom. Trio-25 (C3, STR-3) : `parcours` dit la
   demande qui a lancé le geste, `trio.mjs <demande>` (posé par `trio.mjs`) ou `transcrire-reunion.mjs`, lus de `AGENT_TIERS_PARCOURS` ; un appel direct du lanceur, ou toute autre valeur, écrit
   `hors parcours`. `session` est l'identifiant de session Claude Code lu de `CLAUDE_CODE_SESSION_ID` (64 caractères `[A-Za-z0-9_-]` au plus), `null` sans variable ; ni l'un ni l'autre ne porte un chemin. `AGENT_TIERS_JOURNAL=0` le coupe ; une écriture qui échoue ne change
   pas le verdict. Il mesure durées et verdicts par membre ; la part des constats retenus se lit au journal d'arbitrage.
@@ -225,6 +225,7 @@ node trio.mjs phases ouvrir|produire|consolider|isto|clore …   (section « tri
   Depuis trio25, STR-3 rend aussi `abandon`, par motif, qui ne compte jamais comme clôture, et `ni_close_ni_abandonnee`, au-delà de 7 jours, avec la liste des `ouvertes`.
   Ses médianes `duree_arbitrage_mediane_s`, `delai_cloture_median_s` et `delai_correction_median_s` ne lisent que les lignes qui portent ces délais.
   Depuis le lot trio-phases, `phases` compte les lignes `type: "phase"` sous les mêmes filtres (section « trio.mjs phases »).
+  `conception_utilisable` écarte les conceptions des chaînes de phases et les compte dans `ecartees_phases`.
 - **La règle du démenti au bilan et à la clôture (TF-3451, STR-4).** STR-4 rend aussi `retenus_sous_reserve` et `ecartes_par_motif`. Le premier compte les groupes retenus sous
   réserve sur les groupes retenus, le second les écarts par motif, de valeur {dementi, hors_consigne}, sur les lignes qui portent ces comptes. Une ligne d'avant se lit toujours et se compte dans `journaux.arbitrage_avant_reserves`.
   `trio.mjs clore` liste à part les groupes retenus sous réserve (`groupes_sous_reserve`, avec leur `reserve` et leurs sources), pour que la restitution les montre au porteur.
@@ -355,7 +356,10 @@ Les codes suivent ceux de `trio.mjs` : 0 PASS ou CLAUDE_SEUL, 1 FAIL, 2 REFUS, 3
 - **Non jugé.** Que la version consolidée parte vraiment de la base et reprenne les éléments désignés : un extrait masqué ne s'y retrouve pas mot pour mot.
   Aussi : la justesse des notes du juge, et qu'un tiers lise une phase précédente hors de son dossier, ce qui est permis.
   Aussi : qu'un nom de modèle cité par la demande d'origine désigne un auteur ; la demande est commune à toutes les productions.
-  Les conceptions des phases comptent au bilan STR-2 comme toute conception : un livrable sans page HTML y porte `oracles_design` SANS_OBJET.
+  Une session qui poserait elle-même `AGENT_TIERS_CHAINE` hors d'une chaîne n'est pas vue : ses conceptions sortiraient de STR-2.
+- **Au bilan STR-2.** `trio.mjs phases` pose `AGENT_TIERS_CHAINE`, l'identifiant de la chaîne, sur chaque demande qu'il lance. Le journal des gestes le recopie (`chaine`).
+  `conception_utilisable` écarte ces conceptions, numérateur et dénominateur : une production de phase n'est pas une variante de design. Le bilan les compte dans `ecartees_phases`.
+  Le seul `SANS_OBJET` n'écarte rien : une conception de design sans page, hors phases, compte comme avant. Une ligne écrite avant la marque n'en porte pas et compte encore.
 - **Recette.** `recette-phases.mjs` joue chaque règle en rouge et en vert, à tiers simulés (`TRIO_LANCEUR_JS`) ; `self-test.mjs` la joue.
 
 ## confronter.mjs : regrouper à l'aveugle, arbitrer, clore (TAC-4, C-4)
@@ -482,7 +486,7 @@ node banc.mjs noter|bilan --travail <dossier> [--decisions <f.json>] · node ban
   TF-3283 ; une valeur illisible ou nulle garde 60 s) bornent oracles, sonde, marge et banc. `SELF_TEST_DELAI_FACTEUR` multiplie les délais des sous-recettes
   (`2` les double, une valeur illisible garde 1, TF-3289). `AGENT_TIERS_DEMANDE`,
   `AGENT_TIERS_ESSAI` et `AGENT_TIERS_PARCOURS` portent la demande, l'essai et le parcours du journal ; `trio.mjs` et `transcrire-reunion.mjs` les posent (l'objet passe par `--objet`),
-  `trio.mjs` posant aussi `AGENT_TIERS_ANGLE` (l'angle du tiers, avec `--angles`). `CLAUDE_CODE_SESSION_ID` donne la session du journal.
+  `trio.mjs` posant aussi `AGENT_TIERS_ANGLE` (l'angle du tiers, avec `--angles`). `trio.mjs phases` pose `AGENT_TIERS_CHAINE`, l'identifiant de la chaîne. `CLAUDE_CODE_SESSION_ID` donne la session du journal.
   `TRIO_ANGLES_GRAINE` fixe le tirage des angles (recettes seulement). `RECETTE_SEULEMENT`, `RECETTE_CHAINE_FILTRE` et `RECETTE_CHAINE_SCRIPTS`
   ne jouent que les cas dont le nom satisfait le motif, ou rejouent la chaîne contre une version antérieure. `FORGE_DEPENSE_GO` et `FORGE_POSTE_GO` sont lues par la garde de commande du pilote,
   jamais par le lanceur (`transcription.md`).

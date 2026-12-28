@@ -818,6 +818,23 @@ check("C18 VERT : conception_utilisable ne compte pas une page NON_JOUE (oracles
   const u = b.strategies["STR-2"].conception_utilisable;
   ok(u.numerateur === 1 && u.denominateur === 4, `conception_utilisable : ${JSON.stringify(u)}`);
 });
+// Lot trio-phases (suite STR-2) : une conception lancée par une chaîne de phases (`chaine` sur la ligne du journal des gestes, posée par trio.mjs phases) sort de
+// conception_utilisable, numérateur et dénominateur, et se compte à part ; une conception de design hors phases, même sans page (SANS_OBJET), compte comme avant.
+check("Phases STR-2 ROUGE→VERT : une chaîne de phases ne fait plus baisser conception_utilisable (ses conceptions sortent de la population, comptées dans ecartees_phases) ; une conception de design hors phases en SANS_OBJET compte toujours", () => {
+  const ligne = (demande, agent, oracles, chaine = null) => ({ ts: "2026-12-28T09:00:00.000Z", geste: "concevoir", agent, demande, essai: 1, verdict: "PASS", objet: "recette", livrables_attendus: 1, livrables_livres: 1, oracles_design: oracles, ...(chaine ? { chaine } : {}) });
+  const design = [ligne("d1", "codex", "PASS"), ligne("d2", "codex", "SANS_OBJET")];
+  const phase = ["p1", "p2"].flatMap((d) => ["codex", "antigravity"].map((a) => ligne(d, a, "SANS_OBJET", "a1b2c3d4e5f6")));
+  const seul = bilanStrategies(design, []).strategies["STR-2"].conception_utilisable;
+  ok(seul.numerateur === 1 && seul.denominateur === 2 && seul.valeur === 0.5 && seul.ecartees_phases === 0, `design seul : ${JSON.stringify(seul)}`);
+  // Rouge : les mêmes conceptions de phase sans leur marque, comme toute ligne écrite avant la marque, font baisser l'indicateur de 0,5 à 0,17.
+  const sansMarque = bilanStrategies([...design, ...phase.map(({ chaine, ...l }) => l)], []).strategies["STR-2"].conception_utilisable;
+  ok(sansMarque.numerateur === 1 && sansMarque.denominateur === 6 && sansMarque.valeur === 0.17, `sans la marque : ${JSON.stringify(sansMarque)}`);
+  const avec = bilanStrategies([...design, ...phase], []), u = avec.strategies["STR-2"].conception_utilisable;
+  ok(u.numerateur === 1 && u.denominateur === 2 && u.valeur === 0.5 && u.ecartees_phases === 4 && /chaîne de phases/.test(u.source), `avec la chaîne : ${JSON.stringify(u)}`);
+  ok(avec.journaux.conceptions_non_jugees === 0, `les conceptions de phase écartées ne passent pas pour non jugées : ${avec.journaux.conceptions_non_jugees}`);
+  const malFormee = bilanStrategies([...design, ligne("p3", "codex", "SANS_OBJET", "C:\\un-chemin")], []).strategies["STR-2"].conception_utilisable;
+  ok(malFormee.denominateur === 3 && malFormee.ecartees_phases === 0, `une marque mal formée n'écarte rien : ${JSON.stringify(malFormee)}`);
+});
 
 // ——— TF-3314 (levier L3 de l'étude 20261222c du pilot, changements C12 à C16, STR-4) : l'arbitre neuf juge à l'aveugle les groupes graves et majeurs ———
 // Les sources des cas T6, confrontées de nouveau avec --consigne-arbitre : G1 grave vu par les 3, G2 majeur de Claude seul, G3 mineur de Codex seul. Un arbitrage déjà
