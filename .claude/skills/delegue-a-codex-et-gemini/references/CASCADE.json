@@ -1,7 +1,7 @@
 {
   "format": "pilot/cascade-isto@1",
   "projet": "Trio (skill delegue-a-codex-et-gemini)",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "date": "2026-12-28",
   "statut": "validée — intention reformulée validée par le porteur (D-305 (a) du 20/12/2026)",
   "regle": "references/INTENTION.md 3.0.0 du pilot digit-ai-factory (annexe : la cascade de produit)",
@@ -340,6 +340,38 @@
           "libelle": "scripts/recette-phases.mjs : chaque règle en rouge et en vert, à tiers simulés"
         }
       ]
+    },
+    {
+      "id": "TAC-7",
+      "strategie": "STR-1",
+      "moyen": "Critique croisée à chaque phase de production : entre la production et la consolidation, chacun des 3 relit à charge les 2 productions qui ne sont pas la sienne, sous lettres ; Claude scelle sa critique avant le lancement des tiers ; un extrait introuvable sort la critique du lot ; le juge neuf dit de chaque critique grave ou majeure si elle est fondée ; la consolidation déclare le sort de chaque critique fondée qui vise la base ou un paragraphe repris.",
+      "alternative_ecartee": "Garder la version 1.28.0, 3 productions séparées et un juge sans contexte, 8 demandes aux tiers pour la chaîne par défaut (option (a) de la décision D-348) ; ou la critique à la seule phase de conception, 10 demandes (option (c)). L'option `--sans-critique` de `phases ouvrir` garde la première en retour arrière.",
+      "justification": "Le porteur a écrit le 24/12/2026 « A chaque étape, le Trio se challenge », et a répondu « 348b » le 28/12/2026. À l'essai du matin, une question s'était perdue à la consolidation, faute de relecture à cette étape. L'effet sur le livrable n'est pas mesuré : 1 chaîne réelle s'est jouée le 28/12/2026 (71 critiques vérifiées, 47 fondées, 64 minutes, 14 demandes aux tiers), et le banc ne joue pas ce fonctionnement.",
+      "source": "décision D-348 (b) du 28/12/2026, registre des décisions du pilot ; references/historique.md, section « Version 1.29.0 »",
+      "statut_justification": "sourcée",
+      "exigences": [],
+      "autres_elements": [
+        {
+          "id": "OP-20",
+          "type": "composant",
+          "libelle": "scripts/phases.mjs, temps de critique : critique de Claude scellée, dossiers de critique cloisonnés et sans auteur, lot des critiques vérifiées, jugement des critiques, sorts dus"
+        },
+        {
+          "id": "OP-21",
+          "type": "commande_mep",
+          "libelle": "trio.mjs phases critiquer ; phases consolider --sorts ; phases ouvrir --sans-critique"
+        },
+        {
+          "id": "OP-22",
+          "type": "indicateur_exploitation",
+          "libelle": "trio.mjs bilan, bloc phases.critiques : émises, vérifiées, fondées, traitées, écartées, par membre ; journal des gestes, marque temps"
+        },
+        {
+          "id": "OP-23",
+          "type": "test",
+          "libelle": "scripts/recette-phases.mjs, cas « Critique » : chaque règle en rouge et en vert, à tiers simulés ; preuve par mutation, 18 gardes attrapées sur 19 le 28/12/2026"
+        }
+      ]
     }
   ],
   "historique": [
@@ -391,6 +423,13 @@
       "niveau": "T",
       "resume": "Trio par phases (skill 1.28.0) : la tactique TAC-6 porte le fonctionnement que le porteur a décrit le 24/12/2026, 3 productions et une consolidation à chaque phase, puis la phase isto ; 4 opérations, OP-16 à OP-19. L'étude 20261224j du pilot recommandait la relecture finale armée, gardée en alternative écartée avec ses mesures. L'effet n'est pas mesuré à la livraison.",
       "decision": "D-330 (c) du 28/12/2026, sujet TF-3511 du registre du pilot"
+    },
+    {
+      "version": "1.7.0",
+      "date": "2026-12-28",
+      "niveau": "T",
+      "resume": "Critique croisée à chaque phase (skill 1.29.0) : la tactique TAC-7 porte le temps de critique entre la production et la consolidation ; 4 opérations, OP-20 à OP-23. Les options (a) et (c) de la décision D-348 sont gardées en alternatives écartées, et l'option --sans-critique en retour arrière. Une chaîne réelle s'est jouée le 28/12/2026 ; l'effet sur le livrable n'est pas mesuré.",
+      "decision": "D-348 (b) du 28/12/2026, sujet TF-3511 du registre du pilot"
     }
   ]
 }

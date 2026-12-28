@@ -2,11 +2,11 @@
 lecteur: une session Claude Code qui lance agent-tiers.mjs, trio.mjs ou confronter.mjs et lit leur verdict ; le développeur qui maintient le skill
 ---
 
-# Contrat des outils du Trio (version 1.28.0)
+# Contrat des outils du Trio (version 1.29.0)
 
 `SKILL.md` dit quand lancer et que faire du verdict ; ce fichier dit ce que chaque commande accepte, rend et refuse. L'origine d'une règle est dans `historique.md`, la chaîne audio
 dans `transcription.md`. Chaque section nomme la tactique ou la contrainte de `CASCADE.json` qu'elle sert. Tactiques : TAC-1 relecture à charge, TAC-2 variantes de conception et
-d'image, TAC-3 parcours court, TAC-4 arbitrage sans biais d'auteur, TAC-5 retraits, TAC-6 phases consolidées. Contraintes : C-1 sans clé d'API, C-2 aucun nom ni secret chez un tiers, C-3 configuré ou rien,
+d'image, TAC-3 parcours court, TAC-4 arbitrage sans biais d'auteur, TAC-5 retraits, TAC-6 phases consolidées, TAC-7 critique croisée. Contraintes : C-1 sans clé d'API, C-2 aucun nom ni secret chez un tiers, C-3 configuré ou rien,
 C-4 Claude juge, C-5 la dépense reste au porteur.
 
 ## agent-tiers.mjs : un geste, un agent (TAC-1, TAC-2, C-1, C-3)
@@ -285,7 +285,7 @@ node trio.mjs phases ouvrir|produire|consolider|isto|clore …   (section « tri
   des livrables de Claude. En `relire`, `cloture` {commande, arbitrage, confrontation, demande, consigne} donne `confronter.mjs --clore <travail>/arbitrage.json --confrontation
   <travail>/confrontation.json --demande <demande>` : Claude écrit l'arbitrage, puis joue la commande. Elle porte aussi `--avis <travail>/avis-arbitre.md --dossier <entrée>`.
 
-## trio.mjs phases : une demande par phases consolidées, puis isto (TAC-6, TAC-4, C-3)
+## trio.mjs phases : une demande par phases consolidées, puis isto (TAC-6, TAC-7, TAC-4, C-3)
 
 ```
 node trio.mjs phases ouvrir --objet porteur|challenge|banc|recette --demande <f> --rubrique <f.json> [--phases a,b,c] [--briefs <dossier>]

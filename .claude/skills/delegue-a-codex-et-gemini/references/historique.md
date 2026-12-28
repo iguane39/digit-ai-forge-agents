@@ -891,3 +891,57 @@ pèse 11 993 octets. Ce qui en sort vit ailleurs.
 
 `scripts/phases.mjs` porte la logique, `trio.mjs` l'aiguillage. `scripts/recette-phases.mjs` joue chaque règle en rouge et en vert,
 à tiers simulés. Chacune de ses gardes, neutralisée seule sur une copie, fait échouer son cas.
+
+## Version 1.29.0 : à chaque phase, les 3 modèles critiquent les productions des autres (D-348 (b), stratégies STR-1 et STR-4)
+
+Le fait date du 28/12/2026. La version 1.28.0 tenait « le Trio se challenge » par 3 productions séparées et un juge sans contexte. Le
+test du lecteur de sa restitution a relevé que cette lecture était plus étroite que les mots du porteur : « A chaque étape, le Trio
+se challenge ». La décision D-348 lui a posé la question. Il a répondu « 348b » le jour même : ajouter la critique croisée à chaque
+phase.
+
+- **Le temps de critique.** Entre `produire` et `consolider`, `phases critiquer` fait relire à chacun des 3 les 2 productions qui ne
+  sont pas la sienne, sous lettres. Claude écrit sa critique et la scelle avant le lancement des tiers. Chaque tiers relit en lecture
+  seule, dans un dossier qui ne porte ni sa production, ni la clé, ni la critique d'un autre.
+- **Le lot.** Une critique vise une lettre et porte une gravité, un extrait et un constat. Un extrait introuvable dans la production
+  visée sort la critique du lot. Un nom de modèle écrit par un critique est masqué.
+- **Le juge.** Il reçoit les critiques vérifiées sous la production qu'elles visent, sans auteur. Pour chaque critique grave ou
+  majeure, il dit si elle est fondée, preuve relue dans la production.
+- **La consolidation.** Chaque critique fondée qui vise la base, ou un paragraphe repris, reçoit un sort : traitée, ou écartée avec
+  son motif. Sans ce sort, `consolider` refuse.
+- **Le retrait.** `ouvrir --sans-critique` retire ce temps pour toute la chaîne, et l'état scellé le porte. La décision dit ce retour
+  possible. La chaîne suit alors le parcours de la version 1.28.0.
+- **Le coût, dit à l'ouverture.** Une phase de production compte 4 demandes aux tiers, et `isto` 2. La chaîne par défaut en annonce
+  14, et 8 avec `--sans-critique`.
+- **Le bilan.** La ligne de chaque phase porte le compte de ses critiques, et `trio.mjs bilan` les somme sous `phases.critiques`. Le
+  journal des gestes marque une critique `temps: "critique"` : elle ne compte pas comme une relecture ouverte du porteur.
+
+**L'essai réel du 28/12/2026.** La chaîne par défaut s'est jouée une fois de bout en bout, d'objet `recette`, sur la demande de
+l'essai du matin : une note de 250 à 350 mots pour un dirigeant de PME.
+
+- Durée : 64 minutes, de 18:42 à 19:46, sur un poste chargé par d'autres sessions. Les tiers ont fait attendre 35 minutes, pour 27
+  annoncées. 14 demandes leur sont parties, comme annoncé.
+- Base retenue : Claude au postulat, Codex au cadrage, Gemini à la conception.
+- Critiques : 71 émises et vérifiées, 52 jugées, 47 fondées, 14 sorts dus, tous traités. Claude en a émis 17, dont 8 fondées ;
+  Codex 21, dont 18 ; Gemini 33, dont 21.
+- `isto` : 9 constats, chacun vu par un seul membre. 7 sont retenus, dont 5 des seuls tiers. L'arbitre neuf a jugé infondés 2 des 3
+  constats majeurs.
+- La note corrigée tient en 344 mots, et l'oracle d'écriture rend PASS.
+
+L'essai a montré 2 défauts de la consigne du juge, que le juge simulé de la recette ne voyait pas. Le modèle du jugement montrait
+l'extrait et l'élément dans la même valeur, et un juge a écrit « element: » dans le champ de l'extrait. Un autre juge s'est corrigé
+par un second bloc json. Les 2 jugements ont été refusés, puis acceptés après un second envoi au même juge. La consigne montre
+maintenant les 2 formes dans 2 entrées, et dit de corriger dans le bloc. Chaque retouche a son cas de recette, rouge sur le code
+d'avant.
+
+L'effet sur la qualité n'est pas mesuré : c'est 1 chaîne, et le banc ne joue pas ce fonctionnement. Le matin, sans critique et sur
+1 phase de production, `isto` retenait 8 constats sur 9. Le soir, il en retient 7 sur 9, dont 1 majeur.
+
+La preuve par mutation attrape 18 gardes sur 19. Le mutant qui relance tous les tiers à la reprise passe la recette : la règle qui
+ne relance que le tiers manquant n'est pas prouvée.
+
+**Retraits.** `SKILL.md` pesait 11 993 octets pour un plafond de 12 000. Le temps de critique y ajoute 180 octets, et le fichier
+pèse 11 975 octets. 3 passages en sortent.
+
+- La phrase qui disait de charger le skill quand une demande nomme Codex ou Gemini en concepteur : la description du skill le dit.
+- « Claude confronte les apports à l'aveugle » dans l'introduction de la table : la section de l'arbitrage le dit.
+- Le mot « chacun » et la reprise de « maquettes » dans l'exemple du compte des livrables.

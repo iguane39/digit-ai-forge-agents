@@ -13,7 +13,7 @@ description: >
   juger un livrable par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un
   produit (→ integre-openai-gemini).
 metadata:
-  version: "1.28.0"
+  version: "1.29.0"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir, dessiner et transcrire
@@ -43,13 +43,14 @@ recopie une fois ; `--verifier` sonde pour de vrai. « procédure Codex et Gemin
 
 ## Le Trio : Claude, Gemini et Codex sur une même demande
 
-**Un livrable à produire se joue par phases (D-330 (c), STR-1, STR-4)** : `trio.mjs phases ouvrir`, puis `produire` et `consolider` par phase
-(`postulat`, `cadrage`, `conception`, ou `--phases`), enfin `isto` et `clore`. Chaque phase repart de la demande d'origine et de la version
-consolidée d'avant : Claude produit avant les tiers, un agent `relecteur` neuf note A, B, C, Claude consolide depuis la mieux notée. `isto` est
-le test du lecteur à 3 ; les étapes 4 et 5 d'ISTO restent une passe à part.
+**Un livrable à produire se joue par phases (D-330 (c), D-348 (b), STR-1, STR-4)** : `trio.mjs phases ouvrir`, puis `produire`, `critiquer` et
+`consolider` par phase (`postulat`, `cadrage`, `conception`, ou `--phases`), enfin `isto` et `clore`. Chaque phase repart de la demande d'origine
+et de la version consolidée d'avant : Claude produit avant les tiers, chacun des 3 critique sous lettres les 2 autres productions, un agent
+`relecteur` neuf juge ces critiques et note A, B, C, Claude consolide depuis la mieux notée et dit le sort de chaque critique fondée.
+`ouvrir --sans-critique` retire la critique. `isto` est le test du lecteur à 3 ; le fil d'ISTO reste une passe à part.
 
 Gardent la table : relecture d'un écrit existant, variantes en nombre, image, audio, code, demande d'une seule confrontation.
-Chacun travaille de son côté ; Claude confronte les apports à l'aveugle, puis juge le résultat par l'oracle du domaine.
+Chacun travaille de son côté ; l'oracle du domaine juge le résultat.
 
 | La demande porte sur | Part de Claude | Part de Codex et de Gemini |
 |---|---|---|
@@ -92,10 +93,9 @@ scellée par `concevoir --rubrique` avant le premier agent ([gabarit](references
 
 ## Avant le premier fichier : compter les livrables
 
-Une demande qui nomme Codex, Gemini ou « chaque LLM » comme concepteur d'un livrable charge ce skill avant toute construction. Avant le premier fichier, écris le compte
+Avant le premier fichier, écris le compte
 attendu : types de livrable × concepteurs ×
-variantes par concepteur = total. Exemple : 2 tableaux de bord × 3 concepteurs × 3 maquettes chacun = 18
-maquettes. Chaque facteur se cite de la demande, un facteur ambigu se lit au plus large ; le compte se rejoue à la livraison.
+variantes par concepteur = total. Exemple : 2 tableaux de bord × 3 concepteurs × 3 maquettes = 18. Chaque facteur se cite de la demande, un facteur ambigu se lit au plus large ; le compte se rejoue à la livraison.
 
 ## Les 4 gestes
 
