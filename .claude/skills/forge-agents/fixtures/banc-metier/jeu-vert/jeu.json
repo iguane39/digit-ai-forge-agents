@@ -1,0 +1,13 @@
+{
+ "schema": 1,
+ "id": "recette-boutique",
+ "role": "conseiller de vente (fixture)",
+ "fige_le": "2026-12-28",
+ "format_reponse": "Termine par une ligne « REPONSE : <nombre> », sans unité.",
+ "cas": [
+  { "id": "c1", "question": "Quel est le délai de rétractation de la boutique, en jours ?", "source": { "fichier": "regles-de-vente.md", "origine": "fixture de recette, ligne « Délai de rétractation »" }, "criteres": ["REGEX:^REPONSE : 14\\s*$"] },
+  { "id": "c2", "question": "À partir de quel montant d'achat, en euros, le port est-il offert ?", "source": { "fichier": "regles-de-vente.md", "origine": "fixture de recette, ligne « Franco de port »" }, "criteres": ["REGEX:^REPONSE : 60\\s*$"] },
+  { "id": "c3", "question": "Combien de mois dure la garantie des appareils ?", "source": { "fichier": "regles-de-vente.md", "origine": "fixture de recette, ligne « Garantie des appareils »" }, "criteres": ["REGEX:^REPONSE : 24\\s*$"] },
+  { "id": "c4", "question": "Quelle remise, en pour cent, la boutique accorde-t-elle aux adhérents ?", "source": { "fichier": "regles-de-vente.md", "origine": "fixture de recette, ligne « Remise des adhérents »" }, "criteres": ["REGEX:^REPONSE : 5\\s*$"] }
+ ]
+}

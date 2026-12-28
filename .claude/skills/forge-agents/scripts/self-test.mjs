@@ -2789,6 +2789,92 @@ check("ledger TF-3080 rouge → vert — le registre commun du poste : un D-N pr
   });
 }
 
+// --- TF-3507 du pilot, D-345 (a) : banc-metier.mjs — rejeu d'un jeu de cas figé sur plusieurs
+// configurations. Toutes les fixtures passent par l'exécutant de recette : aucun modèle appelé.
+{
+  const banc = join(here, "banc-metier.mjs");
+  const fx = join(fixtures, "banc-metier");
+  const simulateur = join(fx, "simulateur.mjs");
+  const etatSim = join(out, "banc-etat"); mkdirSync(etatSim, { recursive: true });
+  const jouerBanc = (args, mode = "honnete") => {
+    const r = spawnSync(process.execPath, [banc, ...args], { encoding: "utf8", env: { ...process.env, BANC_METIER_SIMULATEUR: simulateur, BANC_METIER_SIMULATEUR_MODE: mode, BANC_METIER_SIMULATEUR_ETAT: etatSim } });
+    let json = null; try { json = JSON.parse(r.stdout); } catch { /* sortie hors contrat */ }
+    return { code: r.status, json, brut: r.stdout + r.stderr };
+  };
+  const jeuVert = join(fx, "jeu-vert");
+  const vertes = join(fx, "configurations-vertes.json");
+  const partie = (nom, configs, plafond = "40") => ["jouer", jeuVert, "--configurations", join(fx, configs), "--passage", join(out, nom), "--plafond", plafond];
+
+  check("banc-metier : jeu vert vérifié → PASS, empreinte de 64 caractères", () => {
+    const r = jouerBanc(["verifier", jeuVert]);
+    if (r.code !== 0 || r.json.verdict !== "PASS" || !/^[0-9a-f]{64}$/.test(r.json.empreinte) || r.json.cas !== 4) throw new Error(r.brut.slice(0, 300));
+  });
+  check("banc-metier : un cas sans source → refus BM-3 avant tout appel, aucun passage ouvert (double sens)", () => {
+    const v = jouerBanc(["verifier", join(fx, "jeu-rouge-sans-source")]);
+    if (v.code !== 1 || !v.json.constats.some((c) => c.regle === "BM-3" && c.message.includes("c2"))) throw new Error(`verifier : ${v.brut.slice(0, 300)}`);
+    const r = jouerBanc(["jouer", join(fx, "jeu-rouge-sans-source"), "--configurations", vertes, "--passage", join(out, "banc-sans-source"), "--plafond", "40"]);
+    if (r.code !== 2 || r.json.appels !== 0 || existsSync(join(out, "banc-sans-source"))) throw new Error(`jouer : ${r.brut.slice(0, 300)}`);
+  });
+  check("banc-metier : le témoin privé de contexte perd → PASS, et le juge est le contrôle voisin", () => {
+    const r = jouerBanc(partie("banc-vert", "configurations-vertes.json"));
+    if (r.code !== 0 || r.json.verdict !== "PASS" || r.json.appels !== 36) throw new Error(r.brut.slice(0, 300));
+    const b = JSON.parse(readFileSync(join(out, "banc-vert", "bilan.json"), "utf8"));
+    const temoin = b.configurations.find((c) => c.temoin);
+    if (temoin.moyenne !== 0 || b.configurations.find((c) => c.id === "a").moyenne !== 1) throw new Error("taux inattendus");
+    if (b.comparaisons.find((c) => c.a === "a" && c.b === "sans-contexte").verdict !== "devant") throw new Error("a devait être devant le témoin");
+    if (b.comparaisons.find((c) => c.a === "a" && c.b === "b").verdict !== "pareil") throw new Error("a et b devaient être à égalité");
+    if (!b.simulation || !readFileSync(join(out, "banc-vert", "bilan.md"), "utf8").includes("SIMULATION")) throw new Error("un passage simulé doit le dire au bilan");
+    const cas = JSON.parse(readFileSync(join(out, "banc-vert", "reponses", "a", "c1", "r1", "cas.json"), "utf8"));
+    if (cas.artefact !== "sortie.md" || !cas.criteres[0].startsWith("REGEX:")) throw new Error("le dossier de cas remis à oracle-agent-evals est absent");
+  });
+  check("banc-metier : le témoin ne perd pas (réponses devinées sans matière) → FAIL, le jeu ne discrimine pas (double sens)", () => {
+    const r = jouerBanc(partie("banc-devin", "configurations-vertes.json"), "devin");
+    if (r.code !== 1 || r.json.verdict !== "FAIL" || !r.json.message.includes("ne discrimine pas")) throw new Error(r.brut.slice(0, 300));
+  });
+  check("banc-metier : modèle hors Claude → refus motivé BM-5, aucun appel, aucun passage ouvert", () => {
+    const r = jouerBanc(partie("banc-hors-claude", "configurations-hors-claude.json"));
+    if (r.code !== 2 || r.json.regle !== "BM-5" || r.json.appels !== 0 || !r.json.constats[0].message.includes("mistral-small") || existsSync(join(out, "banc-hors-claude"))) throw new Error(r.brut.slice(0, 300));
+  });
+  check("banc-metier : modèle non autorisé à lire la matière → BM-6 ; sans témoin → BM-7", () => {
+    const a = jouerBanc(partie("banc-non-autorise", "configurations-non-autorisees.json"));
+    if (a.code !== 2 || !a.json.constats.some((c) => c.regle === "BM-6")) throw new Error(a.brut.slice(0, 300));
+    const t = jouerBanc(partie("banc-sans-temoin", "configurations-sans-temoin.json"));
+    if (t.code !== 2 || !t.json.constats.some((c) => c.regle === "BM-7")) throw new Error(t.brut.slice(0, 300));
+  });
+  check("banc-metier : plafond absent ou trop bas → BM-8 avant tout appel", () => {
+    const sans = jouerBanc(["jouer", jeuVert, "--configurations", vertes, "--passage", join(out, "banc-sans-plafond")]);
+    if (sans.code !== 2 || sans.json.regle !== "BM-8") throw new Error(sans.brut.slice(0, 300));
+    const bas = jouerBanc(partie("banc-plafond-bas", "configurations-vertes.json", "35"));
+    if (bas.code !== 2 || bas.json.regle !== "BM-8" || existsSync(join(out, "banc-plafond-bas"))) throw new Error(bas.brut.slice(0, 300));
+  });
+  check("banc-metier : exécutant en panne → SKIP sans verdict, puis reprise du même passage → PASS", () => {
+    const panne = jouerBanc(partie("banc-reprise", "configurations-vertes.json", "80"), "panne");
+    if (panne.code !== 2 || panne.json.verdict !== "SKIP" || !panne.json.message.includes("sans réponse jugée")) throw new Error(`panne : ${panne.brut.slice(0, 300)}`);
+    const b = JSON.parse(readFileSync(join(out, "banc-reprise", "bilan.json"), "utf8"));
+    if (b.comparaisons.some((c) => c.verdict !== "non-rendu")) throw new Error("une panne ne doit rendre aucun verdict de comparaison");
+    const reprise = jouerBanc(partie("banc-reprise", "configurations-vertes.json", "80"));
+    if (reprise.code !== 0 || reprise.json.verdict !== "PASS" || reprise.json.appels !== 72) throw new Error(`reprise : ${reprise.brut.slice(0, 300)}`);
+  });
+  check("banc-metier : un rejeu qui se trompe une fois → « non départagé », jamais 2 verdicts opposés", () => {
+    const r = jouerBanc(partie("banc-instable", "configurations-vertes.json"), "instable");
+    const b = JSON.parse(readFileSync(join(out, "banc-instable", "bilan.json"), "utf8"));
+    const ab = b.comparaisons.find((c) => c.a === "a" && c.b === "b");
+    const cb = b.configurations.find((c) => c.id === "b");
+    if (r.code !== 0 || ab.verdict !== "non-departage" || cb.etendue !== 0.25 || cb.cas_instables.join() !== "c4") throw new Error(`${ab.verdict}, étendue ${cb.etendue}, ${cb.cas_instables}`);
+  });
+  check("banc-metier : jeu modifié après l'ouverture du passage → BM-11, le rejeu ne reprend pas", () => {
+    const copie = join(out, "banc-jeu-copie");
+    mkdirSync(join(copie, "matiere"), { recursive: true });
+    writeFileSync(join(copie, "jeu.json"), readFileSync(join(jeuVert, "jeu.json")));
+    writeFileSync(join(copie, "matiere", "regles-de-vente.md"), readFileSync(join(jeuVert, "matiere", "regles-de-vente.md")));
+    const args = ["jouer", copie, "--configurations", vertes, "--passage", join(out, "banc-fige"), "--plafond", "80"];
+    if (jouerBanc(args).code !== 0) throw new Error("premier passage attendu vert");
+    appendFileSync(join(copie, "matiere", "regles-de-vente.md"), "\n- Ligne ajoutée après coup.\n");
+    const r = jouerBanc(args);
+    if (r.code !== 2 || r.json.regle !== "BM-11") throw new Error(r.brut.slice(0, 300));
+  });
+}
+
 rmSync(out, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 console.log(`\nSelf-test forge-agents : ${pass} PASS, ${failCount} FAIL`);
 process.exit(failCount === 0 ? 0 : 1);

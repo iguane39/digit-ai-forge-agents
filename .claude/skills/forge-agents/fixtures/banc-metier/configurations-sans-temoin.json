@@ -1,0 +1,8 @@
+{
+ "seuil_ecart": 0.2,
+ "autorisation": { "modeles": ["haiku", "sonnet"], "par": "fixture de recette", "le": "2026-12-28" },
+ "configurations": [
+  { "id": "a", "modele": "sonnet", "contexte": true, "outils": ["Read"] },
+  { "id": "b", "modele": "haiku", "contexte": true, "outils": ["Read"] }
+ ]
+}

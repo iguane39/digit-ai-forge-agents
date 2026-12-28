@@ -1,0 +1,9 @@
+{
+ "seuil_ecart": 0.2,
+ "autorisation": { "modeles": ["haiku", "sonnet"], "par": "fixture de recette", "le": "2026-12-28" },
+ "configurations": [
+  { "id": "a", "modele": "sonnet", "effort": "medium", "contexte": true, "outils": ["Read"], "consigne": "Réponds d'après les règles de vente du dossier." },
+  { "id": "b", "modele": "haiku", "contexte": true, "outils": ["Read"], "consigne": "Réponds d'après les règles de vente du dossier." },
+  { "id": "sans-contexte", "modele": "haiku", "contexte": false, "outils": [], "temoin": true }
+ ]
+}

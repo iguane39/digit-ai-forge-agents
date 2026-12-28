@@ -1,0 +1,11 @@
+{
+ "schema": 1,
+ "id": "recette-sans-source",
+ "role": "conseiller de vente (fixture)",
+ "fige_le": "2026-12-28",
+ "format_reponse": "Termine par une ligne « REPONSE : <nombre> », sans unité.",
+ "cas": [
+  { "id": "c1", "question": "Quel est le délai de rétractation de la boutique, en jours ?", "source": { "fichier": "regles-de-vente.md", "origine": "fixture de recette, ligne « Délai de rétractation »" }, "criteres": ["REGEX:^REPONSE : 14\\s*$"] },
+  { "id": "c2", "question": "Quel est le chiffre d'affaires de la boutique ?", "criteres": ["REGEX:^REPONSE : \\d+\\s*$"] }
+ ]
+}

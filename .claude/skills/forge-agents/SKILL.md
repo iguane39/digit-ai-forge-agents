@@ -2,7 +2,7 @@
 name: forge-agents
 description: Skill méta multi-agents — découpe un workflow en étapes, dérive les agents spécialisés justifiés (outils, arbitre ou parallélisme distincts), produit leurs définitions au format agent.def et les compile en subagents Claude Code ; référentiel d'exigences A0 en amont, recette C2 à oracles exécutés en aval, ledger de run persisté. Exécution : run parallèle sous Claude Code, ou run-sequentiel dégradé assumé dans claude.ai (artefacts et oracles réels, isolation comportementale, limites consignées au ledger). Use when / déclencher dès que l'utilisateur veut agentifier un workflow, créer des agents spécialisés pour un chantier, découper une mission en agents, orchestrer plusieurs agents sur des livrables, ou qu'un skill pair escalade une tâche justifiant plusieurs agents. Ne pas déclencher pour une boucle mono-agent auto-arbitrée (→ la-boucle) ni pour le brief de handoff d'un chantier (→ forge-brief).
 metadata:
-  version: 1.13.0
+  version: 1.14.0
 ---
 
 # forge-agents — skill méta multi-agents
@@ -53,6 +53,7 @@ node scripts/retablir-pseudonymes.mjs --table <table.json> [--fichier <réponse>
 node scripts/self-test.mjs   # fixtures verte/rouges — à rejouer après toute modification
 node scripts/otlp-project.mjs <dossier-projet>/ledger.jsonl --out spans.json  # TF-0106 (1)
 bash scripts/self-test-gate-budget.sh   # gate G0 budget, TF-0106 (2) — isolé, QUEUE_DIR temporaire
+node scripts/banc-metier.mjs jouer <dossier-jeu> --configurations <fichier.json> --passage <dossier> --plafond <appels>  # rejoue un jeu de cas figé sur plusieurs configurations et rend l'écart (TF-3507 du pilot)
 ```
 
 4. Invocation par un skill pair (dont l'escalade la-boucle) :
@@ -61,6 +62,9 @@ bash scripts/self-test-gate-budget.sh   # gate G0 budget, TF-0106 (2) — isolé
    ([references/otlp-genai.md](references/otlp-genai.md)), gate de budget G0
    ([references/gate-budget.md](references/gate-budget.md)), oracle de régression des sorties
    d'agents `scripts/oracle-agent-evals.mjs` (fixtures `fixtures/agent-evals/`).
+6. Banc d'évaluation métier (1.14.0, TF-3507 du pilot) : le même jeu de cas figé rejoué sur plusieurs
+   configurations, un témoin privé de contexte qui doit perdre, l'écart et le coût au bilan ; modèles
+   Claude seuls, sur l'abonnement — [references/banc-metier.md](references/banc-metier.md).
 
 ## Critère « mérite un agent » (porte d'entrée unique)
 
