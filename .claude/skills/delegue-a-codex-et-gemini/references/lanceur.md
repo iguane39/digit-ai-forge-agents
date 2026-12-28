@@ -225,6 +225,7 @@ node trio.mjs phases ouvrir|produire|consolider|isto|clore …   (section « tri
   Depuis trio25, STR-3 rend aussi `abandon`, par motif, qui ne compte jamais comme clôture, et `ni_close_ni_abandonnee`, au-delà de 7 jours, avec la liste des `ouvertes`.
   Ses médianes `duree_arbitrage_mediane_s`, `delai_cloture_median_s` et `delai_correction_median_s` ne lisent que les lignes qui portent ces délais.
   Depuis le lot trio-phases, `phases` compte les lignes `type: "phase"` sous les mêmes filtres (section « trio.mjs phases »).
+  Depuis le lot trio-critique, `phases.critiques` somme les comptes du temps de critique, et les critiques sortent de STR-3 (`journaux.critiques_de_phase`).
   `conception_utilisable` écarte les conceptions des chaînes de phases et les compte dans `ecartees_phases`.
 - **La règle du démenti au bilan et à la clôture (TF-3451, STR-4).** STR-4 rend aussi `retenus_sous_reserve` et `ecartes_par_motif`. Le premier compte les groupes retenus sous
   réserve sur les groupes retenus, le second les écarts par motif, de valeur {dementi, hors_consigne}, sur les lignes qui portent ces comptes. Une ligne d'avant se lit toujours et se compte dans `journaux.arbitrage_avant_reserves`.
@@ -288,14 +289,17 @@ node trio.mjs phases ouvrir|produire|consolider|isto|clore …   (section « tri
 
 ```
 node trio.mjs phases ouvrir --objet porteur|challenge|banc|recette --demande <f> --rubrique <f.json> [--phases a,b,c] [--briefs <dossier>]
-     [--livrable <nom>] [--agent codex|antigravity] [--pseudonymes <table>] [--travail <dossier hors dépôt>] [--sortie <f>]
+     [--livrable <nom>] [--agent codex|antigravity] [--pseudonymes <table>] [--sans-critique] [--travail <dossier hors dépôt>] [--sortie <f>]
 node trio.mjs phases produire   --travail <d> --production-claude <f> [--phase <nom>] [--reprendre] [--delai <s>] [--modele <id>] [--effort <niveau>] [--sortie <f>]
-node trio.mjs phases consolider --travail <d> --consolidee <f> [--jugement <f>] [--sortie <f>]
+node trio.mjs phases critiquer  --travail <d> --critique-claude <f.json> [--reprendre] [--delai <s>] [--modele <id>] [--effort <niveau>] [--sortie <f>]
+node trio.mjs phases consolider --travail <d> --consolidee <f> [--jugement <f>] [--sorts <f.json>] [--sortie <f>]
 node trio.mjs phases isto       --travail <d> --reponse-claude <f.json> [--capture <f>] [--fil <f>] [--reprendre] [--delai <s>] [--modele <id>] [--effort <niveau>] [--sortie <f>]
 node trio.mjs phases clore      --travail <d> [--sortie <f>]
 ```
 
 Le fonctionnement que le porteur a retenu le 28/12/2026 (décision 330 (c)) : les 3 modèles produisent et se consolident à chaque phase, puis ISTO clôt la chaîne.
+Depuis le lot trio-critique (décision 348 (b), même jour), chaque phase de production a un temps de critique croisée entre `produire` et `consolider`.
+Chacun des 3 y relit à charge les productions des 2 autres, sous lettres ; le juge et Claude lisent ces critiques avant de consolider. `ouvrir --sans-critique` retire ce temps pour toute la chaîne.
 La logique vit dans `scripts/phases.mjs` ; `trio.mjs` n'en garde que l'aiguillage. Chaque sous-commande sort en JSON {verdict, geste: "phases", commande, …}.
 Les codes suivent ceux de `trio.mjs` : 0 PASS ou CLAUDE_SEUL, 1 FAIL, 2 REFUS, 3 lanceur absent, 4 PARTIEL.
 
@@ -305,9 +309,13 @@ Les codes suivent ceux de `trio.mjs` : 0 PASS ou CLAUDE_SEUL, 1 FAIL, 2 REFUS, 3
   Les phases d'avant la conception produisent `<phase>.md`. La conception et les suivantes produisent `--livrable`, `livrable.md` par défaut ; isto relit ce fichier.
 - **Ouvrir (règle 5).** La demande d'origine et la rubrique se copient dans `--travail`, puis se scellent dans `phases-etat.json` (chemin, empreinte SHA-256, heure), avant toute production.
   La rubrique suit le gabarit `references/rubrique-conception.json` (`lireRubrique`). La sortie rend `brief` : phase, consigne, dossier des tiers, livrable et commande suivante.
-  `cout` annonce les phases et `demandes_tiers_prevues`, 2 par phase (1 avec `--agent`), et `tiers_prets` lus par `etat` du lanceur.
-  `attente_estimee_s` vaut phases de production × médiane de `concevoir` + médiane de `relire`. Chaque médiane est celle du tiers le plus lent, sur ses gestes PASS ou PARTIEL du journal des gestes.
-  Sans ligne mesurée, `attente` vaut « non mesuré ». Sans tiers prêt, `annonce` dit que la chaîne se jouera par Claude seul.
+  `cout` annonce les phases, `demandes_tiers_prevues` et `tiers_prets` lus par `etat` du lanceur. Avec le temps de critique, une phase de production compte 4 demandes aux tiers :
+  2 productions et 2 critiques. Isto en compte 2. La chaîne par défaut annonce donc 14 demandes, une chaîne à une seule phase de production 6.
+  Avec `--sans-critique`, une phase en compte 2 : 8 demandes et 4. Avec `--agent`, chaque compte est divisé par 2.
+  `attente_estimee_s` vaut phases de production × (médiane de `concevoir` + médiane de `relire`) + médiane de `relire`. Sans critique, la médiane de `relire` ne compte qu'une fois, pour isto.
+  Chaque médiane est celle du tiers le plus lent, sur ses gestes PASS ou PARTIEL du journal des gestes. Les 2 critiques d'une phase partent en parallèle.
+  Sans ligne mesurée, `attente` vaut « non mesuré ». Sans tiers prêt, `annonce` dit que la chaîne se jouera par Claude seul, sans juge ni critique croisée.
+  La sortie porte aussi `critique` : {active: true, demandes_par_phase_de_production, option} ou {active: false, retiree_par: "--sans-critique"}.
   Refus (code 2) : objet absent ou inconnu, demande vide ou qui porte le marqueur `<!-- trio-phases:`, rubrique invalide, `--travail` sous un dépôt git ou non vide.
   Une rubrique, un brief ou un `--livrable` qui nomme un modèle ou un agent est refusé aussi : les 2 premiers partent tels quels au juge, le dernier serait masqué.
 - **La consigne d'une phase (règles 1 et 7).** Elle est la même pour Claude et pour les 2 tiers. La demande d'origine y figure mot pour mot entre `<!-- trio-phases:demande:debut … -->` et `<!-- trio-phases:demande:fin -->`.
@@ -329,6 +337,35 @@ Les codes suivent ceux de `trio.mjs` : 0 PASS ou CLAUDE_SEUL, 1 FAIL, 2 REFUS, 3
   `base` est la lettre la mieux notée ; ex æquo, l'une d'elles. `reprises` liste {lettre, extrait, raison} : un extrait d'au moins 15 caractères retrouvé dans la production présentée de cette lettre.
   `ecartes` liste {lettre, motif, extrait ou element}, motif de 15 caractères au moins. Chaque production autre que la base y figure au moins une fois : rien ne s'efface sans motif.
   Refus (code 2), rien d'écrit : jugement d'une autre présentation, note hors rubrique, base qui n'est pas la mieux notée, extrait introuvable, « jugement sans liste d'écartés », production tue.
+- **Le temps de critique : la préparation (lot trio-critique, règles 13 à 15).** Dans une chaîne avec critique, `produire` n'écrit pas la consigne du juge.
+  Il prépare `<phase>/critique/consigne-claude.md` : les productions qui ne sont pas celle de Claude, sous leurs lettres, lues dans la présentation.
+  Pour chaque tiers qui a produit, il prépare `<phase>/critique/<tiers>/entree` et sa consigne. Le dossier porte `DEMANDE.md`, `BRIEF.md`, `PRECEDENTE-<phase>.<ext>` quand la phase en a une, et `<lettre>/<livrable>` pour chaque production qui n'est pas la sienne.
+  Chaque consigne porte la demande d'origine mot pour mot entre ses marqueurs, le brief de la phase tel quel et la version précédente entre ses marqueurs. Elle ne nomme aucun auteur et aucune autre phase que la sienne et la précédente.
+  Les lettres de chaque tiers, l'empreinte de sa propre production et les sceaux de son dossier vivent dans `cles/<rang>-<phase>-critique.json`, jamais dans une sortie.
+  La sortie rend `critique` {du, etat, consigne, lettres, claude, commande} et `juge` {du: true, consigne: null, motif} : le juge attend le temps de critique.
+- **Critiquer (règles 12 à 16).** `--critique-claude` est exigé, hors du dossier `phases/` : un objet `{ "critiques": [ … ] }`, une liste vide admise.
+  Chaque critique vise une lettre de `critique.lettres`, porte `gravite` (grave, majeur ou mineur), un `extrait` d'au moins 15 caractères retrouvé dans la production visée et un `constat` de 15 caractères au moins.
+  Une critique de Claude hors de ces règles refuse le lancement (code 2), sa lettre comprise : Claude ne critique pas sa propre production. La critique se scelle ensuite (chemin, empreinte, heure).
+  Avant tout lancement, `critiquer` recontrôle la demande, la rubrique, le brief, la présentation et chaque consigne préparée. Il refuse une demande absente ou altérée, un brief altéré, une version précédente altérée ou un nom d'agent.
+  Il refuse aussi un dossier de tiers qui porte sa propre production (« cloisonnement ») ou la critique d'un autre, un fichier qui nomme un auteur (« aveugle ») et tout fichier de plus, de moins ou modifié.
+  Ces refus ne nomment jamais le tiers. Chaque tiers relit ensuite par `trio.mjs relire --agent <tiers> --json`, en lecture seule, dans `<phase>/critique/<tiers>/trio`, les 2 tiers en parallèle.
+  Cette relecture garde la sonde, la copie, la porte des noms, la relance unique et le journal des gestes. Elle pose `AGENT_TIERS_TEMPS=critique`, que le lanceur recopie au journal des gestes (`temps`).
+- **Le lot des critiques (règles 14 et 16).** Une critique rendue dont l'extrait ne se retrouve pas dans la production visée sort du lot, comme une lettre hors de celles du tiers ou une gravité hors échelle.
+  `critiques` compte `emises`, `verifiees`, `rejetees`, `par_motif` (code : lettre, gravite, constat, extrait, marqueur), `noms_masques`, `a_juger` et `par_gravite`.
+  Un nom de modèle qu'un critique écrit de lui-même se masque en « [nom masqué] » ; la phase continue et `noms_masques` le compte.
+  Sous chaque production, les critiques se rangent dans un ordre tiré au hasard, puis se numérotent dans l'ordre des lettres. `<phase>/critique/critiques.json` porte le lot sans auteur ; l'auteur de chaque numéro vit dans la clé de la critique.
+- **Le juge d'une phase critiquée (règle 18).** `critiquer` écrit `<phase>/consigne-juge.md` : la consigne de la version 1.28.0, plus les critiques vérifiées sous la production qu'elles visent, sans auteur.
+  Elle porte ses pièces et ne nomme aucun auteur (`gardeAveugle`) ; sinon elle n'est pas écrite (code 1). Son empreinte scelle la présentation et le lot ensemble : le jugement la recopie dans `presentation`.
+  Le jugement ajoute `critiques` : [{n, fondee, preuve, raison}]. Chaque critique grave ou majeure en a une entrée, et une seule ; une mineure peut en avoir une.
+  `fondee` vaut true ou false. `preuve` est le passage que le juge a relu dans la production visée, retrouvé tel quel. La sortie de `critiquer` rend `juge` {du, agent: "relecteur", consigne, jugement, phrase} et `consolider`.
+- **Consolider une phase critiquée (règles 12, 17 à 19).** `consolider` refuse une phase dont le temps de critique n'est pas joué (« ordre »), une critique de Claude modifiée après son scellé et un lot modifié.
+  Il refuse un jugement sans `critiques`, une critique grave ou majeure sans jugement, une critique jugée à 2 reprises et une preuve introuvable.
+  Un sort est dû pour chaque critique jugée fondée qui vise la base, ou un paragraphe qu'une reprise touche dans la même production. Sans `--sorts`, le refus liste leurs numéros.
+  `--sorts` lit `{ "sorts": [ { "n": 3, "sort": "traitée" }, { "n": 5, "sort": "écartée", "motif": "…" } ] }`, accents admis ou non. Un sort dû absent, ou « écartée » sans motif de 15 caractères, refuse la consolidation.
+  La sortie ajoute `critiques` : les comptes de la ligne, `fondees`, `dus`, `traitees`, `ecartees` et `auteurs` (numéro → membre), révélés avec la clé. Le fichier des sorts se copie sous `<phase>/consolidee/sorts.json`.
+- **L'option `--sans-critique` (règle 20).** Elle se donne à `ouvrir` et se scelle dans `phases-etat.json` (`critique` {active, scelle_le, empreinte}). La chaîne suit alors le parcours et rend les sorties de la version 1.28.0.
+  Seule la sortie d'`ouvrir` ajoute le champ `critique`. `critiquer` y est refusé avec ce motif ; `--sorts` aussi.
+  L'option donnée à une autre commande est refusée, comme une option retournée dans l'état (« option de critique changée en cours de chaîne »). Une chaîne ouverte avant le lot, sans le champ, suit la version 1.28.0.
 - **Consolider (règles 2, 5, 6 et 11).** `--consolidee` est la version consolidée, écrite par Claude depuis la base et les reprises, hors du dossier `phases/`, en texte UTF-8.
   `consolider` refuse une production de Claude modifiée après le scellé, une rubrique changée en cours de chaîne et une présentation modifiée depuis que le juge l'a reçue.
   Il contrôle le jugement, puis révèle la clé (`revelation` : lettre → membre). La version consolidée se copie et se scelle : elle ouvre la phase suivante, même empreinte.
@@ -339,6 +376,9 @@ Les codes suivent ceux de `trio.mjs` : 0 PASS ou CLAUDE_SEUL, 1 FAIL, 2 REFUS, 3
   La ligne d'isto, écrite par `clore`, porte `relecture_close` et `chaine_close` ; base, reprises et écartés y valent null.
   `trio.mjs bilan` les compte sous `phases` (`bilanPhases`) : chaînes, chaînes closes, modes, base par membre, reprises et écartés par membre, tiers absents par cause.
   `confronter.mjs --bilan` les compte à part (`phases`), jamais parmi les lignes ignorées.
+  Dans une chaîne avec critique, la ligne d'une phase de production porte `critiques` : {du: true, emises, verifiees, rejetees, jugees, fondees, sort_du, traitees, ecartees, noms_masques}.
+  S'y ajoutent `par_membre` {emises, verifiees, fondees} et `tiers_absents` [{agent, cause}] du temps de critique, avec la cause `sans_critique` pour un retour sans liste. Une phase de Claude seul porte {du: false, cause: "sans_objet"}.
+  Sans critique, la ligne reste celle de la version 1.28.0. `bilanPhases` somme ces comptes sous `phases.critiques`.
 - **Isto (règles 1 et 8).** Sa consigne est le test du lecteur sur le livrable consolidé. Elle porte la demande d'origine mot pour mot et les 9 qualités du porteur, chacune en question à rejouer.
   Les 9 : « bouclée », « complète », « juste », « exhaustive », « de qualité », « sans oubli », « sans incohérence », « sans manquement », « sans incompréhension » (`QUALITES_ISTO`).
   Une qualité absente refuse le lancement (`gardeQualites`). `--reponse-claude` est exigé : les constats de Claude en JSON, scellés avant les tiers, hors du dossier `phases/`.
@@ -351,17 +391,29 @@ Les codes suivent ceux de `trio.mjs` : 0 PASS ou CLAUDE_SEUL, 1 FAIL, 2 REFUS, 3
 - **Dégradés (règle 9, C-3).** Sans tiers prêt, `produire` rend CLAUDE_SEUL (code 0) : la phase se joue par Claude seul, sans juge, et `consolider` n'attend aucun jugement.
   Un tiers en échec après la relance unique de `trio.mjs` laisse 2 productions, présentées sous A et B : `produire` rend PARTIEL (code 4).
   Quand tous les tiers lancés échouent, la phase se joue par Claude seul, PARTIEL aussi. Isto suit les mêmes règles. La ligne du journal dit le mode et la cause de chaque tiers absent.
+  Au temps de critique : Claude seul, le temps est sans objet, `critiquer` rend CLAUDE_SEUL (code 0) et la ligne le dit. Avec 2 productions, chacun critique celle de l'autre.
+  Un tiers en échec à sa critique après la relance unique laisse les critiques présentes : `critiquer` rend PARTIEL (code 4) et le dit dans `tiers_absents`.
 - **Reprise (règle 10).** Une phase lancée et non présentée exige `--reprendre`. La reprise refuse une production de Claude autre que celle scellée.
   Elle passe `--reprendre` à `trio.mjs` : un tiers fini n'est pas relancé. Une phase consolidée ne se rejoue jamais ; `--phase` ne la désigne pas.
   `isto --reprendre` reprend de même la relecture d'isto, capture et fil compris, inchangés.
+  Un temps de critique lancé et non joué exige `critiquer --reprendre`, qui refuse une critique de Claude autre que celle scellée. Un tiers dont la critique est rendue et intacte n'est pas relancé.
+  Rejoué sur un temps joué, `critiquer --reprendre` redonne la consigne du juge sans rien relancer.
 - **Non jugé.** Que la version consolidée parte vraiment de la base et reprenne les éléments désignés : un extrait masqué ne s'y retrouve pas mot pour mot.
   Aussi : la justesse des notes du juge, et qu'un tiers lise une phase précédente hors de son dossier, ce qui est permis.
   Aussi : qu'un nom de modèle cité par la demande d'origine désigne un auteur ; la demande est commune à toutes les productions.
   Une session qui poserait elle-même `AGENT_TIERS_CHAINE` hors d'une chaîne n'est pas vue : ses conceptions sortiraient de STR-2.
+  Lot trio-critique : qu'une critique déclarée traitée le soit dans la version consolidée, et la justesse des jugements du juge sur les critiques.
+  Aussi : une critique fondée sur un élément repris dont l'extrait tombe hors des paragraphes de la reprise ; elle ne doit pas de sort.
+  Aussi : un nom de modèle qu'une critique cite parce que la demande en parle, masqué comme les autres ; et les captures d'une production HTML, que le dossier d'un critique ne porte pas.
 - **Au bilan STR-2.** `trio.mjs phases` pose `AGENT_TIERS_CHAINE`, l'identifiant de la chaîne, sur chaque demande qu'il lance. Le journal des gestes le recopie (`chaine`).
   `conception_utilisable` écarte ces conceptions, numérateur et dénominateur : une production de phase n'est pas une variante de design. Le bilan les compte dans `ecartees_phases`.
   Le seul `SANS_OBJET` n'écarte rien : une conception de design sans page, hors phases, compte comme avant. Une ligne écrite avant la marque n'en porte pas et compte encore.
+- **Au bilan STR-3 (lot trio-critique).** Une critique est une relecture que `trio.mjs clore` ne clôt jamais : sa phase la clôt en se consolidant.
+  Le journal des gestes la marque `temps: "critique"`, à côté de `chaine`. `bilanStrategies` sort ces lignes de toutes les populations, STR-3 comprise, et les compte dans `journaux.critiques_de_phase`.
+  Sans cette marque, une critique du porteur resterait une relecture ouverte et ferait refuser la demande neuve suivante du porteur, la phase suivante de la chaîne comprise.
+  Une ligne dont la chaîne est mal formée garde sa place dans STR-3. La relecture d'isto, qui porte la chaîne sans le temps, compte toujours.
 - **Recette.** `recette-phases.mjs` joue chaque règle en rouge et en vert, à tiers simulés (`TRIO_LANCEUR_JS`) ; `self-test.mjs` la joue.
+  Les cas du lot trio-phases ouvrent leur chaîne avec `--sans-critique` ; ceux du lot trio-critique jouent la chaîne par défaut, d'objet porteur, sur un journal des gestes tenu comme le vrai.
 
 ## confronter.mjs : regrouper à l'aveugle, arbitrer, clore (TAC-4, C-4)
 
