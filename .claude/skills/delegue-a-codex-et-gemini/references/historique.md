@@ -810,3 +810,84 @@ La règle exigeait une preuve pour écarter, jamais que cette preuve démente le
 Le texte de la règle ne cite aucun cas du banc ni aucune preuve d'écart : la mesure de l'effet se fera sur ce même banc, et un
 texte accordé à ses cas la fausserait. `scripts/recette-confronter.mjs`, `recette-trio.mjs` et `recette-banc.mjs` gagnent 13 cas,
 constatés rouges sur le code de la version 1.26.1.
+
+## Version 1.28.0 : le Trio travaille par phases consolidées, puis par ISTO (D-330 (c), stratégies STR-1 et STR-4)
+
+Le fait date du 24/12/2026 : le porteur a décrit en 4 phrases le fonctionnement qu'il attend du Trio.
+
+- « Chaque LLM repart du postulat de départ fourni par l'utilisateur. »
+- « A chaque étape, le Trio se challenge et avance avec la consolidation du meilleur produit par le Trio. »
+- « Et ceci à chaque phase : Postulat de départ ⇒ Consolidation du Trio ⇒ Cadrage ⇒ Consolidation du Trio ⇒ Conception... »
+- « Puis utilisation de ISTO par le Trio et consolidation pour s'assurer que la boucle est bouclée, complète, juste, exhaustive, de
+  qualité, sans oubli ou incohérence, sans manquement ou incompréhension. »
+
+L'étude 20261224j du pilot a mesuré que le skill ne portait pas ce fonctionnement. Aucune commande n'enchaînait 2 demandes. Aucun
+juge sans contexte ne notait des productions. La demande d'origine ne rejoignait pas chaque phase.
+
+L'étude recommandait une autre voie, la relecture finale armée. Sur ses 3 essais, le fonctionnement décrit n'arrive jamais seul
+premier. Il obtient 44, 31 et 48 points sur 50, contre 48, 45 et 48 pour le fonctionnement d'alors. Il double aussi les demandes
+aux tiers. Le porteur a retenu son fonctionnement tel quel le 28/12/2026, par la réponse « 330c » à la décision D-330.
+
+- **La chaîne.** `trio.mjs phases` enchaîne `postulat`, `cadrage` et `conception`, puis `isto`. `--phases` donne une autre liste :
+  le porteur écrit « Conception... » et laisse la suite ouverte. `isto` clôt toujours la chaîne et ne se retire pas.
+- **Le départ commun.** À chaque phase, Claude et les 2 tiers reçoivent la même consigne. Elle porte la demande d'origine mot pour
+  mot, la version consolidée de la phase d'avant et le brief de la phase. C'est la lecture large de « repart du postulat de
+  départ » : la demande rejoint chaque phase, et pas la seule première.
+- **Le scellé de Claude.** Sa production est scellée avant le lancement des tiers, et n'entre jamais dans leur dossier. L'étude
+  relevait qu'un juge reconnaît sa propre production. Le scellé, le masque des noms et le juge sans contexte répondent à ce risque.
+- **Le juge.** Les productions sont présentées sous A, B, C tirées au hasard. Un agent `relecteur` les note sur une rubrique scellée
+  à l'ouverture. La session le lance, sans rien lui dire du travail. Le script prépare sa consigne et contrôle son jugement ; il ne
+  lance aucun agent Claude.
+- **La consolidation.** Elle part de la production la mieux notée et reprend des autres les éléments que le juge désigne. C'est la
+  lecture large de « la consolidation du meilleur produit par le Trio » : elle couvre aussi une production gardée entière. Chaque
+  reprise porte sa lettre et un extrait retrouvé dans la production d'origine. Chaque production écartée a son motif écrit :
+  l'étude mesurait qu'un tri efface la proposition isolée.
+- **ISTO.** La phase finale est le test du lecteur sur le livrable consolidé, tenu par les 3. Sa consigne porte la demande d'origine
+  et les 9 qualités du porteur, chacune en question à rejouer. Elle réemploie la relecture, la réponse scellée de Claude et
+  l'arbitrage à l'aveugle. `clore` refuse une chaîne sans elle.
+- **Le fil d'ISTO.** Les étapes 4 et 5 d'ISTO, le fil suivi dans les 2 sens, restent dues par une passe à part d'un agent
+  `relecteur`. `--capture` et `--fil` donnent en plus ces pièces aux tiers.
+- **Le coût, dit à l'ouverture.** `ouvrir` annonce les phases, 2 demandes aux tiers par phase, et l'attente estimée depuis les
+  médianes du journal. L'étude calculait 29 minutes d'attente pour 4 confrontations, contre 6 minutes pour 1.
+- **Les dégradés.** Sans tiers prêt, la chaîne se joue par Claude seul, sans juge et sans erreur. Un tiers en échec après la relance
+  laisse 2 productions. Le journal dit le mode et la cause.
+- **Le journal.** Chaque phase écrit une ligne `type: "phase"` au journal d'arbitrage. `trio.mjs bilan` les compte sous `phases` :
+  chaînes, base par membre, reprises, écartés.
+- **L'indicateur des variantes.** Une production de phase n'est pas une variante de design. La chaîne marque ses demandes
+  (`chaine` au journal des gestes) ; `conception_utilisable` les écarte et les compte dans `ecartees_phases`. Sans cette marque,
+  une chaîne de 2 phases faisait passer l'indicateur de 0,5 à 0,17 sur le cas de la recette.
+
+Ce que le fonctionnement ne fait pas : les tiers ne critiquent pas les productions des autres. « Le Trio se challenge » est tenu
+par 3 productions séparées et un juge qui les classe, comme dans les essais de l'étude.
+
+Une relecture demandée sur un écrit existant, des variantes demandées en nombre, l'image, l'audio et le code gardent leur parcours.
+Une demande d'une seule confrontation le garde aussi : la décision dit ce retour possible.
+
+**L'essai réel du 28/12/2026.** Une chaîne d'une phase de production et d'isto s'est jouée avec Codex et Gemini, objet `recette`,
+sur une note d'une page.
+
+- Elle a duré 15 minutes, dont 6 d'attente des tiers ; `ouvrir` en annonçait 8.
+- Le juge a retenu pour base la production de Codex, à égalité de note avec celle de Claude, et 2 reprises.
+- À isto, 9 constats sont sortis, dont 6 des seuls tiers ; 8 sont retenus. Le constat écarté est de Claude : l'arbitre neuf l'a
+  jugé infondé.
+- Une question présente dans 2 productions sur 3 a disparu à la consolidation : la base ne la portait pas, le juge ne l'a pas
+  désignée. Isto l'a retrouvée.
+- La note corrigée applique 7 des 8 constats retenus, dont 5 des seuls tiers ; l'oracle d'écriture la rend PASS.
+- L'essai a montré 2 défauts, corrigés avant la publication. L'arbitre d'isto ne recevait pas la demande d'origine : 2 jugements
+  sur 5 sont sortis « indécidable sur pièces ». Le brief par défaut de la conception citait un cadrage que la chaîne ne jouait pas.
+
+L'effet sur le livrable n'est pas mesuré : un essai ne compare rien, et le banc ne joue pas ce fonctionnement.
+
+**Retraits.** `SKILL.md` a un plafond de 12 000 octets et en pesait 11 989. Le fonctionnement y entre en 7 lignes, et le fichier
+pèse 11 993 octets. Ce qui en sort vit ailleurs.
+
+- Les noms d'indicateurs des 5 stratégies : `trio.mjs bilan` les rend, le contrat les dit.
+- Les largeurs des captures et les livrables ressortis : au contrat.
+- Le quota des tiers et la date des essais du bac à sable : dans cet historique.
+- Le brief commun : la commande ne prend qu'une consigne, et la tactique TAC-2 de la cascade le dit.
+- 3 redites d'une autre ligne du fichier : le verdict d'un oracle de design non joué, le dossier hors dépôt, l'objet exigé du
+  lanceur seul.
+- La ligne de la réunion ne garde que le contexte obligatoire ; `transcription.md` dit le reste.
+
+`scripts/phases.mjs` porte la logique, `trio.mjs` l'aiguillage. `scripts/recette-phases.mjs` joue chaque règle en rouge et en vert,
+à tiers simulés. Chacune de ses gardes, neutralisée seule sur une copie, fait échouer son cas.

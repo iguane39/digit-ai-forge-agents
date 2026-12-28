@@ -13,7 +13,7 @@ description: >
   juger un livrable par oracle (→ quality-oracles), ni pour une API d'OpenAI ou de Gemini dans un
   produit (→ integre-openai-gemini).
 metadata:
-  version: "1.27.0"
+  version: "1.28.0"
 ---
 
 # delegue-a-codex-et-gemini — un second modèle pour relire, concevoir, dessiner et transcrire
@@ -27,11 +27,11 @@ Consigne du porteur du 05/12/2026 : « lorsque je parle du Trio, j'évoque l'uti
 ensemble sur mes demandes ». Intention reformulée, validée par le porteur (D-305 (a) du 20/12/2026) : un livrable meilleur que celui de Claude
 seul. Cinq stratégies la servent ([references/CASCADE.json](references/CASCADE.json)), lues par `trio.mjs bilan --objet porteur [--depuis] [--jusqua] [--version]` :
 
-- **STR-1 meilleur livrable** : des apports que Claude seul n'aurait pas eus (`apport_propre`, `apport_livre`).
-- **STR-2 plus de choix** : conception et image rendent des variantes utilisables (`conception_utilisable`, `variante_tiers_retenue`, `image_aboutie`).
-- **STR-3 coût proportionné** : une demande se clôt, en peu de gestes et dans un délai mesuré (`cloture`, `arbitrables`, `livraison`, `duree_mediane_s`).
-- **STR-4 jugement juste** : Claude n'écarte les constats des tiers que démentis (`ecart_tiers`, `ecart_claude`, `ecarts_sans_preuve`, `graves_remontes`).
-- **STR-5 évolution prouvée** : chaque évolution a un effet mesuré, lu dans les revues (`non_mesure`) et au banc `scripts/banc.mjs` ([détail](references/banc.md)).
+- **STR-1 meilleur livrable** : des apports que Claude seul n'aurait pas eus.
+- **STR-2 plus de choix** : conception et image rendent des variantes utilisables.
+- **STR-3 coût proportionné** : une demande se clôt, en peu de gestes et dans un délai mesuré.
+- **STR-4 jugement juste** : Claude n'écarte les constats des tiers que démentis.
+- **STR-5 évolution prouvée** : chaque évolution a un effet mesuré, lu dans les revues et au banc `scripts/banc.mjs` ([détail](references/banc.md)).
 
 Une évolution du skill nomme la stratégie qu'elle sert (STR-1 à STR-5) ; un challenge du Trio rend aussi ses retraits.
 
@@ -43,6 +43,12 @@ recopie une fois ; `--verifier` sonde pour de vrai. « procédure Codex et Gemin
 
 ## Le Trio : Claude, Gemini et Codex sur une même demande
 
+**Un livrable à produire se joue par phases (D-330 (c), STR-1, STR-4)** : `trio.mjs phases ouvrir`, puis `produire` et `consolider` par phase
+(`postulat`, `cadrage`, `conception`, ou `--phases`), enfin `isto` et `clore`. Chaque phase repart de la demande d'origine et de la version
+consolidée d'avant : Claude produit avant les tiers, un agent `relecteur` neuf note A, B, C, Claude consolide depuis la mieux notée. `isto` est
+le test du lecteur à 3 ; les étapes 4 et 5 d'ISTO restent une passe à part.
+
+Gardent la table : relecture d'un écrit existant, variantes en nombre, image, audio, code, demande d'une seule confrontation.
 Chacun travaille de son côté ; Claude confronte les apports à l'aveugle, puis juge le résultat par l'oracle du domaine.
 
 | La demande porte sur | Part de Claude | Part de Codex et de Gemini |
@@ -55,7 +61,7 @@ Chacun travaille de son côté ; Claude confronte les apports à l'aveugle, puis
 | du code | le code et ses commits | `relire` du diff, en lecture seule ; `--annexe <dépôt> --reponse-claude <f>` donne un commit figé à consulter (code, skill, étude ; jamais une image, une transcription ou une note courte) |
 
 **La voie par défaut d'une demande au Trio est `trio.mjs`** : sonde, copie, agents en parallèle, une relance, reprise (`--reprendre`,
-`--relancer <agent>`), livrables ressortis. Le Trio compte pour 3 concepteurs ; la restitution dit qui fait quoi.
+`--relancer <agent>`). Le Trio compte pour 3 concepteurs ; la restitution dit qui fait quoi.
 
 ```
 node {skilldir}/scripts/trio.mjs relire --objet porteur --entree <dossier> --consigne <f.md> --json --travail <hors dépôt> --reponse-claude <f.json>
@@ -65,7 +71,7 @@ node {skilldir}/scripts/trio.mjs concevoir --objet porteur --entree <dossier> --
 ```
 
 `--objet` est obligatoire : `porteur` pour votre travail, `challenge`, `banc` ou `recette` sinon. Un seul tiers passe aussi par `trio.mjs`
-(`--agent codex|antigravity`), au même parcours ; le bilan signale tout geste hors de ce parcours.
+(`--agent codex|antigravity`) ; le bilan signale tout geste hors de ce parcours.
 
 **Arbitrer à l'aveugle, en 3 temps (STR-3, STR-4).**
 
@@ -81,7 +87,7 @@ node {skilldir}/scripts/trio.mjs concevoir --objet porteur --entree <dossier> --
    `--sans-arbitre "<motif>"` le dit. Après la correction et l'oracle du domaine, `trio.mjs livrer` déclare les groupes appliqués (STR-1).
    Une relecture du porteur se clôt ou s'abandonne à motif fermé (`abandonner`) ; restée ouverte, elle bloque 7 jours les demandes neuves du porteur (STR-3).
 
-En conception, `confronter.mjs --variantes` présente les variantes sous A, B, C (captures à 375 et 1280 px), notées sur la rubrique
+En conception, `confronter.mjs --variantes` présente les variantes sous A, B, C, notées sur la rubrique
 scellée par `concevoir --rubrique` avant le premier agent ([gabarit](references/rubrique-conception.json)) ; `livrer --notes` classe sur ses critères.
 
 ## Avant le premier fichier : compter les livrables
@@ -96,12 +102,12 @@ maquettes. Chaque facteur se cite de la demande, un facteur ambigu se lit au plu
 | Geste | Bac à sable | Usage par Claude |
 |---|---|---|
 | `relire` | lecture seule : Codex `-s read-only`, Antigravity `--mode plan` | recompte chaque grave à la source ; un tiers ne remplace pas l'oracle |
-| `concevoir` | chacun écrit dans son dossier ; le lanceur joint [les règles jugées](references/regles-jugees-concevoir.md) et joue lui-même `render_page.py` et `run-oracles-design.mjs` | juge chaque page par `critique-le-design` ou `studio-de-direction` ; `oracles_design` en FAIL ou non joué rend PARTIEL |
+| `concevoir` | chacun écrit dans son dossier ; le lanceur joint [les règles jugées](references/regles-jugees-concevoir.md) et joue lui-même `render_page.py` et `run-oracles-design.mjs` | juge chaque page par `critique-le-design` ou `studio-de-direction` |
 | `image` | génération native, PNG au nom demandé | regarde le fichier avant de l'employer |
 | `transcrire` | Gemini seul, `transcript.json` par locuteur | lit le `controle`, relit les attributions douteuses |
 
-Tout dossier envoyé est hors de tout dépôt git ; `agent-tiers.mjs` appelé seul exige `--objet`. La consigne d'un relecteur nomme le lecteur et les
-classes de défaut et exige une citation exacte avec fichier et ligne ; il ne voit ni l'analyse, ni les passes précédentes, ni l'auteur. Le brief de `concevoir` est le même pour les 3.
+La consigne d'un relecteur nomme le lecteur et les classes de défaut et exige une citation exacte avec fichier et ligne ; il ne voit ni
+l'analyse, ni les passes précédentes, ni l'auteur.
 
 ## Lire le verdict
 
@@ -122,14 +128,14 @@ classes de défaut et exige une citation exacte avec fichier et ligne ; il ne vo
 
 ## Transcrire une réunion : hors du Trio
 
-Une réunion entière passe par `transcrire-reunion.mjs` (un seul tiers, sans confrontation ; contexte obligatoire, jugé par la porte des noms) :
+Une réunion entière passe par `transcrire-reunion.mjs` (contexte obligatoire) :
 [references/transcription.md](references/transcription.md).
 
 ## Hors du champ et sécurité
 
-- Ni code, commit, restitution, décision ni publication : un agent tiers n'a aucun hook de la Factory ; aucun quota garanti.
+- Ni code, commit, restitution, décision ni publication : un agent tiers n'a aucun hook de la Factory.
 - Le lanceur n'emploie jamais de clé d'API ; seule exception, la transcription après un FAIL mesuré et l'accord du porteur sur la dépense
   (`FORGE_DEPENSE_GO`, D-298 (b), [references/transcription.md](references/transcription.md)).
 - Codex écrit dans son dossier (`workspace-write`), jamais dans `.git`, sans `%TEMP%`. Antigravity : les commandes pour `concevoir` seul, ni pour `image` ni pour
-  `transcrire` ; le confinement de l'écriture par `--sandbox` : non prouvé (2 essais du 15/12/2026, `historique.md`).
+  `transcrire` ; le confinement de l'écriture par `--sandbox` : non prouvé (`historique.md`).
 - Jamais `--dangerously-*`, `danger-full-access` ni contournement de permission ; les recettes le vérifient, sans appel réel.

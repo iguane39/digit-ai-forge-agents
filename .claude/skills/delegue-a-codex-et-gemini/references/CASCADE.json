@@ -1,8 +1,8 @@
 {
   "format": "pilot/cascade-isto@1",
   "projet": "Trio (skill delegue-a-codex-et-gemini)",
-  "version": "1.5.0",
-  "date": "2026-12-24",
+  "version": "1.6.0",
+  "date": "2026-12-28",
   "statut": "validée — intention reformulée validée par le porteur (D-305 (a) du 20/12/2026)",
   "regle": "references/INTENTION.md 3.0.0 du pilot digit-ai-factory (annexe : la cascade de produit)",
   "intention": {
@@ -308,6 +308,38 @@
           "libelle": "scripts/banc.mjs : 6 attelages (Claude seul, Claude en 2 passes, Claude et Codex, Claude et Gemini, le Trio, le Trio avec arbitre neuf) sur 12 documents à défauts plantés ; rappel, faux constats retenus, pièges mordus, régressions après correction et durée, et la règle de décision de l'étude 20261222c du pilot (TF-3310)"
         }
       ]
+    },
+    {
+      "id": "TAC-6",
+      "strategie": "STR-1",
+      "moyen": "Production par phases consolidées, le fonctionnement que le porteur a décrit le 24/12/2026 : à chaque phase (postulat, cadrage, conception par défaut), Claude et les 2 tiers produisent chacun de son côté depuis la demande d'origine et la version consolidée de la phase d'avant ; un juge Claude neuf note les productions à l'aveugle sur une rubrique scellée à l'ouverture ; Claude consolide depuis la mieux notée, chaque reprise et chaque écart motivés ; la phase isto, test du lecteur tenu par les 3 sur les 9 qualités nommées par le porteur, clôt la chaîne.",
+      "alternative_ecartee": "La relecture finale armée, recommandée par l'étude 20261224j du pilot : une seule confrontation en fin de parcours, la demande d'origine jointe. Aux 3 essais de l'étude, le fonctionnement par phases obtient 44, 31 et 48 points sur 50, contre 48, 45 et 48 pour une seule confrontation ; l'étude calcule 29 minutes d'attente pour 4 confrontations, contre 6 minutes pour 1.",
+      "justification": "Le porteur a retenu son fonctionnement tel quel, contre la recommandation de l'étude (réponse « 330c » du 28/12/2026). Son effet sur le livrable n'est pas mesuré : une seule chaîne réelle s'est jouée, en essai, le 28/12/2026, et le banc ne joue pas ce fonctionnement.",
+      "source": "décision D-330 (c) du 28/12/2026, registre des décisions du pilot ; étude 20261224j du pilot ; references/historique.md, section « Version 1.28.0 »",
+      "statut_justification": "sourcée",
+      "exigences": [],
+      "autres_elements": [
+        {
+          "id": "OP-16",
+          "type": "composant",
+          "libelle": "scripts/phases.mjs : état scellé de la chaîne (demande, rubrique, productions, versions consolidées) et gardes de la demande, du cloisonnement, de l'aveugle, du jugement et des 9 qualités"
+        },
+        {
+          "id": "OP-17",
+          "type": "commande_mep",
+          "libelle": "trio.mjs phases ouvrir, produire, consolider, isto, clore"
+        },
+        {
+          "id": "OP-18",
+          "type": "indicateur_exploitation",
+          "libelle": "trio.mjs bilan, bloc phases : chaînes ouvertes et closes, base retenue par membre, reprises et écartés par membre, tiers absents par cause"
+        },
+        {
+          "id": "OP-19",
+          "type": "test",
+          "libelle": "scripts/recette-phases.mjs : chaque règle en rouge et en vert, à tiers simulés"
+        }
+      ]
     }
   ],
   "historique": [
@@ -352,6 +384,13 @@
       "niveau": "T",
       "resume": "Règle du démenti (skill 1.27.0) : un écart porte son motif, démenti par la source ou hors de la consigne, et un constat dont les faits tiennent se retient sous réserve ; STR-4 compte les retenus sous réserve et les écarts par motif, TAC-4 en fait un moyen. Le fait : au second passage du banc, 12 arbitrages ont écarté 23 vrais défauts plantés, sur des preuves qui confirmaient les faits du constat.",
       "decision": "décision du porteur du 24/12/2026 (A8), sujet TF-3451 du registre du pilot"
+    },
+    {
+      "version": "1.6.0",
+      "date": "2026-12-28",
+      "niveau": "T",
+      "resume": "Trio par phases (skill 1.28.0) : la tactique TAC-6 porte le fonctionnement que le porteur a décrit le 24/12/2026, 3 productions et une consolidation à chaque phase, puis la phase isto ; 4 opérations, OP-16 à OP-19. L'étude 20261224j du pilot recommandait la relecture finale armée, gardée en alternative écartée avec ses mesures. L'effet n'est pas mesuré à la livraison.",
+      "decision": "D-330 (c) du 28/12/2026, sujet TF-3511 du registre du pilot"
     }
   ]
 }
