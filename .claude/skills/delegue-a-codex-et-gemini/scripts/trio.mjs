@@ -267,8 +267,11 @@ async function sousGeste() {
       return { lignes, illisibles };
     };
     const g = lire(journalGestes()), a = lire(journalArbitrage());
-    const b = bilanStrategies(g.lignes, a.lignes, { objet: opts["--objet"] || null, depuis: opts["--depuis"] || null, jusqua: opts["--jusqua"] || null, version: opts["--version"] || null });
-    fin("PASS", { ...b, journaux: { ...b.journaux, lignes_illisibles: { gestes: g.illisibles, arbitrage: a.illisibles }, fichiers: { gestes: journalGestes(), arbitrage: journalArbitrage() } } }, 0);
+    const filtres = { objet: opts["--objet"] || null, depuis: opts["--depuis"] || null, jusqua: opts["--jusqua"] || null, version: opts["--version"] || null };
+    const b = bilanStrategies(g.lignes, a.lignes, filtres);
+    // Lot trio-phases : les lignes `type: "phase"` des chaînes de phases (une par phase), comptées à part sous les mêmes filtres (bilanPhases de phases.mjs).
+    const { bilanPhases } = await import("./phases.mjs");
+    fin("PASS", { ...b, phases: bilanPhases(a.lignes, filtres), journaux: { ...b.journaux, lignes_illisibles: { gestes: g.illisibles, arbitrage: a.illisibles }, fichiers: { gestes: journalGestes(), arbitrage: journalArbitrage() } } }, 0);
   }
   if (geste === "livrer") await livrer(opts);
   if (!opts["--travail"]) refus("clore : --travail attendu, le dossier de travail de la demande (celui de trio.mjs relire)");
@@ -466,10 +469,13 @@ async function abandonner() {
 }
 if (geste === "clore" || geste === "bilan" || geste === "livrer") await sousGeste();
 if (geste === "abandonner") await abandonner();
+// Lot trio-phases (décision 330 (c) du porteur, 28/12/2026) : l'enchaînement par phases d'une demande au Trio (ouvrir, produire, consolider, isto, clore) vit dans
+// phases.mjs, qui rejoue ce parcours phase par phase ; trio.mjs n'en garde que l'aiguillage.
+if (geste === "phases") await (await import("./phases.mjs")).principal(reste);
 
 // Contrôle strict des options : une option inconnue, ou à valeur sans valeur, est refusée avant tout geste.
 const o = {};
-if (!GESTES.includes(geste)) refus("geste attendu : relire, concevoir, image, clore, livrer, abandonner ou bilan (transcrire passe par transcrire-reunion.mjs, Gemini seul)");
+if (!GESTES.includes(geste)) refus("geste attendu : relire, concevoir, image, clore, livrer, abandonner, bilan ou phases (transcrire passe par transcrire-reunion.mjs, Gemini seul)");
 for (let i = 0; i < reste.length; i++) {
   const a = reste[i];
   if (DRAPEAUX.includes(a)) { o[a] = true; continue; }

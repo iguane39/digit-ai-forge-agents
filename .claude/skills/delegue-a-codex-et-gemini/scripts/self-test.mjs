@@ -1019,7 +1019,8 @@ check("TF-3184 VERT : SKILL.md et references/transcription.md documentent la cha
 // que SELF_TEST_DELAI_FACTEUR (nombre positif, 2 pour doubler) allonge ; un délai atteint se dit « délai atteint » pour la sous-recette nommée, se compte à part
 // d'un FAIL, et fait sortir le self-test en code 3 (verdict non prononcé) au lieu de 1.
 // TF-3310 (campagne trio25, levier L1 de l'étude 20261222c du pilot, STR-5) : la recette du banc de mesure du Trio (banc.mjs) s'y ajoute.
-const SOUS_RECETTES = [["recette-verdicts.mjs"], ["recette-lancement.mjs"], ["recette-chaine-audio.mjs"], ["recette-trio.mjs"], ["recette-confronter.mjs"], ["recette-integration.mjs", "--exiger", "tout"], ["recette-banc.mjs"]];
+// Lot trio-phases (décision 330 (c) du porteur, 28/12/2026) : la recette de l'enchaînement par phases (trio.mjs phases, phases.mjs) s'y ajoute.
+const SOUS_RECETTES = [["recette-verdicts.mjs"], ["recette-lancement.mjs"], ["recette-chaine-audio.mjs"], ["recette-trio.mjs"], ["recette-confronter.mjs"], ["recette-integration.mjs", "--exiger", "tout"], ["recette-banc.mjs"], ["recette-phases.mjs"]];
 const FICHIER_DELAIS = join(dirname(dirname(SCRIPT)), "references", "delais-sous-recettes.json");
 const lireDelais = () => { try { return JSON.parse(readFileSync(FICHIER_DELAIS, "utf8")); } catch (e) { throw new Error(`référentiel des délais absent ou illisible (${FICHIER_DELAIS}) : ${e.code || e.message}`); } };
 const facteurDelai = () => { const f = Number(process.env.SELF_TEST_DELAI_FACTEUR); return Number.isFinite(f) && f > 0 ? f : 1; };

@@ -19,6 +19,7 @@
     "recette-trio.mjs": { "mesure_s": 77, "provenance": "mesurée le 23/12/2026 dans self-test --exiger tout (107 PASS, 0 FAIL) ; délai gardé sur la mesure la plus longue, 111 s le 18/12/2026 (3 fois 111 s, arrondi à la minute)", "delai_s": 360 },
     "recette-confronter.mjs": { "mesure_s": 17, "provenance": "mesurée le 23/12/2026 dans self-test --exiger tout (50 PASS, 0 FAIL)", "delai_s": 300 },
     "recette-integration.mjs": { "mesure_s": 117, "provenance": "mesurée le 23/12/2026 dans self-test --exiger tout (intégration : 49 PASS, 0 attendu(s) après fusion, 0 FAIL)", "delai_s": 360 },
-    "recette-banc.mjs": { "mesure_s": 47, "provenance": "mesurée le 23/12/2026 dans self-test --exiger tout (25 PASS, 0 FAIL)", "delai_s": 300 }
+    "recette-banc.mjs": { "mesure_s": 47, "provenance": "mesurée le 23/12/2026 dans self-test --exiger tout (25 PASS, 0 FAIL)", "delai_s": 300 },
+    "recette-phases.mjs": { "mesure_s": 35, "provenance": "mesurée le 28/12/2026 seule, hors self-test, sur la branche trio-phases de forge-agents (26 PASS, 0 FAIL ; 29 s puis 35 s sur 2 passages, la plus longue reportée) ; délai au plancher de 300 s", "delai_s": 300 }
   }
 }

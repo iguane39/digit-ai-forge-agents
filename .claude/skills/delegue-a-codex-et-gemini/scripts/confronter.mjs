@@ -585,7 +585,8 @@ export const VERDICTS_LIVRAISON = ["PASS", "PARTIEL", "FAIL", "NON_JOUE"];
 export const MOTIFS_ABANDON = ["livrable_abandonne", "demande_doublon", "retours_inexploitables", "delai_depasse", "autre"];
 export const JOURS_OUVERTE = 7;
 export const fichierDemandes = () => join(dossierUtilisateur(), "agents-tiers-demandes.jsonl");
-const versionSkill = () => {
+// Lot trio-phases : exportée pour la ligne `type: "phase"` que phases.mjs écrit au même journal.
+export const versionSkill = () => {
   try {
     const t = readFileSync(join(dirname(dirname(ICI)), "SKILL.md"), "utf8");
     const entete = /^---\r?\n([\s\S]*?)\r?\n---/.exec(t.charCodeAt(0) === 0xfeff ? t.slice(1) : t);
@@ -998,11 +999,13 @@ export function ajouterAuJournalArbitrage(ligne) {
 /** Le bilan d'un journal d'arbitrage, par geste puis par membre ; une ligne illisible se compte, elle ne s'agrège pas. */
 export function bilanArbitrage(lignes) {
   const parGeste = {};
-  let ignorees = 0, livraisons = 0, abandons = 0;
+  let ignorees = 0, livraisons = 0, abandons = 0, phases = 0;
   for (const l of lignes) {
     // Lot 2a (changement 4) : une ligne de livraison n'est pas une clôture ; elle se compte à part, jamais parmi les lignes ignorées. trio25 (C5) : une ligne d'abandon de même.
     if (l && typeof l === "object" && l.type === "livraison") { livraisons++; continue; }
     if (l && typeof l === "object" && l.type === "abandon") { abandons++; continue; }
+    // Lot trio-phases : une ligne de phase (`type: "phase"`, écrite par trio.mjs phases) de même ; trio.mjs bilan les détaille (bilanPhases de phases.mjs).
+    if (l && typeof l === "object" && l.type === "phase") { phases++; continue; }
     if (!l || typeof l !== "object" || !GESTES_JOURNAL.includes(l.geste) || !l.par_membre || typeof l.par_membre !== "object") { ignorees++; continue; }
     const b = parGeste[l.geste] || (parGeste[l.geste] = { demandes: 0, groupes: 0, retenus: 0, ecartes: 0, graves_ecartes: 0, retenus_par_gravite: compteGraviteVide(), annexe: { groupes: 0, retenus: 0 }, par_membre: {} });
     const nombre = (x) => (Number.isFinite(x) ? x : 0);
@@ -1016,7 +1019,7 @@ export function bilanArbitrage(lignes) {
     }
   }
   for (const b of Object.values(parGeste)) for (const m of Object.values(b.par_membre)) m.part_retenue = m.vus ? Math.round((100 * m.retenus) / m.vus) / 100 : null;
-  return { lignes: lignes.length - ignorees - livraisons - abandons, ignorees, livraisons, abandons, par_geste: parGeste };
+  return { lignes: lignes.length - ignorees - livraisons - abandons - phases, ignorees, livraisons, abandons, phases, par_geste: parGeste };
 }
 
 /**
