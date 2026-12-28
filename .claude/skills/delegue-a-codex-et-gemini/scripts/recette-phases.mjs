@@ -12,7 +12,7 @@ import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { extraireBloc, gardeAveugle, gardeDemande, gardeQualites, gardePrecedente, extraitRetrouve, lireBlocJson, jugerJugement, consigneIsto, bloc, QUALITES_ISTO, bilanPhases } from "./phases.mjs";
+import { extraireBloc, gardeAveugle, gardeDemande, gardeQualites, gardePrecedente, extraitRetrouve, lireBlocJson, jugerJugement, consigneIsto, bloc, QUALITES_ISTO, bilanPhases, BRIEFS_DEFAUT } from "./phases.mjs";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
 const TRIO = join(ICI, "trio.mjs");
@@ -412,6 +412,35 @@ check("Règle 4 VERT : une chaîne rangée sous un dossier qui porte un nom d'ag
   const juge = readFileSync(r.j.juge.consigne, "utf8");
   ok(juge.includes(r.j.presentation.dossier) && /Trop longue ou non textuelle/.test(juge) && /claude-session/.test(juge), "la production longue se lit par son chemin, sous le dossier de la chaîne");
   ok(gardeAveugle(juge, "la consigne du juge", [r.j.presentation.dossier]) === null && gardeAveugle(juge) !== null, "le chemin commun ne compte pas comme un nom d'auteur ; sans lui, la garde le relève");
+});
+
+// ---- suite 2 du lot : l'essai réel du 28/12/2026 --------------------------------------------------------------------------------------------------------------------------
+check("Suite 2, défaut 1 ROUGE→VERT : l'arbitre neuf d'isto reçoit DEMANDE.md et la capture parmi ses sources, avec leur chemin, et lit que le livrable se juge contre la demande ; un avis dont la preuve cite DEMANDE.md passe la clôture, contrôlée par le vrai lanceur, et une citation fausse de DEMANDE.md y est refusée", () => {
+  const c = chaine("arbitre", { args: ["--phases", "conception"] });
+  jouerPhase(c, "conception");
+  const i = phases(c, ["isto", "--reponse-claude", reponseIsto(c), "--capture", CAPTURE]);
+  ok(i.code === 0 && i.j.arbitrer && i.j.arbitrer.arbitre && i.j.arbitrer.arbitre.du === true, `isto : ${i.code} ${JSON.stringify(i.j).slice(0, 300)}`);
+  const entree = etatDe(c).phases[1].entree.chemin, trioIsto = i.j.trio.travail, consigne = readFileSync(join(trioIsto, "consigne-arbitre.md"), "utf8"), sources = consigne.split("## Les sources à relire")[1] || "";
+  ok(sources.includes(`\`DEMANDE.md\` : ${join(entree, "DEMANDE.md")}`) && sources.includes(`\`CAPTURE-ISTO.md\` : ${join(entree, "CAPTURE-ISTO.md")}`) && sources.includes(join(entree, "livrable.md")), `sources de l'arbitre : ${sources.slice(0, 500)}`);
+  ok(/Le livrable se juge contre la demande d'origine, `DEMANDE\.md`/.test(sources), "la consigne de l'arbitre ne dit pas que le livrable se juge contre la demande d'origine");
+  const conf = JSON.parse(readFileSync(join(trioIsto, "confrontation.json"), "utf8")), empreinte = createHash("sha256").update(readFileSync(join(trioIsto, "confrontation.json"))).digest("hex").slice(0, 16);
+  const dus = conf.constats.filter((g) => ["grave", "majeur"].includes(g.gravite)).map((g) => g.n);
+  writeFileSync(join(trioIsto, "arbitrage.json"), JSON.stringify({ geste: "relire", groupes: conf.constats.map((g) => ({ n: g.n, decision: "retenu", preuve: "livrable.md relu à la ligne citée : le défaut y est" })) }));
+  const avis = (extrait) => writeFileSync(join(trioIsto, "avis-arbitre.md"), `Arbitre neuf, lecture seule.\n\n\`\`\`json\n${JSON.stringify({ confrontation: empreinte, groupes: dus.map((n) => ({ n, jugement: "fondé", preuve: { fichier: "DEMANDE.md", ligne: 1, extrait }, raison: "la demande exige ce que le livrable omet" })) })}\n\`\`\`\n`);
+  const vraiLanceur = { TRIO_LANCEUR_JS: "" };
+  avis("un passage que la demande ne porte nulle part");
+  const faux = lancer(["clore", "--travail", trioIsto], { ...c.env, ...vraiLanceur });
+  ok(faux.code === 2 && faux.j.verdict === "REFUS", `une citation fausse de DEMANDE.md doit être refusée par le contrôle des extraits : ${faux.code} ${JSON.stringify(faux.j).slice(0, 300)}`);
+  avis("Écris une note de décision d'une page pour le comité");
+  const bon = lancer(["clore", "--travail", trioIsto], { ...c.env, ...vraiLanceur });
+  ok(bon.code === 0 && bon.j.verdict === "PASS" && bon.j.ligne && bon.j.ligne.arbitre && bon.j.ligne.arbitre.avis === true, `un avis qui cite DEMANDE.md doit passer la clôture : ${bon.code} ${JSON.stringify(bon.j).slice(0, 300)}`);
+  const sansFichier = lancer(["relire", "--objet", "recette", "--entree", entree, "--consigne", etatDe(c).phases[1].consigne.chemin, "--json", "--demande-arbitre", "ABSENT.md", "--travail", join(T, "relire-demande-absente")], c.env);
+  ok(sansFichier.code === 2 && /--demande-arbitre/.test(sansFichier.j.message || ""), `trio.mjs relire doit refuser une demande absente de --entree : ${sansFichier.code} ${sansFichier.j.message}`);
+});
+check("Suite 2, défaut 2 ROUGE→VERT : aucun brief par défaut ne nomme une autre phase ; une chaîne réduite à la conception ne cite ni cadrage ni postulat dans la consigne de ses 3 membres", () => {
+  for (const [nom, texte] of Object.entries(BRIEFS_DEFAUT)) ok(!/postulat|cadrage|conception/i.test(texte), `le brief de ${nom} nomme une phase : ${texte}`);
+  const c = chaine("brief", { args: ["--phases", "conception"] }), consigne = readFileSync(c.ouvrir.j.brief.consigne, "utf8");
+  ok(c.ouvrir.code === 0 && !/cadrage|postulat/i.test(consigne) && /phase précédente/.test(consigne), `consigne de la conception seule : ${consigne.split("## Ce que cette phase demande")[1]}`);
 });
 
 // ---- les dégradés, cas verts --------------------------------------------------------------------------------------------------------------------------------------------

@@ -164,7 +164,7 @@ Le dossier jetable reste la règle ; l'annexe s'y ajoute, à consulter et non à
 node trio.mjs relire|concevoir|image --objet porteur|challenge|banc|recette --entree <dossier> (--consigne <f>|--prompt <t> --nom <x.png>) [--json] [--livrables a,b]
      [--pseudonymes <table>] [--correspondance <table>] [--delai <s>] [--modele <id>] [--effort <niveau>]
      [--reponse-claude <fichier>] [--annexe <dépôt git> [--commit <sha>] [--exclure <motif>]…] [--secrets-acceptes <f.json>]
-     [--angles <fichier>]   (relire seulement)
+     [--angles <fichier>] [--demande-arbitre <fichier> [--source-arbitre <fichier>]…]   (relire seulement)
      [--travail <dossier hors dépôt>] [--garder] [--reprendre | --relancer codex|antigravity] [--agent codex|antigravity] [--sortie <f>]
 node trio.mjs clore --travail <dossier> [--arbitrage <f>] [--avis <f>] [--sans-arbitre <motif>] [--sortie <f>]
 node trio.mjs abandonner (--travail <dossier> | --demande <id>) --motif <code> [--note "<texte>"] [--sortie <f>]
@@ -345,6 +345,7 @@ Les codes suivent ceux de `trio.mjs` : 0 PASS ou CLAUDE_SEUL, 1 FAIL, 2 REFUS, 3
   `--capture` et `--fil`, quand la session les donne, rejoignent le dossier des tiers sous `CAPTURE-ISTO.md` et `FIL-ISTO.md`. La consigne les fait lire après l'essai de l'usage.
   Le lancement réemploie `trio.mjs relire --json --reponse-claude` dans `<isto>/trio` : la sortie relaie `arbitrer` (tableau, détail, arbitre neuf) et `cloture`.
   L'arbitrage suit le parcours d'une relecture du Trio, jusqu'à `trio.mjs clore --travail <isto>/trio`.
+  `phases isto` passe `--demande-arbitre DEMANDE.md`, et `--source-arbitre` pour la capture et le fil quand la session les donne. L'arbitre neuf relit donc la demande d'origine, et sa preuve peut la citer.
 - **Clore (règle 8).** `clore` refuse une chaîne dont une phase de production n'est pas consolidée, dont isto n'est pas jouée, ou dont la relecture d'isto n'est pas close.
   Il écrit la ligne d'isto au journal et ferme la chaîne. Rejoué, il rend `deja_close`. Sa sortie donne la commande `trio.mjs livrer` de la relecture d'isto.
 - **Dégradés (règle 9, C-3).** Sans tiers prêt, `produire` rend CLAUDE_SEUL (code 0) : la phase se joue par Claude seul, sans juge, et `consolider` n'attend aucun jugement.
@@ -367,6 +368,7 @@ Les codes suivent ceux de `trio.mjs` : 0 PASS ou CLAUDE_SEUL, 1 FAIL, 2 REFUS, 3
 ```
 node confronter.mjs --claude <c.json> [--codex <x.json>] [--antigravity <g.json>] --dossier <d> [--correspondance <table>]
      [--etat <trio-etat.json>] [--annexe <dépôt git> --commit <sha> [--exclure <motif>]…] [--sortie <f>] [--md <f>] [--details <f.md>] [--consigne-arbitre <f.md>]
+     [--demande-arbitre <f>] [--source-arbitre <f>]…   (avec --consigne-arbitre)
 node confronter.mjs --variantes --claude <dossier> --codex <dossier> --antigravity <dossier> --sortie <dossier> --etat <trio-etat.json> [--revelation <f>]
 node confronter.mjs --clore <arbitrage.json> --confrontation <f.json> [--demande <id>] [--objet <objet>] [--lance-le <ISO>] [--retour-le <ISO>]
      [--avis <f> --dossier <entrée> [--correspondance <table>] [--annexe <dépôt git> --commit <sha>]] [--sans-arbitre <motif>]
@@ -424,6 +426,8 @@ node confronter.mjs --bilan
   `--consigne-arbitre <f.md>` écrit, après la confrontation, une consigne prête à donner telle quelle à un agent de lecture seule, sans le fil de la session.
   Elle porte les groupes graves et majeurs au tableau, sous leurs lettres, avec titres, lieux, extraits, preuves et propositions masqués comme le détail.
   Elle porte aussi les chemins des sources à relire, l'empreinte de la confrontation et le format de l'avis ; jamais la correspondance des lettres ni un arbitrage.
+  Les sources à relire sont les fichiers que les constats citent. `--demande-arbitre <f>` et `--source-arbitre <f>` (répétable), des fichiers du `--dossier`, s'y ajoutent même quand aucun constat ne les cite.
+  Avec `--demande-arbitre`, la consigne dit que le livrable se juge contre la demande d'origine. Hors de `--consigne-arbitre`, hors du `--dossier` ou par « .. », elles sont refusées (code 2).
   `trio.mjs relire` l'écrit dans `<travail>/consigne-arbitre.md` et rend `arbitrer.arbitre` {du, groupes, consigne, avis, agent, phrase}, ou {du: false, motif}.
   La session lance un agent `relecteur` sur `phrase`, puis enregistre sa réponse telle quelle dans `avis`, `<travail>/avis-arbitre.md`.
 - **L'avis.** Un objet JSON, ou le message de l'arbitre tel quel, en-tête de provenance compris, qui porte un seul bloc json. `lireAvisArbitre` de `confronter.mjs` le lit.

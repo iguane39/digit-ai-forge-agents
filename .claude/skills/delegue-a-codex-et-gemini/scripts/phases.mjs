@@ -61,8 +61,9 @@ const TEXTE_MAX_JUGE = 200 * 1024;   // une production plus longue ne s'écrit p
 /** Les briefs des 3 phases par défaut ; une autre phase, ou un brief remplacé, vient de `ouvrir --briefs <dossier>` (<phase>.md). */
 export const BRIEFS_DEFAUT = {
   postulat: "Dis ta lecture de la demande d'origine, sans produire encore le livrable : l'usage visé (qui lira ou emploiera le livrable, pour en faire quoi) ; le critère de succès (à quoi le demandeur verra que c'est réussi) ; la forme attendue (type de livrable, longueur, ton, format) ; les questions que le demandeur poserait en le lisant. Chaque point s'appuie sur les mots de la demande ; ce qu'elle ne dit pas se marque comme une hypothèse.",
-  cadrage: "Propose le cadre du livrable : son périmètre (ce qu'il couvre et ce qu'il ne couvre pas), son plan (ses parties, dans l'ordre), les choix de méthode (sources, mesures, façon d'établir chaque partie) et ce qui est écarté, chaque fois avec sa raison. Le cadre sert la version consolidée du postulat et la demande d'origine : rien n'y entre que la demande n'appelle.",
-  conception: "Produis le livrable complet, selon la version consolidée du cadrage et la demande d'origine. Il est autoportant : un lecteur qui n'a vu ni la demande ni les phases précédentes s'en sert tel quel.",
+  // Suite 2 du lot : un brief par défaut ne nomme aucune autre phase, la chaîne ne les jouant pas toujours toutes (le 28/12/2026, une chaîne `--phases conception` citait un cadrage absent).
+  cadrage: "Propose le cadre du livrable : son périmètre (ce qu'il couvre et ce qu'il ne couvre pas), son plan (ses parties, dans l'ordre), les choix de méthode (sources, mesures, façon d'établir chaque partie) et ce qui est écarté, chaque fois avec sa raison. Le cadre sert la demande d'origine et, quand cette consigne en porte une, la version consolidée de la phase précédente : rien n'y entre que la demande n'appelle.",
+  conception: "Produis le livrable complet, selon la demande d'origine et, quand cette consigne en porte une, la version consolidée de la phase précédente. Il est autoportant : un lecteur qui n'a vu ni la demande ni les phases précédentes s'en sert tel quel.",
 };
 /** Les 9 qualités que le porteur nomme pour la phase isto, mot pour mot (24/12/2026), chacune en question à rejouer. */
 export const QUALITES_ISTO = ["bouclée", "complète", "juste", "exhaustive", "de qualité", "sans oubli", "sans incohérence", "sans manquement", "sans incompréhension"];
@@ -713,7 +714,9 @@ function isto(args) {
   if (!p.claude) p.claude = { chemin: reponse, empreinte: empreinteR, scelle_le: maintenant() };
   p.etat = "lancee"; p.lancee_le = p.lancee_le || maintenant(); sauver();
   const trio = join(p.dossier, "trio"), repris = reprendre && existsSync(join(trio, "trio-etat.json"));
-  const r = lancerTrio(["relire", "--objet", etat.objet, "--entree", p.entree.chemin, "--consigne", p.consigne.chemin, "--json", "--reponse-claude", reponse, "--travail", trio,
+  // Suite 2 du lot : l'arbitre neuf d'isto relit la demande d'origine, et la capture et le fil quand la session les a donnés, même quand aucun constat ne les cite.
+  const sourcesArbitre = ["--demande-arbitre", "DEMANDE.md", ...Object.keys(p.ajouts).sort().flatMap((nom) => ["--source-arbitre", nom])];
+  const r = lancerTrio(["relire", "--objet", etat.objet, "--entree", p.entree.chemin, "--consigne", p.consigne.chemin, "--json", "--reponse-claude", reponse, "--travail", trio, ...sourcesArbitre,
     ...(etat.agent ? ["--agent", etat.agent] : []), ...(etat.pseudonymes ? ["--pseudonymes", etat.pseudonymes] : []), ...relais(o), ...(repris ? ["--reprendre"] : [])], etat.chaine);
   const j = r.j;
   if (!j || typeof j.verdict !== "string") fin("FAIL", { travail, phase: p.nom, message: `trio.mjs relire n'a pas rendu de sortie lisible (code ${r.code}${r.erreur ? `, ${r.erreur}` : ""}) : phases isto --reprendre la reprend` }, 1);

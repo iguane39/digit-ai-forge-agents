@@ -170,9 +170,10 @@ const SANS_RETOUR = ["ABSENT", "NON_VERIFIE", "NON_DEMANDE"];
 const NOMS = { codex: "Codex", antigravity: "Gemini (par Antigravity)" };
 const GESTES = ["relire", "concevoir", "image"];
 const A_VALEUR = ["--entree", "--consigne", "--prompt", "--nom", "--livrables", "--pseudonymes", "--correspondance", "--travail", "--sortie", "--delai", "--modele", "--effort", "--relancer",
-  "--annexe", "--commit", "--exclure", "--reponse-claude", "--secrets-acceptes", "--objet", "--variantes", "--livrables-claude", "--agent", "--angles", "--rubrique"];
-// TF-3253 : --exclure se répète, un motif par occurrence, tous relayés au lanceur.
-const REPETABLES = ["--exclure"];
+  "--annexe", "--commit", "--exclure", "--reponse-claude", "--secrets-acceptes", "--objet", "--variantes", "--livrables-claude", "--agent", "--angles", "--rubrique",
+  "--demande-arbitre", "--source-arbitre"];
+// TF-3253 : --exclure se répète, un motif par occurrence, tous relayés au lanceur. Lot trio-phases (suite 2) : --source-arbitre aussi, une source par occurrence.
+const REPETABLES = ["--exclure", "--source-arbitre"];
 const DRAPEAUX = ["--json", "--garder", "--reprendre"];
 // Les options admises par tous les gestes ; au-delà, chaque geste n'admet que les siennes (PERMISES), les autres sont refusées (code 2).
 const COMMUNES = ["--entree", "--travail", "--garder", "--reprendre", "--relancer", "--sortie", "--delai", "--modele", "--effort", "--objet", "--agent"];
@@ -181,7 +182,7 @@ const FRAICHEUR_SUCCES_MS = 24 * 3600 * 1000;
 const CONFRONTER = join(dirname(fileURLToPath(import.meta.url)), "confronter.mjs");
 const TRIO_JS = fileURLToPath(import.meta.url);
 const PERMISES = {
-  relire: ["--consigne", "--json", "--pseudonymes", "--correspondance", "--annexe", "--commit", "--exclure", "--reponse-claude", "--secrets-acceptes", "--angles"],
+  relire: ["--consigne", "--json", "--pseudonymes", "--correspondance", "--annexe", "--commit", "--exclure", "--reponse-claude", "--secrets-acceptes", "--angles", "--demande-arbitre", "--source-arbitre"],
   // Lot 2a du challenge ISTO (STR-2, changement 11) : --variantes <N> (N variantes de chaque livrable, relayé au lanceur) et --livrables-claude <dossier> (le compte de Claude).
   concevoir: ["--consigne", "--json", "--livrables", "--pseudonymes", "--secrets-acceptes", "--variantes", "--livrables-claude", "--rubrique"],
   image: ["--prompt", "--nom", "--secrets-acceptes"],
@@ -539,6 +540,10 @@ if (o["--reponse-claude"] && !statSync(o["--reponse-claude"]).isFile()) refus(`-
 if (!o["--entree"] && geste !== "image") refus("--entree attendu : le dossier à confier aux agents (document à relire, brief)");
 const entree = o["--entree"] ? resolve(o["--entree"]) : null;
 if (entree && (!existsSync(entree) || !statSync(entree).isDirectory())) refus(`--entree : dossier absent (${entree})`);
+// Lot trio-phases (suite 2) : les sources que la consigne de l'arbitre neuf joint à celles que les constats citent (la demande d'origine, la capture et le fil d'une phase isto) :
+// des fichiers de --entree, par un chemin relatif, que la confrontation enchaînée relaie à confronter.mjs --consigne-arbitre. Elles ne font pas partie de la demande.
+for (const f of [...(o["--demande-arbitre"] ? [o["--demande-arbitre"]] : []), ...(o["--source-arbitre"] || [])])
+  if (/^([A-Za-z]:|[\\/])/.test(f) || f.split(/[\\/]/).includes("..") || !entree || !existsSync(join(entree, f))) refus(`${f === o["--demande-arbitre"] ? "--demande-arbitre" : "--source-arbitre"} : « ${f} » n'est pas un fichier de --entree, par un chemin relatif sans « .. » : l'arbitre neuf relit ses sources dans l'entrée de la demande`);
 if (o["--relancer"] && !AGENTS.includes(o["--relancer"])) refus("--relancer attend codex ou antigravity : l'agent fini à relancer");
 if (o["--relancer"] && !CIBLES.includes(o["--relancer"])) refus(`--relancer ${o["--relancer"]} : la demande ne vise que ${CIBLES.join(", ")} (--agent)`);
 // V8 : --relancer reprend l'état comme --reprendre, et relance en plus l'agent qu'il nomme.
@@ -1097,7 +1102,9 @@ const optionsConfronter = [["--claude", sceauClaude ? sceauClaude.chemin : null]
   ["--dossier", entree], ...(o["--correspondance"] ? [["--correspondance", resolve(o["--correspondance"])]] : []),
   // R2 : les motifs --exclure du lancement, relayés tels quels : la confrontation écarte des « vérifiés » un extrait de Claude sur un fichier que les tiers n'ont pas reçu.
   ...(annexe ? [["--annexe", annexe.depot], ["--commit", annexe.commit, false], ...annexe.exclure.map((m) => ["--exclure", m])] : []), ...(sceauClaude ? [["--etat", fichierEtat]] : []),
-  ["--md", tableauArbitrage], ["--details", detailsArbitrage], ["--sortie", sortieConfrontation], ["--consigne-arbitre", consigneArbitre]];
+  ["--md", tableauArbitrage], ["--details", detailsArbitrage], ["--sortie", sortieConfrontation], ["--consigne-arbitre", consigneArbitre],
+  // Lot trio-phases (suite 2) : les sources jointes à la consigne de l'arbitre neuf, relayées telles quelles.
+  ...(o["--demande-arbitre"] ? [["--demande-arbitre", o["--demande-arbitre"]]] : []), ...(o["--source-arbitre"] || []).map((f) => ["--source-arbitre", f])];
 const commandeConfronter = [`node ${entreGuillemets(CONFRONTER)}`, ...optionsConfronter.map(([k, v, guillemets = true]) => `${k} ${v === null ? "<reponse-claude.json>" : guillemets ? entreGuillemets(v) : v}`)].join(" ");
 // T3 : en conception, la commande qui présente les variantes sous A, B, C : les dossiers de livrables des tiers qui en ont rendu, la sortie sous le dossier de travail.
 const livrablesDesTiers = rendus.filter((a) => (etat.taches[a] && etat.taches[a].livrables || []).length && existsSync(join(travail, "livrables", a)));

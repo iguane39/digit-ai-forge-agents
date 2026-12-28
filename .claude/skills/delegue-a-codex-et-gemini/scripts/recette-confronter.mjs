@@ -872,7 +872,23 @@ check("TF-3314 C12 ROUGE→VERT : --consigne-arbitre écrit la consigne de l'arb
   const CLm = ecrire(lotA, "claude-mineurs.json", { propositions: [{ titre: "Le titre du document est trop court", gravite: "mineur", fichier: "doc.md", ligne: 1, extrait: "# Document" }] });
   const CONSIGNE_m = join(lotA, "consigne-mineurs.md");
   const sansDu = lancer(CONFRONTER, ["--claude", CLm, "--dossier", E, "--sortie", join(lotA, "confrontation-mineurs.json"), "--consigne-arbitre", CONSIGNE_m]);
-  ok(sansDu.code === 0 && sansDu.j.arbitre && sansDu.j.arbitre.du === false && existsSync(CONSIGNE_m) && /aucun constat grave ni majeur/i.test(readFileSync(CONSIGNE_m, "utf8")), `sans grave ni majeur : exit ${sansDu.code} ${JSON.stringify(sansDu.j.arbitre)}`);
+  ok(!/demande d'origine/.test(consA), "une relecture ordinaire, sans --demande-arbitre, ne parle pas de demande d'origine");
+  ok(sansDu.code === 0 && sansDu.j.arbitre && sansDu.j.arbitre.du === false && existsSync(CONSIGNE_m) && /aucun constat grave ni majeur/i.test(readFileSync(CONSIGNE_m, "utf8")), `sans grave ni majeur: exit ${sansDu.code} ${JSON.stringify(sansDu.j.arbitre)}`);
+});
+// Lot trio-phases (suite 2) : à la phase isto, l'arbitre neuf relit aussi la demande d'origine, et la capture et le fil quand la session les donne, même quand aucun constat ne
+// les cite. Le fait : le 28/12/2026, sans DEMANDE.md parmi ses sources, il a rendu « indécidable sur pièces » 2 constats majeurs sur 5.
+check("Phases suite 2 ROUGE→VERT : --demande-arbitre et --source-arbitre joignent leurs fichiers aux sources de la consigne de l'arbitre, avec leur chemin, et la consigne dit que le livrable se juge contre la demande d'origine ; hors de --consigne-arbitre, absents du --dossier ou par « .. », ils sont refusés", () => {
+  const joints = [ecrire(E, "DEMANDE.md", "Écris une note de décision pour le comité.\n"), ecrire(E, "CAPTURE-ISTO.md", "Usage : le comité décide en 5 minutes.\n")];
+  try {
+    const consigne = join(lotA, "consigne-jointes.md"), base = ["--claude", CL6, "--codex", CX6, "--antigravity", AG6, "--dossier", E, "--sortie", join(lotA, "confrontation-jointes.json")];
+    const r = lancer(CONFRONTER, [...base, "--consigne-arbitre", consigne, "--demande-arbitre", "DEMANDE.md", "--source-arbitre", "CAPTURE-ISTO.md"]);
+    const c = existsSync(consigne) ? readFileSync(consigne, "utf8") : "", sources = c.split("## Les sources à relire")[1] || "";
+    ok(r.code === 0 && sources.includes(`\`DEMANDE.md\` : ${join(E, "DEMANDE.md")}`) && sources.includes(`\`CAPTURE-ISTO.md\` : ${join(E, "CAPTURE-ISTO.md")}`) && sources.includes(join(E, "doc.md")), `sources : exit ${r.code} ${sources.slice(0, 400)}`);
+    ok(/Le livrable se juge contre la demande d'origine, `DEMANDE\.md`/.test(sources), "la consigne ne dit pas que le livrable se juge contre la demande d'origine");
+    ok(lancer(CONFRONTER, [...base, "--demande-arbitre", "DEMANDE.md"]).code === 2, "--demande-arbitre accepté sans --consigne-arbitre");
+    ok(lancer(CONFRONTER, [...base, "--consigne-arbitre", consigne, "--source-arbitre", "FIL-ISTO.md"]).code === 2, "une source absente du --dossier acceptée");
+    ok(lancer(CONFRONTER, [...base, "--consigne-arbitre", consigne, "--demande-arbitre", "../DEMANDE.md"]).code === 2, "un chemin par « .. » accepté");
+  } finally { for (const f of joints) rmSync(f, { force: true }); }
 });
 check("TF-3314 C13 ROUGE→VERT : la clôture lit l'avis (message tel quel ou JSON nu), vérifie sa forme, que chaque groupe soumis y a son jugement, et chaque citation de preuve à la source par le contrôle des extraits du lanceur ; un avis malformé, d'une autre confrontation ou aux preuves introuvables est refusé avec son motif, rien d'écrit", () => {
   const [G, M, m] = [nA("grave"), nA("majeur"), nA("mineur")];

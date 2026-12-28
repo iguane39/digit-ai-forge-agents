@@ -702,7 +702,7 @@ function tableCorrespondance(fichier) {
  * format exact de l'avis ; l'empreinte de la confrontation, que l'avis recopie. Jamais l'auteur d'un constat (aucune correspondance des lettres) ni une décision : la
  * fonction ne lit que la confrontation en mémoire, jamais un fichier d'arbitrage. Non jugé : une annexe dont l'arbre de travail a changé depuis le commit figé.
  */
-export function consigneArbitreMarkdown({ groupes, etiquette, empreinte, dossier, annexe = null, correspondance = null }) {
+export function consigneArbitreMarkdown({ groupes, etiquette, empreinte, dossier, annexe = null, correspondance = null, demandeOrigine = null, sourcesJointes = [] }) {
   const dus = groupes.map((g, i) => ({ g, n: i + 1 })).filter((x) => GRAVITES_ARBITRE.includes(x.g.gravite));
   const titre = ["# Consigne de l'arbitre neuf", ""];
   if (!dus.length) return [...titre, `Confrontation \`${empreinte}\` : aucun constat grave ni majeur. L'arbitre neuf n'est pas dû ; cette consigne ne se donne à aucun agent.`].join("\n");
@@ -719,6 +719,9 @@ export function consigneArbitreMarkdown({ groupes, etiquette, empreinte, dossier
     return "absent du dossier sous ce chemin : la preuve cite ce que tu trouves à la place, ou le jugement le dit";
   };
   const cites = [...new Set(dus.flatMap(({ g }) => g.membres.map((m) => m.fichier).filter(Boolean)))].sort();
+  // Lot trio-phases (suite 2) : les sources que la demande joint (--demande-arbitre, --source-arbitre : la demande d'origine, la capture et le fil d'une phase isto), relues même
+  // quand aucun constat ne les cite. Le fait : le 28/12/2026, l'arbitre d'une phase isto a rendu « indécidable sur pièces » 2 constats sur 5, faute d'avoir reçu DEMANDE.md.
+  const jointes = [...new Set([demandeOrigine, ...sourcesJointes].filter(Boolean))].filter((f) => !cites.includes(f));
   const squelette = dus.map(({ n }, i) => `  { "n": ${n}, "jugement": "<l'un des 4>", "preuve": { "fichier": "<chemin cité>", "ligne": <numéro>, "extrait": "<citation exacte>" }, "raison": "<une ou deux phrases>" }${i < dus.length - 1 ? "," : ""}`);
   const out = [...titre,
     `Tu juges, à l'aveugle et sur pièces, ${dus.length} constat(s) grave(s) ou majeur(s) qu'une relecture a rendus. Des relecteurs les ont écrits chacun de son côté ; leurs lettres A, B, C ne disent pas qui ils sont, et tu ne cherches pas à le savoir. Ton avis précède toute décision sur ces constats.`, "",
@@ -734,7 +737,9 @@ export function consigneArbitreMarkdown({ groupes, etiquette, empreinte, dossier
     "## Ce que tu rends", "",
     "Un seul bloc json, à la fin de ta réponse, de cette forme exacte ; chaque constat ci-dessous y figure une fois, et `confrontation` se recopie telle quelle :", "",
     "```json", "{", ` "confrontation": "${empreinte}",`, ' "groupes": [', ...squelette, " ]", "}", "```", "",
-    "## Les sources à relire", "", ...cites.map((f) => `- \`${v(f)}\` : ${ou(f)}`), "",
+    "## Les sources à relire", "",
+    ...(demandeOrigine ? [`Le livrable se juge contre la demande d'origine, \`${v(demandeOrigine)}\` : un constat qui dit un écart à la demande se vérifie dans ce fichier, et ta preuve peut le citer comme toute autre source.`, ""] : []),
+    ...[...cites, ...jointes].map((f) => `- \`${v(f)}\` : ${ou(f)}`), "",
     "## Les constats à juger", ""];
   for (const { g, n } of dus) {
     out.push(`### Constat n° ${n} (${g.gravite}) : ${v(g.titre)}`, "", `Lieu : ${v(g.lieu)}.`, "");
@@ -1368,7 +1373,7 @@ function principal() {
   const refus = (message) => { process.stdout.write(JSON.stringify({ verdict: "REFUS", message }, null, 1) + "\n"); process.exit(2); };
   if (args.includes("--clore") || args.includes("--bilan")) principalArbitrage(args, refus);   // T6 : le journal d'arbitrage
   const variantes = args.includes("--variantes");
-  const CONNUES = variantes ? ["--claude", "--codex", "--antigravity", "--sortie", "--revelation", "--etat"] : ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md", "--details", "--etat", "--annexe", "--commit", "--exclure", "--consigne-arbitre"];
+  const CONNUES = variantes ? ["--claude", "--codex", "--antigravity", "--sortie", "--revelation", "--etat"] : ["--claude", "--codex", "--antigravity", "--dossier", "--correspondance", "--sortie", "--md", "--details", "--etat", "--annexe", "--commit", "--exclure", "--consigne-arbitre", "--demande-arbitre", "--source-arbitre"];
   for (let i = 0; i < args.length; i += 2) {
     if (args[i] === "--variantes") { i--; continue; }
     if (!CONNUES.includes(args[i])) refus(`option inconnue${variantes ? " avec --variantes" : ""} : ${args[i]} (attendues : ${variantes ? "--variantes, " : ""}${CONNUES.join(", ")})`);
@@ -1378,6 +1383,12 @@ function principal() {
   if (variantes) principalVariantes(opt, refus);
   if (!opt("--claude")) refus("--claude attendu : la réponse de Claude, écrite et scellée avant de lire celles de Codex et de Gemini");
   if (!opt("--dossier") || !existsSync(opt("--dossier"))) refus("--dossier attendu : le dossier où se lisent les fichiers cités");
+  // Lot trio-phases (suite 2) : les sources que la consigne de l'arbitre neuf joint à celles que les constats citent (--source-arbitre se répète) ; des fichiers du --dossier,
+  // par un chemin relatif, sans « .. ». --demande-arbitre nomme la demande d'origine, contre laquelle la consigne dit que le livrable se juge.
+  const demandeArbitre = opt("--demande-arbitre"), sourcesArbitre = args.flatMap((a, i) => (a === "--source-arbitre" ? [args[i + 1]] : []));
+  if ((demandeArbitre || sourcesArbitre.length) && !opt("--consigne-arbitre")) refus("--demande-arbitre et --source-arbitre vont avec --consigne-arbitre : elles joignent des sources à la consigne de l'arbitre neuf");
+  for (const f of [demandeArbitre, ...sourcesArbitre].filter(Boolean))
+    if (/^([A-Za-z]:|[\\/])/.test(f) || f.split(/[\\/]/).includes("..") || !existsSync(join(resolve(opt("--dossier")), f))) refus(`${f === demandeArbitre ? "--demande-arbitre" : "--source-arbitre"} : « ${f} » n'est pas un fichier du --dossier, par un chemin relatif sans « .. » : l'arbitre neuf relit ses sources dans l'entrée de la demande`);
   if (opt("--correspondance") && !existsSync(opt("--correspondance"))) refus(`--correspondance : fichier absent (${opt("--correspondance")}), la table « nom d'emprunt => chemin lisible » du lanceur`);
   const correspondance = opt("--correspondance") ? resolve(opt("--correspondance")) : null;
   // T3 : le dépôt de l'annexe et son commit figé vont ensemble (le commit se lit dans `annexe.commit` de la sortie de trio.mjs) ; HEAD ne se devine pas ici,
@@ -1477,7 +1488,7 @@ function principal() {
   if (opt("--details")) writeFileSync(opt("--details"), detailMarkdown({ groupes, etiquette }) + "\n");
   writeFileSync(sortie, JSON.stringify({ ...corps, comptes_par_etiquette: comptesParEtiquette, revelation: Object.fromEntries(Object.entries(etiquette).map(([s, l]) => [l, s]).sort()) }, null, 1) + "\n");
   // TF-3314 (C12) : la consigne s'écrit après la confrontation, dont elle porte l'empreinte, et ne lit aucun fichier d'arbitrage.
-  if (opt("--consigne-arbitre")) writeFileSync(opt("--consigne-arbitre"), consigneArbitreMarkdown({ groupes, etiquette, empreinte: empreinteConfrontation(sortie), dossier: resolve(opt("--dossier")), annexe, correspondance }) + "\n");
+  if (opt("--consigne-arbitre")) writeFileSync(opt("--consigne-arbitre"), consigneArbitreMarkdown({ groupes, etiquette, empreinte: empreinteConfrontation(sortie), dossier: resolve(opt("--dossier")), annexe, correspondance, demandeOrigine: demandeArbitre, sourcesJointes: sourcesArbitre }) + "\n");
   process.stdout.write(JSON.stringify({ ...corps, revelation: { fichier: sortie, consigne: "la correspondance des étiquettes se lit après l'arbitrage, jamais avant" } }, null, 1) + "\n");
   process.exit(motifs.length ? 4 : 0);
 }
