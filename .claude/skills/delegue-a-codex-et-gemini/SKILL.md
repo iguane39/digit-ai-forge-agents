@@ -95,7 +95,7 @@ scellée par `concevoir --rubrique` avant le premier agent ([gabarit](references
 
 Avant le premier fichier, écris le compte
 attendu : types de livrable × concepteurs ×
-variantes par concepteur = total. Exemple : 2 tableaux de bord × 3 concepteurs × 3 maquettes = 18. Chaque facteur se cite de la demande, un facteur ambigu se lit au plus large ; le compte se rejoue à la livraison.
+variantes par concepteur = total. Exemple : 2 tableaux de bord × 3 concepteurs × 3 maquettes chacun = 18. Chaque facteur se cite de la demande, un facteur ambigu se lit au plus large ; le compte se rejoue à la livraison.
 
 ## Les 4 gestes
 

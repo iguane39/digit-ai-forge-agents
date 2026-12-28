@@ -940,8 +940,8 @@ La preuve par mutation attrape 18 gardes sur 19. Le mutant qui relance tous les 
 ne relance que le tiers manquant n'est pas prouvée.
 
 **Retraits.** `SKILL.md` pesait 11 993 octets pour un plafond de 12 000. Le temps de critique y ajoute 180 octets, et le fichier
-pèse 11 975 octets. 3 passages en sortent.
+pèse 11 982 octets. 3 passages en sortent.
 
 - La phrase qui disait de charger le skill quand une demande nomme Codex ou Gemini en concepteur : la description du skill le dit.
 - « Claude confronte les apports à l'aveugle » dans l'introduction de la table : la section de l'arbitrage le dit.
-- Le mot « chacun » et la reprise de « maquettes » dans l'exemple du compte des livrables.
+- La reprise du mot « maquettes » dans l'exemple du compte des livrables.
