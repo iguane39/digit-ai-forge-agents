@@ -60,9 +60,11 @@ L'empreinte du jeu couvre `jeu.json` et chaque fichier de `matiere/`. Elle s'éc
 
 L'exécutant est `claude -p` du poste, sur l'abonnement, lancé avec `--safe-mode` : ni réglages, ni hooks, ni skills du poste n'entrent dans la mesure. Aucun shell ne lui est donné par défaut : la liste `outils` dit ce qu'il reçoit.
 
+Un outil qui demande une autorisation, comme le shell, se déclare 2 fois : dans `outils`, et dans `autorises` avec la commande permise. Exemple : `"outils": ["Read", "Bash"], "autorises": ["Bash(node *)"]`. L'exécutant travaille dans un dossier jetable, mais ce dossier n'est pas un bac à sable : la commande permise tourne avec les droits du poste. Ne donner que la commande dont les cas ont besoin, sur une matière que l'on a écrite ou relue.
+
 Chaque réponse est bornée à 8 000 jetons. Sans outil, un modèle peut dérouler de faux appels d'outils : 128 505 jetons et 350 secondes sur un appel, mesurés le 28/12/2026. Une réponse coupée n'a pas sa ligne finale, et le cas échoue.
 
-## Les 11 règles
+## Les 12 règles
 
 | Règle | Refus du banc, avant tout appel sauf mention |
 |---|---|
@@ -77,6 +79,7 @@ Chaque réponse est bornée à 8 000 jetons. Sans outil, un modèle peut déroul
 | BM-9 | moins de 2 rejeux |
 | BM-10 | un exécutant introuvable : jamais simulé |
 | BM-11 | à la reprise, un jeu, des configurations ou un nombre de rejeux qui ont changé |
+| BM-12 | un shell entier : `Bash` ou `PowerShell` dans `autorises` sans commande nommée |
 
 ## Le bilan
 
@@ -103,12 +106,12 @@ Le résultat est un écart mesuré sur un jeu, pour un rôle, à une date. Ce n'
 
 ## La recette
 
-`scripts/self-test.mjs` joue 10 cas sur `fixtures/banc-metier/`, sans appeler de modèle. La variable `BANC_METIER_SIMULATEUR` y remplace l'exécutant par `fixtures/banc-metier/simulateur.mjs`. Un passage joué ainsi est marqué « simulation », et son bilan le dit en première ligne.
+`scripts/self-test.mjs` joue 11 cas sur `fixtures/banc-metier/`, sans appeler de modèle. La variable `BANC_METIER_SIMULATEUR` y remplace l'exécutant par `fixtures/banc-metier/simulateur.mjs`. Un passage joué ainsi est marqué « simulation », et son bilan le dit en première ligne.
 
 Le test à double sens : le simulateur honnête cherche la réponse dans la matière et le témoin perd, le banc rend PASS. Le simulateur devin répond juste sans matière, le témoin ne perd plus, le banc rend FAIL.
 
 ## Hors de cette version
 
 - Les modèles hors Claude : ouverts, spécialisés, hébergés chez un client. La voie se rouvre par une décision de doctrine du pilot, avec l'autorisation et la clé du client.
-- Un shell donné à l'exécutant. Les rôles qui en reçoivent un en service sont mesurés sans lui, et le rapport le dit.
+- Un shell entier donné à l'exécutant. Depuis la 1.15.0, une commande nommée peut lui être permise ; un rôle qui reçoit tout le shell en service reste mesuré sur cette seule commande, et le rapport le dit.
 - Le plafond d'appels du banc est le sien. Il reprend le principe du gate G0 sans passer par la file des tickets.

@@ -2841,6 +2841,14 @@ check("ledger TF-3080 rouge → vert — le registre commun du poste : un D-N pr
     const t = jouerBanc(partie("banc-sans-temoin", "configurations-sans-temoin.json"));
     if (t.code !== 2 || !t.json.constats.some((c) => c.regle === "BM-7")) throw new Error(t.brut.slice(0, 300));
   });
+  check("banc-metier : shell entier dans autorises → BM-12 ; commande nommée → admise (double sens)", () => {
+    const base = JSON.parse(readFileSync(vertes, "utf8"));
+    const ecrire = (nom, regle) => { const f = join(out, nom); const d = structuredClone(base); d.configurations[0].outils = ["Read", "Bash"]; d.configurations[0].autorises = [regle]; writeFileSync(f, JSON.stringify(d)); return f; };
+    const entier = jouerBanc(["jouer", jeuVert, "--configurations", ecrire("banc-shell-entier.json", "Bash"), "--passage", join(out, "banc-shell-entier"), "--plafond", "40"]);
+    if (entier.code !== 2 || !entier.json.constats.some((c) => c.regle === "BM-12") || existsSync(join(out, "banc-shell-entier"))) throw new Error(`entier : ${entier.brut.slice(0, 300)}`);
+    const borne = jouerBanc(["jouer", jeuVert, "--configurations", ecrire("banc-shell-borne.json", "Bash(node *)"), "--passage", join(out, "banc-shell-borne"), "--plafond", "40"]);
+    if (borne.code !== 0 || borne.json.verdict !== "PASS") throw new Error(`borné : ${borne.brut.slice(0, 300)}`);
+  });
   check("banc-metier : plafond absent ou trop bas → BM-8 avant tout appel", () => {
     const sans = jouerBanc(["jouer", jeuVert, "--configurations", vertes, "--passage", join(out, "banc-sans-plafond")]);
     if (sans.code !== 2 || sans.json.regle !== "BM-8") throw new Error(sans.brut.slice(0, 300));

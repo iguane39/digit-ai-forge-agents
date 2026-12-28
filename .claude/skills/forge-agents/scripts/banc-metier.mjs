@@ -10,7 +10,8 @@
 //
 // Sans API tierce payante : l'exécutant est la ligne de commande `claude -p` du poste, sur
 // l'abonnement, isolée par --safe-mode. Un modèle hors des familles Claude est refusé avant tout
-// appel. Contrat : references/banc-metier.md.
+// appel. Un shell ne se donne que borné à une commande nommée (champ `autorises`, règle BM-12).
+// Contrat : references/banc-metier.md.
 //
 // Usage :
 //   node banc-metier.mjs verifier <dossier-jeu>
@@ -125,6 +126,12 @@ function chargerConfigurations(fichier) {
     if (c.effort != null && !EFFORTS.includes(c.effort)) constats.push({ regle: "BM-4", message: `configuration ${nom} : effort « ${c.effort} » inconnu` });
     if (typeof c.contexte !== "boolean") constats.push({ regle: "BM-4", message: `configuration ${nom} : contexte (true ou false) obligatoire` });
     if (!Array.isArray(c.outils)) constats.push({ regle: "BM-4", message: `configuration ${nom} : outils (liste, vide admise) obligatoire` });
+    // BM-12 : un shell ne se donne que borné à une commande nommée, jamais entier.
+    if (c.autorises != null && (!Array.isArray(c.autorises) || c.autorises.some((a) => typeof a !== "string" || !a.trim())))
+      constats.push({ regle: "BM-4", message: `configuration ${nom} : autorises est une liste de règles d'autorisation d'outil` });
+    else for (const a of c.autorises || [])
+      if (/^(Bash|PowerShell)\s*(\(\s*\*?\s*\))?$/.test(a.trim()))
+        constats.push({ regle: "BM-12", message: `configuration ${nom} : « ${a} » donnerait un shell entier à un exécutant sans surveillance ; nommer la commande, par exemple « Bash(node *) »` });
   }
   const temoins = liste.filter((c) => c && c.temoin === true);
   // BM-7 : sans témoin privé de contexte, rien ne prouve que le jeu discrimine (critère 1).
@@ -180,6 +187,7 @@ async function executer(executant, config, cas, jeu, matiere, simulateur) {
     } else {
       const args = [...executant.prefixe, "-p", "--model", config.modele, "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json", "--tools", config.outils.join(",")];
       if (config.effort) args.push("--effort", config.effort);
+      if (config.autorises && config.autorises.length) args.push("--allowedTools", config.autorises.join(","));
       r = await lancer(executant.commande, args, prompt, travail, { ...process.env, CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(SORTIE_MAX_JETONS) });
     }
     let j = null;
