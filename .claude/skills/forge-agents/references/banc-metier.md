@@ -60,6 +60,8 @@ L'empreinte du jeu couvre `jeu.json` et chaque fichier de `matiere/`. Elle s'éc
 
 L'exécutant est `claude -p` du poste, sur l'abonnement, lancé avec `--safe-mode` : ni réglages, ni hooks, ni skills du poste n'entrent dans la mesure. Aucun shell ne lui est donné par défaut : la liste `outils` dit ce qu'il reçoit.
 
+Chaque réponse est bornée à 8 000 jetons. Sans outil, un modèle peut dérouler de faux appels d'outils : 128 505 jetons et 350 secondes sur un appel, mesurés le 28/12/2026. Une réponse coupée n'a pas sa ligne finale, et le cas échoue.
+
 ## Les 11 règles
 
 | Règle | Refus du banc, avant tout appel sauf mention |

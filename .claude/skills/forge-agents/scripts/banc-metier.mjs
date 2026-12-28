@@ -32,6 +32,10 @@ const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const MECANIQUES = ["EXISTS:", "CONTAINS:", "REGEX:"];
 const REJEUX_DEFAUT = 3;
 const DELAI_APPEL_MS = 600000;
+// Une réponse se borne : sans outil, un modèle peut dérouler de faux appels d'outils sur plus de
+// 100 000 jetons (mesuré le 28/12/2026, 350 s par appel). Au-delà du plafond la réponse est coupée,
+// sa ligne finale manque et le cas échoue : c'est le verdict juste.
+const SORTIE_MAX_JETONS = 8000;
 
 function rendre(objet, code) {
   process.stdout.write(JSON.stringify(objet, null, 1) + "\n");
@@ -141,10 +145,10 @@ function resoudreClaude() {
   return exe ? { commande: exe, prefixe: [] } : null;
 }
 
-function lancer(commande, args, entree, cwd) {
+function lancer(commande, args, entree, cwd, env = process.env) {
   return new Promise((resolve) => {
     let sortie = "", erreur = "", fini = false;
-    const enfant = spawn(commande, args, { cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const enfant = spawn(commande, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     const minuterie = setTimeout(() => { if (!fini) { enfant.kill(); } }, DELAI_APPEL_MS);
     enfant.stdout.on("data", (d) => { sortie += d; });
     enfant.stderr.on("data", (d) => { erreur += d; });
@@ -176,7 +180,7 @@ async function executer(executant, config, cas, jeu, matiere, simulateur) {
     } else {
       const args = [...executant.prefixe, "-p", "--model", config.modele, "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json", "--tools", config.outils.join(",")];
       if (config.effort) args.push("--effort", config.effort);
-      r = await lancer(executant.commande, args, prompt, travail);
+      r = await lancer(executant.commande, args, prompt, travail, { ...process.env, CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(SORTIE_MAX_JETONS) });
     }
     let j = null;
     try { j = JSON.parse((r.sortie.match(/\{[\s\S]*\}/) || ["null"])[0]); } catch { /* sortie hors contrat */ }
@@ -251,7 +255,7 @@ async function jouer(args) {
   } else {
     etat = {
       schema: 1, jeu: j.jeu.id, role: j.jeu.role, empreinte_jeu: j.empreinte, empreinte_configurations: sha(JSON.stringify(c.doc)),
-      rejeux, plafond, ouvert_le: new Date().toISOString(), simulation: Boolean(simulateur), appels: 0,
+      rejeux, plafond, sortie_max_jetons: SORTIE_MAX_JETONS, ouvert_le: new Date().toISOString(), simulation: Boolean(simulateur), appels: 0,
       seuil_ecart: c.doc.seuil_ecart, autorisation: c.doc.autorisation,
       configurations: c.liste, cas: j.jeu.cas.map((x) => x.id),
     };
@@ -355,7 +359,7 @@ function calculerBilan(passage) {
   }
   const bilan = {
     outil: "banc-metier", verdict, message, simulation: etat.simulation === true, jeu: etat.jeu, role: etat.role, empreinte_jeu: etat.empreinte_jeu,
-    ouvert_le: etat.ouvert_le, rejeux: etat.rejeux, cas: etat.cas.length, seuil_ecart: etat.seuil_ecart, appels: etat.appels, plafond: etat.plafond,
+    ouvert_le: etat.ouvert_le, rejeux: etat.rejeux, sortie_max_jetons: etat.sortie_max_jetons ?? null, cas: etat.cas.length, seuil_ecart: etat.seuil_ecart, appels: etat.appels, plafond: etat.plafond,
     configurations: lignes, comparaisons,
     portee: "Écart mesuré sur ce jeu de cas, pour ce rôle, à cette date. Ce n'est pas un classement général de modèles.",
   };
@@ -371,7 +375,7 @@ function bilanEnTexte(b) {
   l.push(`# Bilan du banc d'évaluation métier — jeu ${b.jeu}, rôle ${b.role}`, "");
   if (b.simulation) l.push("SIMULATION : exécutant remplacé par un script de recette. Aucun modèle n'a répondu, ce bilan ne mesure rien.", "");
   l.push(`Verdict du banc : ${b.verdict}. ${b.message}.`, "");
-  l.push(`Passage ouvert le ${b.ouvert_le}. Jeu figé, empreinte \`${b.empreinte_jeu.slice(0, 12)}\` : ${b.cas} cas, ${b.rejeux} rejeux par configuration, seuil d'écart déclaré ${pct(b.seuil_ecart)}. Appels consommés : ${b.appels} sur un plafond de ${b.plafond}.`, "");
+  l.push(`Passage ouvert le ${b.ouvert_le}. Jeu figé, empreinte \`${b.empreinte_jeu.slice(0, 12)}\` : ${b.cas} cas, ${b.rejeux} rejeux par configuration, seuil d'écart déclaré ${pct(b.seuil_ecart)}. Appels consommés : ${b.appels} sur un plafond de ${b.plafond}. Réponse bornée à ${b.sortie_max_jetons ?? "?"} jetons par appel.`, "");
   l.push("| Configuration | Modèle, version servie | Effort | Contexte | Réussite par rejeu | Moyenne | Étendue | Durée | Jetons lus, écrits | Prix de liste |", "|---|---|---|---|---|---|---|---|---|---|");
   for (const c of b.configurations)
     l.push(`| ${c.id}${c.temoin ? " (témoin)" : ""} | ${c.modele}, ${c.versions.join(" + ") || "non relevée"} | ${c.effort || "non déclaré"} | ${c.contexte ? "fourni" : "retiré"} | ${c.taux_par_rejeu.map(pct).join(" · ")} | ${pct(c.moyenne)} | ${pct(c.etendue)} | ${c.cout.duree_s} s | ${c.cout.jetons_lus}, ${c.cout.jetons_ecrits} | ${c.cout.prix_de_liste_usd} USD |`);
