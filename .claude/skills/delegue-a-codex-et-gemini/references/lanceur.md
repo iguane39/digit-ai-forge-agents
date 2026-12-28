@@ -169,6 +169,7 @@ node trio.mjs relire|concevoir|image --objet porteur|challenge|banc|recette --en
 node trio.mjs clore --travail <dossier> [--arbitrage <f>] [--avis <f>] [--sans-arbitre <motif>] [--sortie <f>]
 node trio.mjs abandonner (--travail <dossier> | --demande <id>) --motif <code> [--note "<texte>"] [--sortie <f>]
 node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]
+node trio.mjs phases ouvrir|produire|consolider|isto|clore …   (section « trio.mjs phases »)
 ```
 
 - **Objet (STR-1, STR-3).** `--objet` dit pour qui la demande est faite : `porteur`, `challenge`, `banc` ou `recette`. Il est obligatoire depuis Trio-25 (C1) : sans lui, ou avec une autre
@@ -223,6 +224,7 @@ node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]
   avant et après une évolution (STR-5). Sans ligne, `valeur` vaut null avec un `motif` ; `journaux.lignes_non_dit` avertit des demandes sans objet.
   Depuis trio25, STR-3 rend aussi `abandon`, par motif, qui ne compte jamais comme clôture, et `ni_close_ni_abandonnee`, au-delà de 7 jours, avec la liste des `ouvertes`.
   Ses médianes `duree_arbitrage_mediane_s`, `delai_cloture_median_s` et `delai_correction_median_s` ne lisent que les lignes qui portent ces délais.
+  Depuis le lot trio-phases, `phases` compte les lignes `type: "phase"` sous les mêmes filtres (section « trio.mjs phases »).
 - **La règle du démenti au bilan et à la clôture (TF-3451, STR-4).** STR-4 rend aussi `retenus_sous_reserve` et `ecartes_par_motif`. Le premier compte les groupes retenus sous
   réserve sur les groupes retenus, le second les écarts par motif, de valeur {dementi, hors_consigne}, sur les lignes qui portent ces comptes. Une ligne d'avant se lit toujours et se compte dans `journaux.arbitrage_avant_reserves`.
   `trio.mjs clore` liste à part les groupes retenus sous réserve (`groupes_sous_reserve`, avec leur `reserve` et leurs sources), pour que la restitution les montre au porteur.
@@ -280,6 +282,81 @@ node trio.mjs bilan [--objet <objet>] [--depuis AAAA-MM-JJ] [--sortie <f>]
   `--sortie` sous le dossier de travail ; sans `--reponse-claude`, l'emplacement `<reponse-claude.json>` reste à remplir). En conception, la commande `--variantes` ne laisse que le dossier
   des livrables de Claude. En `relire`, `cloture` {commande, arbitrage, confrontation, demande, consigne} donne `confronter.mjs --clore <travail>/arbitrage.json --confrontation
   <travail>/confrontation.json --demande <demande>` : Claude écrit l'arbitrage, puis joue la commande. Elle porte aussi `--avis <travail>/avis-arbitre.md --dossier <entrée>`.
+
+## trio.mjs phases : une demande par phases consolidées, puis isto (STR-1, STR-4, C-3)
+
+```
+node trio.mjs phases ouvrir --objet porteur|challenge|banc|recette --demande <f> --rubrique <f.json> [--phases a,b,c] [--briefs <dossier>]
+     [--livrable <nom>] [--agent codex|antigravity] [--pseudonymes <table>] [--travail <dossier hors dépôt>] [--sortie <f>]
+node trio.mjs phases produire   --travail <d> --production-claude <f> [--phase <nom>] [--reprendre] [--delai <s>] [--modele <id>] [--effort <niveau>] [--sortie <f>]
+node trio.mjs phases consolider --travail <d> --consolidee <f> [--jugement <f>] [--sortie <f>]
+node trio.mjs phases isto       --travail <d> --reponse-claude <f.json> [--capture <f>] [--fil <f>] [--reprendre] [--delai <s>] [--modele <id>] [--effort <niveau>] [--sortie <f>]
+node trio.mjs phases clore      --travail <d> [--sortie <f>]
+```
+
+Le fonctionnement que le porteur a retenu le 28/12/2026 (décision 330 (c)) : les 3 modèles produisent et se consolident à chaque phase, puis ISTO clôt la chaîne.
+La logique vit dans `scripts/phases.mjs` ; `trio.mjs` n'en garde que l'aiguillage. Chaque sous-commande sort en JSON {verdict, geste: "phases", commande, …}.
+Les codes suivent ceux de `trio.mjs` : 0 PASS ou CLAUDE_SEUL, 1 FAIL, 2 REFUS, 3 lanceur absent, 4 PARTIEL.
+
+- **La chaîne.** Par défaut `postulat`, `cadrage`, `conception`, puis `isto`. `--phases` donne une autre liste : minuscules, chiffres et tirets, 12 phases au plus, chacune une fois.
+  `isto` s'ajoute d'office en dernier et ne se retire pas ; placée ailleurs, elle est refusée. Les 3 phases par défaut ont un brief (`BRIEFS_DEFAUT` de `phases.mjs`).
+  Une autre phase, ou un brief remplacé, se lit dans `--briefs <dossier>/<phase>.md`. Une phase sans brief est refusée.
+  Les phases d'avant la conception produisent `<phase>.md`. La conception et les suivantes produisent `--livrable`, `livrable.md` par défaut ; isto relit ce fichier.
+- **Ouvrir (règle 5).** La demande d'origine et la rubrique se copient dans `--travail`, puis se scellent dans `phases-etat.json` (chemin, empreinte SHA-256, heure), avant toute production.
+  La rubrique suit le gabarit `references/rubrique-conception.json` (`lireRubrique`). La sortie rend `brief` : phase, consigne, dossier des tiers, livrable et commande suivante.
+  `cout` annonce les phases et `demandes_tiers_prevues`, 2 par phase (1 avec `--agent`), et `tiers_prets` lus par `etat` du lanceur.
+  `attente_estimee_s` vaut phases de production × médiane de `concevoir` + médiane de `relire`. Chaque médiane est celle du tiers le plus lent, sur ses gestes PASS ou PARTIEL du journal des gestes.
+  Sans ligne mesurée, `attente` vaut « non mesuré ». Sans tiers prêt, `annonce` dit que la chaîne se jouera par Claude seul.
+  Refus (code 2) : objet absent ou inconnu, demande vide ou qui porte le marqueur `<!-- trio-phases:`, rubrique invalide, `--travail` sous un dépôt git ou non vide.
+  Une rubrique, un brief ou un `--livrable` qui nomme un modèle ou un agent est refusé aussi : les 2 premiers partent tels quels au juge, le dernier serait masqué.
+- **La consigne d'une phase (règles 1 et 7).** Elle est la même pour Claude et pour les 2 tiers. La demande d'origine y figure mot pour mot entre `<!-- trio-phases:demande:debut … -->` et `<!-- trio-phases:demande:fin -->`.
+  La version consolidée de la phase précédente y figure de même, entre les marqueurs `precedente`. Suivent le brief et le nom du livrable.
+  Le dossier des tiers (`<phase>/entree`) porte `DEMANDE.md` et `PRECEDENTE-<phase>.<ext>`, scellés à la préparation. Chaque tiers en reçoit sa propre copie, par `trio.mjs`.
+- **Produire (règles 1, 2, 3 et 7).** Avant tout lancement, `produire` contrôle la demande à son empreinte (« demande d'origine absente » ou « altérée ») et la version précédente de même.
+  Il contrôle aussi que la consigne, la demande, la rubrique et le brief sont ceux que la chaîne a scellés. Un écart refuse, rien n'est lancé.
+  Le dossier des tiers ne porte ni un fichier de plus ou de moins, ni la production de Claude (« cloisonnement »). `--production-claude` est exigé, hors du dossier `phases/` de la chaîne.
+  La production de Claude se scelle (chemin, empreinte, heure) avant le lancement des tiers. `--phase <nom>` autre que la phase en cours est refusé : une phase part de la consolidation de la précédente (« enchaînement »).
+  Le lancement réemploie `trio.mjs concevoir --livrables <livrable> --rubrique <rubrique scellée>` dans `<phase>/trio` : sonde, copie, porte des noms, relance unique et journal des gestes.
+  Après le retour des tiers, la production de Claude se recontrôle, puis se copie pour la présentation : rien de Claude ne vit sous `phases/` pendant leur travail.
+- **La présentation et le juge neuf (règle 4).** `confronter.mjs --variantes` tire A, B, C au hasard, masque tout nom de modèle (Claude compris) et écrit la clé dans `cles/`, hors du dossier présenté.
+  `produire` écrit `<phase>/consigne-juge.md`, autoportante : demande, version précédente, brief, rubrique, productions, empreinte de la présentation et forme du jugement.
+  Elle ne nomme aucun auteur hors de la demande et de la version précédente, communes à toutes les productions (`gardeAveugle`, mode strict) ; sinon elle n'est pas écrite.
+  La sortie rend `juge` {du, agent: "relecteur", consigne, jugement, phrase}. La session lance un agent `relecteur` neuf sur `phrase` et enregistre sa réponse telle quelle dans `jugement`.
+  Le script ne lance aucun agent Claude. La sortie ne révèle aucune lettre.
+- **Le jugement (règle 6).** Un objet JSON, ou un message qui en porte un seul bloc ```json : {presentation, notes, base, reprises, ecartes}.
+  `presentation` recopie l'empreinte de la consigne du juge. `notes` note chaque production sur chaque critère de la rubrique scellée, et sur eux seuls (`noterVariantes`).
+  `base` est la lettre la mieux notée ; ex æquo, l'une d'elles. `reprises` liste {lettre, extrait, raison} : un extrait d'au moins 15 caractères retrouvé dans la production présentée de cette lettre.
+  `ecartes` liste {lettre, motif, extrait ou element}, motif de 15 caractères au moins. Chaque production autre que la base y figure au moins une fois : rien ne s'efface sans motif.
+  Refus (code 2), rien d'écrit : jugement d'une autre présentation, note hors rubrique, base qui n'est pas la mieux notée, extrait introuvable, « jugement sans liste d'écartés », production tue.
+- **Consolider (règles 2, 5, 6 et 11).** `--consolidee` est la version consolidée, écrite par Claude depuis la base et les reprises, hors du dossier `phases/`, en texte UTF-8.
+  `consolider` refuse une production de Claude modifiée après le scellé, une rubrique changée en cours de chaîne et une présentation modifiée depuis que le juge l'a reçue.
+  Il contrôle le jugement, puis révèle la clé (`revelation` : lettre → membre). La version consolidée se copie et se scelle : elle ouvre la phase suivante, même empreinte.
+  Il écrit la ligne de la phase au journal d'arbitrage, prépare la phase suivante et rend son brief (`suivante`). Une commande rejouée ne double pas la ligne.
+- **La ligne de phase (règle 11).** `type: "phase"`, `geste: "phases"`, `version_skill`, `chaine`, `demande` (celle de `trio.mjs`), `objet`, `phase`, `rang`, `phases_total`, `mode`, `productions`, `juge` (neuf ou non_du).
+  Puis `base` (le membre), `scores` par membre, `reprises` et `ecartes` {total, par_membre}, `tiers_absents` [{agent, cause}] et `consolidee_empreinte` (16 caractères).
+  Les causes : `absent`, `non_verifie`, `non_demande`, `echec`, `echec_apres_relance`, `refus`, `sans_livrable`. Aucun chemin, contenu ni nom de personne.
+  La ligne d'isto, écrite par `clore`, porte `relecture_close` et `chaine_close` ; base, reprises et écartés y valent null.
+  `trio.mjs bilan` les compte sous `phases` (`bilanPhases`) : chaînes, chaînes closes, modes, base par membre, reprises et écartés par membre, tiers absents par cause.
+  `confronter.mjs --bilan` les compte à part (`phases`), jamais parmi les lignes ignorées.
+- **Isto (règles 1 et 8).** Sa consigne est le test du lecteur sur le livrable consolidé. Elle porte la demande d'origine mot pour mot et les 9 qualités du porteur, chacune en question à rejouer.
+  Les 9 : « bouclée », « complète », « juste », « exhaustive », « de qualité », « sans oubli », « sans incohérence », « sans manquement », « sans incompréhension » (`QUALITES_ISTO`).
+  Une qualité absente refuse le lancement (`gardeQualites`). `--reponse-claude` est exigé : les constats de Claude en JSON, scellés avant les tiers, hors du dossier `phases/`.
+  `--capture` et `--fil`, quand la session les donne, rejoignent le dossier des tiers sous `CAPTURE-ISTO.md` et `FIL-ISTO.md`. La consigne les fait lire après l'essai de l'usage.
+  Le lancement réemploie `trio.mjs relire --json --reponse-claude` dans `<isto>/trio` : la sortie relaie `arbitrer` (tableau, détail, arbitre neuf) et `cloture`.
+  L'arbitrage suit le parcours d'une relecture du Trio, jusqu'à `trio.mjs clore --travail <isto>/trio`.
+- **Clore (règle 8).** `clore` refuse une chaîne dont une phase de production n'est pas consolidée, dont isto n'est pas jouée, ou dont la relecture d'isto n'est pas close.
+  Il écrit la ligne d'isto au journal et ferme la chaîne. Rejoué, il rend `deja_close`. Sa sortie donne la commande `trio.mjs livrer` de la relecture d'isto.
+- **Dégradés (règle 9, C-3).** Sans tiers prêt, `produire` rend CLAUDE_SEUL (code 0) : la phase se joue par Claude seul, sans juge, et `consolider` n'attend aucun jugement.
+  Un tiers en échec après la relance unique de `trio.mjs` laisse 2 productions, présentées sous A et B : `produire` rend PARTIEL (code 4).
+  Quand tous les tiers lancés échouent, la phase se joue par Claude seul, PARTIEL aussi. Isto suit les mêmes règles. La ligne du journal dit le mode et la cause de chaque tiers absent.
+- **Reprise (règle 10).** Une phase lancée et non présentée exige `--reprendre`. La reprise refuse une production de Claude autre que celle scellée.
+  Elle passe `--reprendre` à `trio.mjs` : un tiers fini n'est pas relancé. Une phase consolidée ne se rejoue jamais ; `--phase` ne la désigne pas.
+  `isto --reprendre` reprend de même la relecture d'isto, capture et fil compris, inchangés.
+- **Non jugé.** Que la version consolidée parte vraiment de la base et reprenne les éléments désignés : un extrait masqué ne s'y retrouve pas mot pour mot.
+  Aussi : la justesse des notes du juge, et qu'un tiers lise une phase précédente hors de son dossier, ce qui est permis.
+  Aussi : qu'un nom de modèle cité par la demande d'origine désigne un auteur ; la demande est commune à toutes les productions.
+  Les conceptions des phases comptent au bilan STR-2 comme toute conception : un livrable sans page HTML y porte `oracles_design` SANS_OBJET.
+- **Recette.** `recette-phases.mjs` joue chaque règle en rouge et en vert, à tiers simulés (`TRIO_LANCEUR_JS`) ; `self-test.mjs` la joue.
 
 ## confronter.mjs : regrouper à l'aveugle, arbitrer, clore (TAC-4, C-4)
 
