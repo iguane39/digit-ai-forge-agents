@@ -31,9 +31,7 @@ obtenir. Détail : [README de la Factory](https://github.com/iguane39/digit-ai-f
 
 ## Catalogue de services
 
-> Section proposée par la campagne « catalogues » du pilot (2026-08-13) — générée depuis
-> la source unique `catalogues/catalogue.jsonl` du pilot (v1.6.0, challengée état de
-> l'art le 12/08/2026). **prouvé** = preuve exécutée ; *déclaré* = méthode documentée seulement.
+> Section générée par `node catalogues/generer-vues.mjs --forge agents` du pilot, depuis la source unique `catalogues/catalogue.jsonl` (v1.12.0, 2026-12-28). **prouvé** = preuve exécutée ; *déclaré* = méthode documentée seulement.
 
 | Service | Intention (« je veux… ») | Point d'entrée | Statut |
 |---|---|---|---|
@@ -43,9 +41,13 @@ obtenir. Détail : [README de la Factory](https://github.com/iguane39/digit-ai-f
 | **Projection OTLP GenAI du ledger** | rendre mes runs lisibles par tout backend d'observabilité | `node .claude\skills\forge-agents\scripts\otlp-project.mjs <ledger>` | prouvé (experimental) |
 | **Oracle agent-evals** | détecter la régression sémantique d'un agent entre versions | `node .claude\skills\forge-agents\scripts\oracle-agent-evals.mjs` | prouvé (experimental) |
 | **Gate budget G0** | plafonner les appels modèle d'un ticket avant l'appel, fail-closed | `.queue\gates\g0-budget.sh (hook PreToolUse)` | prouvé (experimental) |
-
-Le catalogue consolidé des dix forges vit chez le pilot :
-[digit-ai-factory/catalogues/CATALOGUES.md](https://github.com/iguane39/digit-ai-factory/blob/main/catalogues/CATALOGUES.md).
+| **Analyser un prompt (L99)** | stress-tester un prompt en 8 couches (OODA noté, blindspots, premortem, wargame) et le réécrire avec contrat de sortie et écarts à la lettre | `skill prompt-analyzer-l99 — invocation : « Améliore le prompt… », « l99 », « analyse ce prompt »` | prouvé (production) |
+| **Améliorer un skill existant** | diagnostiquer, noter (grille 7 dimensions /5) et corriger un skill sans régression de déclenchement | `skill ameliore-un-skill — invocation : « améliore/audite/durcis ce skill »` | déclaré (experimental) |
+| **Contre-expertise d'un livrable** | faire contre-expertiser un livrable par un second regard indépendant du producteur | `skill contre-expertise` | déclaré (experimental) |
+| **Fiches expert du domaine** | mobiliser ou rédiger une fiche d'expertise versionnée (experts-forge / write-an-expert) | `skills experts-forge et write-an-expert` | déclaré (experimental) |
+| **Fixer la barre d'un livrable** | trouver, prouver (test d'existence exécuté) et décomposer la référence externe qui fixe le niveau d'un livrable — pré-vol d'un prompt ou en ligne d'une boucle | `skill la-barre — invocation : « barre… » en tête de message ; registre : .claude\skills\la-barre\references\registre-barres.md` | prouvé (production) |
+| **Construire un plan d'amélioration post-audit** | recevoir un plan d'amélioration multi-domaines joint aux actions de remédiation d'un audit, jugé contre son contrat et rendu en page | `skill plan-d-amelioration — node .claude\skills\plan-d-amelioration\scripts\joindre.mjs plan.json --actions <yaml> --controles <json>, puis oracle-plan-d-amelioration.mjs et rendre.mjs` | déclaré (experimental) |
+| **Banc d'évaluation métier** | dire par une mesure si une configuration (modèle, effort, consigne, outils, contexte métier) fait mieux, pareil ou moins bien qu'une autre sur les cas d'un métier, et à quel coût | `node .claude\skills\forge-agents\scripts\banc-metier.mjs verifier \| jouer \| bilan — contrat : references\banc-metier.md` | prouvé (experimental) |
 
 ## Points d'entrée réels
 
