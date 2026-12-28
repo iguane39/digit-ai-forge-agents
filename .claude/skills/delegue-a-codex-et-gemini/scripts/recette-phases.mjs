@@ -581,6 +581,13 @@ check("Critique, règles 3 et 4 ROUGE→VERT (fonctions seules) : la consigne d'
   const masquee = consigneJuge({ ...base, critiques: critique("Comme le ferait [nom masqué], le titre ne date rien") });
   ok(gardeAveugle(masquee) === null && /- Critique n° 1 \(majeur\)/.test(masquee) && /"critiques"/.test(masquee) && gardeDemande(masquee, DEM) === null && gardeBrief(masquee, BRIEFS_DEFAUT.postulat) === null, "le nom masqué passe ; la critique est sous sa production, ses pièces y sont");
   ok(consigneJuge(base) === consigneJuge({ ...base, critiques: null }) && !/Critique n°|"critiques"|critiques que les autres/.test(consigneJuge(base)), "sans critiques, rien du temps de critique dans la consigne du juge");
+  // Essai réel du 28/12/2026 (chaîne ad9ae16dbca8) : le modèle montrait « extrait: "un passage copié tel quel, ou element: … » ; un juge réel a écrit « element: … » DANS le champ extrait, et consolider a refusé son jugement.
+  const modele3 = JSON.parse((consigneJuge({ ...base, productions: { ...productions, C: { texte: "Production C.", chemin: "C.md", captures: null } } }).match(/```json\n([\s\S]*?)\n```/) || [])[1] || "{}");
+  ok(Array.isArray(modele3.ecartes) && modele3.ecartes.length === 2 && modele3.ecartes.every((e) => !/element\s*:/.test(e.extrait || ""))
+    && modele3.ecartes.some((e) => e.extrait && !("element" in e)) && modele3.ecartes.some((e) => e.element && !("extrait" in e)),
+  "le modèle du jugement montre l'extrait et l'élément dans 2 entrées distinctes, jamais « element: » dans un extrait (rouge sur le modèle d'avant)");
+  // Même essai, phase 3 : un juge s'est corrigé par un second bloc json à la suite du premier, et consolider a refusé « 2 blocs json ». La consigne le dit désormais.
+  ok(/Un seul bloc json dans toute ta réponse : si tu corriges une entrée, corrige-la dans ce bloc/.test(consigneJuge(base)), "la consigne du juge dit de corriger dans le bloc, jamais par un second bloc (rouge sur la consigne d'avant)");
 });
 
 // La chaîne par défaut, d'objet porteur, sur un poste à part : le faux lanceur y tient le journal des gestes comme le vrai, que lisent le bilan et le refus des relectures ouvertes.

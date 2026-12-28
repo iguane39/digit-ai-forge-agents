@@ -493,7 +493,10 @@ export function consigneJuge({ nom, rang, total, demande, empreinteDemande, prec
     "```json",
     JSON.stringify({ presentation: empreintePresentation, notes: Object.fromEntries(lettres.map((l) => [l, Object.fromEntries(rubrique.criteres.map((c) => [c.id, rubrique.echelle.max]))])), base: lettres[0],
       reprises: lettres.length > 1 ? [{ lettre: lettres[1], extrait: "un passage d'au moins 15 caractères, copié tel quel de cette production", raison: "pourquoi il est meilleur que la base sur ce point" }] : [],
-      ecartes: lettres.slice(1).map((l) => ({ lettre: l, extrait: "un passage copié tel quel, ou element: ce qui est écarté, décrit", motif: "pourquoi la consolidation ne le reprend pas" })),
+      // 2 formes montrées l'une après l'autre, jamais dans la même valeur : le 28/12/2026, un juge réel a recopié « element: … » DANS le champ extrait, et la consolidation a refusé son jugement.
+      ecartes: lettres.slice(1).map((l, i) => (i % 2 === 0
+        ? { lettre: l, extrait: "un passage copié tel quel de cette production", motif: "pourquoi la consolidation ne le reprend pas" }
+        : { lettre: l, element: "ce qui est écarté, décrit en quelques mots, à la place d'un extrait", motif: "pourquoi la consolidation ne le reprend pas" })),
       ...(avecCritiques ? { critiques: (aJuger.length ? aJuger : critiques.slice(0, 1)).map((c) => ({ n: c.n, fondee: true, preuve: "le passage relu dans la production visée, au moins 15 caractères copiés tels quels", raison: "pourquoi la critique tient, ou ne tient pas" })) } : {}) }, null, 1),
     "```", "",
     "Règles du jugement :",
@@ -502,7 +505,9 @@ export function consigneJuge({ nom, rang, total, demande, empreinteDemande, prec
     "- `reprises` : les éléments des autres productions meilleurs que la base sur un point, que la version consolidée reprend ; chacun dit sa lettre et cite un passage d'au moins 15 caractères copié tel quel de cette production (des morceaux d'un même passage se séparent par « … », dans l'ordre). Une liste vide garde la base entière.",
     "- `ecartes` : ce que les autres productions portent et que la consolidation ne reprend pas, chacun avec sa lettre, un extrait copié tel quel ou `element` (ce qui est écarté, décrit), et son `motif` (15 caractères au moins) ; chaque production autre que la base y figure au moins une fois. Rien ne s'efface : les productions restent au dossier de la phase.",
     ...(avecCritiques ? [`- \`critiques\` : pour chaque critique grave ou majeure ci-dessus${aJuger.length ? ` (n° ${aJuger.map((c) => c.n).join(", ")})` : " (aucune ici)"}, une entrée { n, fondee, preuve, raison } : \`fondee\` vaut true si la critique tient, false sinon ; \`preuve\` est le passage que tu as relu dans la production visée pour en juger, au moins 15 caractères copiés tels quels (pour un manque, le passage où l'élément manque). Une critique mineure peut avoir son entrée ; aucune n'en a deux.`] : []),
-    "- Juge sur pièces, contre la demande d'origine et la rubrique : ni la longueur ni le style seuls ne font une meilleure note. Un passage que tu ne retrouves pas mot pour mot ne se cite pas.", "",
+    "- Juge sur pièces, contre la demande d'origine et la rubrique : ni la longueur ni le style seuls ne font une meilleure note. Un passage que tu ne retrouves pas mot pour mot ne se cite pas.",
+    // Essai réel du 28/12/2026 : un juge s'est corrigé en rendant un second bloc à la suite du premier ; le contrôle refuse 2 blocs.
+    "- Un seul bloc json dans toute ta réponse : si tu corriges une entrée, corrige-la dans ce bloc, n'en ajoute pas un second.", "",
   ].join("\n");
 }
 
