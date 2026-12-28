@@ -471,7 +471,8 @@ async function abandonner() {
 if (geste === "clore" || geste === "bilan" || geste === "livrer") await sousGeste();
 if (geste === "abandonner") await abandonner();
 // Lot trio-phases (décision 330 (c) du porteur, 28/12/2026) : l'enchaînement par phases d'une demande au Trio (ouvrir, produire, consolider, isto, clore) vit dans
-// phases.mjs, qui rejoue ce parcours phase par phase ; trio.mjs n'en garde que l'aiguillage.
+// phases.mjs, qui rejoue ce parcours phase par phase ; trio.mjs n'en garde que l'aiguillage. Lot trio-critique (décision 348 (b), 28/12/2026) : `phases critiquer`, la
+// critique croisée entre produire et consolider, passe par le même aiguillage ; chaque critique d'un tiers est une demande `relire --agent` lancée par phases.mjs.
 if (geste === "phases") await (await import("./phases.mjs")).principal(reste);
 
 // Contrôle strict des options : une option inconnue, ou à valeur sans valeur, est refusée avant tout geste.

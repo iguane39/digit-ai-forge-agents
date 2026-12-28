@@ -18,7 +18,7 @@ import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
-import { extraireConstats, memeFichier, normaliserGravite, masquer, masquerTiers, identifiantsModeles, lireRubrique, verifierSceauRubrique, noterVariantes, bilanStrategies } from "./confronter.mjs";
+import { extraireConstats, memeFichier, normaliserGravite, masquer, masquerTiers, identifiantsModeles, lireRubrique, verifierSceauRubrique, noterVariantes, bilanStrategies, relecturesOuvertes } from "./confronter.mjs";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
 const CONFRONTER = join(ICI, "confronter.mjs"), VRJ = join(ICI, "verifier-regles-jugees.mjs");
@@ -834,6 +834,23 @@ check("Phases STR-2 ROUGE→VERT : une chaîne de phases ne fait plus baisser co
   ok(avec.journaux.conceptions_non_jugees === 0, `les conceptions de phase écartées ne passent pas pour non jugées : ${avec.journaux.conceptions_non_jugees}`);
   const malFormee = bilanStrategies([...design, ligne("p3", "codex", "SANS_OBJET", "C:\\un-chemin")], []).strategies["STR-2"].conception_utilisable;
   ok(malFormee.denominateur === 3 && malFormee.ecartees_phases === 0, `une marque mal formée n'écarte rien : ${JSON.stringify(malFormee)}`);
+});
+// Lot trio-critique (STR-3) : une relecture lancée par le temps de critique d'une chaîne de phases (`temps: "critique"` et `chaine` sur la ligne) n'est pas une relecture à clore :
+// elle sort de STR-3 et du refus des relectures du porteur ouvertes, et se compte dans journaux.critiques_de_phase. La relecture d'isto, qui porte la chaîne sans le temps, reste comptée.
+check("Critiques STR-3 ROUGE→VERT : une critique du porteur au retour arbitrable, jamais close, ne compte ni dans STR-3 ni parmi les relectures ouvertes qui bloquent une demande neuve ; sans sa marque, elle bloquait ; la relecture d'isto compte toujours", () => {
+  const ts = new Date().toISOString();
+  const relecture = (demande, agent, extra = {}) => ({ ts, geste: "relire", agent, demande, essai: 1, verdict: "PASS", objet: "porteur", duree_s: 60, parcours: `trio.mjs ${demande}`, ...extra });
+  const critiques = [relecture("c1c1c1c1c1c1", "codex", { chaine: "a1b2c3d4e5f6", temps: "critique" }), relecture("c2c2c2c2c2c2", "antigravity", { chaine: "a1b2c3d4e5f6", temps: "critique" })];
+  const isto = [relecture("i1i1i1i1i1i1", "codex", { chaine: "a1b2c3d4e5f6" })];
+  // Rouge : les mêmes critiques sans leur marque, comme avant le lot, sont 2 relectures du porteur ouvertes.
+  const sansMarque = relecturesOuvertes(critiques.map(({ temps, ...l }) => l), []);
+  ok(sansMarque.length === 2, `sans la marque, 2 relectures ouvertes : ${JSON.stringify(sansMarque)}`);
+  ok(relecturesOuvertes(critiques, []).length === 0, "avec la marque, aucune relecture ouverte");
+  const b = bilanStrategies([...critiques, ...isto], [], { objet: "porteur" }), s3 = b.strategies["STR-3"];
+  ok(s3.arbitrables.denominateur === 1 && s3.cloture.denominateur === 1 && s3.ni_close_ni_abandonnee.ouvertes.map((x) => x.demande).join() === "i1i1i1i1i1i1" && b.journaux.critiques_de_phase === 2 && b.journaux.gestes === 1,
+    `isto seule dans STR-3, critiques à part : ${JSON.stringify({ arbitrables: s3.arbitrables, ouvertes: s3.ni_close_ni_abandonnee.ouvertes, journaux: b.journaux })}`);
+  const malFormee = relecturesOuvertes([relecture("c3c3c3c3c3c3", "codex", { chaine: "C:\\un-chemin", temps: "critique" })], []);
+  ok(malFormee.length === 1, `une critique dont la chaîne est mal formée reste comptée : ${JSON.stringify(malFormee)}`);
 });
 
 // ——— TF-3314 (levier L3 de l'étude 20261222c du pilot, changements C12 à C16, STR-4) : l'arbitre neuf juge à l'aveugle les groupes graves et majeurs ———

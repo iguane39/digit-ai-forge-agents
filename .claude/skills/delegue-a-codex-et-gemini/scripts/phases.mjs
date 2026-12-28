@@ -34,12 +34,35 @@
  * 10. Reprise : `produire --reprendre` et `isto --reprendre` repartent de la phase en cours (trio.mjs --reprendre), jamais des phases consolidées.
  * 11. Journal : une ligne `type: "phase"` par phase au journal d'arbitrage (bilanPhases la compte pour `trio.mjs bilan`).
  *
+ * LOT TRIO-CRITIQUE (décision 348 (b) du porteur, 28/12/2026 à 14:38 : « Avant la consolidation, chacun des 3 relit à charge les productions des 2 autres, sous lettres.
+ * Le juge et Claude lisent ces critiques avant de consolider »). Un temps neuf, `phases critiquer`, se joue entre `produire` et `consolider` de chaque phase de production ;
+ * `ouvrir --sans-critique` le retire pour toute la chaîne, qui suit alors le parcours et rend les sorties de la version 1.28.0. Isto ne change pas : c'est déjà une relecture.
+ * 12. Critique de Claude scellée : `critiquer` exige la critique de Claude des productions qui ne sont pas la sienne et la scelle avant de lancer les tiers ; `consolider`
+ *     refuse une critique modifiée depuis.
+ * 13. Cloisonnement : le dossier d'un tiers porte exactement les productions qui ne sont pas la sienne, sous leurs lettres, avec la demande, le brief et la version précédente ;
+ *     ni sa propre production, ni la critique d'un autre (gardeCloisonnementCritique, gardeEntree). Chaque tiers relit par `trio.mjs relire --agent`, en lecture seule.
+ * 14. Sous lettres : aucune consigne de ce temps ni aucun dossier de critique ne nomme un auteur (gardeAveugle, gardeAveugleDossier). Un nom de modèle qu'un critique écrit
+ *     de lui-même se masque avant le juge (« [nom masqué] »), et le compte le dit ; la phase ne tombe pas. La clé ne sort qu'à `consolider`.
+ * 15. Pièces : chaque consigne de ce temps, celles des critiques et celle du juge, porte la demande d'origine mot pour mot, le brief de la phase et la version précédente
+ *     quand elle existe (gardeDemande, gardeBrief, gardePrecedente), contrôlées sur le texte avant tout lancement.
+ * 16. Extrait vérifié : une critique dont l'extrait ne se retrouve pas dans la production visée n'entre pas dans la consigne du juge, et le compte le dit (controlerCritique).
+ * 17. Ordre : dans une chaîne avec critique, `consolider` refuse une phase dont le temps de critique n'est pas joué ; sans critique, `critiquer` est refusé.
+ * 18. Jugement des critiques : le juge dit pour chaque critique grave ou majeure si elle est fondée, preuve relue dans la production visée (jugerCritiques).
+ * 19. Sort des critiques fondées : chacune, quand elle vise la base ou un paragraphe qu'une reprise touche, est déclarée traitée ou écartée avec son motif (jugerSorts).
+ * 20. Dégradés et reprise : Claude seul, le temps est sans objet ; 2 productions, chacun critique celle de l'autre ; un tiers en échec après la relance unique laisse les
+ *     critiques présentes ; `critiquer --reprendre` ne relance pas un tiers dont la critique est rendue. L'option se scelle à l'ouverture ; l'annonce de coût la suit.
+ * 21. Bilan STR-3 : une critique se lance avec AGENT_TIERS_TEMPS=critique, que le lanceur recopie au journal des gestes (`temps`) ; le bilan la sort des relectures à clore,
+ *     sinon une critique du porteur, jamais close par `trio.mjs clore`, ferait refuser la phase suivante comme une relecture ouverte.
+ *
  * NON JUGÉ : que la version consolidée parte vraiment de la base et reprenne les éléments désignés (le texte consolidé n'est comparé à rien : un extrait masqué ne s'y
  * retrouve pas mot pour mot) ; la justesse des notes du juge ; qu'un tiers ne lise pas, hors de son dossier, une phase précédente (permis : ce n'est pas la même phase) ;
  * qu'un nom de modèle cité par la demande d'origine désigne un auteur (la demande est commune aux productions).
+ * Lot trio-critique : qu'une critique déclarée traitée le soit dans la version consolidée ; qu'une critique fondée vise un élément repris quand son extrait tombe hors des
+ * paragraphes de la reprise ; la justesse des jugements du juge sur les critiques ; un nom de modèle qu'une critique cite parce que la demande en parle (il se masque aussi) ;
+ * les captures d'une production HTML, que le dossier d'un critique ne porte pas (il relit le fichier présenté).
  */
-import { spawnSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, readdirSync, statSync, copyFileSync, renameSync, rmSync } from "node:fs";
 import { join, resolve, dirname, sep, extname } from "node:path";
 import { tmpdir } from "node:os";
@@ -57,6 +80,11 @@ const NOM_PHASE = /^[a-z][a-z0-9-]{0,31}$/;
 const MARQUE = "trio-phases";
 const EXTRAIT_MIN = 15;
 const TEXTE_MAX_JUGE = 200 * 1024;   // une production plus longue ne s'écrit pas dans la consigne du juge : il la lit dans le dossier de présentation
+// Lot trio-critique : l'option qui retire le temps de critique, l'échelle des gravités d'une critique, et celles que le juge doit juger.
+export const OPTION_SANS_CRITIQUE = "--sans-critique";
+export const GRAVITES_CRITIQUE = ["grave", "majeur", "mineur"];
+const GRAVITES_A_JUGER = ["grave", "majeur"];
+const MASQUE_CRITIQUE = "[nom masqué]";
 
 /** Les briefs des 3 phases par défaut ; une autre phase, ou un brief remplacé, vient de `ouvrir --briefs <dossier>` (<phase>.md). */
 export const BRIEFS_DEFAUT = {
@@ -170,12 +198,13 @@ export function gardeCloisonnement(dossierEntree, scelles, production) {
   }
   return null;
 }
-/** Le dossier que les tiers reçoivent est celui que la préparation a scellé : ni fichier de plus, ni fichier manquant, ni fichier modifié. */
-export function gardeEntree(dossierEntree, scelles) {
+/** Le dossier que les tiers reçoivent est celui que la préparation a scellé : ni fichier de plus, ni fichier manquant, ni fichier modifié. Lot trio-critique : `quoi` et `porte`
+ *  nomment le dossier d'un critique sans son chemin (qui nommerait le tiers) ; leur défaut garde le message de la version 1.28.0. */
+export function gardeEntree(dossierEntree, scelles, { quoi = `dossier des tiers modifié depuis sa préparation (${dossierEntree})`, porte = "la demande et la version précédente scellées" } = {}) {
   const vus = listerFichiers(dossierEntree), noms = new Set(vus.map((x) => x.rel));
   const plus = vus.filter((x) => !(x.rel in scelles)).map((x) => x.rel), manquants = Object.keys(scelles).filter((r) => !noms.has(r));
   const changes = vus.filter((x) => x.rel in scelles && shaFichier(x.chemin) !== scelles[x.rel]).map((x) => x.rel);
-  if (plus.length || manquants.length || changes.length) return `dossier des tiers modifié depuis sa préparation (${dossierEntree}) : ${[plus.length ? `en plus : ${plus.join(", ")}` : "", manquants.length ? `manquant : ${manquants.join(", ")}` : "", changes.length ? `modifié : ${changes.join(", ")}` : ""].filter(Boolean).join(" ; ")} ; il ne porte que la demande et la version précédente scellées, rien n'est lancé`;
+  if (plus.length || manquants.length || changes.length) return `${quoi} : ${[plus.length ? `en plus : ${plus.join(", ")}` : "", manquants.length ? `manquant : ${manquants.join(", ")}` : "", changes.length ? `modifié : ${changes.join(", ")}` : ""].filter(Boolean).join(" ; ")} ; il ne porte que ${porte}, rien n'est lancé`;
   return null;
 }
 /** Règle 5 : la rubrique scellée par `ouvrir` est présente, inchangée et valide. Rend { rubrique } ou { message }. */
@@ -247,6 +276,126 @@ export function jugerJugement(j, { lettres, rubrique, empreintePresentation, pro
   return { scores: n.scores, rangs: n.rangs, base: j.base, reprises, ecartes };
 }
 
+// ---- lot trio-critique : les gardes et les contrôles du temps de critique ----------------------------------------------------------------------------------------------
+/** Le temps de critique est actif dans cette chaîne. Une chaîne ouverte avant le lot (sans le champ) suit le parcours de la version 1.28.0. */
+export const critiqueActive = (etat) => !!(etat && etat.critique && etat.critique.active === true);
+const sceauCritique = (etat, active) => sha(`${etat.chaine}|critique=${active ? "active" : "retiree"}|${etat.debut}`);
+/** Règle 20 : l'option de critique scellée par `ouvrir` n'a pas changé ; rend null, ou le message du refus. */
+export function verifierOptionCritique(etat) {
+  if (!etat || etat.critique === undefined) return null;
+  const c = etat.critique;
+  if (c && typeof c.active === "boolean" && c.empreinte === sceauCritique(etat, c.active)) return null;
+  return `option de critique changée en cours de chaîne : phases-etat.json ne porte plus l'option scellée à l'ouverture (empreinte ${court(c && c.empreinte) || "absente"}) ; le temps de critique se garde ou se retire à phases ouvrir (${OPTION_SANS_CRITIQUE}), pour toute la chaîne, et ne change plus : une chaîne neuve s'ouvre avec l'autre choix`;
+}
+/** Règle 15 : la consigne porte le brief scellé de la phase, tel quel. */
+export function gardeBrief(consigne, brief) {
+  const t = String(brief ?? "").trim();
+  return t && String(consigne ?? "").includes(t) ? null : "brief de la phase absent ou altéré dans la consigne : toute consigne du temps de critique porte le brief scellé de la phase, tel quel ; rien n'est lancé";
+}
+/** Règle 13 : le dossier d'un critique ne porte ni sa propre production (`propre` : l'empreinte du fichier présenté sous sa lettre), ni la critique d'un autre (`critiques`). */
+export function gardeCloisonnementCritique(dossierEntree, { propre, critiques = [] }) {
+  for (const { rel, chemin } of listerFichiers(dossierEntree)) {
+    const e = shaFichier(chemin), nom = masquer(rel, MASQUE_CRITIQUE, { strict: true });
+    if (e === propre) return `cloisonnement : le dossier du critique porte sa propre production (${nom}) ; un critique ne relit que les productions des autres, rien n'est lancé`;
+    if (critiques.includes(e)) return `cloisonnement : le dossier du critique porte la critique d'un autre participant (${nom}) ; chaque critique se fait seule, rien n'est lancé`;
+  }
+  return null;
+}
+/** Règle 14 : aucun fichier du dossier d'un critique ne nomme un auteur, ni par son nom de fichier, ni par son texte ; `communs` (la demande, la version précédente) sont communs
+ *  à toutes les productions et ne désignent aucun auteur. */
+export function gardeAveugleDossier(dossierEntree, communs = []) {
+  for (const { rel, chemin } of listerFichiers(dossierEntree)) {
+    const nom = masquer(rel, MASQUE_CRITIQUE, { strict: true });
+    if (nom !== rel) return `aveugle : un fichier du dossier du critique nomme un auteur par son nom (${nom}) ; le critique ne lit aucun nom d'auteur, rien n'est lancé`;
+    if (communs.includes(rel)) continue;
+    const t = texteUtf8(chemin);
+    if (t !== null && masquer(t, "\u0000", { strict: true }) !== t) return `aveugle : le fichier ${nom} du dossier du critique nomme un auteur (un nom de modèle ou d'agent hors de la demande et de la version précédente) ; le critique ne lit aucun nom d'auteur, rien n'est lancé`;
+  }
+  return null;
+}
+/**
+ * Règle 16 : une critique { lettre, gravite, extrait, constat } visant l'une des `lettres`, d'une gravité de l'échelle, dont l'extrait se retrouve dans la production visée
+ * (`productions` : { lettre: texte présenté }). Rend { critique } (normalisée) ou { code, motif }.
+ */
+export function controlerCritique(c, { lettres, productions }) {
+  if (!c || typeof c !== "object" || Array.isArray(c)) return { code: "illisible", motif: "une critique est un objet { lettre, gravite, extrait, constat }" };
+  const lettre = typeof c.lettre === "string" ? c.lettre.trim().toUpperCase() : null;
+  if (!lettres.includes(lettre)) return { code: "lettre", motif: `lettre ${JSON.stringify(c.lettre ?? null)} : attendue l'une de ${lettres.join(", ")}, les productions que ce critique relit` };
+  const gravite = typeof c.gravite === "string" ? c.gravite.trim().toLowerCase() : null;
+  if (!GRAVITES_CRITIQUE.includes(gravite)) return { code: "gravite", motif: `gravité ${JSON.stringify(c.gravite ?? null)} (production ${lettre}) : attendue grave, majeur ou mineur` };
+  const constat = typeof c.constat === "string" ? c.constat.trim() : "";
+  if ([...constat].length < PREUVE_MIN || /<[^<>\r\n]+>/.test(constat)) return { code: "constat", motif: `constat de moins de ${PREUVE_MIN} caractères, ou resté entre chevrons (production ${lettre})` };
+  if (typeof c.extrait !== "string") return { code: "extrait", motif: `extrait absent (production ${lettre})` };
+  if ([c.extrait, constat].some((x) => x.includes(`<!-- ${MARQUE}:`))) return { code: "marqueur", motif: `la critique porte un marqueur réservé (« <!-- ${MARQUE}: »)` };
+  const e = extraitRetrouve(c.extrait, productions[lettre]);
+  if (!e.ok) return { code: "extrait", motif: `${e.motif} (production ${lettre})` };
+  return { critique: { lettre, gravite, extrait: c.extrait.replace(/\s+/g, " ").trim(), constat } };
+}
+/** Les paragraphes (blocs séparés par une ligne vide) qu'un extrait touche dans un texte, espaces normalisés, fragments dans l'ordre ; null quand il ne s'y retrouve pas. */
+export function paragraphesTouches(extrait, texte) {
+  const norme = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+  const paras = String(texte ?? "").split(/\r?\n[ \t]*\r?\n/).map(norme).filter(Boolean);
+  const fragments = norme(extrait).split(/\s*(?:…|\.\.\.)\s*/).map((x) => x.trim()).filter(Boolean);
+  if (!fragments.length) return null;
+  const plein = paras.join(" "), bornes = [];
+  for (let o = 0, k = 0; k < paras.length; o += paras[k].length + 1, k++) bornes.push([o, o + paras[k].length]);
+  let depuis = 0, debut = null;
+  for (const f of fragments) { const i = plein.indexOf(f, depuis); if (i < 0) return null; if (debut === null) debut = i; depuis = i + f.length; }
+  return new Set(bornes.flatMap(([a, b], k) => (debut < b && depuis > a ? [k] : [])));
+}
+/**
+ * Règle 18 : les jugements des critiques que le juge rend, [{ n, fondee: true|false, preuve, raison? }] : chaque critique grave ou majeure du lot en a un, aucune n'en a deux,
+ * et la preuve est un passage relu dans la production visée. Rend { message } ou { jugees: [{ n, fondee }], fondees: [n] }.
+ */
+export function jugerCritiques(liste, lot, productions) {
+  const aJuger = lot.filter((c) => GRAVITES_A_JUGER.includes(c.gravite)).map((c) => c.n);
+  if ((liste === undefined || liste === null) && !aJuger.length) return { jugees: [], fondees: [] };
+  if (!Array.isArray(liste)) return { message: `jugement sans liste de critiques : \`critiques\` dit, pour chacune des ${aJuger.length} critique(s) grave(s) ou majeure(s) (n° ${aJuger.join(", ")}), si elle est fondée, preuve relue dans la production visée` };
+  const vus = new Map();
+  for (const [k, x] of liste.entries()) {
+    if (!x || typeof x !== "object") return { message: `jugement : l'entrée n° ${k + 1} de critiques n'est pas un objet { n, fondee, preuve }` };
+    const c = lot.find((y) => y.n === x.n);
+    if (!c) return { message: `jugement : l'entrée n° ${k + 1} de critiques désigne la critique ${JSON.stringify(x.n ?? null)}, absente de la consigne du juge (n° 1 à ${lot.length})` };
+    if (vus.has(c.n)) return { message: `jugement : la critique n° ${c.n} est jugée deux fois` };
+    if (typeof x.fondee !== "boolean") return { message: `jugement : la critique n° ${c.n} ne dit pas si elle est fondée (\`fondee\` : true ou false)` };
+    const e = extraitRetrouve(typeof x.preuve === "string" ? x.preuve : "", productions[c.lettre]);
+    if (!e.ok) return { message: `jugement : la preuve de la critique n° ${c.n} (production ${c.lettre}) : ${e.motif} ; la preuve est un passage relu dans la production visée, copié tel quel` };
+    vus.set(c.n, x.fondee);
+  }
+  const oubliees = aJuger.filter((n) => !vus.has(n));
+  if (oubliees.length) return { message: `jugement : ${oubliees.length} critique(s) grave(s) ou majeure(s) sans jugement (n° ${oubliees.join(", ")}) ; le juge dit pour chacune si elle est fondée, preuve relue dans la production visée` };
+  return { jugees: [...vus.entries()].map(([n, fondee]) => ({ n, fondee })), fondees: [...vus.entries()].filter(([, f]) => f).map(([n]) => n) };
+}
+/** Règle 19 : les critiques fondées dont un sort est dû, celles qui visent la base ou un paragraphe qu'une reprise touche dans la même production. `reprises` : [{ lettre, extrait }]. */
+export function sortsDus({ fondees, lot, base, reprises, productions }) {
+  return fondees.filter((n) => {
+    const c = lot.find((x) => x.n === n);
+    if (!c) return false;
+    if (c.lettre === base) return true;
+    const pc = paragraphesTouches(c.extrait, productions[c.lettre]);
+    return !!pc && reprises.some((r) => { if (r.lettre !== c.lettre) return false; const pr = paragraphesTouches(r.extrait, productions[r.lettre]); return !!pr && [...pr].some((k) => pc.has(k)); });
+  });
+}
+const sansAccent = (s) => String(s ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+/** Règle 19 : les sorts que Claude déclare, { sorts: [{ n, sort: "traitée" | "écartée", motif? }] } ; chaque critique due en a un, un écart dit son motif. Rend { message } ou { traitees, ecartees }. */
+export function jugerSorts(objet, dus, lot) {
+  const liste = objet && typeof objet === "object" && Array.isArray(objet.sorts) ? objet.sorts : null;
+  if (!liste) return { message: "sorts illisibles : un objet { \"sorts\": [ { \"n\": 3, \"sort\": \"traitée\" }, { \"n\": 5, \"sort\": \"écartée\", \"motif\": \"…\" } ] } est attendu" };
+  const sorts = new Map();
+  for (const [k, x] of liste.entries()) {
+    if (!x || typeof x !== "object") return { message: `sorts : l'entrée n° ${k + 1} n'est pas un objet { n, sort, motif }` };
+    if (!lot.some((c) => c.n === x.n)) return { message: `sorts : l'entrée n° ${k + 1} désigne la critique ${JSON.stringify(x.n ?? null)}, absente du lot (n° 1 à ${lot.length})` };
+    if (sorts.has(x.n)) return { message: `sorts : la critique n° ${x.n} a deux sorts` };
+    const s = sansAccent(x.sort);
+    if (!["traitee", "ecartee"].includes(s)) return { message: `sorts : la critique n° ${x.n} a le sort ${JSON.stringify(x.sort ?? null)} ; attendu « traitée » (la version consolidée y répond) ou « écartée » (avec son motif)` };
+    if (s === "ecartee" && (typeof x.motif !== "string" || [...x.motif.trim()].length < PREUVE_MIN || /<[^<>\r\n]+>/.test(x.motif))) return { message: `sorts : la critique n° ${x.n} est écartée sans motif de ${PREUVE_MIN} caractères au moins, ou resté entre chevrons ; une critique fondée ne s'écarte pas sans dire pourquoi` };
+    sorts.set(x.n, s);
+  }
+  const sansSort = dus.filter((n) => !sorts.has(n));
+  if (sansSort.length) return { message: `sorts : ${sansSort.length} critique(s) fondée(s) sans sort (n° ${sansSort.join(", ")}) ; chacune vise la base ou un élément repris : elle se déclare traitée dans la version consolidée, ou écartée avec son motif` };
+  return { traitees: dus.filter((n) => sorts.get(n) === "traitee"), ecartees: dus.filter((n) => sorts.get(n) === "ecartee") };
+}
+
 // ---- les consignes ------------------------------------------------------------------------------------------------------------------------------------------------------
 /** La consigne d'une phase de production : la même pour Claude et pour les 2 tiers. */
 export function consigneProduction({ nom, rang, total, livrable, demande, empreinteDemande, precedente, brief }) {
@@ -282,12 +431,50 @@ export function consigneIsto({ rang, total, livrable, demande, empreinteDemande 
     `Un objet JSON : { "propositions": [ { "titre": "le défaut en une phrase", "gravite": "grave | majeur | mineur", "qualite": "l'une des 9 qualités ci-dessus, mot pour mot", "fichier": "${livrable}", "ligne": 12, "extrait": "le passage copié tel quel du fichier à cette ligne", "preuve": "ce qui montre le défaut", "correction": "ce qui le corrige" } ] }. Une liste vide dit qu'aucune des 9 questions ne trouve de défaut.`, "",
   ].join("\n");
 }
-/** La consigne du juge neuf, autoportante : il ne lit qu'elle (et le dossier de présentation quand une production ne s'y écrit pas). Rend le texte. */
-export function consigneJuge({ nom, rang, total, demande, empreinteDemande, precedente, brief, rubrique, empreintePresentation, productions, dossierPresentation }) {
+/**
+ * Lot trio-critique : la consigne d'un critique, Claude ou un tiers. Il relit à charge les productions des autres (`lettres`, `fichiers` : lettre → chemin relatif), sous leurs
+ * lettres ; elle porte la demande d'origine mot pour mot, la version précédente quand elle existe et le brief de la phase. `dossier` : le dossier où Claude lit les
+ * productions (la présentation) ; absent, le critique les lit dans son propre dossier. Aucun nom d'auteur, aucune phase hors de la chaîne. Rend le texte.
+ */
+export function consigneCritique({ nom, rang, total, demande, empreinteDemande, precedente, brief, lettres, fichiers, dossier = null }) {
+  const une = lettres.length === 1, ou = dossier ? `du dossier ${dossier}` : "de ton dossier";
+  const pieces = dossier ? "" : ` Ton dossier porte aussi DEMANDE.md et BRIEF.md${precedente ? `, et ${precedente.fichier}` : ""} : les mêmes textes que ci-dessous.`;
+  return [
+    `# Critique croisée de la phase ${nom} (${rang} sur ${total}) d'une demande au Trio`, "",
+    `Tu relis à charge ${une ? "une production" : `${lettres.length} productions`} de cette phase, ${une ? "écrite par un autre participant et présentée sous une lettre tirée" : "écrites chacune par un autre participant et présentées sous des lettres tirées"} au hasard : ${lettres.map((l) => `la production ${l}`).join(" et ")}. Tu n'en as écrit aucune, et tu ne sais pas qui les a écrites. Ta critique rejoint sans nom d'auteur celles des autres participants : un juge neuf les vérifie dans la production visée avant de classer les productions, et la version consolidée de la phase répond à celles qu'il juge fondées.${pieces}`, "",
+    "## La demande d'origine, mot pour mot", "",
+    "Le texte entre les 2 marqueurs est celui du demandeur, tel qu'il l'a écrit. Chaque production se juge contre lui.", "",
+    bloc("demande", demande, `empreinte=${court(empreinteDemande)}`), "",
+    ...(precedente ? [`## La version consolidée de la phase précédente (${precedente.phase}), commune à toutes les productions`, "", bloc("precedente", precedente.texte, `phase=${precedente.phase} empreinte=${court(precedente.empreinte)}`), ""] : []),
+    "## Ce que la phase demandait à chaque production", "", String(brief).trim(), "",
+    `## ${une ? "La production" : "Les productions"} à critiquer`, "",
+    ...lettres.map((l) => `- Production ${l} : \`${fichiers[l]}\` ${ou}.`), "",
+    "## Comment tu critiques", "",
+    `1. Lis la demande d'origine, puis ${une ? "la production" : "chaque production"} en entier.`,
+    "2. Relève ce qui dessert la demande d'origine ou ce que la phase demandait : un manque, une erreur, une contradiction, un contresens, un écart à la demande. Chaque critique vise une seule production, sur un passage précis.",
+    "3. Ne note pas les productions, ne les classe pas et n'écris pas ta propre version : le juge classe, la consolidation réécrit.",
+    "4. La gravité : « grave » quand le défaut ferait refuser le livrable au demandeur ; « majeur » pour un défaut qu'il verrait et ferait corriger ; « mineur » pour un défaut de forme.", "",
+    "## Ce que tu rends", "",
+    `Un objet JSON : { "critiques": [ { "lettre": "${lettres[0]}", "gravite": "grave | majeur | mineur", "fichier": "${fichiers[lettres[0]]}", "ligne": 12, "extrait": "le passage visé, au moins 15 caractères copiés tels quels de la production à cette ligne", "constat": "ce qui ne va pas, et pourquoi au regard de la demande d'origine" } ] }. L'extrait se copie tel quel ; des morceaux d'un même passage se séparent par « … », dans l'ordre. Une critique dont l'extrait ne se retrouve pas dans la production visée est écartée avant le juge. Une liste vide dit qu'aucune production ne prête à critique.`, "",
+  ].join("\n");
+}
+/**
+ * La consigne du juge neuf, autoportante : il ne lit qu'elle (et le dossier de présentation quand une production ne s'y écrit pas). Rend le texte.
+ * Lot trio-critique : `critiques` (le lot vérifié, [{ n, lettre, gravite, extrait, constat }], sans auteur) se range sous la production que chacune vise, et le jugement dit
+ * pour chaque critique grave ou majeure si elle est fondée. Sans `critiques`, le texte est celui de la version 1.28.0.
+ */
+export function consigneJuge({ nom, rang, total, demande, empreinteDemande, precedente, brief, rubrique, empreintePresentation, productions, dossierPresentation, critiques = null }) {
   const lettres = Object.keys(productions).sort(), horsTexte = lettres.filter((l) => productions[l].texte === null || productions[l].captures);
+  const avecCritiques = Array.isArray(critiques), aJuger = avecCritiques ? critiques.filter((c) => GRAVITES_A_JUGER.includes(c.gravite)) : [];
+  const sousProduction = (l) => {
+    if (!avecCritiques) return [];
+    const visent = critiques.filter((c) => c.lettre === l);
+    return [`#### Les critiques qui visent la production ${l}`, "", ...(visent.length ? visent.map((c) => `- Critique n° ${c.n} (${c.gravite}) : « ${c.extrait} » : ${c.constat}`) : ["Aucune critique vérifiée ne vise cette production."]), ""];
+  };
   return [
     `# Jugement à l'aveugle d'une phase du Trio : ${nom} (${rang} sur ${total})`, "",
     `Tu es un juge neuf : tu n'as écrit aucune des ${lettres.length} productions que tu lis, et tu ne sais pas qui les a écrites ; leurs lettres sont tirées au hasard. Lis ce fichier en entier, puis rends ton jugement. ${horsTexte.length ? `N'ouvre aucun autre fichier que celui-ci et, pour les productions ${horsTexte.join(", ")}, leur dossier sous ${dossierPresentation}.` : "N'ouvre aucun autre fichier : tout ce qu'il faut juger est ici."}`, "",
+    ...(avecCritiques ? [`Sous chaque production, les critiques que les autres participants en ont faites, sans nom d'auteur : ${critiques.length} critique(s) dont l'extrait a été retrouvé dans la production visée, numérotées de 1 à ${critiques.length}. Elles éclairent ton jugement, elles ne le font pas : tu les relis dans la production avant de dire si elles sont fondées.`, ""] : []),
     `Empreinte de la présentation, à recopier dans ton jugement : ${empreintePresentation}`, "",
     "## La demande d'origine, mot pour mot", "",
     bloc("demande", demande, `empreinte=${court(empreinteDemande)}`), "",
@@ -298,21 +485,23 @@ export function consigneJuge({ nom, rang, total, demande, empreinteDemande, prec
     "| Critère | Libellé | Poids |", "|---|---|---|",
     ...rubrique.criteres.map((c) => `| ${c.id} | ${c.libelle} | ${c.poids} |`), "",
     "## Les productions", "",
-    ...lettres.flatMap((l) => (productions[l].texte === null
+    ...lettres.flatMap((l) => [...(productions[l].texte === null
       ? [`### Production ${l}`, "", `Trop longue ou non textuelle pour s'écrire ici : lis-la dans ${productions[l].chemin}${productions[l].captures ? `, captures sous ${productions[l].captures}` : ""}.`, ""]
-      : [`### Production ${l}`, "", ...(productions[l].captures ? [`Captures à 375 et 1 280 px : ${productions[l].captures}.`, ""] : []), `<!-- ${MARQUE}:production:${l}:debut -->`, productions[l].texte, `<!-- ${MARQUE}:production:${l}:fin -->`, ""])),
+      : [`### Production ${l}`, "", ...(productions[l].captures ? [`Captures à 375 et 1 280 px : ${productions[l].captures}.`, ""] : []), `<!-- ${MARQUE}:production:${l}:debut -->`, productions[l].texte, `<!-- ${MARQUE}:production:${l}:fin -->`, ""]), ...sousProduction(l)]),
     "## Ce que tu rends", "",
     "Un seul bloc ```json, à la fin de ta réponse, de cette forme :", "",
     "```json",
     JSON.stringify({ presentation: empreintePresentation, notes: Object.fromEntries(lettres.map((l) => [l, Object.fromEntries(rubrique.criteres.map((c) => [c.id, rubrique.echelle.max]))])), base: lettres[0],
       reprises: lettres.length > 1 ? [{ lettre: lettres[1], extrait: "un passage d'au moins 15 caractères, copié tel quel de cette production", raison: "pourquoi il est meilleur que la base sur ce point" }] : [],
-      ecartes: lettres.slice(1).map((l) => ({ lettre: l, extrait: "un passage copié tel quel, ou element: ce qui est écarté, décrit", motif: "pourquoi la consolidation ne le reprend pas" })) }, null, 1),
+      ecartes: lettres.slice(1).map((l) => ({ lettre: l, extrait: "un passage copié tel quel, ou element: ce qui est écarté, décrit", motif: "pourquoi la consolidation ne le reprend pas" })),
+      ...(avecCritiques ? { critiques: (aJuger.length ? aJuger : critiques.slice(0, 1)).map((c) => ({ n: c.n, fondee: true, preuve: "le passage relu dans la production visée, au moins 15 caractères copiés tels quels", raison: "pourquoi la critique tient, ou ne tient pas" })) } : {}) }, null, 1),
     "```", "",
     "Règles du jugement :",
     "- `notes` : chaque production, sur chaque critère de la rubrique et sur eux seuls, un nombre dans l'échelle ; la note d'une production est la moyenne pondérée de ses critères.",
     "- `base` : la lettre de la production la mieux notée (ex æquo : l'une d'elles). La version consolidée part d'elle.",
     "- `reprises` : les éléments des autres productions meilleurs que la base sur un point, que la version consolidée reprend ; chacun dit sa lettre et cite un passage d'au moins 15 caractères copié tel quel de cette production (des morceaux d'un même passage se séparent par « … », dans l'ordre). Une liste vide garde la base entière.",
     "- `ecartes` : ce que les autres productions portent et que la consolidation ne reprend pas, chacun avec sa lettre, un extrait copié tel quel ou `element` (ce qui est écarté, décrit), et son `motif` (15 caractères au moins) ; chaque production autre que la base y figure au moins une fois. Rien ne s'efface : les productions restent au dossier de la phase.",
+    ...(avecCritiques ? [`- \`critiques\` : pour chaque critique grave ou majeure ci-dessus${aJuger.length ? ` (n° ${aJuger.map((c) => c.n).join(", ")})` : " (aucune ici)"}, une entrée { n, fondee, preuve, raison } : \`fondee\` vaut true si la critique tient, false sinon ; \`preuve\` est le passage que tu as relu dans la production visée pour en juger, au moins 15 caractères copiés tels quels (pour un manque, le passage où l'élément manque). Une critique mineure peut avoir son entrée ; aucune n'en a deux.`] : []),
     "- Juge sur pièces, contre la demande d'origine et la rubrique : ni la longueur ni le style seuls ne font une meilleure note. Un passage que tu ne retrouves pas mot pour mot ne se cite pas.", "",
   ].join("\n");
 }
@@ -344,6 +533,9 @@ function chargerChaine(o) {
   const travail = resolve(o["--travail"]), f = join(travail, FICHIER_ETAT);
   let etat = null; try { etat = JSON.parse(readFileSync(f, "utf8")); } catch { /* jugé ci-dessous */ }
   if (!etat || etat.version !== 1 || !Array.isArray(etat.phases)) refus(`phases ${commande} : ${FICHIER_ETAT} absent ou illisible dans ${travail} : une chaîne s'ouvre par phases ouvrir`);
+  // Lot trio-critique (règle 20) : l'option de critique scellée par ouvrir se recontrôle à chaque commande.
+  const mo = verifierOptionCritique(etat);
+  if (mo) refus(mo);
   return { travail, etat, sauver: () => ecrireAtomique(f, JSON.stringify(etat, null, 1) + "\n") };
 }
 const dossierPhase = (travail, p) => join(travail, "phases", `${p.rang}-${p.nom}`);
@@ -412,18 +604,26 @@ function medianeGeste(geste, agents) {
 }
 /** Le coût annoncé à l'ouverture : phases, demandes aux tiers prévues, attente estimée depuis les médianes du journal des gestes, ou « non mesuré ». */
 function coutDe(etat) {
-  const nProduction = etat.phases.length - 1, cibles = etat.agent ? [etat.agent] : AGENTS;
+  const nProduction = etat.phases.length - 1, cibles = etat.agent ? [etat.agent] : AGENTS, critique = critiqueActive(etat);
   const concevoir = medianeGeste("concevoir", cibles), relire = medianeGeste("relire", cibles);
-  const attente = concevoir && relire ? Math.round(nProduction * concevoir.plus_lent_s + relire.plus_lent_s) : null;
+  // Lot trio-critique : avec le temps de critique, chaque phase de production ajoute une relecture par tiers (sa critique), lancées en parallèle : 4 demandes et la médiane
+  // de relire de plus par phase ; isto reste à 2. Sans lui, le compte et l'attente sont ceux de la version 1.28.0.
+  const attente = concevoir && relire ? Math.round(nProduction * (concevoir.plus_lent_s + (critique ? relire.plus_lent_s : 0)) + relire.plus_lent_s) : null;
   let prets = null;
   const r = spawnSync(process.execPath, [lanceur(), "etat", ...(etat.agent ? ["--agent", etat.agent] : [])], { encoding: "utf8", timeout: 120000, windowsHide: true });
   try { const j = JSON.parse(r.stdout); if (Array.isArray(j.disponibles)) prets = j.disponibles.filter((a) => cibles.includes(a)); } catch { /* non relevé */ }
-  return { phases: etat.phases.length, phases_de_production: nProduction, demandes_tiers_prevues: cibles.length * etat.phases.length, tiers_par_phase: cibles.length,
+  return { phases: etat.phases.length, phases_de_production: nProduction, demandes_tiers_prevues: cibles.length * (nProduction * (critique ? 2 : 1) + 1), tiers_par_phase: cibles.length,
     tiers_prets: prets, attente_estimee_s: attente, attente: attente === null ? "non mesuré" : `${Math.round(attente / 60)} min environ`,
     medianes_s: { concevoir: concevoir && concevoir.plus_lent_s, relire: relire && relire.plus_lent_s },
-    source: "journal des gestes (agents-tiers-journal.jsonl) : par geste, médiane des duree_s de chaque tiers visé sur ses gestes PASS ou PARTIEL, la plus lente ; attente = phases de production × médiane de concevoir + médiane de relire. Non compté : le temps de Claude, du juge et de l'arbitrage.",
-    ...(prets && !prets.length ? { annonce: "aucun tiers prêt sur ce poste : la chaîne se jouera par Claude seul, sans juge, ce qui n'est pas une erreur" } : {}) };
+    source: critique
+      ? "journal des gestes (agents-tiers-journal.jsonl) : par geste, médiane des duree_s de chaque tiers visé sur ses gestes PASS ou PARTIEL, la plus lente ; attente = phases de production × (médiane de concevoir + médiane de relire, le temps de critique) + médiane de relire (isto) ; demandes = tiers × (phases de production × 2 + 1). Non compté : le temps de Claude, du juge et de l'arbitrage."
+      : "journal des gestes (agents-tiers-journal.jsonl) : par geste, médiane des duree_s de chaque tiers visé sur ses gestes PASS ou PARTIEL, la plus lente ; attente = phases de production × médiane de concevoir + médiane de relire. Non compté : le temps de Claude, du juge et de l'arbitrage.",
+    ...(prets && !prets.length ? { annonce: `aucun tiers prêt sur ce poste : la chaîne se jouera par Claude seul, sans juge${critique ? " ni critique croisée" : ""}, ce qui n'est pas une erreur` } : {}) };
 }
+/** Lot trio-critique : ce que la sortie d'ouvrir dit du temps de critique, actif ou retiré par l'option. */
+const critiqueRendue = (etat) => (critiqueActive(etat)
+  ? { active: true, demandes_par_phase_de_production: (etat.agent ? 1 : 2) * 2, option: `${OPTION_SANS_CRITIQUE} à l'ouverture retire ce temps pour toute la chaîne` }
+  : { active: false, retiree_par: OPTION_SANS_CRITIQUE });
 /** Une ligne du journal d'arbitrage déjà écrite pour cette phase de cette chaîne (une commande rejouée ne la double pas). */
 const ligneDejaEcrite = (etat, p) => lignesJsonl(fichierArbitrage()).filter((l) => l.type === "phase" && l.chaine === etat.chaine && l.phase === p.nom && l.rang === p.rang).pop() || null;
 /** Les causes, en codes courts, des tiers sans production d'une phase. */
@@ -439,9 +639,28 @@ function tiersAbsents(sortieTrio, productionsTiers) {
  *  Suite STR-2 du lot : AGENT_TIERS_CHAINE porte l'identifiant de la chaîne jusqu'au lanceur, que trio.mjs lance avec son propre environnement ; le journal des gestes la
  *  recopie (`chaine`), et le bilan sort ces conceptions de conception_utilisable. */
 function lancerTrio(args, chaine) {
-  const r = spawnSync(process.execPath, [TRIO_JS, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, windowsHide: true, stdio: ["ignore", "pipe", "inherit"], timeout: 4 * 3600 * 1000, env: { ...process.env, AGENT_TIERS_CHAINE: chaine } });
+  const r = spawnSync(process.execPath, [TRIO_JS, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, windowsHide: true, stdio: ["ignore", "pipe", "inherit"], timeout: 4 * 3600 * 1000, env: envTrio(chaine) });
   let j = null; try { j = JSON.parse(r.stdout); } catch { /* jugé par l'appelant */ }
   return { code: r.status, j, erreur: r.error ? r.error.code || r.error.message : null };
+}
+/** Lot trio-critique : l'environnement d'une demande lancée par la chaîne. AGENT_TIERS_TEMPS ne vaut « critique » que pour une critique : hérité de la session, il se retire. */
+function envTrio(chaine, temps = null) {
+  const env = { ...process.env, AGENT_TIERS_CHAINE: chaine };
+  delete env.AGENT_TIERS_TEMPS;
+  if (temps) env.AGENT_TIERS_TEMPS = temps;
+  return env;
+}
+/** Lot trio-critique : `trio.mjs <args>` en sous-processus sans attendre, pour lancer les critiques des 2 tiers en parallèle ; même forme de retour que lancerTrio. */
+function lancerTrioParallele(args, chaine, temps) {
+  return new Promise((resoudre) => {
+    let sortie = "", fini = false;
+    const p = spawn(process.execPath, [TRIO_JS, ...args], { windowsHide: true, stdio: ["ignore", "pipe", "inherit"], env: envTrio(chaine, temps) });
+    const borne = setTimeout(() => { try { p.kill(); } catch { /* déjà fini */ } }, 4 * 3600 * 1000);
+    const finir = (code, erreur) => { if (fini) return; fini = true; clearTimeout(borne); let j = null; try { j = JSON.parse(sortie); } catch { /* jugé par l'appelant */ } resoudre({ code, j, erreur }); };
+    p.stdout.setEncoding("utf8"); p.stdout.on("data", (x) => { sortie += x; });
+    p.on("error", (e) => finir(null, e.code || e.message));
+    p.on("close", (code) => finir(code, null));
+  });
 }
 const relais = (o) => [...(o["--delai"] ? ["--delai", o["--delai"]] : []), ...(o["--modele"] ? ["--modele", o["--modele"]] : []), ...(o["--effort"] ? ["--effort", o["--effort"]] : [])];
 /** Le remède d'un refus de la porte des noms, à l'échelle de la chaîne : la table de pseudonymes se donne à l'ouverture, une chaîne neuve la porte. */
@@ -449,7 +668,7 @@ const remedeChaine = (j) => (j && typeof j.remede === "string" && /--pseudonymes
 
 // ---- ouvrir -------------------------------------------------------------------------------------------------------------------------------------------------------------
 function ouvrir(args) {
-  const o = lireOptions(args, ["--objet", "--demande", "--rubrique", "--phases", "--briefs", "--livrable", "--agent", "--pseudonymes", "--travail", "--sortie"]);
+  const o = lireOptions(args, ["--objet", "--demande", "--rubrique", "--phases", "--briefs", "--livrable", "--agent", "--pseudonymes", "--travail", "--sortie"], [OPTION_SANS_CRITIQUE]);
   if (o["--objet"] === undefined) refus(`--objet est obligatoire : ${OBJETS.join(", ")} (porteur pour votre travail, challenge, banc ou recette sinon)`);
   if (!OBJETS.includes(o["--objet"])) refus(`--objet : ${OBJETS.join(", ")} est attendu`);
   if (!o["--demande"]) refus("phases ouvrir : --demande <fichier> attendu, la demande d'origine du demandeur, mot pour mot");
@@ -508,11 +727,14 @@ function ouvrir(args) {
     rubrique: { chemin: fRubrique, source: resolve(o["--rubrique"]), empreinte: shaFichier(fRubrique), scelle_le: le },
     briefs: {}, courante: 0, close: null,
     phases: [...noms.map((n, i) => ({ nom: n, rang: i + 1, livrable: livrableDe(noms, i, livrable), etat: "a_produire" })), { nom: PHASE_ISTO, rang: noms.length + 1, livrable, etat: "a_jouer" }] };
+  // Lot trio-critique (règle 20) : le temps de critique, actif par défaut, retiré pour toute la chaîne par --sans-critique ; l'état scellé porte le choix, que chaque commande recontrôle.
+  const avecCritique = !o[OPTION_SANS_CRITIQUE];
+  etat.critique = { active: avecCritique, scelle_le: le, empreinte: sceauCritique(etat, avecCritique), ...(avecCritique ? {} : { retiree_par: OPTION_SANS_CRITIQUE }) };
   for (const n of noms) { const f = join(travail, "briefs", `${n}.md`); writeFileSync(f, briefs[n]); etat.briefs[n] = { chemin: f, empreinte: shaFichier(f) }; }
   preparerPhase(travail, etat, 0);
   ecrireAtomique(join(travail, FICHIER_ETAT), JSON.stringify(etat, null, 1) + "\n");
   fin("PASS", { travail, chaine: etat.chaine, objet: etat.objet, phases: etat.phases.map((p) => p.nom), livrable, demande: { empreinte: court(etat.demande.empreinte), scelle_le: le }, rubrique: { empreinte: court(etat.rubrique.empreinte), scelle_le: le, criteres: lue.rubrique.criteres.map((c) => c.id) },
-    cout: coutDe(etat), brief: briefDe(travail, etat) }, 0);
+    cout: coutDe(etat), critique: critiqueRendue(etat), brief: briefDe(travail, etat) }, 0);
 }
 
 // ---- produire -----------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -531,7 +753,13 @@ function produire(args) {
   }
   const reprendre = !!o["--reprendre"];
   if (p.etat === "presentee") {
-    if (!reprendre) refus(`la phase ${p.nom} est produite et présentée : la suite est phases consolider (--reprendre redonne la présentation)`);
+    if (!reprendre) refus(`la phase ${p.nom} est produite et présentée : la suite est ${critiqueActive(etat) && p.presentation ? "phases critiquer, puis phases consolider" : "phases consolider"} (--reprendre redonne la présentation)`);
+    // Lot trio-critique : une présentation dont la préparation du temps de critique a échoué la reprend ici, sans relancer les tiers.
+    if (critiqueActive(etat) && p.presentation && !p.critique) {
+      const prep = preparerCritique(travail, etat, p, { demande: verifierSceauxCommuns(travail, etat).demande, brief: lireTexte(etat.briefs[p.nom].chemin) });
+      if (prep) fin("FAIL", { travail, phase: p.nom, message: `${prep} ; le temps de critique n'est pas préparé` }, 1);
+      sauver();
+    }
     fin("PASS", { travail, chaine: etat.chaine, phase: p.nom, rang: p.rang, mode: p.mode, reprise: "phase déjà présentée : rien n'est relancé", ...presentationRendue(travail, etat, p) }, 0);
   }
   if (p.etat === "lancee" && !reprendre) refus(`la phase ${p.nom} a déjà été lancée (${p.lancee_le}) sans être présentée : --reprendre reprend son lancement sans rejouer ce qui est fini`);
@@ -598,13 +826,21 @@ function produire(args) {
     productions[l] = { texte: t !== null && Buffer.byteLength(t) <= TEXTE_MAX_JUGE && !t.includes(`<!-- ${MARQUE}:`) ? t : null, chemin: f, captures: existsSync(join(dossierPresentation, l, "captures")) ? join(dossierPresentation, l, "captures") : null };
   }
   const empreintePresentation = court(sha(jv.variantes.map((l) => `${l}\t${fichiers[l].empreinte}`).join("\n")));
-  const texteJuge = consigneJuge({ nom: p.nom, rang: p.rang, total: etat.phases.length, demande, empreinteDemande: etat.demande.empreinte, precedente: p.precedente ? { ...p.precedente, texte: lireTexte(join(p.entree.chemin, p.precedente.fichier)) } : null,
-    brief: lireTexte(brief.chemin), rubrique, empreintePresentation, productions, dossierPresentation });
-  const ga = gardeAveugle(texteJuge, "la consigne du juge", [dossierPresentation]);
-  if (ga) fin("FAIL", { travail, phase: p.nom, message: `${ga} ; la consigne du juge n'est pas écrite` }, 1);
-  const consigneJ = join(p.dossier, "consigne-juge.md");
-  writeFileSync(consigneJ, texteJuge);
-  p.presentation = { dossier: dossierPresentation, lettres: jv.variantes, empreinte: empreintePresentation, fichiers, cle, consigne_juge: { chemin: consigneJ, empreinte: shaFichier(consigneJ) }, jugement: join(p.dossier, "jugement.md"), captures: jv.captures || null };
+  if (critiqueActive(etat)) {
+    // Lot trio-critique : la consigne du juge s'écrit au temps de critique, critiques comprises ; produire prépare la consigne de Claude, et le dossier et la consigne de
+    // chaque tiers, que critiquer contrôle avant de les lancer.
+    p.presentation = { dossier: dossierPresentation, lettres: jv.variantes, empreinte: empreintePresentation, fichiers, cle, consigne_juge: null, jugement: join(p.dossier, "jugement.md"), captures: jv.captures || null };
+    const prep = preparerCritique(travail, etat, p, { demande, brief: lireTexte(brief.chemin) });
+    if (prep) fin("FAIL", { travail, phase: p.nom, message: `${prep} ; le temps de critique n'est pas préparé, phases produire --reprendre le rejoue sans relancer les tiers` }, 1);
+  } else {
+    const texteJuge = consigneJuge({ nom: p.nom, rang: p.rang, total: etat.phases.length, demande, empreinteDemande: etat.demande.empreinte, precedente: p.precedente ? { ...p.precedente, texte: lireTexte(join(p.entree.chemin, p.precedente.fichier)) } : null,
+      brief: lireTexte(brief.chemin), rubrique, empreintePresentation, productions, dossierPresentation });
+    const ga = gardeAveugle(texteJuge, "la consigne du juge", [dossierPresentation]);
+    if (ga) fin("FAIL", { travail, phase: p.nom, message: `${ga} ; la consigne du juge n'est pas écrite` }, 1);
+    const consigneJ = join(p.dossier, "consigne-juge.md");
+    writeFileSync(consigneJ, texteJuge);
+    p.presentation = { dossier: dossierPresentation, lettres: jv.variantes, empreinte: empreintePresentation, fichiers, cle, consigne_juge: { chemin: consigneJ, empreinte: shaFichier(consigneJ) }, jugement: join(p.dossier, "jugement.md"), captures: jv.captures || null };
+  }
   p.etat = "presentee"; p.presentee_le = maintenant(); sauver();
   fin(p.mode === "trio" ? "PASS" : "PARTIEL", { travail, chaine: etat.chaine, phase: p.nom, rang: p.rang, mode: p.mode, tiers_absents: p.tiers_absents,
     ...(p.mode === "partiel" ? { motif: `${jv.variantes.length} productions à confronter : un tiers n'a pas rendu la sienne (tiers_absents) ; la phase se confronte sans lui` } : {}), ...presentationRendue(travail, etat, p) }, p.mode === "trio" ? 0 : 4);
@@ -613,16 +849,227 @@ function produire(args) {
 function presentationRendue(travail, etat, p) {
   const consolider = `node "${TRIO_JS}" phases consolider --travail "${travail}" --consolidee <version consolidée>`;
   if (!p.presentation) return { juge: { du: false, motif: "une seule production, celle de Claude : rien à classer à l'aveugle, aucun juge n'est dû" },
+    ...(critiqueActive(etat) ? { critique: { du: false, motif: "une seule production, celle de Claude : rien à critiquer, le temps de critique est sans objet" } } : {}),
     consolider: { commande: consolider, consigne: `Claude écrit la version consolidée de la phase ${p.nom} depuis sa production, hors du dossier phases/ de la chaîne, puis joue la commande ; aucun jugement n'est attendu.` } };
+  // Lot trio-critique : dans une chaîne avec critique, la suite d'une phase présentée est le temps de critique ; une fois joué, le juge neuf (critiqueRendue de phases critiquer).
+  if (critiqueActive(etat) && p.critique) return p.critique.etat === "jouee" ? critiqueJouee(travail, etat, p) : critiqueAJouer(travail, etat, p);
   return { presentation: { dossier: p.presentation.dossier, lettres: p.presentation.lettres, empreinte: p.presentation.empreinte, captures: p.presentation.captures },
     juge: { du: true, agent: "relecteur", consigne: p.presentation.consigne_juge.chemin, jugement: p.presentation.jugement,
       phrase: `Lis en entier ${p.presentation.consigne_juge.chemin} et suis-la : note chaque production sur la rubrique, désigne la base, les reprises et les écartés, puis rends ton jugement dans un seul bloc json, à la fin de ta réponse.` },
     consolider: { commande: consolider, consigne: `La session lance un agent relecteur neuf, sans le fil de la session, sur juge.phrase, et enregistre sa réponse telle quelle dans ${p.presentation.jugement}. Claude écrit ensuite la version consolidée : elle part de la base et reprend les éléments que le jugement désigne. Puis il joue la commande ; la clé des lettres ne sort qu'à la consolidation.` } };
 }
 
+// ---- critiquer (lot trio-critique, décision 348 (b)) ----------------------------------------------------------------------------------------------------------------------
+const NOM_BRIEF_CRITIQUE = "BRIEF.md";
+const lireJson = (f) => { try { return JSON.parse(lireTexte(f)); } catch { return null; } };
+const ecrireJson = (f, x) => writeFileSync(f, JSON.stringify(x, null, 1) + "\n");
+/** La clé des lettres d'une phase présentée (lettre → membre) ; null quand elle manque ou ne vaut pas pour ces lettres. */
+function lireRevelation(p) {
+  const x = lireJson(p.presentation.cle), cle = x && x.revelation;
+  return cle && p.presentation.lettres.every((l) => ["claude", ...AGENTS].includes(cle[l])) ? cle : null;
+}
+/** La cause, en code court, d'un tiers sans critique rendue (même jeu que tiersAbsents, plus sans_critique : un retour sans liste de critiques). */
+function causeAbsence(s) {
+  const v = (s && s.verdict) || "ABSENT";
+  return { verdict: v, cause: v === "ABSENT" ? "absent" : v === "NON_VERIFIE" ? "non_verifie" : v === "NON_DEMANDE" ? "non_demande" : v === "FAIL" ? (Number(s.essais) > 1 ? "echec_apres_relance" : "echec") : v === "REFUS" ? "refus" : "sans_critique" };
+}
+/**
+ * Prépare le temps de critique d'une phase présentée : la consigne de Claude (les productions qui ne sont pas la sienne, lues dans la présentation) ; pour chaque tiers qui a
+ * produit, son dossier (DEMANDE.md, BRIEF.md, la version précédente, les productions qui ne sont pas la sienne sous leurs lettres) et sa consigne. Les lettres de chaque tiers,
+ * l'empreinte de sa propre production et les sceaux de son dossier vivent dans la clé de la critique (cles/), jamais dans une sortie. Rend null, ou le motif d'un échec.
+ */
+function preparerCritique(travail, etat, p, { demande, brief }) {
+  const rev = lireRevelation(p);
+  if (!rev) return `clé des lettres absente ou illisible (${p.presentation.cle})`;
+  const lettres = p.presentation.lettres, lettreDe = {};
+  for (const l of lettres) lettreDe[rev[l]] = l;
+  if (!lettreDe.claude) return "la production de Claude manque à la présentation";
+  const dossierC = join(p.dossier, "critique");
+  rmSync(dossierC, { recursive: true, force: true }); mkdirSync(dossierC, { recursive: true });
+  const masque = masquer(p.livrable, "anon", { strict: true }), rel = (l) => `${l}/${masque}`;
+  const precedente = p.precedente ? { ...p.precedente, texte: readFileSync(join(p.entree.chemin, p.precedente.fichier), "utf8") } : null;
+  const commun = { nom: p.nom, rang: p.rang, total: etat.phases.length, demande, empreinteDemande: etat.demande.empreinte, precedente, brief };
+  const lettresClaude = lettres.filter((l) => l !== lettreDe.claude), fClaude = join(dossierC, "consigne-claude.md");
+  writeFileSync(fClaude, consigneCritique({ ...commun, lettres: lettresClaude, fichiers: Object.fromEntries(lettresClaude.map((l) => [l, rel(l)])), dossier: p.presentation.dossier }));
+  const cle = { phase: p.nom, rang: p.rang, lettres: { claude: lettresClaude }, propre: {}, scelles: {} }, tiers = {};
+  for (const a of AGENTS.filter((x) => lettreDe[x])) {
+    const ls = lettres.filter((l) => l !== lettreDe[a]), d = join(dossierC, a), entree = join(d, "entree"), scelles = {};
+    mkdirSync(entree, { recursive: true });
+    copyFileSync(join(p.entree.chemin, "DEMANDE.md"), join(entree, "DEMANDE.md")); scelles["DEMANDE.md"] = etat.demande.empreinte;
+    copyFileSync(etat.briefs[p.nom].chemin, join(entree, NOM_BRIEF_CRITIQUE)); scelles[NOM_BRIEF_CRITIQUE] = etat.briefs[p.nom].empreinte;
+    if (p.precedente) { copyFileSync(join(p.entree.chemin, p.precedente.fichier), join(entree, p.precedente.fichier)); scelles[p.precedente.fichier] = p.precedente.empreinte; }
+    for (const l of ls) {
+      mkdirSync(join(entree, l), { recursive: true });
+      copyFileSync(p.presentation.fichiers[l].chemin, join(entree, l, ...masque.split("/"))); scelles[rel(l)] = p.presentation.fichiers[l].empreinte;
+    }
+    const fc = join(d, "consigne.md");
+    writeFileSync(fc, consigneCritique({ ...commun, lettres: ls, fichiers: Object.fromEntries(ls.map((l) => [l, rel(l)])) }));
+    tiers[a] = { dossier: d, entree, consigne: { chemin: fc, empreinte: shaFichier(fc) }, trio: join(d, "trio"), rendue: null, absence: null };
+    cle.lettres[a] = ls; cle.propre[a] = p.presentation.fichiers[lettreDe[a]].empreinte; cle.scelles[a] = scelles;
+  }
+  const fCle = join(travail, "cles", `${p.rang}-${p.nom}-critique.json`);
+  ecrireJson(fCle, cle);
+  p.critique = { etat: "preparee", prepare_le: maintenant(), dossier: dossierC, cle: fCle, claude: { consigne: { chemin: fClaude, empreinte: shaFichier(fClaude) }, lettres: lettresClaude }, tiers };
+  return null;
+}
+const presentee = (p) => ({ dossier: p.presentation.dossier, lettres: p.presentation.lettres, empreinte: p.presentation.empreinte, captures: p.presentation.captures });
+const commandeConsolider = (travail) => `node "${TRIO_JS}" phases consolider --travail "${travail}" --consolidee <version consolidée> --sorts <sorts.json>`;
+/** Ce que la session lit d'une phase présentée dont le temps de critique reste à jouer : la consigne de Claude, ses lettres, la commande. Jamais la clé. */
+function critiqueAJouer(travail, etat, p) {
+  const c = p.critique;
+  return { presentation: presentee(p),
+    critique: { du: true, etat: c.etat, consigne: c.claude.consigne.chemin, lettres: c.claude.lettres,
+      claude: `Claude lit en entier ${c.claude.consigne.chemin}, écrit sa critique des productions ${c.claude.lettres.join(" et ")} en JSON, hors du dossier phases/ de la chaîne, puis lance la commande : sa critique est scellée avant le lancement des tiers, qui ne la voient jamais.`,
+      commande: `node "${TRIO_JS}" phases critiquer --travail "${travail}" --critique-claude <critique-de-claude.json>${c.etat === "lancee" ? " --reprendre" : ""}` },
+    juge: { du: true, consigne: null, motif: "la consigne du juge s'écrit au temps de critique, critiques comprises : phases critiquer la rend" },
+    consolider: { commande: commandeConsolider(travail), consigne: "après phases critiquer et le jugement du juge neuf : une phase dont le temps de critique n'est pas joué ne se consolide pas." } };
+}
+/** Ce que la session lit d'un temps de critique joué : les comptes, le lot anonyme, le juge à lancer, la consolidation. Jamais la clé ni l'auteur d'une critique. */
+function critiqueJouee(travail, etat, p) {
+  const c = p.critique;
+  return { presentation: presentee(p), critiques: { ...c.comptes, lot: c.lot.chemin }, tiers_absents: c.tiers_absents.map(({ agent, cause }) => ({ agent, cause })),
+    juge: { du: true, agent: "relecteur", consigne: c.consigne_juge.chemin, jugement: p.presentation.jugement,
+      phrase: `Lis en entier ${c.consigne_juge.chemin} et suis-la : note chaque production sur la rubrique, dis pour chaque critique grave ou majeure si elle est fondée, preuve relue dans la production visée, désigne la base, les reprises et les écartés, puis rends ton jugement dans un seul bloc json, à la fin de ta réponse.` },
+    consolider: { commande: commandeConsolider(travail),
+      consigne: `La session lance un agent relecteur neuf, sans le fil de la session, sur juge.phrase, et enregistre sa réponse telle quelle dans ${p.presentation.jugement}. Claude lit ensuite le jugement et les critiques (${c.lot.chemin}), puis écrit la version consolidée : elle part de la base, reprend les éléments que le jugement désigne et répond à chaque critique jugée fondée qui vise la base ou un élément repris. Il déclare le sort de chacune dans un fichier { "sorts": [ { "n": 3, "sort": "traitée" }, { "n": 5, "sort": "écartée", "motif": "…" } ] }, puis joue la commande ; sans critique fondée à traiter, --sorts peut manquer. La clé des lettres ne sort qu'à la consolidation.` } };
+}
+async function critiquer(args) {
+  const o = lireOptions(args, ["--travail", "--critique-claude", "--delai", "--modele", "--effort", "--sortie"], ["--reprendre"]);
+  const { travail, etat, sauver } = chargerChaine(o);
+  // Règle 17 : dans une chaîne ouverte sans critique, ce temps n'existe pas.
+  if (!critiqueActive(etat)) refus(`le temps de critique est retiré de cette chaîne (${etat.critique ? `ouverte avec ${OPTION_SANS_CRITIQUE} le ${etat.critique.scelle_le}` : "ouverte avant le lot trio-critique"}) : phases critiquer ne s'y joue pas ; après phases produire, la suite est le juge neuf, puis phases consolider`);
+  if (etat.close) refus(`la chaîne ${etat.chaine} est close : une chaîne close ne se rejoue pas`);
+  const p = etat.phases[etat.courante];
+  if (p.nom === PHASE_ISTO) refus("la phase courante est isto : elle est déjà une relecture par les 3 et ne se critique pas ; elle se joue par phases isto");
+  if (p.etat !== "presentee") refus(`la phase ${p.nom} n'est pas présentée : phases produire d'abord (${p.etat === "lancee" ? "son lancement est à reprendre, --reprendre" : "elle n'est pas lancée"}) ; le temps de critique suit la présentation`);
+  // Règle 20 : Claude seul, rien à critiquer ; le temps est sans objet, ce qui n'est pas une erreur.
+  if (!p.presentation) fin("CLAUDE_SEUL", { travail, chaine: etat.chaine, phase: p.nom, rang: p.rang, mode: p.mode, ...presentationRendue(travail, etat, p) }, 0);
+  const c = p.critique;
+  if (!c) fin("FAIL", { travail, phase: p.nom, message: "le temps de critique de cette phase n'est pas préparé : phases produire --reprendre le prépare sans relancer les tiers" }, 1);
+  const reprendre = !!o["--reprendre"];
+  if (c.etat === "jouee") {
+    if (!reprendre) refus(`le temps de critique de la phase ${p.nom} est joué (${c.jouee_le}) : la suite est le juge neuf, puis phases consolider (--reprendre redonne sa consigne)`);
+    fin(c.tiers_absents.length ? "PARTIEL" : "PASS", { travail, chaine: etat.chaine, phase: p.nom, rang: p.rang, mode: p.mode, reprise: "temps de critique déjà joué : rien n'est relancé", ...critiqueJouee(travail, etat, p) }, c.tiers_absents.length ? 4 : 0);
+  }
+  if (c.etat === "lancee" && !reprendre) refus(`le temps de critique de la phase ${p.nom} a déjà été lancé (${c.lancee_le}) sans être joué : --reprendre le reprend sans relancer un tiers dont la critique est rendue`);
+  const { demande, rubrique } = verifierSceauxCommuns(travail, etat);
+  const brief = etat.briefs[p.nom];
+  if (!estFichier(brief.chemin) || shaFichier(brief.chemin) !== brief.empreinte) refus(`le brief scellé de la phase ${p.nom} a changé (${brief.chemin}) : il ne change pas en cours de chaîne`);
+  const texteBrief = lireTexte(brief.chemin);
+  for (const [l, f] of Object.entries(p.presentation.fichiers)) if (!estFichier(f.chemin) || shaFichier(f.chemin) !== f.empreinte) refus(`la production ${l} de la présentation a changé depuis sa présentation (${f.chemin}) : la critique ne vaut que pour la présentation scellée, rien n'est lancé`);
+  const cle = lireJson(c.cle);
+  if (!cle || !cle.lettres || !cle.scelles || !cle.propre) fin("FAIL", { travail, phase: p.nom, message: `clé de la critique absente ou illisible (${c.cle}) : phases produire --reprendre ne la refait pas, la phase se rejoue dans une chaîne neuve` }, 1);
+  // Règles 14 et 15 : la consigne de Claude, telle que la préparation l'a écrite.
+  if (!estFichier(c.claude.consigne.chemin)) refus(`la consigne de critique de Claude manque (${c.claude.consigne.chemin}) : rien n'est lancé`);
+  const consigneClaude = lireTexte(c.claude.consigne.chemin);
+  for (const g of [gardeDemande(consigneClaude, etat.demande), gardePrecedente(consigneClaude, p.precedente), gardeBrief(consigneClaude, texteBrief), gardeAveugle(consigneClaude, "la consigne de critique de Claude", [p.presentation.dossier])]) if (g) refus(g);
+  if (shaFichier(c.claude.consigne.chemin) !== c.claude.consigne.empreinte) refus(`la consigne de critique de Claude a été modifiée depuis sa préparation (${c.claude.consigne.chemin}) : elle part telle que phases l'a écrite, rien n'est lancé`);
+  // Règle 12 : la critique de Claude, exigée et contrôlée avant le lancement des tiers ; elle ne vise que les productions qui ne sont pas la sienne.
+  if (!o["--critique-claude"]) refus(`scellé de Claude : --critique-claude <fichier.json> attendu ; Claude écrit et scelle sa critique des productions ${c.claude.lettres.join(" et ")} avant le lancement des tiers, rien n'est lancé`);
+  const fCritique = resolve(o["--critique-claude"]);
+  if (!estFichier(fCritique)) refus(`scellé de Claude : critique absente (${fCritique}) ; les tiers ne partent pas sans la critique scellée de Claude, rien n'est lancé`);
+  if (dedans(fCritique, join(travail, "phases"))) refus(`scellé de Claude : la critique (${fCritique}) est rangée sous ${join(travail, "phases")}, où les tiers travaillent ; elle vit hors de ce dossier, rien n'est lancé`);
+  const empreinteCritique = shaFichier(fCritique);
+  if (c.critique_claude && c.critique_claude.empreinte !== empreinteCritique) refus(`la critique de Claude a changé depuis son scellé du ${c.critique_claude.scelle_le} (empreinte relevée ${court(empreinteCritique)}, scellée ${court(c.critique_claude.empreinte)}) : la reprise ne mêle pas deux critiques`);
+  const jc = lireJson(fCritique);
+  if (!jc || typeof jc !== "object" || !Array.isArray(jc.critiques)) refus(`--critique-claude : un objet JSON { "critiques": [ … ] } est attendu (${fCritique}), rien n'est lancé`);
+  const productions = Object.fromEntries(Object.entries(p.presentation.fichiers).map(([l, f]) => [l, readFileSync(f.chemin, "utf8")]));
+  const deClaude = [];
+  for (const [k, x] of jc.critiques.entries()) {
+    const v = controlerCritique(x, { lettres: c.claude.lettres, productions });
+    if (!v.critique) refus(`la critique n° ${k + 1} de Claude est refusée : ${v.motif} ; Claude critique les seules productions ${c.claude.lettres.join(" et ")}, sur un extrait copié tel quel, rien n'est lancé`);
+    deClaude.push(v.critique);
+  }
+  // Règles 13, 14 et 15 : la consigne et le dossier de chaque tiers, tels que la préparation les a scellés, avant tout lancement. Le message ne nomme jamais le tiers.
+  const rendue = (t) => !!(t.rendue && estFichier(t.rendue.sortie) && shaFichier(t.rendue.sortie) === t.rendue.empreinte);
+  const empreintesCritiques = [empreinteCritique, ...Object.values(c.tiers).filter(rendue).map((t) => t.rendue.empreinte)];
+  const communs = ["DEMANDE.md", ...(p.precedente ? [p.precedente.fichier] : [])];
+  for (const [a, t] of Object.entries(c.tiers)) {
+    if (!estFichier(t.consigne.chemin)) refus("la consigne d'un critique manque à son dossier de préparation : rien n'est lancé, phases produire --reprendre ne la refait pas");
+    const texte = lireTexte(t.consigne.chemin);
+    for (const g of [gardeDemande(texte, etat.demande), gardePrecedente(texte, p.precedente), gardeBrief(texte, texteBrief), gardeAveugle(texte, "la consigne d'un critique")]) if (g) refus(g);
+    if (shaFichier(t.consigne.chemin) !== t.consigne.empreinte) refus("la consigne d'un critique a été modifiée depuis sa préparation : elle part telle que phases l'a écrite, rien n'est lancé");
+    const propres = rendue(t) ? empreintesCritiques.filter((e) => e !== t.rendue.empreinte) : empreintesCritiques;
+    for (const g of [gardeCloisonnementCritique(t.entree, { propre: cle.propre[a], critiques: propres }), gardeAveugleDossier(t.entree, communs),
+      gardeEntree(t.entree, cle.scelles[a] || {}, { quoi: "dossier d'un critique modifié depuis sa préparation", porte: "la demande, le brief, la version précédente et les productions des autres, scellés" })]) if (g) refus(g);
+  }
+  if (!c.critique_claude) c.critique_claude = { chemin: fCritique, empreinte: empreinteCritique, scelle_le: maintenant() };
+  c.etat = "lancee"; c.lancee_le = c.lancee_le || maintenant(); sauver();
+  // Règles 13 et 20 : chaque tiers relit par trio.mjs relire --agent, en lecture seule, les 2 en parallèle ; un tiers dont la critique est rendue ne se relance pas.
+  const aLancer = Object.keys(c.tiers).filter((a) => !rendue(c.tiers[a]));
+  const lancements = await Promise.all(aLancer.map((a) => {
+    const t = c.tiers[a], repris = reprendre && existsSync(join(t.trio, "trio-etat.json"));
+    return lancerTrioParallele(["relire", "--objet", etat.objet, "--agent", a, "--entree", t.entree, "--consigne", t.consigne.chemin, "--json", "--travail", t.trio,
+      ...(etat.pseudonymes ? ["--pseudonymes", etat.pseudonymes] : []), ...relais(o), ...(repris ? ["--reprendre"] : [])], etat.chaine, "critique");
+  }));
+  const refusTrio = [], illisibles = [];
+  for (const [k, a] of aLancer.entries()) {
+    const r = lancements[k], j = r.j, t = c.tiers[a];
+    if (!j || typeof j.verdict !== "string") { illisibles.push(`code ${r.code}${r.erreur ? `, ${r.erreur}` : ""}`); continue; }
+    if (j.verdict === "ABSENT_LANCEUR") { sauver(); fin("FAIL", { travail, phase: p.nom, message: j.message }, 3); }
+    if (j.verdict === "REFUS") { refusTrio.push(j); continue; }
+    const s = j.agents && j.agents[a], f = join(t.trio, "sorties", `${a}.json`), sortie = s && ["PASS", "PARTIEL"].includes(s.verdict) && estFichier(f) ? lireJson(f) : null;
+    if (sortie && sortie.json && typeof sortie.json === "object") { t.rendue = { verdict: s.verdict, essais: Number(s.essais) || 1, sortie: f, empreinte: shaFichier(f), rendue_le: maintenant() }; t.absence = null; }
+    else { t.rendue = null; t.absence = causeAbsence(s); }
+  }
+  sauver();
+  if (refusTrio.length) refus(`trio.mjs relire a refusé le temps de critique de la phase ${p.nom} : ${refusTrio.map((j) => j.message || "refus sans message").join(" ; ")} ; le temps reste lancé, phases critiquer --reprendre le reprend une fois la cause levée${remedeChaine(refusTrio[0])}`, { trio: refusTrio.map((j) => ({ verdict: j.verdict, ...(j.ouvertes ? { ouvertes: j.ouvertes } : {}), ...(j.remede ? { remede: j.remede } : {}) })) });
+  if (illisibles.length) fin("FAIL", { travail, phase: p.nom, message: `trio.mjs relire n'a pas rendu de sortie lisible au temps de critique (${illisibles.join(" ; ")}) : le temps reste lancé, phases critiquer --reprendre le reprend` }, 1);
+  // Règle 12 : la critique de Claude n'a pas bougé pendant le travail des tiers.
+  if (shaFichier(fCritique) !== c.critique_claude.empreinte) refus(`scellé de Claude : la critique (${fCritique}) a été modifiée pendant le travail des tiers, après son scellé du ${c.critique_claude.scelle_le} ; elle se rétablit telle qu'elle a été scellée, puis phases critiquer --reprendre`);
+  // Règles 14 et 16 : le lot vérifié. Une critique dont l'extrait ne se retrouve pas dans la production visée en sort, comptée ; un nom de modèle se masque, compté.
+  const comptes = { emises: 0, verifiees: 0, rejetees: 0, par_motif: {}, noms_masques: 0 }, parMembre = {}, bruts = [], absents = [];
+  const admettre = (auteur, v) => {
+    const constat = masquer(v.constat, MASQUE_CRITIQUE, { strict: true }), extrait = masquer(v.extrait, MASQUE_CRITIQUE, { strict: true });
+    if (constat !== v.constat || extrait !== v.extrait) comptes.noms_masques++;
+    bruts.push({ ...v, constat, extrait, auteur }); comptes.verifiees++; parMembre[auteur].verifiees++;
+  };
+  parMembre.claude = { emises: deClaude.length, verifiees: 0 }; comptes.emises += deClaude.length;
+  for (const v of deClaude) admettre("claude", v);
+  for (const [a, t] of Object.entries(c.tiers)) {
+    if (!t.rendue) { absents.push({ agent: a, ...(t.absence || { verdict: "ABSENT", cause: "absent" }) }); continue; }
+    const json = (lireJson(t.rendue.sortie) || {}).json, liste = json && Array.isArray(json.critiques) ? json.critiques : null;
+    if (!liste) { absents.push({ agent: a, verdict: t.rendue.verdict, cause: "sans_critique" }); continue; }
+    parMembre[a] = { emises: liste.length, verifiees: 0 }; comptes.emises += liste.length;
+    for (const x of liste) {
+      const v = controlerCritique(x, { lettres: cle.lettres[a] || [], productions });
+      if (v.critique) admettre(a, v.critique);
+      else { comptes.rejetees++; comptes.par_motif[v.code] = (comptes.par_motif[v.code] || 0) + 1; }
+    }
+  }
+  // Sous lettres : sous chaque production, les critiques dans un ordre tiré au hasard, numérotées dans l'ordre des lettres ; l'auteur de chacune vit dans la clé de la critique.
+  const lot = [], auteurs = {};
+  for (const l of p.presentation.lettres) {
+    const visent = bruts.filter((x) => x.lettre === l);
+    for (let i = visent.length - 1; i > 0; i--) { const k = randomInt(i + 1); [visent[i], visent[k]] = [visent[k], visent[i]]; }
+    for (const x of visent) { lot.push({ n: lot.length + 1, lettre: x.lettre, gravite: x.gravite, extrait: x.extrait, constat: x.constat }); auteurs[lot.length] = x.auteur; }
+  }
+  const fLot = join(c.dossier, "critiques.json");
+  ecrireJson(fLot, { phase: p.nom, rang: p.rang, presentation: p.presentation.empreinte, critiques: lot });
+  ecrireJson(c.cle, { ...cle, auteurs, par_membre: parMembre });
+  const empreinteLot = shaFichier(fLot), empreinteJ = court(sha(`${p.presentation.empreinte}\n${empreinteLot}`));
+  // Règles 14 et 15 : la consigne du juge, critiques comprises, porte ses pièces et ne nomme aucun auteur ; sinon elle n'est pas écrite.
+  const prodJuge = Object.fromEntries(p.presentation.lettres.map((l) => {
+    const f = p.presentation.fichiers[l].chemin, t = texteUtf8(f);
+    return [l, { texte: t !== null && Buffer.byteLength(t) <= TEXTE_MAX_JUGE && !t.includes(`<!-- ${MARQUE}:`) ? t : null, chemin: f, captures: existsSync(join(p.presentation.dossier, l, "captures")) ? join(p.presentation.dossier, l, "captures") : null }];
+  }));
+  const texteJuge = consigneJuge({ nom: p.nom, rang: p.rang, total: etat.phases.length, demande, empreinteDemande: etat.demande.empreinte, precedente: p.precedente ? { ...p.precedente, texte: lireTexte(join(p.entree.chemin, p.precedente.fichier)) } : null,
+    brief: texteBrief, rubrique, empreintePresentation: empreinteJ, productions: prodJuge, dossierPresentation: p.presentation.dossier, critiques: lot });
+  for (const g of [gardeDemande(texteJuge, etat.demande), gardePrecedente(texteJuge, p.precedente), gardeBrief(texteJuge, texteBrief), gardeAveugle(texteJuge, "la consigne du juge, critiques comprises", [p.presentation.dossier])])
+    if (g) { sauver(); fin("FAIL", { travail, phase: p.nom, message: `${g} ; la consigne du juge n'est pas écrite` }, 1); }
+  const fJ = join(p.dossier, "consigne-juge.md");
+  writeFileSync(fJ, texteJuge);
+  const parGravite = Object.fromEntries(GRAVITES_CRITIQUE.map((g) => [g, lot.filter((x) => x.gravite === g).length]));
+  Object.assign(c, { etat: "jouee", jouee_le: maintenant(), lot: { chemin: fLot, empreinte: empreinteLot }, consigne_juge: { chemin: fJ, empreinte: shaFichier(fJ) }, empreinte: empreinteJ,
+    comptes: { ...comptes, a_juger: parGravite.grave + parGravite.majeur, par_gravite: parGravite }, tiers_absents: absents });
+  sauver();
+  fin(absents.length ? "PARTIEL" : "PASS", { travail, chaine: etat.chaine, phase: p.nom, rang: p.rang, mode: p.mode,
+    ...(absents.length ? { motif: `${absents.length} tiers sans critique rendue (tiers_absents) : la phase continue avec les critiques présentes` } : {}), ...critiqueJouee(travail, etat, p) }, absents.length ? 4 : 0);
+}
+
 // ---- consolider ---------------------------------------------------------------------------------------------------------------------------------------------------------
 function consolider(args) {
-  const o = lireOptions(args, ["--travail", "--consolidee", "--jugement", "--sortie"]);
+  const o = lireOptions(args, ["--travail", "--consolidee", "--jugement", "--sorts", "--sortie"]);
   const { travail, etat, sauver } = chargerChaine(o);
   if (etat.close) refus(`la chaîne ${etat.chaine} est close : une chaîne close ne se rejoue pas`);
   const p = etat.phases[etat.courante];
@@ -631,6 +1078,15 @@ function consolider(args) {
   const { rubrique } = verifierSceauxCommuns(travail, etat);
   // Règle 2 : la production de Claude, telle que scellée avant le lancement des tiers.
   if (!estFichier(p.claude.chemin) || shaFichier(p.claude.chemin) !== p.claude.empreinte) refus(`scellé de Claude : la production (${p.claude.chemin}) a été modifiée ou retirée après son scellé du ${p.claude.scelle_le} ; une production modifiée après le scellé ne se consolide pas. Elle se rétablit telle qu'elle a été scellée (empreinte ${court(p.claude.empreinte)})`);
+  // Lot trio-critique (règles 12 et 17) : dans une chaîne avec critique, une phase à plusieurs productions ne se consolide qu'après son temps de critique, sur la critique de
+  // Claude et le lot tels que scellés.
+  const avecCritique = critiqueActive(etat) && !!p.presentation, cc = avecCritique ? p.critique : null;
+  if (o["--sorts"] !== undefined && !avecCritique) refus(`--sorts ne va qu'avec le temps de critique d'une phase à plusieurs productions : ${critiqueActive(etat) ? `la phase ${p.nom} n'a que la production de Claude` : `cette chaîne est ouverte avec ${OPTION_SANS_CRITIQUE}`}`);
+  if (avecCritique) {
+    if (!cc || cc.etat !== "jouee") refus(`ordre : le temps de critique de la phase ${p.nom} n'est pas joué (${cc ? cc.etat : "non préparé"}) ; dans une chaîne avec critique, phases critiquer se joue entre phases produire et phases consolider, puis le juge neuf lit les critiques : rien n'est consolidé`);
+    if (!estFichier(cc.critique_claude.chemin) || shaFichier(cc.critique_claude.chemin) !== cc.critique_claude.empreinte) refus(`scellé de Claude : la critique de Claude (${cc.critique_claude.chemin}) a été modifiée ou retirée après son scellé du ${cc.critique_claude.scelle_le} ; une critique modifiée après le scellé ne se consolide pas. Elle se rétablit telle qu'elle a été scellée (empreinte ${court(cc.critique_claude.empreinte)})`);
+    if (!estFichier(cc.lot.chemin) || shaFichier(cc.lot.chemin) !== cc.lot.empreinte) refus(`le lot des critiques a changé depuis que le juge l'a reçu (${cc.lot.chemin}) : le jugement ne vaut que pour le lot scellé`);
+  }
   if (!o["--consolidee"]) refus(`phases consolider : --consolidee <fichier> attendu, la version consolidée de la phase ${p.nom}`);
   const consolidee = resolve(o["--consolidee"]);
   if (!estFichier(consolidee) || statSync(consolidee).size === 0) refus(`--consolidee : fichier absent ou vide (${consolidee})`);
@@ -638,16 +1094,39 @@ function consolider(args) {
   const texteConsolide = texteUtf8(consolidee);
   if (texteConsolide === null) refus(`--consolidee : la version consolidée n'est pas un texte UTF-8 (${consolidee})`);
   if (texteConsolide.includes(`<!-- ${MARQUE}:`)) refus(`--consolidee : la version consolidée porte un marqueur réservé (« <!-- ${MARQUE}: ») qui la délimite dans la consigne suivante ; il se retire du texte`);
-  let jugement = null, revelation = { A: "claude" }, membreBase = "claude", lettreBase = null;
+  let jugement = null, revelation = { A: "claude" }, membreBase = "claude", lettreBase = null, critiques = null;
   if (p.presentation) {
     for (const [l, f] of Object.entries(p.presentation.fichiers)) if (!estFichier(f.chemin) || shaFichier(f.chemin) !== f.empreinte) refus(`la production ${l} de la présentation a changé depuis que le juge l'a reçue (${f.chemin}) : le jugement ne vaut que pour la présentation scellée`);
     const fJ = resolve(o["--jugement"] || p.presentation.jugement);
-    if (!estFichier(fJ)) refus(`jugement absent (${fJ}) : la session y enregistre telle quelle la réponse du juge neuf (agent relecteur, consigne ${p.presentation.consigne_juge.chemin})`);
+    if (!estFichier(fJ)) refus(`jugement absent (${fJ}) : la session y enregistre telle quelle la réponse du juge neuf (agent relecteur, consigne ${(avecCritique ? cc.consigne_juge : p.presentation.consigne_juge).chemin})`);
     const lu = lireBlocJson(readFileSync(fJ, "utf8"));
     if (lu.motif) refus(`jugement illisible (${fJ}) : ${lu.motif}`);
     const productions = Object.fromEntries(Object.entries(p.presentation.fichiers).map(([l, f]) => [l, readFileSync(f.chemin, "utf8")]));
-    jugement = jugerJugement(lu.objet, { lettres: p.presentation.lettres, rubrique, empreintePresentation: p.presentation.empreinte, productions });
+    // Lot trio-critique : le juge d'une phase critiquée recopie l'empreinte de sa consigne, qui scelle la présentation et le lot des critiques ensemble.
+    jugement = jugerJugement(lu.objet, { lettres: p.presentation.lettres, rubrique, empreintePresentation: avecCritique ? cc.empreinte : p.presentation.empreinte, productions });
     if (jugement.message) refus(jugement.message);
+    if (avecCritique) {
+      // Règles 18 et 19 : chaque critique grave ou majeure est jugée, preuve relue ; chaque critique fondée qui vise la base ou un élément repris a son sort, déclaré par Claude.
+      const lot = (lireJson(cc.lot.chemin) || {}).critiques || [];
+      const jc = jugerCritiques(lu.objet.critiques, lot, productions);
+      if (jc.message) refus(jc.message);
+      const dus = sortsDus({ fondees: jc.fondees, lot, base: jugement.base, reprises: lu.objet.reprises.map((r) => ({ lettre: r.lettre, extrait: r.extrait })), productions });
+      let sorts = { traitees: [], ecartees: [] }, fSorts = null;
+      if (dus.length && o["--sorts"] === undefined) refus(`sorts : ${dus.length} critique(s) jugée(s) fondée(s) visent la base ou un élément repris (n° ${dus.join(", ")}) : --sorts <sorts.json> attendu, où Claude déclare chacune traitée dans la version consolidée, ou écartée avec son motif ; rien n'est consolidé`);
+      if (o["--sorts"] !== undefined) {
+        fSorts = resolve(o["--sorts"]);
+        if (!estFichier(fSorts)) refus(`--sorts : fichier absent (${fSorts})`);
+        const js = jugerSorts(lireJson(fSorts), dus, lot);
+        if (js.message) refus(js.message);
+        sorts = js;
+      }
+      const cleC = lireJson(cc.cle) || {}, auteurs = cleC.auteurs || {};
+      const parMembre = {};
+      for (const [m, x] of Object.entries(cleC.par_membre || {})) parMembre[m] = { emises: x.emises, verifiees: x.verifiees, fondees: jc.fondees.filter((n) => auteurs[n] === m).length };
+      critiques = { du: true, emises: cc.comptes.emises, verifiees: cc.comptes.verifiees, rejetees: cc.comptes.rejetees, jugees: jc.jugees.length, fondees: jc.fondees.length, sort_du: dus.length,
+        traitees: sorts.traitees.length, ecartees: sorts.ecartees.length, noms_masques: cc.comptes.noms_masques, par_membre: parMembre, tiers_absents: cc.tiers_absents.map(({ agent, cause }) => ({ agent, cause })),
+        detail: { fondees: jc.fondees, dus, traitees: sorts.traitees, ecartees: sorts.ecartees, auteurs }, fichier_sorts: fSorts };
+    }
     let cle = null; try { cle = JSON.parse(readFileSync(p.presentation.cle, "utf8")).revelation; } catch { /* jugé ci-dessous */ }
     if (!cle || p.presentation.lettres.some((l) => !["claude", "codex", "antigravity"].includes(cle[l]))) fin("FAIL", { travail, phase: p.nom, message: `clé des lettres absente ou illisible (${p.presentation.cle}) : la consolidation ne se révèle pas, rien n'est écrit` }, 1);
     revelation = cle; lettreBase = jugement.base; membreBase = cle[jugement.base];
@@ -662,17 +1141,23 @@ function consolider(args) {
     base: membreBase, scores: jugement ? Object.fromEntries(Object.entries(jugement.scores).map(([l, s]) => [revelation[l], s])) : null,
     reprises: { total: jugement ? jugement.reprises.length : 0, par_membre: jugement ? parMembre(jugement.reprises) : {} },
     ecartes: { total: jugement ? jugement.ecartes.length : 0, par_membre: jugement ? parMembre(jugement.ecartes) : {} },
-    tiers_absents: (p.tiers_absents || []).map(({ agent, cause }) => ({ agent, cause })), consolidee_empreinte: court(empreinteC) };
+    tiers_absents: (p.tiers_absents || []).map(({ agent, cause }) => ({ agent, cause })),
+    // Lot trio-critique : le compte des critiques de la phase (règle 20 : Claude seul, le temps est sans objet et la ligne le dit) ; sans critique, la ligne de la 1.28.0.
+    ...(critiques ? { critiques: (({ detail, fichier_sorts, ...x }) => x)(critiques) } : critiqueActive(etat) ? { critiques: { du: false, cause: "sans_objet" } } : {}),
+    consolidee_empreinte: court(empreinteC) };
   const deja = ligneDejaEcrite(etat, p);
   if (deja && deja.consolidee_empreinte !== ligne.consolidee_empreinte) refus(`la phase ${p.nom} a déjà sa ligne au journal d'arbitrage (${deja.ts}) pour une autre version consolidée : une consolidation ne se réécrit pas`);
   const ecrit = deja ? { journal: fichierArbitrage() } : ajouterAuJournalArbitrage(ligne);
   if (ecrit.echec) fin("FAIL", { travail, phase: p.nom, message: ecrit.motif }, 1);
-  p.consolidation = { le: maintenant(), source: consolidee, copie, empreinte: empreinteC, base: membreBase, base_lettre: lettreBase, reprises: ligne.reprises.total, ecartes: ligne.ecartes.total, ligne_ts: (deja || ligne).ts, journal: ecrit.journal ? "écrit" : "coupé" };
+  if (critiques && critiques.fichier_sorts) copyFileSync(critiques.fichier_sorts, join(dossierC, "sorts.json"));
+  p.consolidation = { le: maintenant(), source: consolidee, copie, empreinte: empreinteC, base: membreBase, base_lettre: lettreBase, reprises: ligne.reprises.total, ecartes: ligne.ecartes.total, ligne_ts: (deja || ligne).ts, journal: ecrit.journal ? "écrit" : "coupé",
+    ...(ligne.critiques ? { critiques: ligne.critiques } : {}) };
   p.etat = "consolidee"; etat.courante += 1;
   preparerPhase(travail, etat, etat.courante);
   sauver();
   fin("PASS", { travail, chaine: etat.chaine, phase: p.nom, rang: p.rang, mode: p.mode, revelation: p.presentation ? Object.fromEntries(p.presentation.lettres.map((l) => [l, revelation[l]])) : null,
     base: { lettre: lettreBase, membre: membreBase }, ...(jugement ? { scores: jugement.scores } : {}), reprises: ligne.reprises, ecartes: ligne.ecartes, tiers_absents: ligne.tiers_absents,
+    ...(critiques ? { critiques: { ...ligne.critiques, ...critiques.detail } } : {}),
     consolidee: { copie, empreinte: court(empreinteC) }, ligne: deja || ligne, journal: ecrit.journal, ...(deja ? { deja_ecrite: true } : {}), suivante: briefDe(travail, etat) }, 0);
 }
 
@@ -780,6 +1265,8 @@ export function bilanPhases(lignes, { objet = null, depuis = null, jusqua = null
     && (version === null || l.version_skill === version) && (!objet || (OBJETS.includes(l.objet) ? l.objet : "non_dit") === objet));
   const ajouter = (m, k, n = 1) => { m[k] = (m[k] || 0) + n; };
   const modes = {}, base = {}, reprises = {}, ecartes = {}, absents = {}, parPhase = {};
+  // Lot trio-critique : les comptes du temps de critique, sur les lignes qui le portent (une ligne de la 1.28.0, ou d'une chaîne sans critique, n'en porte pas).
+  const critiques = { phases: 0, sans_objet: 0, emises: 0, verifiees: 0, fondees: 0, traitees: 0, ecartees: 0, noms_masques: 0, par_membre: {}, tiers_absents: {} };
   for (const l of L) {
     ajouter(modes, l.mode || "?");
     const pp = parPhase[l.phase] || (parPhase[l.phase] = { lignes: 0, modes: {}, base_par_membre: {} });
@@ -788,20 +1275,31 @@ export function bilanPhases(lignes, { objet = null, depuis = null, jusqua = null
     for (const [k, n] of Object.entries((l.reprises && l.reprises.par_membre) || {})) ajouter(reprises, k, Number(n) || 0);
     for (const [k, n] of Object.entries((l.ecartes && l.ecartes.par_membre) || {})) ajouter(ecartes, k, Number(n) || 0);
     for (const x of Array.isArray(l.tiers_absents) ? l.tiers_absents : []) ajouter(absents, `${x.agent}:${x.cause}`);
+    const c = l.critiques && typeof l.critiques === "object" ? l.critiques : null;
+    if (c && c.du === false) critiques.sans_objet++;
+    if (c && c.du === true) {
+      critiques.phases++;
+      for (const k of ["emises", "verifiees", "fondees", "traitees", "ecartees", "noms_masques"]) critiques[k] += Number(c[k]) || 0;
+      for (const [m, x] of Object.entries(c.par_membre || {})) { const d = critiques.par_membre[m] || (critiques.par_membre[m] = { emises: 0, verifiees: 0, fondees: 0 }); for (const k of ["emises", "verifiees", "fondees"]) d[k] += Number(x && x[k]) || 0; }
+      for (const x of Array.isArray(c.tiers_absents) ? c.tiers_absents : []) ajouter(critiques.tiers_absents, `${x.agent}:${x.cause}`);
+    }
   }
   const chaines = new Set(L.map((l) => l.chaine)), closes = new Set(L.filter((l) => l.phase === PHASE_ISTO && l.chaine_close).map((l) => l.chaine));
-  return { lignes: L.length, chaines: chaines.size, chaines_closes: closes.size, modes, base_par_membre: base, reprises_par_membre: reprises, ecartes_par_membre: ecartes, tiers_absents: absents, par_phase: parPhase,
-    source: "journal d'arbitrage : lignes type phase (trio.mjs phases consolider, une par phase de production ; phases clore, une pour isto) ; base_par_membre compte les phases de production dont la base retenue vient de ce membre" };
+  return { lignes: L.length, chaines: chaines.size, chaines_closes: closes.size, modes, base_par_membre: base, reprises_par_membre: reprises, ecartes_par_membre: ecartes, tiers_absents: absents, par_phase: parPhase, critiques,
+    source: "journal d'arbitrage : lignes type phase (trio.mjs phases consolider, une par phase de production ; phases clore, une pour isto) ; base_par_membre compte les phases de production dont la base retenue vient de ce membre ; critiques somme les comptes du temps de critique des lignes qui le portent (phases : temps joué, sans_objet : phase de Claude seul)" };
 }
 
 /** L'aiguillage de `trio.mjs phases <commande>`. */
 export async function principal(args) {
   [commande] = args;
   const reste = args.slice(1);
+  // Lot trio-critique (règle 20) : l'option de critique se donne à l'ouverture et se scelle ; donnée à une autre commande, elle changerait la chaîne en cours.
+  if (["produire", "critiquer", "consolider", "isto", "clore"].includes(commande) && reste.includes(OPTION_SANS_CRITIQUE)) refus(`${OPTION_SANS_CRITIQUE} se donne à phases ouvrir et se scelle avec la chaîne : le temps de critique se garde ou se retire pour toute la chaîne, il ne change pas en cours de chaîne (une chaîne neuve s'ouvre avec l'autre choix)`);
   if (commande === "ouvrir") ouvrir(reste);
   else if (commande === "produire") produire(reste);
+  else if (commande === "critiquer") await critiquer(reste);
   else if (commande === "consolider") consolider(reste);
   else if (commande === "isto") isto(reste);
   else if (commande === "clore") clore(reste);
-  else { commande = commande || null; refus("phases : commande attendue, ouvrir, produire, consolider, isto ou clore (references/lanceur.md, section trio.mjs phases)"); }
+  else { commande = commande || null; refus("phases : commande attendue, ouvrir, produire, critiquer, consolider, isto ou clore (references/lanceur.md, section trio.mjs phases)"); }
 }

@@ -2277,6 +2277,9 @@ function journaliser(sortie) {
       // Lot trio-phases (STR-2) : l'identifiant de la chaîne de phases qui a lancé le geste (AGENT_TIERS_CHAINE, 12 hexadécimaux, que `trio.mjs phases` pose sur chaque demande
       // qu'il lance) ; `trio.mjs bilan` sort ces conceptions de conception_utilisable. Sans chaîne, ou pour toute autre forme (un chemin, un nom), la ligne garde ses clés.
       ...(/^[0-9a-f]{12}$/.test(process.env.AGENT_TIERS_CHAINE || "") ? { chaine: process.env.AGENT_TIERS_CHAINE } : {}),
+      // Lot trio-critique (STR-3) : le temps de la chaîne qui a lancé une relecture (AGENT_TIERS_TEMPS, la seule valeur « critique », que `trio.mjs phases critiquer` pose) ;
+      // `trio.mjs bilan` sort ces critiques croisées des relectures à clore. Sans la variable, avec une autre valeur ou pour un autre geste, la ligne garde ses clés.
+      ...(geste === "relire" && process.env.AGENT_TIERS_TEMPS === "critique" ? { temps: "critique" } : {}),
       // Lot 2a du challenge ISTO (STR-2, changements 8 et 11) : sur la seule ligne de concevoir, le compte attendu (null sans --livrables), le compte livré
       // (livrables présents, non vides et écrits pendant le geste) et le verdict des oracles de design (PASS, FAIL, NON_JOUE, SANS_OBJET), que `trio.mjs bilan` lit.
       ...(geste === "concevoir" ? { livrables_attendus: livrablesAttendus.length ? livrablesAttendus.length : null, livrables_livres: compteLivrables ? compteLivrables.livres : 0,

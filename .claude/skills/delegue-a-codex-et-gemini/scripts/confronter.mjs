@@ -1071,7 +1071,12 @@ export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = nul
   const dansLaPeriode = (l) => l !== null && typeof l === "object" && !Array.isArray(l) && (borne === null || Date.parse(l.ts) >= borne) && (fin === null || Date.parse(l.ts) < fin)
     && (version === null || l.version_skill === version);
   const garde = (l) => dansLaPeriode(l) && (!objet || objetDe(l) === objet);
-  const G = gestes.filter((l) => garde(l) && GESTES_JOURNAL.includes(l.geste));
+  // Lot trio-critique (STR-3) : une relecture lancée par le temps de critique d'une chaîne de phases (`temps: "critique"` et `chaine` sur la ligne) est une critique croisée,
+  // close par la consolidation de sa phase, pas une relecture à arbitrer : elle sort de toutes les populations (relectures, clôture, abandon, ouvertes, durées) et se compte à
+  // part (journaux.critiques_de_phase). Sans la marque, une critique du porteur resterait ouverte et ferait refuser la demande neuve suivante du porteur.
+  const deCritique = (l) => l.geste === "relire" && l.temps === "critique" && typeof l.chaine === "string" && /^[0-9a-f]{12}$/.test(l.chaine);
+  const G = gestes.filter((l) => garde(l) && GESTES_JOURNAL.includes(l.geste) && !deCritique(l));
+  const critiquesDePhase = gestes.filter((l) => garde(l) && GESTES_JOURNAL.includes(l.geste) && deCritique(l)).length;
   // Les lignes de la période dont l'objet n'est pas dit, quel que soit le filtre --objet : le bilan les compte et avertit (elles peuvent porter le travail du porteur).
   const nonDit = { gestes: gestes.filter((l) => dansLaPeriode(l) && GESTES_JOURNAL.includes(l.geste) && objetDe(l) === OBJET_NON_DIT).length,
     arbitrage: arbitrages.filter((l) => dansLaPeriode(l) && GESTES_JOURNAL.includes(l.geste) && objetDe(l) === OBJET_NON_DIT).length };
@@ -1236,7 +1241,7 @@ export function bilanStrategies(gestes, arbitrages, { objet = null, depuis = nul
     filtres: { objet, depuis, jusqua, version },
     journaux: { gestes: G.length, arbitrage: A.length, livraisons: livraisons.size, arbitrage_sans_comptes_des_tiers: A.length - avecTiers.length, arbitrage_sans_preuves: avecTiers.length - avecPreuves.length,
       conceptions_non_jugees: conceptions.length - jugees.length, lignes_non_dit: nonDit, gestes_hors_parcours: horsParcours, arbitrage_avant_arbitre_neuf: A.length - avecArbitre.length,
-      arbitrage_avant_reserves: A.length - avecReserves.length },
+      arbitrage_avant_reserves: A.length - avecReserves.length, critiques_de_phase: critiquesDePhase },
     ...(nonDit.gestes + nonDit.arbitrage || horsParcours ? { avertissements: [
       ...(nonDit.gestes + nonDit.arbitrage ? [`${nonDit.gestes + nonDit.arbitrage} ligne(s) de la période sans objet dit (non_dit : ${nonDit.gestes} au journal des gestes, ${nonDit.arbitrage} au journal d'arbitrage) : elles ne comptent sous aucun objet dit ; une demande se lance avec --objet porteur, challenge, banc ou recette`] : []),
       ...(horsParcours ? [`${horsParcours} geste(s) de la période hors parcours (appel direct du lanceur, sans trio.mjs) : ils échappent à la confrontation et à la clôture ; la voie d'un tiers seul est trio.mjs relire|concevoir|image --agent`] : []),
