@@ -13,7 +13,7 @@ description: >
   or shipping any deliverable. Ne pas déclencher pour créer un oracle (→ write-an-oracle) ni
   auditer un skill (→ ameliore-un-skill).
 metadata:
-  version: "2.64.0"
+  version: "2.65.0"
 ---
 
 # SKILL — Oracles de qualité (loi transversale)
@@ -260,6 +260,14 @@ Calibrer l'effort à l'**enjeu** et à la **réversibilité** — mécanisé (v2
   même pas la porte. Rouge : exit 1, le `[FAIL]` du test et le remède (publier d'abord le pilot) nommés ; référence illisible, test
   absent, « NON JOUÉ » (pas de python), délai de 600 s dépassé : SKIP, exit 2, et SKIP refuse aussi. Variables de banc :
   `PORTE_LEDGER_REF`, `PORTE_LEDGER_SANS_FETCH`, `PORTE_LEDGER_DELAI_S`. Recette `self-test-hamecon-publication.mjs`, cas 20 (a à h).
+- **Un nom public déclaré n'est pas refusé pour la clé qu'il contient (2.65.0, TF-3539)** — C5 ne cherche pas une clé de la table des
+  produits à l'intérieur d'un nom public déclaré de l'écosystème qui la contient ; la clé écrite seule reste refusée, même ligne comprise.
+  Le fait : le 29/12/2026 au pilot, 26 des 37 constats C5 d'un envoi refusé ne portaient la clé que dans le nom du site public de la
+  Factory. Liste lue, dans l'ordre : `--publics=<json>`, `FORGE_NOMS_PUBLICS`, puis `NOMS_PUBLICS_DE_L_ECOSYSTEME` du pilot du parc
+  (`<racine>/digit-ai-factory/scripts/lib-parc.mjs`). Liste absente ou illisible : aucun nom public, la porte juge comme avant. La
+  source et les clés abritées sont dites au non jugé. Les termes du référentiel des clients (C1 à C4) ne sont pas abrités. Même règle
+  que l'anonymiseur du pilot (`todo/anonymiser-entrant.mjs`). Recette `self-test.mjs`, bloc TF-3539 : 9 cas, dont 7 échouent sur le
+  code d'avant.
   Les hooks posés se mettent à jour par une repose de l'installeur (`--seul=pre-push`), décidée par le pilot.
 - **Géométries et paragraphes d'un PPTX dans oracle-pptx (2.54.0, TF-3164, TF-3165)** — deux règles bloquantes sous tout profil.
   PG1 refuse toute valeur `prst` d'un `prstGeom` hors de `ST_ShapeType` (ECMA-376), lue dans la donnée datée et sourcée

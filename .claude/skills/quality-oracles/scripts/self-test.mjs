@@ -2455,6 +2455,138 @@ else {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
+// TF-3539 (29/12/2026, décision D-356 (a) du pilot) — UN NOM DE LA TABLE N'EST PAS REFUSÉ À L'INTÉRIEUR D'UN NOM PUBLIC DÉCLARÉ.
+//
+// LE FAIT PAYÉ : le 29/12, le nom de domaine d'une société est entré à la table des produits, et C5 a refusé 26 lignes déjà publiées du pilot qui
+// nommaient le site public de la Factory, dont ce nom fait partie. Noms INVENTÉS, dépôts jetables, liste de noms publics désignée par `--publics`.
+//   VERT  : un dépôt qui écrit le nom public en fichier, sous 2 autres graphies et en message → PASS, exemption dite au non_juge ;
+//   ROUGE : le même dépôt SANS liste de noms publics (le code d'avant) → FAIL C5 : le cas rouge d'origine, double sens ;
+//   ROUGE : la clé écrite seule, sur une autre ligne ou sur la même ligne que le nom public → FAIL C5 sur elle seule ;
+//   ROUGE : une clé plus longue qu'un nom public, qui le contient → FAIL C5 (l'exemption ne joue que dans un sens) ;
+//   VERT puis ROUGE : le mode `--message`, et le contenu d'un fichier retiré de l'arbre (angle de l'histoire) ;
+//   ROUGE : une liste illisible ne donne aucun nom public, et le non_juge le dit (direction sûre) ;
+//   VERT puis ROUGE : sans option, la liste est celle qu'un pilot exporte sous la racine déclarée (un faux pilot) ; un pilot d'avant la liste, ou un
+//           module qui ne se charge pas, laissent la porte comme avant, et le disent.
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-publics-'));
+  try {
+    const CLE = 'portail-bidule.fr';
+    const PUBLIC = 'vitrine.portail-bidule.fr';
+    const LONGUE = 'atelier-public-prive';
+    const tables = path.join(tmp, 'tables');
+    fs.mkdirSync(tables);
+    const tProduits = path.join(tables, '_produits-pseudonymes.json');
+    const tClients = path.join(tables, '_noms-interdits.json');
+    const tPublics = path.join(tables, '_noms-publics.json');
+    fs.writeFileSync(tProduits, JSON.stringify({ produits: { [CLE]: 'Produit-97', 'ElementTiers-Quelconque': 'Produit-96', [LONGUE]: 'Produit-95' } }), 'utf8');
+    fs.writeFileSync(tClients, JSON.stringify({ noms: ['Zorglub'], identifiants: [], sigles: [] }), 'utf8');
+    fs.writeFileSync(tPublics, JSON.stringify({ noms: [PUBLIC, 'atelier-public'] }), 'utf8');
+    const depots = path.join(tmp, 'depots');
+    fs.mkdirSync(depots);
+    const batir = (dossier, lignes, message, retirer) => {
+      const r = path.join(depots, dossier);
+      fs.mkdirSync(r);
+      fs.writeFileSync(path.join(r, 'README.md'), lignes.join('\n') + '\n', 'utf8');
+      const g = (...a) => spawnSync('git', ['-C', r, ...a], { encoding: 'utf8' });
+      g('init', '-q'); g('config', 'user.email', 'banc@local'); g('config', 'user.name', 'banc');
+      g('add', '-A'); g('commit', '-q', '-m', message);
+      if (retirer) {
+        // Le fichier quitte l'arbre : il ne vit plus que dans un blob de l'histoire.
+        fs.writeFileSync(path.join(r, 'README.md'), 'Rien de nommé ici.\n', 'utf8');
+        g('add', '-A'); g('commit', '-q', '-m', 'page réécrite');
+      }
+      return r;
+    };
+    const abrite = batir('abrite', ['# Notes', `Le site ${PUBLIC} est public.`, 'Écrit aussi Vitrine.Portail-Bidule.FR et vitrine-portail-bidule-fr.'], `${PUBLIC} : page mise à jour`);
+    const seule = batir('seule', [`Écrire à contact@${CLE}.`, `Le site ${PUBLIC} est public.`], 'page de contact');
+    const memeLigne = batir('meme-ligne', [`Le site ${PUBLIC} renvoie à ${CLE}.`], 'renvoi');
+    const longue = batir('longue', ['Le dépôt atelier-public est déclaré.', `Le lot vient de ${LONGUE}.`], 'lot reçu');
+    const histoireAbritee = batir('histoire-abritee', [`Le site ${PUBLIC} est public.`], 'première page', true);
+    const histoireSeule = batir('histoire-seule', [`Écrire à contact@${CLE}.`], 'première page', true);
+
+    const envNu = { ...process.env };
+    delete envNu.FORGE_PRODUITS_PSEUDO;
+    delete envNu.FORGE_NOMS_INTERDITS;
+    delete envNu.FORGE_NOMS_PUBLICS;
+    envNu.FORGE_ROOT = tmp;   // aucune table réelle, aucun pilot : sans `--publics`, la porte n'a aucun nom public
+    const jouer = (repo, ...plus) => {
+      const a = [path.join(SKILLDIR, 'scripts', 'oracle-nom-client-publie.mjs'), repo, '--referentiel=' + tClients, '--produits=' + tProduits, ...plus];
+      const r = spawnSync(process.execPath, a, { encoding: 'utf8', timeout: 180000, env: envNu });
+      try { return JSON.parse(r.stdout); } catch { return null; }
+    };
+    const avec = '--publics=' + tPublics;
+    const c5 = (j) => (j ? (j.findings || []).filter((f) => f.regle === 'C5') : []);
+    const resume = (j) => c5(j).map((f) => f.where + ' ' + f.msg).join(' | ');
+    const nj = (j) => ((j && j.non_juge) || []).join(' ');
+
+    const ja = jouer(abrite, avec);
+    if (!ja) ko('TF-3539 abrité : sortie de l oracle inexploitable');
+    else if (ja.verdict !== 'PASS') ko(`TF-3539 abrité : un nom public déclaré est refusé pour la clé qu il contient (${ja.verdict}) — ${resume(ja)}`);
+    else if (!/C5 : exemption TF-3539/.test(nj(ja)) || !nj(ja).includes(PUBLIC)) ko('TF-3539 abrité : PASS sans que l exemption ni le nom public soient DITS au non_juge — un angle réduit en silence se lit comme vert');
+    else ok('TF-3539 abrité : le nom public en fichier, sous 2 autres graphies et en message → PASS, exemption et nom public dits au non_juge');
+
+    const jr = jouer(abrite);
+    if (!jr) ko('TF-3539 rouge d origine : sortie de l oracle inexploitable');
+    else if (jr.verdict !== 'FAIL' || c5(jr).length < 2) ko(`TF-3539 rouge d origine : sans liste de noms publics, le même dépôt devait échouer en fichier et en message (verdict ${jr.verdict}, ${c5(jr).length} constat(s) C5) — le cas vert ne prouverait rien`);
+    else if (!/aucun nom public/.test(nj(jr))) ko('TF-3539 rouge d origine : la liste absente n est pas DITE au non_juge');
+    else ok(`TF-3539 rouge d origine, double sens : le même dépôt sans liste de noms publics → FAIL, ${c5(jr).length} constat(s) C5, et la liste absente est dite`);
+
+    const js = jouer(seule, avec);
+    if (!js) ko('TF-3539 clé seule : sortie de l oracle inexploitable');
+    else if (js.verdict !== 'FAIL' || !c5(js).some((f) => /README\.md:1$/.test(f.where))) ko(`TF-3539 clé seule : la clé écrite hors d un nom public n est plus refusée (${js.verdict}) — ${resume(js)}`);
+    else if (c5(js).some((f) => /README\.md:2$/.test(f.where))) ko('TF-3539 clé seule : la ligne qui ne porte que le nom public est encore refusée — ' + resume(js));
+    else ok('TF-3539 clé seule : « contact@<clé> » → FAIL C5 sur sa ligne, et la ligne du nom public n est pas accusée');
+
+    const jl = jouer(memeLigne, avec);
+    if (!jl) ko('TF-3539 même ligne : sortie de l oracle inexploitable');
+    else if (jl.verdict !== 'FAIL' || !c5(jl).some((f) => /README\.md:1$/.test(f.where))) ko(`TF-3539 même ligne : la clé écrite seule à côté du nom public n est plus refusée (${jl.verdict}) — l exemption fuit sur toute la ligne`);
+    else ok('TF-3539 même ligne : le nom public puis la clé seule sur la même ligne → FAIL C5 (l exemption ne couvre que le nom public)');
+
+    const jg = jouer(longue, avec);
+    if (!jg) ko('TF-3539 clé longue : sortie de l oracle inexploitable');
+    else if (jg.verdict !== 'FAIL' || !c5(jg).some((f) => /README\.md:2$/.test(f.where))) ko(`TF-3539 clé longue : une clé qui CONTIENT un nom public n est plus refusée (${jg.verdict}) — ${resume(jg)}`);
+    else if (c5(jg).some((f) => /README\.md:1$/.test(f.where))) ko('TF-3539 clé longue : le nom public seul est accusé — ' + resume(jg));
+    else ok('TF-3539 clé longue : une clé plus longue qu un nom public, qui le contient → FAIL C5 sur sa ligne ; le nom public seul passe');
+
+    const fMessage = path.join(tmp, 'message.txt');
+    const jouerMessage = (texte) => { fs.writeFileSync(fMessage, texte + '\n', 'utf8'); return jouer(abrite, avec, '--message=' + fMessage); };
+    const jmv = jouerMessage(`${PUBLIC} : correctif de la page`), jmr = jouerMessage(`${CLE} : correctif de la page`);
+    if (!jmv || !jmr) ko('TF-3539 --message : sortie de l oracle inexploitable');
+    else if (jmv.verdict !== 'PASS') ko(`TF-3539 --message : le nom public dans un message de commit est refusé (${jmv.verdict})`);
+    else if (jmr.verdict !== 'FAIL') ko(`TF-3539 --message : la clé seule dans un message de commit n est plus refusée (${jmr.verdict})`);
+    else ok('TF-3539 --message : le nom public dans le message → PASS, la clé seule → FAIL');
+
+    const jha = jouer(histoireAbritee, avec), jhs = jouer(histoireSeule, avec);
+    const histo = (j) => c5(j).filter((f) => /CONTENU d'un fichier de l'historique/.test(f.msg));
+    if (!jha || !jhs) ko('TF-3539 histoire : sortie de l oracle inexploitable');
+    else if (jha.verdict !== 'PASS') ko(`TF-3539 histoire : un blob ancien qui ne porte que le nom public est refusé (${jha.verdict}) — ${resume(jha)}`);
+    else if (jhs.verdict !== 'FAIL' || !histo(jhs).length) ko(`TF-3539 histoire : un blob ancien qui porte la clé seule n est plus refusé (${jhs.verdict}, ${histo(jhs).length} constat(s) d histoire)`);
+    else ok(`TF-3539 histoire : fichier retiré de l arbre, nom public seul → PASS ; clé seule → FAIL, ${histo(jhs).length} constat(s) C5 sur le contenu de l histoire`);
+
+    const ji = jouer(abrite, '--publics=' + path.join(tables, 'absent.json'));
+    if (!ji) ko('TF-3539 liste illisible : sortie de l oracle inexploitable');
+    else if (ji.verdict !== 'FAIL') ko(`TF-3539 liste illisible : une liste absente adoucit la porte (${ji.verdict}) — la direction sûre est de refuser`);
+    else if (!/illisible/.test(nj(ji)) || !/aucun nom public/.test(nj(ji))) ko('TF-3539 liste illisible : le non_juge ne dit pas que la liste n a pas été lue');
+    else ok('TF-3539 liste illisible : aucun nom public, la porte refuse comme avant, et le non_juge le dit');
+
+    // La liste par défaut : celle que le pilot du parc exporte, lue par import sous la racine déclarée. Un faux pilot, jamais le vrai : le banc ne lit pas le poste.
+    const fauxPilot = path.join(tmp, 'digit-ai-factory', 'scripts');
+    fs.mkdirSync(fauxPilot, { recursive: true });
+    const ecrirePilot = (source) => fs.writeFileSync(path.join(fauxPilot, 'lib-parc.mjs'), source, 'utf8');
+    ecrirePilot(`export const NOMS_PUBLICS_DE_L_ECOSYSTEME = ${JSON.stringify([PUBLIC])};\n`);
+    const jp = jouer(abrite);
+    ecrirePilot('export const PRODUITS_DE_L_ECOSYSTEME = new Set();\n');
+    const jpAncien = jouer(abrite);
+    ecrirePilot('export const NOMS_PUBLICS_DE_L_ECOSYSTEME = [ceci ne se charge pas\n');
+    const jpCasse = jouer(abrite);
+    if (!jp || !jpAncien || !jpCasse) ko('TF-3539 liste du pilot : sortie de l oracle inexploitable');
+    else if (jp.verdict !== 'PASS' || !/liste du pilot/.test(nj(jp))) ko(`TF-3539 liste du pilot : la liste exportée par le pilot du parc n est pas lue (${jp.verdict}) — ${resume(jp)}`);
+    else if (jpAncien.verdict !== 'FAIL' || !/sans la liste NOMS_PUBLICS_DE_L_ECOSYSTEME/.test(nj(jpAncien))) ko(`TF-3539 liste du pilot : un pilot d avant la liste doit laisser la porte comme avant, et le dire (${jpAncien.verdict})`);
+    else if (jpCasse.verdict !== 'FAIL' || !/module non chargé/.test(nj(jpCasse))) ko(`TF-3539 liste du pilot : un module qui ne se charge pas doit laisser la porte comme avant, et le dire (${jpCasse.verdict})`);
+    else ok('TF-3539 liste du pilot : sans option, la liste exportée par le pilot du parc est lue → PASS ; pilot d avant la liste ou module cassé → FAIL comme avant, cause dite');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
 // TF-2539 (14/11/2026) — LES ALERTES DE DÉPENDANCES SE LISENT, ET LES FIXTURES VOLONTAIREMENT VULNÉRABLES SE DÉCLARENT.
 //
 // LE FAIT : l'hébergeur signale 35 alertes sur la branche par défaut de ce dépôt, à chaque envoi, et aucun contrôle ne les lisait. Relevées

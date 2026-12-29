@@ -21,6 +21,11 @@
 //      des noms de produits là où C1-C4 rendaient PASS (TF-0820). C1-C4 ne lisent que le
 //      référentiel des CLIENTS ; la règle du parc dit « aucun nom de client NI DE PRODUIT ».
 //
+// ET CE QUE C5 NE REFUSE PAS — UN NOM PUBLIC DÉCLARÉ QUI CONTIENT UNE CLÉ (TF-3539, 29/12/2026). Une clé de la table n'est pas cherchée à
+// l'intérieur d'un nom public déclaré de l'écosystème (le pilot, les forges, les produits déclarés) qui la contient. Motif mesuré : le 29/12, le nom de
+// domaine d'une société est entré à la table, et 26 lignes déjà publiées du pilot ont été refusées parce qu'elles nommaient le site public de la
+// Factory, dont ce nom fait partie. Détail, liste lue et limites : le bloc TF-3539 plus bas.
+//
 // ET DEPUIS QUAND — LA BORNE DE DATE (TF-0982, 08/09/2026). Les deux tables portent un bloc
 // `depuis` qui dit à quelle date chaque terme a été INSCRIT. Une occurrence de l'HISTOIRE
 // antérieure à cette date est une ANTÉRIORITÉ : déclarée, comptée, NON bloquante. L'ARBRE COURANT
@@ -46,7 +51,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ecrivainDeContrat } from './lib/contrat.mjs';
 // TF-1447 : le motif d'un SKIP a une place fixe, le champ `motif` (lib/contrat.mjs) ; ici, son domicile.
 const contratJSON = ecrivainDeContrat({ premier: true });
@@ -65,6 +70,9 @@ const optMessage = (args.find((a) => a.startsWith('--message=')) || '').slice('-
 // et `--not --remotes=<distant>` pour ce qui est déjà publié. Absent : toute l'histoire (`--all`).
 // L'arbre (C1, C2) reste jugé entier — celui des révisions envoyées sous `--revs` (TF-1953), le disque sinon.
 const optRevs = args.find((a) => a.startsWith('--revs='));
+// TF-3539 (29/12/2026) : la liste des noms publics déclarés, en JSON (`{ "noms": ["…"] }` ou un tableau). Absente : la variable FORGE_NOMS_PUBLICS, sinon
+// la liste du pilot du parc (`<racine>/digit-ai-factory/scripts/lib-parc.mjs`). Voir le bloc TF-3539 plus bas.
+const optPublics = (args.find((a) => a.startsWith('--publics=')) || '').slice('--publics='.length);
 
 // TF-0991 (08/09) — LE TOTAL EST UN CHAMP, PAS UNE PHRASE. La sortie bornée à 200 constats
 // poussait son vrai total dans une ligne du `non_juge` ; le pilot a compté les entrées de
@@ -446,12 +454,84 @@ function termesProduits(table) {
 /** Une clé de produit dans un texte : dans sa graphie littérale BORNÉE, ou dans une de ses
  *  variantes de graphie. Seule la frontière a changé le 07/09 — la forme d'un constat, non. */
 function porteProduit(hay, p) {
+  // TF-3539 : les noms publics déclarés qui contiennent cette clé sont effacés du texte avant la recherche.
+  if (p.abris && p.abris.length) hay = sansPublics(hay, p.abris);
   if (p.bornees) return p.bornees.some(re => re.test(hay));
   if (p.litt.test(hay) || (p.re ? p.re.test(hay) : false) || (p.collee ? p.collee.test(hay) : false)) return true;
   // TF-1456 : la même recherche sur le texte aux accents repliés, contre la clé repliée.
   const r = replierTexte(hay);
   return r !== hay || p.littReplie !== p.litt
     ? p.littReplie.test(r) || (p.re ? p.re.test(r) : false) || (p.collee ? p.collee.test(r) : false) : false;
+}
+
+// ---------------------------------------------------------------------------
+// TF-3539 (29/12/2026, décision D-356 (a) du pilot) — UN NOM DE LA TABLE N'EST PAS REFUSÉ À L'INTÉRIEUR D'UN NOM PUBLIC DÉCLARÉ.
+//
+// LE FAIT, ET IL EST MESURÉ. Le 29/12/2026 à 09:54, l'ouverture d'une session dans le dossier du site d'une société a inscrit son nom de domaine à la
+// table des produits. À 10:08, la porte a refusé l'envoi du pilot : 37 constats C5, dont 26 sur des lignes qui ne portaient ce nom qu'à l'intérieur du
+// nom du site de la Factory, que le pilot déclare public depuis le 16/11/2026 (`PRODUITS_DE_L_ECOSYSTEME`, `scripts/lib-parc.mjs`). Aucune session ne
+// pouvait plus envoyer le pilot, et la garde d'avant-enregistrement réécrivait le nom du site dans tout fichier enregistré.
+//
+// LA RÈGLE. Pour une clé de la table (ou chacune de ses formes déclarées), les noms publics déclarés qui la CONTIENNENT sont relevés une fois ; les formes
+// se comparent sans séparateur ni casse. Avant de chercher la clé dans un texte, les occurrences de ces noms publics y sont effacées, à longueur égale.
+// La clé reste refusée partout ailleurs, y compris sur la même ligne. Une clé qu'aucun nom public ne contient est cherchée comme avant, sans aucun coût :
+// c'est le cas nominal. Une clé plus LONGUE qu'un nom public, qui le contient, n'est pas concernée.
+// MÊME RÈGLE que `nomsPublicsQuiContiennent` et `abriter` de `todo/anonymiser-entrant.mjs` du pilot, et ce n'est pas une coïncidence : deux contrôles du
+// même sujet qui ne s'accordent pas donnent le pire des deux mondes (bloc C5 plus haut).
+//
+// D'OÙ VIENT LA LISTE, DANS L'ORDRE : `--publics=<fichier.json>` ; la variable FORGE_NOMS_PUBLICS ; sinon la liste que le pilot du parc exporte,
+// `NOMS_PUBLICS_DE_L_ECOSYSTEME` de `<racine>/digit-ai-factory/scripts/lib-parc.mjs`, lue par import (même échelle de racines que les 2 tables). Un pilot
+// d'avant cette liste, un fichier illisible ou un module qui ne se charge pas : AUCUN nom public, et la porte juge comme avant. C'est la direction sûre :
+// une liste absente rend la porte plus sévère, jamais plus douce. La source retenue et les clés abritées se DISENT au non_juge.
+//
+// NON JUGÉ, et c'est déclaré : les termes du référentiel des CLIENTS (C1 à C4), que cette règle ne touche pas ; un nom public écrit avec un autre
+// séparateur que le point, le tiret, le souligné ou l'espace ; la justesse de la liste elle-même, qui se décide au pilot.
+// ---------------------------------------------------------------------------
+const formeSansSeparateur = (s) => replier(String(s)).toLowerCase().replace(/[^a-z0-9]+/g, '');
+let PUBLICS = [];            // [{ nom, forme, re }]
+let publicsSource = null;    // d'où vient la liste, pour le non_juge
+function declarerPublics(noms, source) {
+  PUBLICS = [...new Set((noms || []).filter((n) => typeof n === 'string' && n.trim()))].map((nom) => {
+    const mots = replier(nom).split(/[^A-Za-z0-9]+/).filter(Boolean).map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    return { nom, forme: formeSansSeparateur(nom), re: new RegExp(`(?<![A-Za-z0-9])${mots.join('[.\\-_ ]?')}(?![A-Za-z0-9])`, 'gi') };
+  }).filter((p) => p.forme);
+  publicsSource = source;
+}
+/** Les noms publics déclarés qui contiennent l'un de ces termes de la table (une clé, ou ses formes déclarées), le plus long d'abord. */
+function abrisDe(termes) {
+  const formes = (termes || []).map(formeSansSeparateur).filter(Boolean);
+  if (!formes.length || !PUBLICS.length) return [];
+  return PUBLICS.filter((p) => formes.some((f) => p.forme.includes(f))).sort((a, b) => b.forme.length - a.forme.length);
+}
+/** Le texte sans les occurrences de ces noms publics, effacées à longueur égale : les lignes et les positions ne bougent pas. */
+function sansPublics(hay, abris) {
+  if (!abris || !abris.length) return hay;
+  let h = hay;
+  for (const p of abris) { p.re.lastIndex = 0; h = h.replace(p.re, (m) => '#'.repeat(m.length)); }
+  return h;
+}
+async function resoudrePublics(artefact) {
+  const lireJson = (p, d) => {
+    try {
+      const o = JSON.parse(fs.readFileSync(p, 'utf8'));
+      const noms = Array.isArray(o) ? o : (o && Array.isArray(o.noms) ? o.noms : null);
+      if (!noms) return { noms: [], source: d + ' ' + p + ' : ni tableau ni clé « noms » — aucun nom public' };
+      return { noms, source: d + ' ' + p };
+    } catch (e) { return { noms: [], source: d + ' ' + p + ' illisible (' + String(e.message).slice(0, 80) + ') — aucun nom public' }; }
+  };
+  if (optPublics) return lireJson(optPublics, '--publics');
+  if (process.env.FORGE_NOMS_PUBLICS) return lireJson(process.env.FORGE_NOMS_PUBLICS, 'FORGE_NOMS_PUBLICS');
+  const base = fs.existsSync(artefact) && fs.statSync(artefact).isDirectory() ? artefact : path.dirname(artefact);
+  const pistes = racinesParc(base).map((r) => path.join(r, 'digit-ai-factory', 'scripts', 'lib-parc.mjs'));
+  for (const p of pistes) {
+    if (!fs.existsSync(p)) continue;
+    try {
+      const m = await import(pathToFileURL(p).href);
+      if (Array.isArray(m.NOMS_PUBLICS_DE_L_ECOSYSTEME)) return { noms: m.NOMS_PUBLICS_DE_L_ECOSYSTEME, source: 'liste du pilot ' + p };
+      return { noms: [], source: 'pilot ' + p + ' : sans la liste NOMS_PUBLICS_DE_L_ECOSYSTEME (version antérieure au 29/12/2026) — aucun nom public' };
+    } catch (e) { return { noms: [], source: 'pilot ' + p + ' : module non chargé (' + String(e.message).slice(0, 80) + ') — aucun nom public' }; }
+  }
+  return { noms: [], source: 'aucune liste trouvée (ni --publics, ni FORGE_NOMS_PUBLICS, ni pilot sous ' + racinesParc(base).join(' · ') + ') — aucun nom public' };
 }
 
 // ---------------------------------------------------------------------------
@@ -933,6 +1013,14 @@ if (P.length) {
   }
 }
 
+// TF-3539 — LA LISTE DES NOMS PUBLICS SE RÉSOUT ICI, et chaque terme de produit reçoit les noms publics qui le contiennent (le plus souvent aucun).
+{
+  const r = await resoudrePublics(cible);
+  declarerPublics(r.noms, r.source);
+  for (const p of P) p.abris = abrisDe(p.formes || [p.cle]);
+}
+const prodAbrites = P.filter((p) => p.abris && p.abris.length);
+
 // TF-1071 (13/09) — LE MESSAGE SE JUGE AU COMMIT, PAS AU PUSH. Un nom de produit réel est entré
 // dans un message au commit, y a survécu deux jours, et ne s'est corrigé qu'en réécrivant 23
 // enregistrements de l'histoire locale. Le pre-push le voyait — après coup. En mode `--message`,
@@ -954,6 +1042,7 @@ if (optMessage) {
   });
   const njm = ['mode --message : SEUL le message est jugé — contenus, noms de fichiers et histoire restent au pre-push, qui garde son filet entier'];
   if (prodMotif) njm.push(prodMotif);
+  if (prodAbrites.length) njm.push('C5 : exemption TF-3539 — ' + prodAbrites.length + ' terme(s) de la table non cherché(s) à l’intérieur d’un nom public déclaré qui le contient (' + publicsSource + ')');
   out(fm.length ? 'FAIL' : 'PASS', fm, njm, fm.length ? 1 : 0, 'message de commit');
 }
 
@@ -1322,6 +1411,9 @@ try {
   // Une clé SANS borne impose l'absence de borne à ses aiguilles : rien n'exempte par défaut.
   const borneDAiguille = new Map();
   const aiguilles = [];
+  // TF-3539 : les noms publics qui contiennent une aiguille, relevés une fois ; `git grep` reste le filtre, l'identification se fait sur le texte abrité.
+  const abrisDAiguille = new Map();
+  const sansAbris = (texte, a) => { if (!abrisDAiguille.has(a)) abrisDAiguille.set(a, abrisDe([a])); return sansPublics(texte, abrisDAiguille.get(a)); };
   for (const pr of P) for (const a of (pr.formes || [pr.cle])) {
     if (!aiguilles.includes(a)) { aiguilles.push(a); borneDAiguille.set(a, pr.depuis); continue; }
     const prec = borneDAiguille.get(a);
@@ -1341,7 +1433,7 @@ try {
         for (const oid of touchesP) {
           const o = contenus.get(oid);
           const texte = o ? o.contenu.toString('utf8') : '';
-          parBlob.set(oid, aiguilles.filter((a) => litteralProduit(a).test(texte)));
+          parBlob.set(oid, aiguilles.filter((a) => litteralProduit(a).test(sansAbris(texte, a))));
         }
         const occ = occurrencesDe(voie.inv, touchesP);
         for (const rev of revs) for (const [rel, oid] of occ(rev)) {
@@ -1377,7 +1469,7 @@ try {
         // deja morde. Le constat nomme l'aiguille, comme tous les autres constats C5.
         const blob = git(repo, 'show', `${rev}:${rel}`).stdout || '';
         for (const a of aiguilles) {
-          if (!litteralProduit(a).test(blob)) continue;
+          if (!litteralProduit(a).test(sansAbris(blob, a))) continue;
           const borne = borneDAiguille.get(a) || null;
           const dOcc = dateDeRev.get(rev) || null;
           const sev = sevHisto(borne, dOcc);
@@ -1451,6 +1543,13 @@ nj.push(prodMotif || ('table lue (pseudonymes de produits) : ' + prodPath
   + ' — table des produits employée (' + P.length
   + ' nom(s) de produit jugé(s) par C5, ' + prodIgnorees + ' clé(s) de CHEMIN ignorée(s) — un chemin '
   + "de disque n'est pas un nom)"));
+// TF-3539 — LA LISTE DES NOMS PUBLICS SE DIT, TOUJOURS : sa source, son compte, et chaque terme qu'elle abrite avec les noms publics qui le contiennent.
+// Un angle réduit en silence se lirait comme vert (même doctrine que l'exemption TF-2340 ci-dessous).
+if (P.length) nj.push('NOMS PUBLICS DÉCLARÉS (TF-3539) : ' + PUBLICS.length + ' nom(s) lu(s) — ' + publicsSource + '. '
+  + (prodAbrites.length
+    ? 'C5 : exemption TF-3539 — ' + prodAbrites.map((p) => '« ' + p.cle + ' » n’est pas cherché à l’intérieur de ' + p.abris.map((a) => '« ' + a.nom + ' »').join(', ')).join(' ; ')
+      + '. Partout ailleurs, y compris sur la même ligne, ces termes restent refusés.'
+    : 'Aucun terme de la table n’est contenu dans un nom public déclaré : C5 cherche chaque terme partout.'));
 if (prodExemptes.length && P.length) nj.push('C5 : exemption TF-2340 — « ' + prodExemptes.join(' », « ')
   + " » est le nom du dépôt jugé : ce terme de la table n'est pas cherché dans les fichiers, les noms "
   + "de fichiers et les messages de ce dépôt (il reste jugé dans tout autre dépôt)");
