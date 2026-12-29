@@ -767,8 +767,15 @@ check("Critique, règle 10 ROUGE→VERT : un temps de critique interrompu ne se 
   const autre = join(T, "critique-autre.json"); writeFileSync(autre, JSON.stringify({ critiques: [] }));
   const a = phases(K, ["critiquer", "--critique-claude", autre, "--reprendre"]);
   ok(a.code === 2 && /la critique de Claude a changé depuis son scellé/.test(a.j.message), `une autre critique : ${a.code} ${a.j.message}`);
-  const k = phases(K, ["critiquer", "--critique-claude", fc, "--reprendre"]), apres = critiquesDe(K).slice(avant);
-  ok(k.code === 0 && k.j.verdict === "PASS" && apres.length === 1 && apres[0].agent === "antigravity" && k.j.critiques.emises === 10, `reprise : ${k.code} ${apres.map((x) => x.agent)} ${JSON.stringify(k.j.critiques || k.j.message)}`);
+  // Le tiers dont la critique est rendue (codex) : son enregistrement dans l'état de la chaîne et les octets de ses sorties scellées, relevés avant la reprise. trio.mjs --reprendre
+  // épargne de lui-même une tâche finie : le faux lanceur ne voit donc pas un lancement de trop, seule la réécriture de l'enregistrement de la critique rendue le trahit.
+  const tiersRendu = () => { const t = etatDe(K).phases[2].critique.tiers.codex, d = join(t.trio, "sorties"); return { rendue: JSON.stringify(t.rendue), le: t.rendue && t.rendue.rendue_le, octets: readdirSync(d).sort().map((f) => `${f}:${sha(readFileSync(join(d, f)))}`).join(" ") }; };
+  const renduAvant = tiersRendu(), lancementsAvant = lignes(K.journal).filter((x) => !x.a_blanc).length;
+  const k = phases(K, ["critiquer", "--critique-claude", fc, "--reprendre"]), apres = critiquesDe(K).slice(avant), lances = lignes(K.journal).filter((x) => !x.a_blanc).slice(lancementsAvant), rendu = tiersRendu();
+  ok(lances.length === 1 && lances[0].agent === "antigravity" && apres.length === 1 && apres[0].agent === "antigravity", `reprise : un seul lancement, pour antigravity seul ; reçus : ${lances.map((x) => `${x.agent} (${x.geste})`).join(", ") || "aucun"}`);
+  ok(rendu.octets === renduAvant.octets, `reprise : la critique scellée de codex a changé d'octets (${renduAvant.octets} → ${rendu.octets})`);
+  ok(rendu.rendue === renduAvant.rendue, `reprise : codex, dont la critique était rendue, a été relancé à tort : son enregistrement de critique rendue est réécrit (rendue_le ${renduAvant.le} → ${rendu.le})`);
+  ok(k.code === 0 && k.j.verdict === "PASS" && k.j.critiques.emises === 10, `reprise : ${k.code} ${JSON.stringify(k.j.critiques || k.j.message)}`);
   const kk = consoliderCritique(K, "conception", k);
   ok(kk.code === 0 && kk.j.suivante.phase === "isto", `consolider conception : ${kk.code} ${kk.j.message}`);
 });

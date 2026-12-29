@@ -945,3 +945,23 @@ pèse 11 982 octets. 3 passages en sortent.
 - La phrase qui disait de charger le skill quand une demande nomme Codex ou Gemini en concepteur : la description du skill le dit.
 - « Claude confronte les apports à l'aveugle » dans l'introduction de la table : la section de l'arbitrage le dit.
 - La reprise du mot « maquettes » dans l'exemple du compte des livrables.
+
+## Version 1.29.1 : la recette prouve que la reprise du temps de critique ne relance que le tiers manquant (TF-3537, action A-21)
+
+Le fait date du 29/12/2026. Sur 19 mutants du lot de la critique croisée, 18 faisaient échouer la recette. Le 19e, qui retirait la garde
+de `phases critiquer --reprendre` (`aLancer` : un tiers dont la critique est rendue ne se relance pas), la laissait verte : 44 PASS, 0 FAIL.
+Le porteur a demandé de durcir ce cas : « relancer tous les tiers doit la faire échouer ».
+
+- **Pourquoi le cas ne voyait rien.** Sous ce mutant, `phases.mjs` relance `trio.mjs relire --agent <tiers> --reprendre` pour le tiers dont la
+  critique est rendue, mais `trio.mjs --reprendre` n'exécute pas une tâche finie. Le faux lanceur ne reçoit donc aucun appel de plus : le journal
+  du faux lanceur, que `critiquesDe` compte, est identique avec et sans le mutant. Une assertion sur ce seul journal ne peut pas l'attraper.
+- **Ce que le mutant laisse comme trace.** Il réécrit l'enregistrement de la critique rendue dans `phases-etat.json` (`rendue_le`, date de
+  rendu, change à la reprise). Les octets des sorties scellées et ceux de `trio-etat.json` ne bougent pas.
+- **Le cas durci.** Le cas « Critique, règle 10 ROUGE→VERT » relève avant la reprise l'enregistrement et les octets des sorties de codex, tiers
+  dont la critique est rendue. Après la reprise, il exige un seul lancement du faux lanceur, pour antigravity seul ; les octets de la critique
+  scellée de codex inchangés ; l'enregistrement de codex inchangé. Le message du rouge nomme le tiers relancé à tort.
+- **La preuve.** Sur le code de départ, la recette rend 44 PASS, 0 FAIL. Sur une copie qui retire la garde, le cas rend FAIL et nomme codex.
+  Le cas voisin de la reprise d'une phase de production reste vert sous ce mutant. Le symétrique, la reprise d'une phase de production,
+  échoue déjà sous 2 mutants : sans `--reprendre` (le Trio refuse l'état existant) et en repartant de zéro (le compte des lancements dépasse).
+
+Aucun script du lanceur ne change : seul `scripts/recette-phases.mjs` porte la retouche.

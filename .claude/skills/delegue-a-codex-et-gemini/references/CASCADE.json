@@ -369,7 +369,7 @@
         {
           "id": "OP-23",
           "type": "test",
-          "libelle": "scripts/recette-phases.mjs, cas « Critique » : chaque règle en rouge et en vert, à tiers simulés ; preuve par mutation, 18 gardes attrapées sur 19 le 28/12/2026"
+          "libelle": "scripts/recette-phases.mjs, cas « Critique » : chaque règle en rouge et en vert, à tiers simulés ; preuve par mutation, 18 gardes attrapées sur 19 le 28/12/2026, la 19e (la reprise du temps de critique) le 29/12/2026"
         }
       ]
     }
