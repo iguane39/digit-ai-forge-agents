@@ -70,7 +70,7 @@ const optMessage = (args.find((a) => a.startsWith('--message=')) || '').slice('-
 // et `--not --remotes=<distant>` pour ce qui est déjà publié. Absent : toute l'histoire (`--all`).
 // L'arbre (C1, C2) reste jugé entier — celui des révisions envoyées sous `--revs` (TF-1953), le disque sinon.
 const optRevs = args.find((a) => a.startsWith('--revs='));
-// TF-3539 (29/12/2026) : la liste des noms publics déclarés, en JSON (`{ "noms": ["…"] }` ou un tableau). Absente : la variable FORGE_NOMS_PUBLICS, sinon
+// TF-3539 (29/12/2026) : le CHEMIN d'un fichier JSON qui porte la liste des noms publics déclarés (`{ "noms": ["…"] }` ou un tableau). Absent : la variable FORGE_NOMS_PUBLICS, sinon
 // la liste du pilot du parc (`<racine>/digit-ai-factory/scripts/lib-parc.mjs`). Voir le bloc TF-3539 plus bas.
 const optPublics = (args.find((a) => a.startsWith('--publics=')) || '').slice('--publics='.length);
 

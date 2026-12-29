@@ -13,7 +13,7 @@ description: >
   or shipping any deliverable. Ne pas déclencher pour créer un oracle (→ write-an-oracle) ni
   auditer un skill (→ ameliore-un-skill).
 metadata:
-  version: "2.65.1"
+  version: "2.65.2"
 ---
 
 # SKILL — Oracles de qualité (loi transversale)
@@ -266,7 +266,7 @@ Calibrer l'effort à l'**enjeu** et à la **réversibilité** — mécanisé (v2
   Factory. Liste lue, dans l'ordre : `--publics=<fichier.json>` (le chemin d'un fichier JSON qui porte la liste, jamais la liste elle-même), `FORGE_NOMS_PUBLICS`, puis `NOMS_PUBLICS_DE_L_ECOSYSTEME` du pilot du parc
   (`<racine>/digit-ai-factory/scripts/lib-parc.mjs`). Liste absente ou illisible : aucun nom public, la porte juge comme avant. La
   source et les clés abritées sont dites au non jugé. Les termes du référentiel des clients (C1 à C4) ne sont pas abrités. Même règle
-  que l'anonymiseur du pilot (`todo/anonymiser-entrant.mjs`). Recette `self-test.mjs`, bloc TF-3539 : 9 cas, dont 7 échouent sur le
+  que l'anonymiseur du pilot (`todo/anonymiser-entrant.mjs`). Recette `self-test.mjs`, bloc TF-3539 : 10 cas, dont 8 échouent sur le
   code d'avant.
   Les hooks posés se mettent à jour par une repose de l'installeur (`--seul=pre-push`), décidée par le pilot.
 - **Géométries et paragraphes d'un PPTX dans oracle-pptx (2.54.0, TF-3164, TF-3165)** — deux règles bloquantes sous tout profil.

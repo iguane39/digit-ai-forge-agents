@@ -2464,6 +2464,7 @@ else {
 //   ROUGE : la clé écrite seule, sur une autre ligne ou sur la même ligne que le nom public → FAIL C5 sur elle seule ;
 //   ROUGE : une clé plus longue qu'un nom public, qui le contient → FAIL C5 (l'exemption ne joue que dans un sens) ;
 //   VERT puis ROUGE : le mode `--message`, et le contenu d'un fichier retiré de l'arbre (angle de l'histoire) ;
+//   VERT puis ROUGE : un fichier NOMMÉ d'après le nom public passe, un fichier nommé d'après la clé seule est refusé (angle des noms de fichiers) ;
 //   ROUGE : une liste illisible ne donne aucun nom public, et le non_juge le dit (direction sûre) ;
 //   VERT puis ROUGE : sans option, la liste est celle qu'un pilot exporte sous la racine déclarée (un faux pilot) ; un pilot d'avant la liste, ou un
 //           module qui ne se charge pas, laissent la porte comme avant, et le disent.
@@ -2562,6 +2563,23 @@ else {
     else if (jha.verdict !== 'PASS') ko(`TF-3539 histoire : un blob ancien qui ne porte que le nom public est refusé (${jha.verdict}) — ${resume(jha)}`);
     else if (jhs.verdict !== 'FAIL' || !histo(jhs).length) ko(`TF-3539 histoire : un blob ancien qui porte la clé seule n est plus refusé (${jhs.verdict}, ${histo(jhs).length} constat(s) d histoire)`);
     else ok(`TF-3539 histoire : fichier retiré de l arbre, nom public seul → PASS ; clé seule → FAIL, ${histo(jhs).length} constat(s) C5 sur le contenu de l histoire`);
+
+    // L'angle des NOMS DE FICHIERS (relevé du test du lecteur du lot, 29/12/2026) : un fichier nommé d'après le nom public passe ; nommé d'après la clé seule, il est refusé.
+    const batirNom = (dossier, nom) => {
+      const r = path.join(depots, dossier);
+      fs.mkdirSync(r);
+      fs.writeFileSync(path.join(r, nom), 'Rien de nommé ici.\n', 'utf8');
+      const g = (...a) => spawnSync('git', ['-C', r, ...a], { encoding: 'utf8' });
+      g('init', '-q'); g('config', 'user.email', 'banc@local'); g('config', 'user.name', 'banc');
+      g('add', '-A'); g('commit', '-q', '-m', 'page ajoutée');
+      return r;
+    };
+    const jnv = jouer(batirNom('nom-abrite', `${PUBLIC}.md`), avec), jnr = jouer(batirNom('nom-seul', `${CLE}.md`), avec);
+    const deNom = (j) => c5(j).filter((f) => /NOM d'un fichier/.test(f.msg));
+    if (!jnv || !jnr) ko('TF-3539 nom de fichier : sortie de l oracle inexploitable');
+    else if (jnv.verdict !== 'PASS') ko(`TF-3539 nom de fichier : un fichier nommé d après le nom public est refusé (${jnv.verdict}) — ${resume(jnv)}`);
+    else if (jnr.verdict !== 'FAIL' || !deNom(jnr).length) ko(`TF-3539 nom de fichier : un fichier nommé d après la clé seule n est plus refusé (${jnr.verdict}, ${deNom(jnr).length} constat(s) sur le nom)`);
+    else ok(`TF-3539 nom de fichier : le fichier nommé d après le nom public → PASS ; d après la clé seule → FAIL, ${deNom(jnr).length} constat(s) C5 sur le nom`);
 
     const ji = jouer(abrite, '--publics=' + path.join(tables, 'absent.json'));
     if (!ji) ko('TF-3539 liste illisible : sortie de l oracle inexploitable');
