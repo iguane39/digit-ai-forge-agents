@@ -948,9 +948,9 @@ pèse 11 982 octets. 3 passages en sortent.
 
 ## Version 1.29.1 : la recette prouve que la reprise du temps de critique ne relance que le tiers manquant (TF-3537, action A-21)
 
-Le fait date du 29/12/2026. Sur 19 mutants du lot de la critique croisée, 18 faisaient échouer la recette. Le 19e, qui retirait la garde
+La mesure date du 28/12/2026. Sur 19 mutants du lot de la critique croisée, 18 faisaient échouer la recette. Le 19e, qui retirait la garde
 de `phases critiquer --reprendre` (`aLancer` : un tiers dont la critique est rendue ne se relance pas), la laissait verte : 44 PASS, 0 FAIL.
-Le porteur a demandé de durcir ce cas : « relancer tous les tiers doit la faire échouer ».
+Le porteur a demandé le 29/12/2026 de durcir ce cas : « relancer tous les tiers doit la faire échouer ».
 
 - **Pourquoi le cas ne voyait rien.** Sous ce mutant, `phases.mjs` relance `trio.mjs relire --agent <tiers> --reprendre` pour le tiers dont la
   critique est rendue, mais `trio.mjs --reprendre` n'exécute pas une tâche finie. Le faux lanceur ne reçoit donc aucun appel de plus : le journal
@@ -965,3 +965,8 @@ Le porteur a demandé de durcir ce cas : « relancer tous les tiers doit la fair
   échoue déjà sous 2 mutants : sans `--reprendre` (le Trio refuse l'état existant) et en repartant de zéro (le compte des lancements dépasse).
 
 Aucun script du lanceur ne change : seul `scripts/recette-phases.mjs` porte la retouche.
+
+## Version 1.29.2 : la mesure par mutation est datée du 28/12/2026
+
+La section 1.29.1 datait du 29/12/2026 la mesure des 18 mutants attrapés sur 19. Cette mesure est du 28/12/2026. Le 29/12/2026 est la
+date de la demande du porteur et du cas durci. Le défaut a été relevé par le test du lecteur du lot. Aucun script ne change.
